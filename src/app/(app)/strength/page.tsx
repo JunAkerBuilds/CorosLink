@@ -6,7 +6,8 @@ import { BARS_H, BARS_W, liftCurve, pillBars } from "@/components/strength/chart
 import { useNotWired } from "@/components/shell/useNotWired";
 import { useLoaded, type Origin } from "@/data/core";
 import { openHevy, useHevy } from "@/data/hevy";
-import { loadStrength, strengthAction, type MuscleState, type RangeKey, type Strength, type StrengthAction } from "@/data/strength";
+import Link from "next/link";
+import { loadStrength, strengthAction, type GymWorkout, type MuscleState, type RangeKey, type Strength, type StrengthAction } from "@/data/strength";
 import { clock, thousands } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
 import { weightIn, weightTotal, weightUnit } from "@/lib/units";
@@ -182,16 +183,7 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
               <span role="columnheader">{t("Date")}</span><span role="columnheader">{t("Workout")}</span><span role="columnheader">{t("Top sets")}</span>
               <span role="columnheader" className="st-right">{t("Sets")}</span><span role="columnheader" className="st-right">{t("Weight lifted")}</span><span role="columnheader" className="st-right">{t("Time")}</span>
             </div>
-            {data.workouts.map((w) => (
-              <div role="row" key={w.id ?? w.date} className="st-cols st-row">
-                <span role="cell" className="muted">{w.date}</span>
-                <span role="cell" className="st-name"><b>{w.name}</b>{w.source === "hevy" ? <span className="st-src">Hevy</span> : null}</span>
-                <span role="cell" className="soft st-clip" title={w.top}>{w.top}</span>
-                <span role="cell" className="st-right">{w.sets}</span>
-                <span role="cell" className="st-right" style={{ fontWeight: 700 }}>{weightTotal(w.liftedKg)}</span>
-                <span role="cell" className="st-right soft">{clock(w.seconds)}</span>
-              </div>
-            ))}
+            {data.workouts.map((w) => <WorkoutRow key={w.id ?? w.date} workout={w} />)}
           </div>
           {data.workouts.length ? null : <p className="notice st-table-note">{t("Nothing from your phone yet")}</p>}
         </div>
@@ -201,5 +193,21 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
         {t("Muscle figure adapted from Z-Anatomy and BodyParts3D, CC BY-SA 4.0.")} <a href="/img/MuscleFigure-LICENSE.txt">{t("Credit and licence")}</a>
       </p>
     </main>
+  );
+}
+
+/** A row of the workouts table. One with sets (from Hevy or the phone) opens the workout's own page. */
+function WorkoutRow({ workout: w }: { workout: GymWorkout }) {
+  const href = w.id && w.exercises?.length ? `/strength/${encodeURIComponent(w.id)}` : null;
+  const name = <><b>{w.name}</b>{w.source === "hevy" ? <span className="st-src">Hevy</span> : null}</>;
+  return (
+    <div role="row" className="st-cols st-row" data-opens={href ? "" : undefined}>
+      <span role="cell" className="muted">{w.date}</span>
+      <span role="cell" className="st-name">{href ? <Link href={href} className="st-open">{name}</Link> : name}</span>
+      <span role="cell" className="soft st-clip" title={w.top}>{w.top}</span>
+      <span role="cell" className="st-right">{w.sets}</span>
+      <span role="cell" className="st-right" style={{ fontWeight: 700 }}>{weightTotal(w.liftedKg)}</span>
+      <span role="cell" className="st-right soft">{clock(w.seconds)}</span>
+    </div>
   );
 }

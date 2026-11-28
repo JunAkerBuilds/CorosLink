@@ -2,9 +2,11 @@
 // server over HTTP on 127.0.0.1, for one answer only. It takes a random bearer token, offers exactly Coach's tools and
 // refuses anything else. Calls are handed to `call`; nothing here reads data itself. Watchmaker's Codex engine uses it
 // too, with its own name and pictures in the results.
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import type { ToolDef } from "@/lib/coach/tools";
 
 export const BRIDGE_NAME = "clink";
@@ -24,6 +26,26 @@ async function readBody(req: IncomingMessage): Promise<string> {
     if (body.length > MAX_BODY) throw new Error("too large");
   }
   return body;
+}
+
+const same = (a: string, b: string) => {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+
+/**
+ * Whether a request may reach a loopback tool server at all: the right token (compared in constant time), a
+ * loopback Host on its port (a page that rebinds a name to 127.0.0.1 still sends its own name), and no foreign Origin.
+ * 0 when it may, else the status to answer.
+ */
+export function admitted(headers: IncomingMessage["headers"], token: string, port: number): number {
+  const auth = headers.authorization ?? "";
+  if (!auth.startsWith("Bearer ") || !same(auth.slice(7), token)) return 401;
+  const host = headers.host ?? "";
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return 403;
+  const origin = headers.origin;
+  if (origin && origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}`) return 403;
+  return 0;
 }
 
 export async function openBridge(tools: readonly ToolDef[], call: (name: string, input: unknown) => Promise<BridgeResult>, serverName = "C-LINK Coach"): Promise<ToolBridge> {
@@ -50,8 +72,10 @@ export async function openBridge(tools: readonly ToolDef[], call: (name: string,
     }
   }
 
+  let port = 0;
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
+    const refused = admitted(req.headers, token, port);
+    if (refused) { res.writeHead(refused).end(); return; }
     if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }).end(); return; }
     let parsed: Rpc | Rpc[];
     try { parsed = JSON.parse(await readBody(req)) as Rpc | Rpc[]; } catch { res.writeHead(400).end(); return; }
@@ -68,6 +92,57 @@ export async function openBridge(tools: readonly ToolDef[], call: (name: string,
 
   const server = createServer((req, res) => { handle(req, res).catch(() => { if (!res.headersSent) res.writeHead(500).end(); }); });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", () => resolve()); });
-  const { port } = server.address() as AddressInfo;
+  port = (server.address() as AddressInfo).port;
   return { url: `http://127.0.0.1:${port}/mcp`, token, close: () => { server.closeAllConnections(); server.close(); } };
+}
+
+// A stdio MCP server that hands each line to the bridge over loopback HTTP from Node. It runs under Electron as Node
+// and needs no packages; the token comes in through the environment, never the command line.
+export const RELAY_SOURCE = String.raw`"use strict";
+const url = process.env.CLINK_BRIDGE_URL;
+const auth = "Bearer " + process.env.CLINK_BRIDGE_TOKEN;
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+let queue = Promise.resolve(), ready = false, buffer = "";
+const running = new Set();
+async function forward(line) {
+  let message;
+  try { message = JSON.parse(line); } catch { return; }
+  try {
+    const response = await fetch(url, { method: "POST", headers: { authorization: auth, "content-type": "application/json", accept: "application/json" }, body: line });
+    const text = await response.text();
+    if (response.status === 202) return;
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    if (text.trim()) send(JSON.parse(text));
+  } catch (error) {
+    if (message && message.id !== undefined && message.id !== null) send({ jsonrpc: "2.0", id: message.id, error: { code: -32603, message: String((error && error.message) || error) } });
+  }
+}
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  const lines = buffer.split("\n");
+  buffer = lines.pop();
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    // The handshake runs in order; after it, tool calls run side by side.
+    const run = ready ? queue.then(() => forward(line)) : (queue = queue.then(() => forward(line)));
+    if (/"method"\s*:\s*"notifications\/initialized"/.test(line)) ready = true;
+    running.add(run);
+    run.finally(() => running.delete(run));
+  }
+});
+process.stdin.on("end", () => Promise.all([...running]).then(() => process.exit(0)));
+`;
+
+/**
+ * The bridge as an ACP stdio MCP server: a Node relay the agent starts and talks to over pipes, so the agent never
+ * opens a loopback socket itself. Antigravity's own HTTP client stalls reaching the bridge on Windows.
+ */
+export async function bridgeStdioServer(bridge: ToolBridge, folder: string, node: string = process.execPath): Promise<Record<string, unknown>> {
+  const relay = path.join(folder, "clink-mcp-relay.cjs");
+  await writeFile(relay, RELAY_SOURCE, { mode: 0o600 });
+  return {
+    name: BRIDGE_NAME, command: node, args: [relay],
+    env: [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }, { name: "CLINK_BRIDGE_URL", value: bridge.url }, { name: "CLINK_BRIDGE_TOKEN", value: bridge.token }],
+  };
 }

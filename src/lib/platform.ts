@@ -5,6 +5,12 @@ import type { Origin } from "@/data/core";
 export const platformSlots: {
   /** The profile at the top of Connections (the desktop's This computer). */
   connectProfile?: ComponentType;
+  /** Under the COROS sign-in on Connections, while signed in (the desktop's activities from the COROS account). */
+  hubSignedIn?: ComponentType;
+  /** Another card in Connections' Training group (the desktop's sleep and daily health from COROS MCP). */
+  connectTraining?: ComponentType;
+  /** Under "Nothing from your phone yet" on Health and Sleep: another way to get them (the desktop's COROS MCP). */
+  healthEmpty?: ComponentType;
   /** Which "where these numbers come from" badges to show; every one when unset. Sample data always shows. */
   originShown?: (origin: Origin) => boolean;
   /** Where the host app picks Coach's AI, instead of pasting an Anthropic key here. */

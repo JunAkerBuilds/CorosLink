@@ -564,5 +564,21 @@
   "Against the 4 weeks before": "Frente a las 4 semanas anteriores",
   "Recent sessions": "Sesiones recientes",
   "No sessions yet": "Aún no hay sesiones",
-  "Your bests": "Tus mejores marcas"
+  "Your bests": "Tus mejores marcas",
+  "Drop set": "Serie descendente",
+  "To failure": "Al fallo",
+  "Rest-pause": "Rest-pause",
+  "Cluster": "Clúster",
+  "Sets in {name}": "Series en {name}",
+  "This workout isn't here any more.": "Este entrenamiento ya no está.",
+  "1 new best": "1 nueva marca",
+  "{n} new bests": "{n} nuevas marcas",
+  "Where the weight went": "Adónde fue el peso",
+  "Superset": "Superserie",
+  "New best": "Nueva marca",
+  "RPE": "RPE",
+  "Last time, {date}": "La última vez, {date}",
+  "+{n} reps": "+{n} reps",
+  "−{n} reps": "−{n} reps",
+  "Same as last time": "Igual que la última vez"
 }

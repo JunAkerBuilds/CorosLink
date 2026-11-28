@@ -695,5 +695,11 @@
   "The report wasn't taken. Check the email address.": "O relatório não foi aceito. Verifique o e-mail.",
   "Reports can't be sent right now. Try again later.": "Não dá para enviar relatórios agora. Tente mais tarde.",
   "Report a Problem…": "Relatar um problema…",
-  "What's New…": "Novidades…"
+  "What's New…": "Novidades…",
+  "That address isn't on the web.": "Esse endereço não está na web.",
+  "That address points into this network, so it wasn't opened.": "Esse endereço aponta para esta rede, então não foi aberto.",
+  "That address redirected too many times.": "Esse endereço redirecionou vezes demais.",
+  "That feed is too big.": "Esse feed é grande demais.",
+  "A phone wants to connect": "Um celular quer se conectar",
+  "A phone signed in to your coroslink.com account is asking to reach this computer. Allow it on the Connections page if it's yours.": "Um celular conectado à sua conta coroslink.com está pedindo acesso a este computador. Permita na página Conexões se ele for seu."
 }

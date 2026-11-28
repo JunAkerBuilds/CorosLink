@@ -15,6 +15,8 @@ import type { LibriVox } from "./librivox";
 import type { Podcasts } from "./podcasts";
 import { WatchProblem, type WatchTrack } from "./watchDrive";
 import { t } from "@/lib/i18n";
+import { publicOnly } from "./publicFetch";
+import { AUDIO_INPUT_GUARD } from "./tools";
 
 export interface BookPart { index: number; name: string; bytes: number; secs: number; chapter: string | null }
 export type BookSource = { kind: "file" } | { kind: "librivox" | "podcast"; id: string; page: string | null; cover: string | null };
@@ -38,7 +40,7 @@ export interface Book extends Omit<Manifest, "version" | "parts"> {
 export interface Draft { id: string; title: string; author: string | null; secs: number; files: number; chapterSource: "marks" | "files" | "none"; chapters: Chapter[] }
 
 /** Only local files, and only the demuxers of the formats offered: a ".m4b" can't be an ffmpeg playlist reaching other files or URLs. */
-const INPUT_GUARD = ["-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,mp3,aac,flac,ogg,wav,asf,matroska,webm"];
+const INPUT_GUARD = AUDIO_INPUT_GUARD;
 const DRAFT_TTL = 60 * 60_000;
 /** About three seconds at 64 kbps: a last part this small joins the one before it. */
 const TINY_TAIL = 24_000;
@@ -97,7 +99,8 @@ export class Audiobooks {
   constructor(data: string, private readonly host: BooksHost) {
     this.root = path.join(data, "media", "audiobooks");
     this.log = host.log ?? (() => {});
-    this.get = host.get ?? ((u, i) => fetch(u, i));
+    // Episode addresses come from the show's publisher: any public host, never this computer or its network.
+    this.get = host.get ?? publicOnly((u, i) => fetch(u, i));
     // Uploads from a session that ended are only conversion input.
     rmSync(path.join(this.root, ".uploads"), { recursive: true, force: true });
   }
@@ -324,7 +327,7 @@ export class Audiobooks {
     });
   }
 
-  /** Streams an episode to disk. Feeds send audio through redirects and CDNs, so any http(s) host is allowed; ffmpeg's guard still reads audio only. */
+  /** Streams an episode to disk. Feeds send audio through redirects and CDNs, so any public http(s) host is allowed; ffmpeg's guard still reads audio only. */
   private async fetchEpisode(url: string, target: string, expected: number | null, signal: AbortSignal, onShare: (f: number) => void): Promise<void> {
     const stall = new AbortController();
     let timer = setTimeout(() => stall.abort(), STALL_MS);

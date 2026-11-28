@@ -24,6 +24,8 @@ const CALL_MAX_MS = 180_000;
 /** How long an answer waits for a server that is still starting before going on without it. */
 const OFFER_WAIT_MS = 8_000;
 export const MAX_RESULT = 24_000;
+/** The app's own services read whole answers (a week of COROS sleep is a few KB); the cap only guards memory. */
+const MAX_SERVICE_RESULT = 1_000_000;
 const MAX_TOOLS = 128;
 const MAX_DESCRIPTION = 1_000;
 const STDERR_TAIL = 2_000;
@@ -280,6 +282,30 @@ export class McpHub {
       }
     }
     return { text: `Error: ${server.name} couldn't run ${route.tool}.`, isError: true, source };
+  }
+
+  /** One server's tools with their input schemas, for the app's own services. Connects if needed; never opens a sign-in. */
+  async serverTools(id: string): Promise<readonly Tool[]> {
+    return (await this.connect(id)).tools;
+  }
+
+  /**
+   * Runs one tool of one server for the app's own services (not Coach, so the athlete's on/off list for Coach doesn't
+   * apply). Throws with words when the server can't be reached; `signin` is set on the error when it wants a sign-in.
+   */
+  async callServerTool(id: string, tool: string, args: Record<string, unknown>, max = MAX_SERVICE_RESULT): Promise<{ text: string; isError: boolean }> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const live = await this.connect(id);
+        const result = await live.client.callTool({ name: tool, arguments: args }, undefined, { timeout: CALL_MS, resetTimeoutOnProgress: true, maxTotalTimeout: CALL_MAX_MS });
+        return { text: resultText(result as { content?: unknown; structuredContent?: unknown; isError?: boolean }, max), isError: result.isError === true };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // The connection dropped under us: once more on a fresh one.
+        if (attempt === 0 && /closed|not connected|EPIPE|ECONNRESET/i.test(message)) { await this.disconnect(id); continue; }
+        throw error;
+      }
+    }
   }
 
   /** OAuth sign-in in the athlete's browser, then a fresh connection. */

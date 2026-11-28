@@ -8,7 +8,7 @@ import { TOOLS } from "@/lib/coach/tools";
 import { factsFrom, forgetMemory, rememberOwnFact } from "@/data/coach";
 import { useSyncItems } from "@/data/sync";
 import {
-  AIProblem, connectAI, detectLocalAI, forgetAI, listAIModels, pickAI, readAI, readAIProvider, setAIModel, setAIProgram, signInAI, testAI,
+  AIProblem, cancelSignInAI, connectAI, detectLocalAI, forgetAI, listAIModels, openSignInPageAI, pickAI, readAI, readAIProvider, setAIModel, setAIProgram, signInAI, testAI,
   type AIStatus, type ProviderView,
 } from "../ai";
 import { readMcp, type McpStatus } from "../mcp";
@@ -342,7 +342,9 @@ function ProviderPage({ p, picked, localUrl, onChange, onProvider }: { p: Provid
       <div className="cs-line">
         {shown?.guide && !p.ready ? <a className="cs-link" href={shown.guide} target="_blank" rel="noreferrer">{t("Setup guide")}</a> : null}
         {p.keyPage && !p.ready ? <a className="cs-link" href={p.keyPage} target="_blank" rel="noreferrer">{t("Get API key")}</a> : null}
-        {p.group === "account" && !p.ready ? <Button variant="primary" disabled={!!busy} onClick={() => run("signin", () => signInAI(p.id), update)}>{busy === "signin" ? t("Waiting for sign-in…") : t("Sign in")}</Button> : null}
+        {p.group === "account" && !p.ready && !p.canCancelSignIn ? <Button variant="primary" disabled={!!busy} onClick={() => run("signin", () => signInAI(p.id), update)}>{busy === "signin" ? t("Waiting for sign-in…") : t("Sign in")}</Button> : null}
+        {p.signingIn && p.signInPage ? <Button variant="primary" disabled={!!busy} onClick={() => run("page", () => openSignInPageAI(p.id), update)}>{t("Open Google's page")}</Button> : null}
+        {p.signingIn && p.canCancelSignIn ? <Button disabled={!!busy} onClick={() => run("cancel", () => cancelSignInAI(p.id), update)}>{t("Cancel")}</Button> : null}
         {p.ready ? <Button disabled={!!busy} onClick={() => run("test", () => testAI(p.id), (answer) => setTested(t("Answered in {s} s", { s: (answer.ms / 1000).toFixed(1) })))}>{busy === "test" ? t("Testing…") : t("Test connection")}</Button> : null}
         {p.group === "computer" && p.ready ? <Button disabled={!!busy} onClick={() => run("forget", () => forgetAI(p.id), update)}>{t("Forget")}</Button> : null}
       </div>

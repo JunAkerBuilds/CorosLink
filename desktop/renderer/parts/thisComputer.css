@@ -11,3 +11,6 @@
 .tc-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: rgba(var(--fg-rgb), 0.08); color: var(--muted); font-size: 12px; font-weight: 700; }
 .tc-remove { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .tc-remove:hover, .tc-remove:focus-visible { color: var(--h-rose-ink); border-color: color-mix(in srgb, var(--h-rose-ink) 45%, transparent); background: rgba(255, 107, 129, 0.08); }
+.tc-request { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 16px 20px; border-radius: 18px; background: var(--tile-bg); border: 1px solid color-mix(in srgb, var(--h-amber-ink) 45%, transparent); }
+.tc-request h2 { margin: 0 0 4px; font-size: 16px; }
+.tc-request p { margin: 0; max-width: 60ch; }

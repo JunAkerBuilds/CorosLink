@@ -28,8 +28,12 @@ export interface Sealer {
 
 let available: Promise<boolean> | null = null;
 const canEncrypt = () => (available ??= safeStorage.isAsyncEncryptionAvailable());
-/** Whether the keychain really encrypts here; where it doesn't, account sessions stay in memory only. */
-export const keychainSecure = (): Promise<boolean> => canEncrypt();
+/**
+ * Whether the keychain really encrypts here; where it doesn't, account sessions stay in memory only. Linux without a
+ * keyring falls back to Chromium's "basic_text", whose key is the same everywhere: that counts as no keychain.
+ */
+export const keychainSecure = async (): Promise<boolean> =>
+  (await canEncrypt()) && !(process.platform === "linux" && safeStorage.getSelectedStorageBackend?.() === "basic_text");
 
 /** The OS keychain. Where there is none (some Linux desktops) values are kept as plain text, as Chromium does. */
 export const keychain: Sealer = {

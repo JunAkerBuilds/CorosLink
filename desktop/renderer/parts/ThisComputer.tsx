@@ -10,7 +10,9 @@ import { FirewallNote, type FirewallState } from "./FirewallNote";
 import { ReachAnywhere } from "./ReachAnywhere";
 
 interface Phone { id: string; label: string; createdAt: string; lastUsedAt: string }
-interface Status { name: string; listening: boolean; addresses: string[]; items: number; pairing: boolean; phones: Phone[]; firewall?: FirewallState }
+/** A phone this computer doesn't know, asking through Reach from anywhere. */
+interface PhoneRequest { id: string; requestedAt: string }
+interface Status { name: string; listening: boolean; addresses: string[]; items: number; pairing: boolean; phones: Phone[]; requests?: PhoneRequest[]; firewall?: FirewallState }
 interface Pairing { link: string; qr: string; expiresAt: string; /** When the code was asked for, on this computer's clock. */ startedAt: number }
 
 const ago = (iso: string): string => {
@@ -37,10 +39,10 @@ export function ThisComputer() {
 
   const read = useCallback(() => ask<Status>("/api/desktop/phones").then(setStatus, (e: unknown) => setProblem(String(e))), []);
   useEffect(() => { void read(); }, [read]);
-  // While a code is up: watch for the phone to pair, and count the code down.
+  // While a code is up: watch for the phone to pair, and count the code down. Otherwise a slower look, so a phone
+  // asking through Reach from anywhere shows up here.
   useEffect(() => {
-    if (!pairing) return;
-    const timer = setInterval(() => { setNow(Date.now()); void read(); }, 2000);
+    const timer = setInterval(() => { setNow(Date.now()); void read(); }, pairing ? 2000 : 5000);
     return () => clearInterval(timer);
   }, [pairing, read]);
   // A phone paired since the code went up (a new one, or the same phone pairing again): the code has done its job.
@@ -55,6 +57,9 @@ export function ThisComputer() {
     ask<Omit<Pairing, "startedAt">>("/api/desktop/phones/pair", { method: "POST" }).then((p) => { setNow(Date.now()); setPairing({ ...p, startedAt }); }, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
   };
   const remove = (id: string) => { void ask(`/api/desktop/phones?id=${encodeURIComponent(id)}`, { method: "DELETE" }).then(read); };
+  const answer = (id: string, allow: boolean) => {
+    void ask("/api/desktop/phones/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, allow }) }).then(read, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
+  };
 
   return (
     <section className="cn-profile tc" aria-label={t("This computer")}>
@@ -73,6 +78,19 @@ export function ThisComputer() {
       </div>
 
       {problem ? <p role="alert" className="cn-problem cn-wide">{problem}</p> : null}
+
+      {status?.requests?.map((request) => (
+        <div key={request.id} className="tc-request cn-wide" role="alertdialog" aria-label={t("A phone wants to connect")}>
+          <div>
+            <h2>{t("A phone wants to connect")}</h2>
+            <p className="muted">{t("A phone signed in to your coroslink.com account asked to reach this computer {when}. Allow it only if it's yours and you just tried to connect.", { when: ago(request.requestedAt) })}</p>
+          </div>
+          <div className="tc-actions">
+            <Button variant="primary" onClick={() => answer(request.id, true)}>{t("Allow")}</Button>
+            <Button variant="plain" onClick={() => answer(request.id, false)}>{t("Deny")}</Button>
+          </div>
+        </div>
+      ))}
 
       {pairing ? (
         <div className="tc-pair cn-wide" role="dialog" aria-label={t("Pair a phone")}>

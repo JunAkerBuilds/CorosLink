@@ -10,6 +10,9 @@ const FORMAT = "clink-backup";
 const SEALED = Buffer.from("CLBK1\n");
 const SCRYPT = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 export const MIN_PASSPHRASE = 8;
+/** A backup opens to at most this much JSON (about the longest text the app can read at once): a tiny file that
+ * unpacks to gigabytes is refused, not read until the app runs out of memory. */
+const MAX_UNPACKED = 500 * 1024 * 1024;
 
 export class BackupProblem extends Error {
   constructor(message: string, readonly code: "passphrase" | "format") { super(message); }
@@ -47,7 +50,7 @@ export async function unpackBackup(file: Buffer, passphrase = ""): Promise<{ ite
     }
   }
   let parsed: { format?: unknown; items?: unknown; createdAt?: unknown };
-  try { parsed = JSON.parse(gunzipSync(plain).toString("utf8")) as typeof parsed; } catch { throw new BackupProblem(t("This isn't a C-LINK backup."), "format"); }
+  try { parsed = JSON.parse(gunzipSync(plain, { maxOutputLength: MAX_UNPACKED }).toString("utf8")) as typeof parsed; } catch { throw new BackupProblem(t("This isn't a C-LINK backup."), "format"); }
   if (parsed.format !== FORMAT || !Array.isArray(parsed.items)) throw new BackupProblem(t("This isn't a C-LINK backup."), "format");
   const items = parsed.items.filter((i): i is Seed => typeof i?.collection === "string" && typeof i?.id === "string" && typeof i?.body === "object" && i.body !== null);
   return { items, createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : "" };

@@ -4,7 +4,8 @@ import { hevyForStrength } from "./hevy";
 import { mergeGymLogs } from "@/lib/hevy";
 import { sampleStrength } from "./sample/strength";
 import { syncView } from "./sync";
-import { strengthFromItems } from "./sync/strength";
+import type { NativeGymSetKind } from "./sync/native";
+import { strengthFromItems, workoutDetail } from "./sync/strength";
 
 export type MuscleState = "ready" | "recovering" | "overdue";
 
@@ -41,6 +42,41 @@ export interface Lift {
   history: number[];
 }
 
+/** One done set as the workout's detail shows it. */
+export interface GymSetLine { kind: NativeGymSetKind; weightKg?: number; reps?: number; seconds?: number; rpe?: number }
+/** One exercise of a workout with its done sets, in the order they were done. */
+export interface GymExerciseLine { name: string; sets: GymSetLine[] }
+
+/** A set on the workout's page: its volume (0 for warm-ups and sets without weight and reps), and whether it's the exercise's best. */
+export interface GymSetDetail extends GymSetLine { volumeKg: number; best?: true }
+
+/** An exercise on the workout's page, with how it compares to the last time it was done. */
+export interface GymExerciseDetail {
+  name: string;
+  /** Hevy's or the phone's superset number; exercises sharing one were done together. */
+  superset?: number;
+  sets: GymSetDetail[];
+  /** Σ weight × reps over working sets. */
+  volumeKg: number;
+  /** The heaviest working set (then the most reps). */
+  best?: { weightKg: number; reps?: number };
+  /** The best set of the most recent earlier workout with this exercise. */
+  previous?: { date: string; weightKg: number; reps?: number };
+  /** Heavier than any earlier workout's best for this exercise (and there was one). */
+  record?: true;
+}
+
+/** One workout on its own page. */
+export interface GymWorkoutDetail extends Omit<GymWorkout, "exercises"> {
+  /** "7:42 AM" (in the app's locale). */
+  startTime: string;
+  /** Working reps in all. */
+  reps: number;
+  exercises: GymExerciseDetail[];
+  /** Exercises lifted heavier than ever before. */
+  records: number;
+}
+
 export interface GymWorkout {
   /** The workout's own id, when it came from the phone or from Hevy. */
   id?: string;
@@ -52,6 +88,8 @@ export interface GymWorkout {
   sets: number;
   liftedKg: number;
   seconds: number;
+  /** What opening the row shows: every exercise with its done sets. Missing in the sample, whose rows don't open. */
+  exercises?: GymExerciseLine[];
 }
 
 export interface Suggestion {
@@ -78,6 +116,19 @@ export async function loadStrength(): Promise<Loaded<Strength>> {
   if (!hevy) return fromSynced(strengthFromItems(phone, strengthView, new Date()));
   const merged = mergeGymLogs(phone, hevy.workouts);
   return fromSynced(strengthFromItems(merged.workouts, strengthView, new Date(), { ids: merged.fromHevy, names: hevy.names }));
+}
+
+/** One workout of the gym log (the phone's or one read from Hevy) for its own page; null when there is none with that id. */
+export async function loadGymWorkout(id: string): Promise<Loaded<GymWorkoutDetail | null>> {
+  const view = await syncView();
+  if (!view) return fromSample(null);
+  const phone = view.all("gym.workout").map((i) => i.body);
+  const names = { ...(view.get("view.strength", "me")?.exerciseNames ?? {}) };
+  const hevy = await hevyForStrength(view.viewer.id);
+  const merged = hevy ? mergeGymLogs(phone, hevy.workouts) : { workouts: phone, fromHevy: new Set<string>() };
+  const workout = merged.workouts.find((w) => w.id === id);
+  if (!workout) return fromSynced(null);
+  return fromSynced(workoutDetail(workout, merged.workouts, { ...(hevy?.names ?? {}), ...names }, merged.fromHevy));
 }
 
 export type StrengthAction = "calendar" | "edit" | "hevy" | "routines" | "log";

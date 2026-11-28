@@ -335,7 +335,7 @@ export class CorosAccount {
       if (nested) bytes = await get(nested);
     }
     if (bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
-      try { bytes = gunzipSync(bytes); } catch { /* checked by the caller */ }
+      try { bytes = gunzipSync(bytes, { maxOutputLength: MAX_OFFICIAL_PACKAGE }); } catch { /* checked by the caller */ }
     }
     return bytes;
   }

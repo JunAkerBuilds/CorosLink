@@ -1,0 +1,21 @@
+{
+  "C-LINK couldn't save what COROS sent. Try again.": "C-LINK 无法保存 COROS 发来的数据。请重试。",
+  "COROS MCP couldn't be reached. Check your connection and try again.": "无法连接 COROS MCP。请检查网络连接后重试。",
+  "COROS MCP wants you to sign in again.": "COROS MCP 需要你重新登录。",
+  "COROS answered in a form C-LINK can't read yet.": "COROS 返回的格式 C-LINK 暂时无法读取。",
+  "COROS health": "COROS 健康",
+  "COROS turned the request away. C-LINK tries again later.": "COROS 拒绝了请求。C-LINK 稍后会再试。",
+  "Connect COROS MCP": "连接 COROS MCP",
+  "For when you use the COROS app and no C-LINK phone. Sign in with your COROS account.": "适用于使用 COROS App、没有安装 C-LINK 手机端的情况。请用你的 COROS 账号登录。",
+  "Last read": "上次读取",
+  "Nights and days": "夜晚和日期",
+  "Not allowed.": "不允许。",
+  "Not in Local mode: the watch syncs here itself.": "本地模式下不可用：手表会直接同步到这台电脑。",
+  "Pick your COROS account's region.": "请选择你的 COROS 账号所在地区。",
+  "Read now": "立即读取",
+  "Sign in to COROS MCP": "登录 COROS MCP",
+  "Sleep, HRV, resting heart rate and steps from COROS MCP": "来自 COROS MCP 的睡眠、HRV、静息心率和步数",
+  "Turn on COROS MCP": "开启 COROS MCP",
+  "Use the COROS app? Read your sleep and daily health from COROS MCP.": "在用 COROS App？从 COROS MCP 读取你的睡眠和每日健康数据。",
+  "{nights} nights, {days} days": "{nights} 个夜晚，{days} 天"
+}

@@ -3,7 +3,7 @@
 // done ones that are not warm-ups, volume is Σ weight × reps over working sets (a missing weight or reps counts 0).
 import { language, locale, msg, t } from "@/lib/i18n";
 import { weightIn, weightUnit } from "@/lib/units";
-import type { GymWorkout, Lift, LiftedRange, Muscle, Strength, Suggestion } from "../strength";
+import type { GymExerciseDetail, GymExerciseLine, GymSetDetail, GymWorkout, GymWorkoutDetail, Lift, LiftedRange, Muscle, Strength, Suggestion } from "../strength";
 import { refToDate, refToMs, type NativeGymSet, type NativeGymWorkout, type ViewStrengthBody } from "./native";
 
 const DAY_MS = 86_400_000;
@@ -67,6 +67,89 @@ export function topLine(workout: NativeGymWorkout, names: Record<string, string>
   return parts.join(" · ");
 }
 
+/** Every exercise with a done set, its done sets as they were logged (warm-ups included), for the opened row. */
+export function workoutExercises(workout: NativeGymWorkout, names: Record<string, string>): GymExerciseLine[] {
+  return (workout.entries ?? []).flatMap((entry) => {
+    const sets = (entry.sets ?? []).filter(isDone).map(({ kind, weightKg, reps, seconds, rpe }) => ({
+      kind,
+      ...(weightKg != null ? { weightKg } : {}),
+      ...(reps != null ? { reps } : {}),
+      ...(seconds != null ? { seconds } : {}),
+      ...(rpe != null ? { rpe } : {}),
+    }));
+    return sets.length ? [{ name: names[entry.exerciseID] ?? entry.exerciseID, sets }] : [];
+  });
+}
+
+/** The heavier of two working sets, then the one with more reps. */
+const heavier = (a: NativeGymSet, b: NativeGymSet): NativeGymSet => {
+  const wa = a.weightKg ?? 0, wb = b.weightKg ?? 0;
+  return wb > wa || (wb === wa && (b.reps ?? 0) > (a.reps ?? 0)) ? b : a;
+};
+
+/** Each exercise's best working set in a workout, by exercise id. */
+function bestSets(workout: NativeGymWorkout): Map<string, NativeGymSet> {
+  const best = new Map<string, NativeGymSet>();
+  for (const entry of workout.entries ?? []) {
+    for (const s of entry.sets ?? []) {
+      if (!isDone(s) || s.kind === "warmUp") continue;
+      const had = best.get(entry.exerciseID);
+      best.set(entry.exerciseID, had ? heavier(had, s) : s);
+    }
+  }
+  return best;
+}
+
+/**
+ * One workout for its own page. `log` is the whole gym log (this workout among it): each exercise is compared with
+ * the last earlier workout that had it, and called a record when it beats every earlier one's heaviest weight.
+ */
+export function workoutDetail(
+  workout: NativeGymWorkout, log: readonly NativeGymWorkout[], names: Record<string, string>, fromHevy?: ReadonlySet<string>,
+): GymWorkoutDetail {
+  const row = workoutRows([workout], names, fromHevy)[0];
+  const earlier = log.filter((w) => w.id !== workout.id && w.start < workout.start).sort((a, b) => b.start - a.start);
+  const earlierBests = earlier.map((w) => ({ w, best: bestSets(w) }));
+  const exercises = (workout.entries ?? []).flatMap((entry): GymExerciseDetail[] => {
+    const done = (entry.sets ?? []).filter(isDone);
+    if (!done.length) return [];
+    const working = done.filter((s) => s.kind !== "warmUp");
+    const top = working.length ? working.reduce(heavier) : undefined;
+    const sets = done.map((s): GymSetDetail => ({
+      kind: s.kind,
+      ...(s.weightKg != null ? { weightKg: s.weightKg } : {}),
+      ...(s.reps != null ? { reps: s.reps } : {}),
+      ...(s.seconds != null ? { seconds: s.seconds } : {}),
+      ...(s.rpe != null ? { rpe: s.rpe } : {}),
+      volumeKg: s.kind === "warmUp" ? 0 : (s.weightKg ?? 0) * (s.reps ?? 0),
+      ...(s === top && (top.weightKg ?? 0) > 0 ? { best: true as const } : {}),
+    }));
+    const topKg = top?.weightKg ?? 0;
+    const last = earlierBests.find((e) => e.best.has(entry.exerciseID));
+    const lastSet = last?.best.get(entry.exerciseID);
+    const everBefore = Math.max(0, ...earlierBests.map((e) => e.best.get(entry.exerciseID)?.weightKg ?? 0));
+    return [{
+      name: names[entry.exerciseID] ?? entry.exerciseID,
+      ...(entry.superset != null ? { superset: entry.superset } : {}),
+      sets,
+      volumeKg: sets.reduce((n, s) => n + s.volumeKg, 0),
+      ...(top && topKg > 0 ? { best: { weightKg: topKg, ...(top.reps != null ? { reps: top.reps } : {}) } } : {}),
+      ...(last && lastSet && (lastSet.weightKg ?? 0) > 0
+        ? { previous: { date: dateText(refToDate(last.w.start)), weightKg: lastSet.weightKg!, ...(lastSet.reps != null ? { reps: lastSet.reps } : {}) } }
+        : {}),
+      ...(everBefore > 0 && topKg > everBefore ? { record: true as const } : {}),
+    }];
+  });
+  const startTime = new Intl.DateTimeFormat(locale(), { hour: "numeric", minute: "2-digit" }).format(refToDate(workout.start));
+  return {
+    ...row,
+    startTime,
+    reps: workingSets(workout).reduce((n, s) => n + (s.reps ?? 0), 0),
+    exercises,
+    records: exercises.filter((x) => x.record).length,
+  };
+}
+
 /**
  * The table rows, newest first. `sets` counts working sets, as the phone's history and workout page do.
  * `fromHevy` holds the ids of the workouts this browser read from Hevy: their rows say so.
@@ -81,6 +164,7 @@ export function workoutRows(workouts: readonly NativeGymWorkout[], names: Record
     sets: workingSets(w).length,
     liftedKg: Math.round(volumeKg(w)),
     seconds: Math.round(durationSeconds(w)),
+    exercises: workoutExercises(w, names),
   }));
 }
 

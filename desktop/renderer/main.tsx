@@ -19,6 +19,9 @@ import { HistoryArrows } from "./parts/HistoryArrows";
 import { UpdatesBadge, UpdatesMenuItem } from "./parts/Updates";
 import { MobileBeta } from "./parts/MobileBeta";
 import { CoachAI } from "./parts/CoachAI";
+import { startCorosImportChecks } from "./corosImport";
+import { CorosImportRow } from "./parts/CorosImport";
+import { CorosHealthCard, CorosHealthEmpty } from "./parts/CorosHealth";
 import { ThisComputer } from "./parts/ThisComputer";
 import { WatchLink } from "./parts/WatchLink";
 import { startAutomationInbox } from "./studioAutomationInbox";
@@ -39,6 +42,11 @@ try {
 // The Mac window has no title bar (main.ts): desktop.css then clears the window buttons and adds a drag strip.
 if (navigator.userAgent.includes("Macintosh")) document.documentElement.dataset.titlebar = "inset";
 platformSlots.connectProfile = ThisComputer;
+platformSlots.hubSignedIn = CorosImportRow;
+// New activities from COROS when the window comes to the front and when a screen that shows them opens.
+startCorosImportChecks();
+platformSlots.connectTraining = CorosHealthCard;
+platformSlots.healthEmpty = CorosHealthEmpty;
 // Everything is kept on this computer, so "From your phone" / "From C-LINK" say nothing here. Live COROS data and
 // sample data still say where they come from.
 platformSlots.originShown = (origin) => origin === "coros";

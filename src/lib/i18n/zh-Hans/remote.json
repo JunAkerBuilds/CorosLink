@@ -68,5 +68,8 @@
   "Signed in as {handle}": "已登录为 {handle}",
   "Get Cloudflare's connector": "获取 Cloudflare 的连接器",
   "Downloading… {n}%": "正在下载… {n}%",
-  "This network blocks Cloudflare's tunnel. Try another network.": "此网络屏蔽了 Cloudflare 的隧道。请换一个网络试试。"
+  "This network blocks Cloudflare's tunnel. Try another network.": "此网络屏蔽了 Cloudflare 的隧道。请换一个网络试试。",
+  "Reach from anywhere was turned off: the tunnel was told from outside to point somewhere else. Turn it on again to set it back up.": "“随处连接”已关闭：有人从外部让隧道指向别处。重新开启即可重新设置。",
+  "Reach from anywhere was turned off: the relay stopped leaving the tunnel's address to this computer. Sign out and sign in again to set it up afresh.": "“随处连接”已关闭：中继不再把隧道地址交由这台电脑管理。请退出登录后重新登录，以重新设置。",
+  "The tunnel was told from outside to point somewhere else, so it was stopped.": "有人从外部让隧道指向别处，因此隧道已停止。"
 }

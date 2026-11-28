@@ -2,8 +2,10 @@
 // pairing, DPoP-bound sessions), offering `sync` (the account server's sync API, answered from this computer's
 // store) and `coach` (Coach's conversations on one WebSocket, socket.ts). Phones reach it on the local network, and,
 // with Reach from anywhere on, through this computer's Cloudflare Tunnel, which arrives on 127.0.0.1 with the
-// tunnel's own host name. Plain HTTP on the LAN is safe: the pairing secret only travels in the QR code, and every
-// request is bound to the phone's key.
+// tunnel's own host name. On the LAN this is plain HTTP: requests are bound to the phone's key, so a session token
+// seen on the network is no use without it, and a phone pairs with a proof made from the QR code's secret and its
+// own key (sessions.ts pairingProof), never the secret itself. Bodies are not encrypted on the LAN; through the tunnel
+// they are (https). C-LINK versions from before the proof still send the secret, which is accepted until they're gone.
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
@@ -11,12 +13,15 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import { phoneReachable } from "../nics";
 import type { CoachHub } from "./coachHub";
+import { ChannelError, Channels, FrameSealer, type Channel, type ChannelIdentity, type SealedAnswer, type SealedRequest } from "./channel";
 import { checkProof, ProofError, ReplayGuard } from "./dpop";
 import { PHONE_PERMISSIONS, type PhoneSessions } from "./sessions";
 import { MAX_FRAME, serveSocket, type CoachModels } from "./socket";
 
 export const PROTOCOL = 1;
 const MAX_BODY = 1024 * 1024 + 4096;
+/** The relay's mint request is one short signed token; anyone on the internet can reach this route through the tunnel. */
+const MAX_MINT_BODY = 16 * 1024;
 const PAIR_ATTEMPTS_PER_MINUTE = 10;
 /** Senders remembered at once; past this the oldest are forgotten, so a flood can't grow the list without end. */
 const MAX_SENDERS = 1000;
@@ -58,6 +63,8 @@ export interface PhoneServerOptions {
   coach?: { hub: CoachHub; models: CoachModels };
   /** RFC 7638 thumbprint of this computer's key, which phones pin. */
   keyThumbprint?: () => string | null;
+  /** This computer's environment key, which signs the sealed channel's handshake (channel.ts). Without it, no channel. */
+  identity?: () => ChannelIdentity | null;
   tunnel?: TunnelSide;
 }
 
@@ -95,13 +102,13 @@ const send = (res: ServerResponse, status: number, body: unknown) => {
 };
 const refuse = (res: ServerResponse, status: number, code: string, message: string) => send(res, status, { error: { code, message } });
 
-function readBody(req: IncomingMessage): Promise<Buffer> {
+function readBody(req: IncomingMessage, limit = MAX_BODY): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_BODY) { reject(new Error("too large")); req.destroy(); return; }
+      if (size > limit) { reject(new Error("too large")); req.destroy(); return; }
       chunks.push(chunk);
     });
     req.on("end", () => resolve(Buffer.concat(chunks)));
@@ -112,16 +119,22 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
 export class PhoneServer {
   private server: Server | null = null;
   private readonly replay = new ReplayGuard();
+  /** Pairing and bootstrap proofs, which anyone can send: kept apart, so a flood of them can't fill the guard paired phones' requests go through. */
+  private readonly openReplay = new ReplayGuard();
   private readonly failedPairs = new FailedAttempts();
   private readonly failedBootstraps = new FailedAttempts();
-  /** WebSocket tickets: single use, 30 s. */
-  private readonly tickets = new Map<string, { phoneId: string; expiresAt: number }>();
+  /** WebSocket tickets: single use, 30 s; with the channel they were asked for through, if any. */
+  private readonly tickets = new Map<string, { phoneId: string; expiresAt: number; channel: string | null }>();
+  private readonly channels: Channels;
+  /** Handshakes per sender per minute: each costs an ECDH and a signature. */
+  private readonly handshakes = new FailedAttempts(60);
   private readonly sockets = new Map<string, Set<WebSocket>>();
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME });
   port = 0;
 
   constructor(private readonly options: PhoneServerOptions) {
     options.sessions.onEnded = (id) => this.closeSockets(id);
+    this.channels = new Channels(() => options.sessions.environmentId, () => options.identity?.() ?? null);
   }
 
   private closeSockets(phoneId: string): void {
@@ -155,10 +168,17 @@ export class PhoneServer {
     return new Promise((resolve) => (server ? server.close(() => resolve()) : resolve()));
   }
 
-  /** The pairing code C-LINK scans: `coroslink://remote/1?e=…&a=…&p=…&n=…#<secret>`. */
+  /**
+   * The pairing code C-LINK scans: `coroslink://remote/1?e=…&a=…&p=…&n=…&pr=1#<secret>`. `pr=1` tells C-LINK to pair
+   * with a proof (sessions.ts pairingProof), never the secret: it comes with the code, which nobody on the network can
+   * change, so a phone can't be talked into sending the secret after all. Older C-LINK versions ignore it.
+   */
   pairingLink(secret: string): string {
     // Percent-encoded, spaces as %20: C-LINK reads the code as a URL, where `+` is a plus, not a space.
-    const fields: [string, string][] = [["e", this.options.sessions.environmentId], ["a", lanAddresses().join(",")], ["p", String(this.port)], ["n", this.options.name.slice(0, 80)]];
+    const key = this.options.identity?.()?.thumbprint;
+    const fields: [string, string][] = [["e", this.options.sessions.environmentId], ["a", lanAddresses().join(",")], ["p", String(this.port)], ["n", this.options.name.slice(0, 80)], ["pr", "1"],
+      // `k`: this computer's key, which the phone pins and checks every sealed channel against.
+      ...(key ? [["k", key] as [string, string]] : [])];
     const query = fields.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&");
     return `coroslink://remote/1?${query}#${secret}`;
   }
@@ -181,8 +201,10 @@ export class PhoneServer {
 
   private descriptor() {
     const { sessions, name, platform, appVersion, coach } = this.options;
-    const keyThumbprint = this.options.keyThumbprint?.() ?? null;
-    return { environmentId: sessions.environmentId, name, platform, appVersion, protocol: PROTOCOL, capabilities: coach ? ["sync", "coach"] : ["sync"], ...(keyThumbprint ? { keyThumbprint } : {}) };
+    const keyThumbprint = this.options.keyThumbprint?.() ?? this.options.identity?.()?.thumbprint ?? null;
+    // `pairing`: how a phone may prove it has the code; "proof" is pairingProof, so C-LINK sends that when it's listed.
+    return { environmentId: sessions.environmentId, name, platform, appVersion, protocol: PROTOCOL, capabilities: coach ? ["sync", "coach"] : ["sync"], pairing: ["proof", "secret"],
+      ...(this.channels.available ? { channel: 1 } : {}), ...(keyThumbprint ? { keyThumbprint } : {}) };
   }
 
   /** The WebSocket, opened with a ticket from `/v1/auth/ws-ticket`. */
@@ -197,6 +219,12 @@ export class PhoneServer {
     const held = this.tickets.get(ticket);
     this.tickets.delete(ticket);
     if (!held || held.expiresAt <= Date.now() || !this.options.sessions.list().some((p) => p.id === held.phoneId)) return reject(401, "Unauthorized");
+    // A ticket asked for through a channel opens a sealed socket on that channel, and only that.
+    let channel: Channel | null = null;
+    if (held.channel) {
+      channel = this.channels.get(url.searchParams.get("channel") ?? "");
+      if (!channel || channel.id !== held.channel) return reject(401, "Unauthorized");
+    }
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       const set = this.sockets.get(held.phoneId) ?? new Set<WebSocket>();
       set.add(ws);
@@ -205,6 +233,7 @@ export class PhoneServer {
       serveSocket(ws, {
         hub: coach.hub, models: coach.models, permissions: PHONE_PERMISSIONS,
         info: () => ({ lanRoutes: lanAddresses().map((host) => ({ host, port: this.port })) }),
+        ...(channel ? { sealer: new FrameSealer(channel) } : {}),
       });
     });
   }
@@ -213,90 +242,159 @@ export class PhoneServer {
     const where = this.where(req);
     if (!where) return refuse(res, req.headers.host ? 421 : 403, "wrong_host", "Wrong address.");
     const url = new URL(req.url ?? "/", where.base);
+    const sender = senderOf(req, where.tunnel);
     const method = req.method ?? "GET";
+
+    // A sealed request: opened with its channel's key, then answered as if it had come in plain, and sealed back.
+    if (url.pathname === "/v1/sealed" && method === "POST") {
+      const channel = this.channels.get(header(req, "clink-channel") ?? "");
+      if (!channel) return refuse(res, 401, "channel_unknown", "Start a new channel.");
+      let opened: { request: SealedRequest; nonce: Buffer };
+      try { opened = this.channels.openRequest(channel, await readBody(req, MAX_BODY + 4096)); }
+      catch { return refuse(res, 400, "channel_invalid", "That doesn't open."); }
+      const inner = opened.request;
+      const innerUrl = new URL(inner.path, where.base);
+      // One socket per channel (channel.ts): for another, the phone starts a new channel, as it does for one that's gone.
+      if (innerUrl.pathname === "/v1/auth/ws-ticket" && channel.ticketed) return refuse(res, 401, "channel_unknown", "Start a new channel.");
+      const answer = await this.handle({
+        method: inner.method, url: innerUrl, where, sender, channel,
+        header: (name) => inner.headers[name] ?? null,
+        body: async () => inner.body,
+      });
+      const sealed = this.channels.sealAnswer(channel, opened.nonce, answer);
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-store", "Content-Length": sealed.length });
+      res.end(sealed);
+      return;
+    }
+
+    const answer = await this.handle({ method, url, where, sender, channel: null, header: (name) => header(req, name), body: (limit) => readBody(req, limit) });
+    res.writeHead(answer.status, { ...answer.headers, "Cache-Control": "no-store", "Content-Length": answer.body.length });
+    res.end(answer.body);
+  }
+
+  /** One request, plain or opened from a sealed one (`channel`), and its answer. */
+  private async handle(input: Incoming): Promise<SealedAnswer> {
+    const { method, url, where, sender, channel } = input;
     const htu = `${where.base}${url.pathname}`;
 
-    if (url.pathname === "/v1/descriptor" && method === "GET") return send(res, 200, this.descriptor());
+    if (url.pathname === "/v1/descriptor" && method === "GET") return json(200, this.descriptor());
+    // Not inside a channel: the handshake makes one, and the relay's mint is the relay's own signed exchange.
+    if (channel && (url.pathname === "/v1/channel" || url.pathname === "/v1/relay/mint")) return problem(404, "not_found", "Not found.");
 
-    // The relay asking for a one-time credential for a phone away from home. Only through the tunnel.
+    // The start of a sealed channel. Plain only (there's nothing to seal it with yet); limited per sender.
+    if (url.pathname === "/v1/channel" && method === "POST") {
+      if (!this.channels.available) return problem(404, "not_found", "Not found.");
+      if (this.handshakes.blocked(sender)) return problem(429, "rate_limited", "Too many attempts.");
+      this.handshakes.failed(sender);
+      try { return json(200, this.channels.handshake(parseJson(await input.body(16 * 1024)))); }
+      catch (error) { return problem(400, "invalid_handshake", error instanceof ChannelError ? error.message : "Bad handshake."); }
+    }
+
+    // The relay asking for a one-time credential for a phone away from home. Only through the tunnel, never sealed
+    // (the relay signs it).
     if (url.pathname === "/v1/relay/mint" && method === "POST") {
       const tunnel = this.options.tunnel;
-      if (!where.tunnel || !tunnel) return refuse(res, 404, "not_found", "Not found.");
-      const body = parseJson(await readBody(req));
+      if (!where.tunnel || !tunnel) return problem(404, "not_found", "Not found.");
+      const body = parseJson(await input.body(MAX_MINT_BODY));
       let checked: { jkt: string; claims: unknown };
       try { checked = await tunnel.verifyMint(typeof body?.request === "string" ? body.request : ""); }
-      catch (error) { return refuse(res, 401, "invalid_signature", error instanceof Error ? error.message : "Bad request."); }
+      catch (error) { return problem(401, "invalid_signature", error instanceof Error ? error.message : "Bad request."); }
       const minted = this.options.sessions.mintCredential(checked.jkt);
-      if (!minted) return refuse(res, 403, "phone_removed", "This phone was removed on the computer. Scan a new code there to pair it again.");
-      return send(res, 200, await tunnel.mintAnswer(checked.claims, minted.credential, minted.expiresAt));
+      if (minted === "removed") return problem(403, "phone_removed", "This phone was removed on the computer. Scan a new code there to pair it again.");
+      // 423: the relay passes the status on, so C-LINK can tell the athlete to answer on the computer and try again.
+      if (minted === "pending") return problem(423, "approval_required", "Allow this phone on the computer, then try again.");
+      return json(200, await tunnel.mintAnswer(checked.claims, minted.credential, minted.expiresAt));
     }
 
     // A phone spending the relay's credential for a session.
     if (url.pathname === "/v1/auth/bootstrap" && method === "POST") {
-      const sender = senderOf(req, where.tunnel);
-      if (this.failedBootstraps.blocked(sender)) return refuse(res, 429, "rate_limited", "Too many attempts.");
+      if (this.failedBootstraps.blocked(sender)) return problem(429, "rate_limited", "Too many attempts.");
       let jkt: string;
-      try { jkt = checkProof(header(req, "dpop"), { method, url: htu }, this.replay.check).jkt; }
-      catch (error) { return refuse(res, 400, "invalid_dpop_proof", error instanceof ProofError ? error.message : "Bad proof."); }
-      const body = parseJson(await readBody(req));
+      // A bad proof counts as a failed attempt too: each costs a signature check.
+      try { jkt = checkProof(input.header("dpop"), { method, url: htu }, this.openReplay.check).jkt; }
+      catch (error) { this.failedBootstraps.failed(sender); return problem(400, "invalid_dpop_proof", error instanceof ProofError ? error.message : "Bad proof."); }
+      const body = parseJson(await input.body());
       const grant = typeof body?.credential === "string" ? this.options.sessions.bootstrap(body.credential, jkt, typeof body.label === "string" ? body.label : "Phone") : null;
-      if (!grant) { this.failedBootstraps.failed(sender); return refuse(res, 401, "invalid_grant", "This sign-in has expired. Try again."); }
-      return send(res, 200, grant);
+      if (!grant) { this.failedBootstraps.failed(sender); return problem(401, "invalid_grant", "This sign-in has expired. Try again."); }
+      if (channel) { channel.proven = true; this.options.sessions.markSealed(grant.sessionToken); }
+      return json(200, grant);
     }
 
     if (url.pathname === "/v1/auth/pair" && method === "POST") {
       // The QR code's secret, on this network only.
-      if (where.tunnel) return refuse(res, 404, "not_found", "Not found.");
-      const sender = senderOf(req, false);
-      if (this.failedPairs.blocked(sender)) return refuse(res, 429, "rate_limited", "Too many attempts.");
+      if (where.tunnel) return problem(404, "not_found", "Not found.");
+      if (this.failedPairs.blocked(sender)) return problem(429, "rate_limited", "Too many attempts.");
       let jkt: string;
-      try { jkt = checkProof(header(req, "dpop"), { method, url: htu }, this.replay.check).jkt; }
-      catch (error) { return refuse(res, 400, "invalid_dpop_proof", error instanceof ProofError ? error.message : "Bad proof."); }
-      const body = parseJson(await readBody(req));
-      const grant = typeof body?.secret === "string" ? this.options.sessions.pair(body.secret, jkt, typeof body.label === "string" ? body.label : "Phone") : null;
-      if (!grant) { this.failedPairs.failed(sender); return refuse(res, 401, "invalid_secret", "This code has expired or was already used."); }
-      return send(res, 200, grant);
+      try { jkt = checkProof(input.header("dpop"), { method, url: htu }, this.openReplay.check).jkt; }
+      catch (error) { this.failedPairs.failed(sender); return problem(400, "invalid_dpop_proof", error instanceof ProofError ? error.message : "Bad proof."); }
+      const body = parseJson(await input.body());
+      const label = typeof body?.label === "string" ? body.label : "Phone";
+      const grant = typeof body?.proof === "string" ? this.options.sessions.pairWithProof(body.proof, jkt, label)
+        : typeof body?.secret === "string" ? this.options.sessions.pair(body.secret, jkt, label) : null;
+      if (!grant) { this.failedPairs.failed(sender); return problem(401, "invalid_secret", "This code has expired or was already used."); }
+      if (channel) { channel.proven = true; this.options.sessions.markSealed(grant.sessionToken); }
+      return json(200, grant);
     }
 
     // Everything else needs a session, proven with the phone's key.
-    const auth = header(req, "authorization");
+    const auth = input.header("authorization");
     const token = auth?.startsWith("DPoP ") ? auth.slice(5) : null;
-    const session = token ? this.options.sessions.use(token) : null;
-    if (!token || !session) return refuse(res, 401, "unauthorized", "Pair this phone again.");
+    const found = token ? this.options.sessions.find(token) : null;
+    if (!token || !found) return problem(401, "unauthorized", "Pair this phone again.");
     try {
-      const { jkt } = checkProof(header(req, "dpop"), { method, url: htu, accessToken: token }, this.replay.check);
-      if (jkt !== session.jkt) return refuse(res, 401, "unauthorized", "Pair this phone again.");
+      const { jkt } = checkProof(input.header("dpop"), { method, url: htu, accessToken: token }, this.replay.check);
+      if (jkt !== found.jkt) return problem(401, "unauthorized", "Pair this phone again.");
     } catch (error) {
-      return refuse(res, 400, "invalid_dpop_proof", error instanceof ProofError ? error.message : "Bad proof.");
+      return problem(400, "invalid_dpop_proof", error instanceof ProofError ? error.message : "Bad proof.");
     }
+    // A phone that has used a sealed channel never goes back to plain: someone between it and this computer can't
+    // make it, and a plain request with its token isn't it.
+    if (!channel && found.sealed) return problem(403, "sealed_required", "Use the encrypted channel.");
+    // Only a request proven with the phone's key keeps its session going: a token alone doesn't.
+    const session = this.options.sessions.use(token);
+    if (!session) return problem(401, "unauthorized", "Pair this phone again.");
+    if (channel) channel.proven = true;
+    if (channel && !found.sealed) this.options.sessions.markSealed(token);
 
     if (url.pathname === "/v1/auth/session" && method === "DELETE") {
       this.options.sessions.end(token);
-      return send(res, 200, { ended: true });
+      return json(200, { ended: true });
     }
 
     if (url.pathname === "/v1/auth/ws-ticket" && method === "POST" && this.options.coach) {
       const now = Date.now();
       for (const [k, v] of this.tickets) if (v.expiresAt <= now) this.tickets.delete(k);
       const ticket = randomBytes(32).toString("base64url"), expiresAt = now + TICKET_MS;
-      this.tickets.set(ticket, { phoneId: session.id, expiresAt });
-      return send(res, 200, { ticket, expiresAt: new Date(expiresAt).toISOString() });
+      // Asked for through a channel, the socket is sealed with it: the ticket alone opens nothing anyone can read.
+      this.tickets.set(ticket, { phoneId: session.id, expiresAt, channel: channel?.id ?? null });
+      if (channel) channel.ticketed = true;
+      return json(200, { ticket, expiresAt: new Date(expiresAt).toISOString() });
     }
 
     // The sync API, as the local store has it (minus wiping everything: that stays on the computer).
     const syncPath = { "/v1/sync": "", "/v1/sync/status": "/status", "/v1/sync/items": "/items" }[url.pathname];
     if (syncPath !== undefined && (method === "GET" || (method === "POST" && syncPath === ""))) {
-      const body = method === "POST" ? await readBody(req) : undefined;
+      const body = method === "POST" ? await input.body() : undefined;
       const answer = await this.options.store.handle(new Request(`http://local.invalid/api/v1/me/sync${syncPath}${url.search}`, {
         method, headers: { Authorization: `Bearer ${this.options.store.token}`, "Content-Type": "application/json" }, body: body ? new Uint8Array(body) : undefined,
       }));
-      res.writeHead(answer.status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      res.end(Buffer.from(await answer.arrayBuffer()));
-      return;
+      return { status: answer.status, headers: { "Content-Type": "application/json" }, body: Buffer.from(await answer.arrayBuffer()) };
     }
-    return refuse(res, 404, "not_found", "Not found.");
+    return problem(404, "not_found", "Not found.");
   }
 }
+
+/** A request as `handle` takes it: from the network, or opened from a sealed one. */
+interface Incoming {
+  method: string; url: URL; where: { base: string; tunnel: boolean }; sender: string;
+  /** The channel it came through, or null for a plain request. */
+  channel: Channel | null;
+  header(name: string): string | null;
+  body(limit?: number): Promise<Buffer>;
+}
+
+const json = (status: number, body: unknown): SealedAnswer => ({ status, headers: { "Content-Type": "application/json" }, body: Buffer.from(JSON.stringify(body)) });
+const problem = (status: number, code: string, message: string): SealedAnswer => json(status, { error: { code, message } });
 
 /**
  * Who is asking, for counting failed attempts: the phone's address on this network, or through the tunnel the one

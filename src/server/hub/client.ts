@@ -182,6 +182,13 @@ export class TrainingHub {
     return this.exchange(url, "GET", null, session.accessToken, session.userId, false);
   }
 
+  /** `data` of a POST without a body, its parameters in the query (COROS's reads that take a POST). */
+  postQuery(path: string, query: Record<string, string>, session: HubSession): Promise<Json | undefined> {
+    const url = new URL(session.baseURL + "/" + path);
+    for (const key of Object.keys(query).sort()) url.searchParams.append(key, query[key]);
+    return this.exchange(url, "POST", null, session.accessToken, session.userId, false);
+  }
+
   /** `data` of a POST on the session's region; undefined when COROS sends none (most writes). */
   post(path: string, body: JsonObject, session: HubSession): Promise<Json | undefined> {
     return this.exchange(new URL(session.baseURL + "/" + path), "POST", body, session.accessToken, session.userId, false);

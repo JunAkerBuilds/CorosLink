@@ -5,12 +5,13 @@
 //
 // The watch key (the COROS account's RSA key the watch trusts) comes from one COROS sign-in, made by the helper,
 // and is kept sealed with the OS keychain in watch/key.bin. Only the helper ever sees it, in memory.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Sealer } from "../secrets";
 import type { LocalStore } from "../localStore";
 import { parseWatchKey } from "./engine/systemBind";
+import { inspectKeyBackup, KeyBackupProblem, keyBackupFileName, keyPassphrase, openKeyBackup, readKeyBackupFile, sealKeyBackup, watchKeyId, writeKeyBackupFile } from "./keyBackup";
 import { HelperProblem, type HelperEvent, type WatchDriver } from "./helper";
 import { t } from "@/lib/i18n";
 
@@ -28,6 +29,8 @@ interface Saved {
   paired: Paired | null;
   /** The masked COROS account the key came from ("a•••@example.com"), to show; never the key. */
   account: string | null;
+  /** About the saved key, to show: when it was saved, its key ID (public), and the last watch that took it. */
+  keyInfo: KeyInfo | null;
   installId: string | null;
   lastSync: LastSync | null;
   autoSyncMinutes: number;
@@ -39,6 +42,8 @@ interface Saved {
   /** When the weather last went to the watch. */
   weatherSentAt: string | null;
 }
+
+interface KeyInfo { savedAt: string; id: string | null; lastUsed: { at: string; watch: string } | null }
 
 export interface WeatherPlace { latitude: number; longitude: number; city: string }
 export interface FaceSlots { slots: { slot: number; faceId?: number }[]; shown: number | null; installed?: number }
@@ -93,6 +98,15 @@ export interface WatchHost {
   /** The TypeScript watch engine (engine/engine.ts over clink-ble), or null where clink-ble isn't built. */
   engine: ((onEvent: (e: HelperEvent) => void, onLog: (line: string) => void) => WatchDriver) | null;
   log: (line: string) => void;
+  /** Native dialogs for watch key backups (keyBackup.ts): the path chosen, or null when cancelled. Paths never come from the page. */
+  keyFiles?: { save: (name: string) => Promise<string | null>; open: () => Promise<string | null> };
+}
+
+/** A restore that would replace a different saved key: both keys' IDs and accounts, for the athlete to choose. */
+class ReplaceKey extends Error {
+  constructor(readonly saved: { id: string | null; account: string | null }, readonly backup: { id: string; account: string }) {
+    super(t("Another watch key is saved here."));
+  }
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -105,7 +119,7 @@ export class LocalWatch {
   private readonly folder: string;
   private readonly file: string;
   private readonly keyFile: string;
-  private saved: Saved = { paired: null, account: null, installId: null, lastSync: null, autoSyncMinutes: 5, stepGoal: null, refused: [], weather: null, weatherSentAt: null };
+  private saved: Saved = { paired: null, account: null, keyInfo: null, installId: null, lastSync: null, autoSyncMinutes: 5, stepGoal: null, refused: [], weather: null, weatherSentAt: null };
   private readonly helper: WatchDriver | null;
   private connected: WatchInfo | null = null;
   private bluetooth = "unknown";
@@ -117,6 +131,8 @@ export class LocalWatch {
   private changeTimer: NodeJS.Timeout | null = null;
   /** Who hears a route transfer's progress (Maps), while one runs. */
   private routeProgress: ((phase: string, percent?: number) => void) | null = null;
+  /** The watch key backup chosen to restore, read once (size-capped), until it is restored or another is chosen. */
+  private chosenBackup: Buffer | null = null;
 
   constructor(data: string, private readonly host: WatchHost) {
     this.folder = path.join(data, "watch");
@@ -186,6 +202,7 @@ export class LocalWatch {
       bluetooth: this.bluetooth,
       keySaved: existsSync(this.keyFile),
       account: this.saved.account,
+      key: await this.keyInfo(),
       paired: this.saved.paired,
       connected: this.connected,
       busy: this.busy,
@@ -219,8 +236,41 @@ export class LocalWatch {
     const helper = this.need();
     this.saved.installId ??= cryptoId();
     const answer = await helper.call<{ key: string; account: string }>("signIn", { email, password, region, takeOver, installId: this.saved.installId });
-    await writeFile(this.keyFile, await this.host.sealer.encrypt(answer.key), { mode: 0o600 });
-    this.saved.account = answer.account;
+    await this.saveKey(answer.key, answer.account);
+  }
+
+  /** Seals and saves a key (sign-in, CorosLink's, a backup), with what the Watch key card shows about it. */
+  private async saveKey(key: string, account: string | null): Promise<void> {
+    await writeFile(this.keyFile, await this.host.sealer.encrypt(key), { mode: 0o600 });
+    this.saved.account = account;
+    let id: string | null = null;
+    try { id = watchKeyId(key); } catch { /* shown as unknown */ }
+    this.saved.keyInfo = { savedAt: new Date().toISOString(), id, lastUsed: null };
+    this.save();
+  }
+
+  /**
+   * The saved key's details, or null without one. A key saved before these were kept gets its ID worked out once,
+   * and the key file's time as when it was saved.
+   */
+  private async keyInfo(): Promise<KeyInfo | null> {
+    if (!existsSync(this.keyFile)) return null;
+    if (!this.saved.keyInfo) {
+      let id: string | null = null;
+      try { id = watchKeyId(await this.key()); } catch { /* shown as unknown */ }
+      let savedAt = new Date().toISOString();
+      try { savedAt = statSync(this.keyFile).mtime.toISOString(); } catch { /* now, then */ }
+      this.saved.keyInfo = { savedAt, id, lastUsed: null };
+      this.save();
+    }
+    return this.saved.keyInfo;
+  }
+
+  private forgetKey(): void {
+    this.unpair();
+    rmSync(this.keyFile, { force: true });
+    this.saved.account = null;
+    this.saved.keyInfo = null;
     this.save();
   }
 
@@ -231,8 +281,7 @@ export class LocalWatch {
   async adopt(input: { key: string; account: string | null; paired: { name: string; display: string; model?: string } | null; weather?: WeatherPlace | null; autoSyncHours?: number | null }): Promise<boolean> {
     if (existsSync(this.keyFile) || this.busy) return false;
     parseWatchKey(input.key);
-    await writeFile(this.keyFile, await this.host.sealer.encrypt(input.key), { mode: 0o600 });
-    this.saved.account = input.account;
+    await this.saveKey(input.key, input.account);
     if (!this.saved.paired && input.paired?.name.startsWith("COROS ")) this.saved.paired = { ...input.paired, pairedAt: new Date().toISOString() };
     if (!this.saved.weather && input.weather) this.saved.weather = input.weather;
     // CorosLink kept the choice in hours; here it's minutes, so on stays on (the default) and off stays off.
@@ -240,6 +289,70 @@ export class LocalWatch {
     this.save();
     this.schedule();
     return true;
+  }
+
+  /** Seals the saved key into a backup at a place the athlete picks. False when they cancel. */
+  private async backUpKey(passphrase: string): Promise<boolean> {
+    if (!existsSync(this.keyFile)) throw new HelperProblem(t("Sign in to COROS once to get your watch key."));
+    const files = this.keyFiles();
+    const chosen = await files.save(keyBackupFileName());
+    if (!chosen) return false;
+    const data = await sealKeyBackup(await this.key(), passphrase);
+    const destination = chosen.toLowerCase().endsWith(".coroswatchkey") ? chosen : `${chosen}.coroswatchkey`;
+    // File system errors name the path; the athlete knows where they chose.
+    try { await writeKeyBackupFile(destination, data); } catch { throw new KeyBackupProblem(t("The backup couldn't be saved there. Choose another folder.")); }
+    this.host.log("Watch key backed up.");
+    return true;
+  }
+
+  /** Picks a backup to restore; it waits here for the passphrase. False when they cancel. */
+  private async chooseKeyBackup(): Promise<boolean> {
+    this.chosenBackup = null;
+    const file = await this.keyFiles().open();
+    if (!file) return false;
+    let data: Buffer;
+    try { data = await readKeyBackupFile(file); } catch (error) {
+      throw error instanceof KeyBackupProblem ? error : new KeyBackupProblem(t("That file couldn't be read."));
+    }
+    inspectKeyBackup(data);
+    this.chosenBackup = data;
+    return true;
+  }
+
+  /**
+   * Opens the chosen backup and saves its key, sealed, as a sign-in would. A wrong passphrase keeps the file chosen to
+   * try again. A different key already saved here is only replaced when the athlete said so (`replace`), after
+   * seeing both: without it the answer is a {@link ReplaceKey} naming each. The pairing stays; the link is dropped so
+   * the next connection signs in with the restored key.
+   */
+  private async restoreKey(passphrase: string, replace: boolean): Promise<"restored" | "same"> {
+    if (!this.chosenBackup) throw new KeyBackupProblem(t("Choose a watch key backup first."));
+    if (this.busy) throw new HelperProblem(t("The watch is busy. Try again when it's done."));
+    const opened = await openKeyBackup(this.chosenBackup, passphrase);
+    if (existsSync(this.keyFile)) {
+      const saved = parseWatchKey(await this.key()), backup = parseWatchKey(opened.key);
+      if (BigInt(saved.accountUserId) === BigInt(backup.accountUserId) && saved.privateKeyDER === backup.privateKeyDER) {
+        this.chosenBackup = null;
+        return "same";
+      }
+      if (!replace) {
+        const now = await this.keyInfo();
+        throw new ReplaceKey(
+          { id: now?.id ?? null, account: this.saved.account },
+          { id: watchKeyId(opened.key), account: opened.account },
+        );
+      }
+      this.disconnect();
+    }
+    await this.saveKey(opened.key, opened.account);
+    this.chosenBackup = null;
+    this.host.log("Watch key restored from a backup.");
+    return "restored";
+  }
+
+  private keyFiles() {
+    if (!this.host.keyFiles) throw new KeyBackupProblem(t("Watch key backups aren't available here."));
+    return this.host.keyFiles;
   }
 
   // ── Link ──
@@ -280,6 +393,8 @@ export class LocalWatch {
     await this.hello();
     const info = await this.need().call<WatchInfo>("connect", { name, key: await this.key() });
     this.setConnected(info);
+    // The watch took the key: what the Watch key card shows as "Last used".
+    if (this.saved.keyInfo) { this.saved.keyInfo.lastUsed = { at: new Date().toISOString(), watch: info.name }; this.save(); }
     this.watchChanges();
     return info;
   }
@@ -532,7 +647,22 @@ export class LocalWatch {
         case "POST /cancel": this.disconnect(); return json(await this.status());
         case "POST /disconnect": this.disconnect(); return json(await this.status());
         case "POST /unpair": this.unpair(); return json(await this.status());
-        case "POST /forget-key": this.unpair(); rmSync(this.keyFile, { force: true }); this.saved.account = null; this.save(); return json(await this.status());
+        case "POST /key/backup": {
+          const passphrase = keyPassphrase(body.passphrase, "backup");
+          const keyBackup = (await this.backUpKey(passphrase)) ? "saved" : "cancelled";
+          return json({ ...(await this.status()), keyBackup });
+        }
+        case "POST /key/choose": {
+          const keyBackup = (await this.chooseKeyBackup()) ? "chosen" : "cancelled";
+          return json({ ...(await this.status()), keyBackup });
+        }
+        case "POST /key/restore": {
+          const passphrase = keyPassphrase(body.passphrase, "restore");
+          const keyBackup = await this.restoreKey(passphrase, body.replace === true);
+          return json({ ...(await this.status()), keyBackup });
+        }
+        case "POST /key/cancel": this.chosenBackup = null; return json(await this.status());
+        case "POST /forget-key": this.forgetKey(); return json(await this.status());
         case "POST /autosync": {
           const minutes = Number(body.minutes);
           if (!(AUTO_SYNC_MINUTES as readonly number[]).includes(minutes)) return problem(t("Pick off, or one of the times on the list."));
@@ -608,6 +738,9 @@ export class LocalWatch {
       }
     } catch (error) {
       if (error instanceof HelperProblem) return problem(error.message, "watch");
+      // A wrong passphrase or file is the athlete's to retry; it isn't logged, nor is the file.
+      if (error instanceof ReplaceKey) return json({ error: { code: "replaceKey", message: error.message, saved: error.saved, backup: error.backup } }, 409);
+      if (error instanceof KeyBackupProblem) return problem(error.message, "keyBackup");
       this.host.log(`Watch ${route} failed: ${String(error)}`);
       return problem(t("That didn't work."), "internal", 500);
     }

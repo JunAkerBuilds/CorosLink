@@ -1,0 +1,10 @@
+{
+  "Checking COROS…": "正在检查 COROS…",
+  "From the watch, in Local mode": "来自手表（本地模式）",
+  "Not checked yet": "尚未检查",
+  "Checked {when}, {n} new": "{when}已检查，新增 {n} 条",
+  "Checked {when}": "{when}已检查",
+  "COROS signed you out. Sign in again on Connections.": "COROS 已将你登出。请在“连接”中重新登录。",
+  "Not allowed.": "不允许。",
+  "COROS didn't give a file for this activity.": "COROS 没有提供此活动的文件。"
+}

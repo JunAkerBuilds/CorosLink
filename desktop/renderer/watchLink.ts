@@ -13,6 +13,8 @@ export interface WatchStatus {
   bluetooth: string;
   keySaved: boolean;
   account: string | null;
+  /** The saved key's details (none of it secret): when it was saved, its key ID, the last watch that took it. */
+  key: { savedAt: string; id: string | null; lastUsed: { at: string; watch: string } | null } | null;
   paired: { name: string; display: string; model?: string; pairedAt: string } | null;
   connected: WatchInfo | null;
   busy: null | "scanning" | "signingIn" | "connecting" | "syncing" | "installing";
@@ -26,7 +28,11 @@ export interface WatchStatus {
   weatherSentAt: string | null;
 }
 
-export class WatchLinkProblem extends Error {}
+/** One saved key or backup key, as a replace asks about it. */
+export interface KeyFacts { id: string | null; account: string | null }
+export class WatchLinkProblem extends Error {
+  constructor(message: string, readonly code?: string, readonly replace?: { saved: KeyFacts; backup: KeyFacts }) { super(message); }
+}
 
 /** Auto-sync choices, in hours; 0 is off. */
 /** Auto-sync choices in minutes; 0 is off (main: watch/service.ts AUTO_SYNC_MINUTES). */
@@ -37,8 +43,11 @@ async function call(path: string, body?: object): Promise<WatchStatus> {
   const answer = await fetch(`/api/desktop/watch${path}`, body
     ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
     : { cache: "no-store" });
-  const parsed = (await answer.json().catch(() => ({}))) as WatchStatus & { error?: { message: string } };
-  if (!answer.ok || parsed.error) throw new WatchLinkProblem(parsed.error?.message ?? t("That didn't work."));
+  const parsed = (await answer.json().catch(() => ({}))) as WatchStatus & { error?: { message: string; code?: string; saved?: KeyFacts; backup?: KeyFacts } };
+  if (!answer.ok || parsed.error) {
+    const e = parsed.error;
+    throw new WatchLinkProblem(e?.message ?? t("That didn't work."), e?.code, e?.saved && e.backup ? { saved: e.saved, backup: e.backup } : undefined);
+  }
   publish(parsed);
   return parsed;
 }
@@ -58,6 +67,12 @@ export const cancelWatch = () => call("/cancel", {});
 export const disconnectWatch = () => call("/disconnect", {});
 export const unpairWatch = () => call("/unpair", {});
 export const forgetWatchKey = () => call("/forget-key", {});
+// Watch key backups (main: watch/keyBackup.ts). The file is picked in a native dialog; only the passphrase goes from here.
+export type KeyBackupStep = "saved" | "chosen" | "restored" | "same" | "cancelled";
+export const backUpWatchKey = (passphrase: string) => call("/key/backup", { passphrase }) as Promise<WatchStatus & { keyBackup: KeyBackupStep }>;
+export const chooseWatchKeyBackup = () => call("/key/choose", {}) as Promise<WatchStatus & { keyBackup: KeyBackupStep }>;
+export const restoreWatchKey = (passphrase: string, replace = false) => call("/key/restore", { passphrase, replace }) as Promise<WatchStatus & { keyBackup: KeyBackupStep }>;
+export const cancelWatchKeyRestore = () => call("/key/cancel", {});
 export const setAutoSync = (minutes: number) => call("/autosync", { minutes });
 
 /** The status, read now and again every few seconds (every second while the watch is busy). */

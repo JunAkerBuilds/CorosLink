@@ -110,6 +110,9 @@ describe("Local mode's watch", () => {
 
     // The key goes to the helper with connect, and only there.
     expect(sent.find((r) => r.cmd === "connect")).toMatchObject({ name: "COROS PACE Pro 2F1A6C", key: KEY });
+    // The Watch key card's "Last used": the watch that took the key.
+    const key = ((await (await ask(watch, "")).json()) as { key: { lastUsed: { watch: string; at: string } } }).key;
+    expect(key.lastUsed.watch).toBe("COROS PACE Pro 2F1A6C");
     expect(sent.filter((r) => r.cmd !== "connect").some((r) => JSON.stringify(r).includes("AAAA"))).toBe(false);
 
     expect(store.list("activity").map((a) => a.id)).toEqual(["w1"]);

@@ -44,6 +44,10 @@ const entries = [
   { entryPoints: [path.join(root, "desktop/watchface/archive/worker.ts")], outfile: path.join(root, "dist/main/watchfaceArchive.cjs") },
   // Shrinking a face for COROS's 10 MB upload cap (desktop/main/watchface/corosShare.ts).
   { entryPoints: [path.join(root, "desktop/watchface/compiler/fitWorker.ts")], outfile: path.join(root, "dist/main/watchfaceFit.cjs") },
+  // An imported activity's detail from its FIT file (desktop/main/activities/corosImport.ts).
+  { entryPoints: [path.join(root, "desktop/main/activities/fitWorker.ts")], outfile: path.join(root, "dist/main/activityFit.cjs") },
+  // Reading COROS MCP's health answers (desktop/main/activities/corosHealth.ts).
+  { entryPoints: [path.join(root, "desktop/main/activities/corosHealthWorker.ts")], outfile: path.join(root, "dist/main/corosHealth.cjs") },
 ];
 
 writeRouteTable();

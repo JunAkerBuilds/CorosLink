@@ -19,6 +19,8 @@ const SESSION_ID = /^[A-Za-z0-9._:-]{1,100}$/;
 const LOG_LIMIT = 4000;
 const MAX_TEXT = 4000;
 const NEW_TITLE = "New conversation";
+/** Conversations started but not yet written to, kept at once. */
+const MAX_DRAFTS = 50;
 
 type Change = { collection: string; id: string; body?: object; deleted?: true };
 export interface CoachItems {
@@ -227,6 +229,8 @@ export class CoachHub {
     const at = new Date().toISOString();
     const session: SessionInfo = { id: newId(), title: t(NEW_TITLE), provider: await this.options.provider(), createdAt: at, updatedAt: at };
     this.drafts.set(session.id, session);
+    // Drafts live in memory until their first message; a phone making them in a loop can't grow the list without end.
+    while (this.drafts.size > MAX_DRAFTS) this.drafts.delete(this.drafts.keys().next().value as string);
     return { session };
   }
 

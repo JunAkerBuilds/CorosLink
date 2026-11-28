@@ -52,7 +52,11 @@ export class RelayError extends Error {
   get notLinked(): boolean { return this.code === "environment_not_linked"; }
 }
 
-export interface Allocation { hostname: string; tunnelId: string; generation: number; connectorToken?: string }
+/**
+ * `localIngress`: the tunnel is locally managed, so its ingress is this computer's own config.yml and Cloudflare can't
+ * change where it points (cloudflared.ts refuses a pushed configuration). Relays from before it leave it out.
+ */
+export interface Allocation { hostname: string; tunnelId: string; generation: number; connectorToken?: string; localIngress?: boolean }
 export interface LinkAnswer extends Allocation { userId: string; connectorToken: string }
 export interface RecoveryAnswer extends Allocation { action: "unchanged" | "reconfigured" | "reprovisioned" }
 
@@ -99,6 +103,8 @@ export class RelayClient {
       label: input.label,
       platform: input.platform,
       port: input.port,
+      // Asks for a locally managed tunnel (relay/PROTOCOL.md): the ingress stays on this computer.
+      ingress: "local",
     }, { Authorization: `Bearer ${input.relayToken}` });
     if (typeof answer.userId !== "string" || !answer.userId || answer.userId.length > 128) throw bad(t("the account"));
     if (typeof answer.connectorToken !== "string") throw bad(t("the connector token"));
@@ -108,7 +114,7 @@ export class RelayClient {
 
   /** Registers recovery and repairs the tunnel; `connectorToken` comes back when the tunnel isn't `tunnelId`. */
   async recovery(input: { tunnelId: string | null; port: number }): Promise<RecoveryAnswer> {
-    const answer = await this.call("/v1/environments/recovery", "environment.recovery", { environmentId: this.options.environmentId, tunnelId: input.tunnelId, port: input.port });
+    const answer = await this.call("/v1/environments/recovery", "environment.recovery", { environmentId: this.options.environmentId, tunnelId: input.tunnelId, port: input.port, ingress: "local" });
     if (answer.action !== "unchanged" && answer.action !== "reconfigured" && answer.action !== "reprovisioned") throw bad(t("the action"));
     return { ...this.allocation(answer), action: answer.action };
   }
@@ -137,6 +143,7 @@ export class RelayClient {
       tunnelId: answer.tunnelId,
       generation: typeof answer.generation === "number" ? answer.generation : 0,
       ...(typeof answer.connectorToken === "string" ? { connectorToken: answer.connectorToken } : {}),
+      ...(answer.localIngress === true ? { localIngress: true } : {}),
     };
   }
 

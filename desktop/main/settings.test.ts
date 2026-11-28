@@ -36,6 +36,15 @@ describe("backup", () => {
     into.replaceWith((await unpackBackup(await packBackup(from.items()))).items);
     expect(into.items()).toEqual(from.items());
   });
+
+  it("restores only items a push would take, and leaves the store alone when a restore fails", async () => {
+    const into = new LocalStore(path.join(folder(), "c.db"));
+    into.seed([{ collection: "feel.check", id: "old", body: { feel: 1 } }]);
+    into.replaceWith([{ collection: "feel.check", id: "new", body: { feel: 2 } }, { collection: "../etc", id: "x", body: {} }, { collection: "feel.check", id: "a/b", body: {} }]);
+    expect(into.items().map((i) => i.id)).toEqual(["new"]);
+    expect(() => into.replaceWith([{ collection: "feel.check", id: "ok", body: {} }, { collection: "feel.check", id: "bad", body: { toJSON: () => { throw new Error("broken"); } } }])).toThrow();
+    expect(into.items().map((i) => i.id)).toEqual(["new"]);
+  });
 });
 
 describe("error log", () => {
@@ -44,6 +53,13 @@ describe("error log", () => {
     expect(redact("Authorization: Bearer abc.def.ghi")).not.toContain("abc.def");
     expect(redact("key=sk-ant-api03-abcdefghijkl")).not.toContain("abcdefghijkl");
     expect(redact('{"token":"clink_local_ZZZZZZZZZZZZ"}')).not.toContain("ZZZZ");
+    // Names that only end in a secret's name, and keys known by their shape.
+    for (const leaky of ['{"access_token":"QQQQQQQQ"}', "refresh_token=QQQQQQQQ", "GEMINI_API_KEY=QQQQQQQQ", '"apiKey": "QQQQQQQQ"', "client-secret: QQQQQQQQ"]) {
+      expect(redact(leaky)).not.toContain("QQQQ");
+    }
+    expect(redact("used AIzaSyA1234567890abcdefghijklmnopqrstu")).toBe("used [hidden]");
+    expect(redact("header ya29.a0AfB_byC-xyz")).toBe("header [hidden]");
+    expect(redact("keyboard layout changed")).toBe("keyboard layout changed");
   });
 
   it("counts repeats, keeps 7 days, and survives a restart", () => {

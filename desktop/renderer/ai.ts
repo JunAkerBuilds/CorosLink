@@ -12,6 +12,10 @@ export interface ProviderView {
   programName?: string;
   /** A sign-in is open in the browser. */
   signingIn?: boolean;
+  /** The sign-in's page can be opened again (Antigravity). */
+  signInPage?: boolean;
+  /** The sign-in under way can be cancelled (Antigravity). */
+  canCancelSignIn?: boolean;
   /** The saved power level; "" is the model's own default. */
   effort: string;
 }
@@ -50,6 +54,9 @@ export const listAIModels = (provider: string) => call<{ models: string[]; model
 export const connectAI = (provider: string, fields: { key?: string; url?: string; model?: string }) => call<AIStatus>("/connect", { provider, ...fields });
 export const pickAI = (provider: string, model?: string) => call<AIStatus>("/pick", { provider, ...(model !== undefined ? { model } : {}) });
 export const signInAI = (provider: string) => call<AIStatus>("/signin", { provider });
+export const cancelSignInAI = (provider: string) => call<AIStatus>("/signin-cancel", { provider });
+/** Google's sign-in page again, for an athlete who closed it. */
+export const openSignInPageAI = (provider: string) => call<AIStatus>("/signin-page", { provider });
 export const forgetAI = (provider: string) => call<AIStatus>("/forget", { provider });
 export const setAIModel = (provider: string, model: string) => call<AIStatus>("/model", { provider, model });
 /** Where the provider's program is, when C-LINK can't find it; "" looks for it again. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModelMessage, ModelRequest } from "@/lib/coach/loop";
 import { agentModel, promptFrom, type AgentDriver } from "./agent";
-import { claudeArgs, claudeInput } from "./claudeCode";
+import { claudeArgs, claudeInput, claudeMcpConfig } from "./claudeCode";
 
 /** Calls a tool on the bridge the way an MCP client does. */
 async function callTool(bridge: { url: string; token: string }, name: string, args: unknown, token = bridge.token) {
@@ -51,13 +51,18 @@ describe("An agent as a Coach model", () => {
   });
 
   it("runs Claude Code with Coach's tools only", () => {
-    const args = claudeArgs("haiku", "S", { url: "http://127.0.0.1:1/mcp", token: "t" });
+    const files = { system: "/w/a.system.md", mcp: "/w/a.mcp.json" };
+    const args = claudeArgs("haiku", files);
     expect(args).toEqual(expect.arrayContaining(["--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "haiku"]));
     expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__clink__*");
     expect(args).not.toContain("--effort");
-    const strong = claudeArgs("opus", "S", { url: "http://127.0.0.1:1/mcp", token: "t" }, "xhigh");
+    const strong = claudeArgs("opus", files, "xhigh");
     expect(strong[strong.indexOf("--effort") + 1]).toBe("xhigh");
-    expect(JSON.parse(args[args.indexOf("--mcp-config") + 1])).toEqual({ mcpServers: { clink: { type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer t" } } } });
+    // Neither the prompt nor the bridge's token is on the command line, where any process could read it.
+    expect(args[args.indexOf("--system-prompt-file") + 1]).toBe(files.system);
+    expect(args[args.indexOf("--mcp-config") + 1]).toBe(files.mcp);
+    expect(args).not.toContain("--system-prompt");
+    expect(JSON.parse(claudeMcpConfig({ url: "http://127.0.0.1:1/mcp", token: "t" }))).toEqual({ mcpServers: { clink: { type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer t" } } } });
     const input = JSON.parse(claudeInput({ prompt: "Look", files: [{ name: "a.png", mime: "image/png", kind: "image", data: "AAAA" }] }));
     expect(input.message.content[1]).toEqual({ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } });
   });

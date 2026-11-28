@@ -101,13 +101,19 @@ export function ytDlpArgs(target: string, dir: string, ffmpeg: string | null, na
   ];
 }
 
+/**
+ * What ffmpeg may open when it reads a downloaded file: local files only, and only these audio containers, whatever
+ * the bytes claim to be (never a playlist, concat list or other format that names more files).
+ */
+export const AUDIO_INPUT_GUARD = ["-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,mp3,aac,flac,ogg,wav,asf,matroska,webm"];
+
 /** Audio formats ffmpeg is allowed to read: local files only, never a URL or a playlist. */
 const AUDIO_IN = /\.(mp3|m4a|m4b|aac|mp4|wav|flac|ogg|oga|opus)$/i;
 
 /** ffmpeg's arguments to turn a local audio file into a mono 64 kbps MP3 (plenty for speech, small on the watch). */
 export function ffmpegArgs(input: string, output: string): string[] {
   if (!path.isAbsolute(input) || !AUDIO_IN.test(input)) throw new Error(t("Only audio files on this computer can be converted."));
-  return ["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-y", "-i", input, "-vn", "-map_metadata", "-1", "-ac", "1", "-b:a", "64k", "-f", "mp3", output];
+  return ["-nostdin", "-hide_banner", "-loglevel", "error", ...AUDIO_INPUT_GUARD, "-y", "-i", input, "-vn", "-map_metadata", "-1", "-ac", "1", "-b:a", "64k", "-f", "mp3", output];
 }
 
 /** yt-dlp's arguments to list a search or a playlist without downloading: one JSON document, at most `limit` entries. */

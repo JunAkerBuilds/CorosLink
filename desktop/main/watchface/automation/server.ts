@@ -2,9 +2,9 @@
 // watchfaceAutomationServer.ts, on the same small JSON-RPC base as ai/bridge.ts instead of the MCP SDK). It listens
 // on 127.0.0.1 only, wants the private bearer token on every request before anything else, takes only its exact
 // loopback Host, refuses requests a web page sends (any Origin but its own), and limits bodies.
-import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { admitted } from "../../ai/bridge";
 import { EditorError } from "./broker";
 import { LEGIBILITY, type AutomationTool } from "./tools";
 
@@ -21,8 +21,6 @@ const INSTRUCTIONS = [
 ].join("\n");
 
 type Rpc = { jsonrpc: "2.0"; id?: number | string | null; method?: string; params?: Record<string, unknown> };
-
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 async function readBody(req: IncomingMessage): Promise<string> {
   let body = "";
@@ -67,16 +65,7 @@ export async function answerRpc(tools: readonly AutomationTool[], rpc: Rpc): Pro
   }
 }
 
-/** Whether a request may reach the tools at all: right token, loopback Host on our port, no foreign Origin. */
-export function admitted(headers: IncomingMessage["headers"], token: string, port: number): number {
-  const auth = headers.authorization ?? "";
-  if (!auth.startsWith("Bearer ") || !same(auth.slice(7), token)) return 401;
-  const host = headers.host ?? "";
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return 403;
-  const origin = headers.origin;
-  if (origin && origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}`) return 403;
-  return 0;
-}
+export { admitted };
 
 export async function startMcpServer(tools: readonly AutomationTool[], token: () => string, port: number): Promise<McpServerHandle> {
   let bound = port;

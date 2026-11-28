@@ -11,6 +11,7 @@ import type { SleepStage } from "@/data/health";
 import type { SleepData, SleepRecord } from "@/data/sleep";
 import { parseDay } from "@/lib/format";
 import { msg, t, tx } from "@/lib/i18n";
+import { platformSlots } from "@/lib/platform";
 import { clockOfDay, dayLabel, dayMonth, stageSpans } from "@/lib/health";
 import {
   STRESS_BANDS, TYPICAL_SHARE, coachQuestions, hm, nightFacts, quality, signedHm, stageShare, stressBand, stressStats, tonightPlan, usual,
@@ -49,6 +50,7 @@ export function NightView({ data, origin, initialDay }: { data: SleepData; origi
           back={{ label: t("Previous night"), disabled: true, go: () => {} }} forward={{ label: t("Next night"), disabled: true, go: () => {} }}
           latest={{ label: t("Last night"), disabled: true, go: () => {} }} />
         <div className="notice">{t("Nothing from your phone yet")}</div>
+        {platformSlots.healthEmpty ? <platformSlots.healthEmpty /> : null}
       </>
     );
   }

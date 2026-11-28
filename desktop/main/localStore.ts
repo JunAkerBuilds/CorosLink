@@ -99,13 +99,15 @@ export class LocalStore {
    * from 0 (`pull`); numbering from 1 again would let a restore of more items than the client had seen pass for news.
    */
   private wipe(): void {
-    this.inTransaction(() => {
-      const cursor = this.cursor;
-      this.q.wipe.run();
-      this.q.setWipedAt.run(String(cursor));
-      // One past the wipe, so a status check differs from every cursor handed out before it, even with nothing restored.
-      this.q.setCursor.run(String(cursor + 1));
-    });
+    this.inTransaction(() => this.wipeRows());
+  }
+
+  private wipeRows(): void {
+    const cursor = this.cursor;
+    this.q.wipe.run();
+    this.q.setWipedAt.run(String(cursor));
+    // One past the wipe, so a status check differs from every cursor handed out before it, even with nothing restored.
+    this.q.setCursor.run(String(cursor + 1));
   }
 
   /** How many items are kept here (deletion markers left out). */
@@ -120,12 +122,14 @@ export class LocalStore {
 
   /** Adds items as if they had been synced, in one transaction. For the sample athlete. */
   seed(items: readonly Seed[], now = new Date()): void {
-    this.inTransaction(() => {
-      let cursor = this.cursor;
-      const at = now.toISOString();
-      for (const item of items) this.q.put.run(item.collection, item.id, ++cursor, at, 0, JSON.stringify(sorted(item.body)));
-      this.q.setCursor.run(String(cursor));
-    });
+    this.inTransaction(() => this.seedRows(items, now));
+  }
+
+  private seedRows(items: readonly Seed[], now: Date): void {
+    let cursor = this.cursor;
+    const at = now.toISOString();
+    for (const item of items) this.q.put.run(item.collection, item.id, ++cursor, at, 0, JSON.stringify(sorted(item.body)));
+    this.q.setCursor.run(String(cursor));
   }
 
   /** Every live item, for a backup. */
@@ -145,6 +149,11 @@ export class LocalStore {
   get(collection: string, id: string): Record<string, unknown> | undefined {
     const row = this.q.one.get(collection, id) as DbRow | undefined;
     return row && row.deleted === 0 && row.body ? (JSON.parse(row.body) as Record<string, unknown>) : undefined;
+  }
+
+  /** Whether the store has ever held the item: live, or deleted since (a deletion marker). */
+  known(collection: string, id: string): boolean {
+    return this.q.one.get(collection, id) !== undefined;
   }
 
   /**
@@ -180,10 +189,17 @@ export class LocalStore {
   /** The rows of the last push, for `write` (a Response's body can only be read asynchronously). */
   private lastPush: unknown[] | null = null;
 
-  /** Everything replaced by `items` (sample data starting over); clients see the wipe and read it all again. */
+  /**
+   * Everything replaced by `items` (a restored backup, sample data starting over); clients see the wipe and read it
+   * all again. All or nothing: a restore that fails leaves the store as it was. Items a push would refuse (a bad
+   * collection or id, a body over 256 KB) are left out, as a backup file is only as trustworthy as where it came from.
+   */
   replaceWith(items: readonly Seed[], now = new Date()): void {
-    this.wipe();
-    this.seed(items, now);
+    const fit = items.filter((i) => COLLECTION.test(i.collection) && ID.test(i.id) && JSON.stringify(i.body).length <= MAX_ITEM);
+    this.inTransaction(() => {
+      this.wipeRows();
+      this.seedRows(fit, now);
+    });
   }
 
   private inTransaction<T>(work: () => T): T {

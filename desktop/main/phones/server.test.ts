@@ -7,10 +7,13 @@ import { LocalStore } from "../localStore";
 import { b64url, sha256b64 } from "./dpop";
 import type { NetworkInterfaceInfo } from "node:os";
 import { isLocalIPv4, lanAddresses, PhoneServer } from "./server";
-import { PhoneSessions } from "./sessions";
+import { pairingProof, PhoneSessions } from "./sessions";
 import { request as httpRequest } from "node:http";
 import { WebSocket } from "ws";
 import { CoachHub } from "./coachHub";
+import { createECDH } from "node:crypto";
+import { deriveKeys, frame, FrameSealer, open as openSealed, seal, signedString, unframe, verifyHandshake, type ChannelIdentity, type EcJwk } from "./channel";
+import { thumbprint } from "./dpop";
 
 /** A phone, signing proofs the way CorosKit's DPoPKey does. */
 function phoneKey() {
@@ -134,13 +137,14 @@ function viaTunnel(port: number, hostName: string, method: string, pathName: str
 }
 
 describe("Coach for phones, on the network and through the tunnel", () => {
-  async function withCoach() {
+  async function withCoach(identity?: ChannelIdentity) {
     const dir = mkdtempSync(path.join(tmpdir(), "phones-"));
     const store = new LocalStore(path.join(dir, "clink.db")), sessions = new PhoneSessions(path.join(dir, "phones.db"));
     const hub = new CoachHub({ items: () => store, ask: async () => new Response(""), provider: async () => "codex" });
     const minted: unknown[] = [];
     server = new PhoneServer({
-      sessions, store, name: "Test Mac", appVersion: "0.1.0", platform: "darwin", keyThumbprint: () => "THUMB",
+      sessions, store, name: "Test Mac", appVersion: "0.1.0", platform: "darwin", keyThumbprint: () => identity?.thumbprint ?? "THUMB",
+      ...(identity ? { identity: () => identity } : {}),
       coach: { hub, models: { catalog: async () => ({ provider: "codex", providers: [] }), choose: async () => {} } },
       tunnel: {
         hostname: () => "0123456789abcdef.coroslinkrelay.com",
@@ -184,8 +188,8 @@ describe("Coach for phones, on the network and through the tunnel", () => {
     expect(await closed).toBe(4401);
   });
 
-  it("gives a phone away from home a session through the relay's one-time credential", async () => {
-    const { port, base, minted } = await withCoach();
+  it("gives a phone away from home a session through the relay's one-time credential, once the athlete allows it", async () => {
+    const { sessions, port, base, minted } = await withCoach();
     const tunnel = "0123456789abcdef.coroslinkrelay.com";
     const proof = phoneKey();
     // The phone key's thumbprint, as the relay's mint request names it.
@@ -198,6 +202,11 @@ describe("Coach for phones, on the network and through the tunnel", () => {
     expect((await fetch(`${base}/v1/relay/mint`, { method: "POST", body: JSON.stringify({ request: "good" }) })).status).toBe(404);
     expect((await viaTunnel(port, tunnel, "POST", "/v1/relay/mint", {}, JSON.stringify({ request: "forged" }))).status).toBe(401);
 
+    // A phone this computer never let in: the athlete is asked first, and the relay hears 423 to pass on.
+    const asked = await viaTunnel(port, tunnel, "POST", "/v1/relay/mint", {}, JSON.stringify({ request: "good" }));
+    expect(asked).toMatchObject({ status: 423, json: { error: { code: "approval_required" } } });
+    expect(minted).toEqual([]);
+    sessions.answerRequest(sessions.pendingRequests()[0].id, true);
     const mint = await viaTunnel(port, tunnel, "POST", "/v1/relay/mint", {}, JSON.stringify({ request: "good" }));
     expect(mint.status).toBe(200);
     expect(minted).toEqual([{ nonce: "n" }]);
@@ -212,10 +221,12 @@ describe("Coach for phones, on the network and through the tunnel", () => {
     expect((await viaTunnel(port, tunnel, "POST", "/v1/auth/pair", {}, "{}")).status).toBe(404);
   });
 
-  /** The phone's key, and its thumbprint as the relay's mint request names it. */
-  async function relayPhone() {
+  /** The phone's key, and its thumbprint as the relay's mint request names it; the athlete has allowed it here. */
+  async function relayPhone(sessions: PhoneSessions) {
     const proof = phoneKey();
     phoneJkt = (await import("./dpop")).thumbprint(JSON.parse(Buffer.from(proof("GET", "x").split(".")[0], "base64url").toString()).jwk);
+    sessions.mintCredential(phoneJkt);
+    sessions.answerRequest(sessions.pendingRequests().find((r) => r.jkt === phoneJkt)!.id, true);
     return proof;
   }
   const TUNNEL = "0123456789abcdef.coroslinkrelay.com";
@@ -223,7 +234,7 @@ describe("Coach for phones, on the network and through the tunnel", () => {
 
   it("won't let a phone removed here back in through the relay until it scans a new code", async () => {
     const { sessions, port, base } = await withCoach();
-    const proof = await relayPhone();
+    const proof = await relayPhone(sessions);
     const first = await viaTunnel(port, TUNNEL, "POST", "/v1/relay/mint", {}, JSON.stringify({ request: "good" }));
     expect((await viaTunnel(port, TUNNEL, "POST", "/v1/auth/bootstrap", { DPoP: proof("POST", BOOTSTRAP) }, JSON.stringify({ credential: first.json.credential, label: "iPhone" }))).status).toBe(200);
     // A second credential, minted before the athlete removes the phone, is no good after it.
@@ -241,24 +252,131 @@ describe("Coach for phones, on the network and through the tunnel", () => {
   });
 
   it("spends a relay credential only with the key it was minted for", async () => {
-    const { port } = await withCoach();
-    await relayPhone();
+    const { sessions, port } = await withCoach();
+    await relayPhone(sessions);
     const mint = await viaTunnel(port, TUNNEL, "POST", "/v1/relay/mint", {}, JSON.stringify({ request: "good" }));
     const other = phoneKey();
     expect((await viaTunnel(port, TUNNEL, "POST", "/v1/auth/bootstrap", { DPoP: other("POST", BOOTSTRAP) }, JSON.stringify({ credential: mint.json.credential }))).status).toBe(401);
   });
 
   it("counts failed relay sign-ins per sender, so junk from one address can't keep the athlete's phone out", async () => {
-    const { port } = await withCoach();
+    const { sessions, port } = await withCoach();
     const attacker = phoneKey();
     const junk = (ip: string) => viaTunnel(port, TUNNEL, "POST", "/v1/auth/bootstrap", { DPoP: attacker("POST", BOOTSTRAP), "CF-Connecting-IP": ip }, JSON.stringify({ credential: "junk" }));
     for (let i = 0; i < 10; i++) expect((await junk("203.0.113.9")).status).toBe(401);
     expect((await junk("203.0.113.9")).status).toBe(429);
 
     // The athlete's phone, from its own address, still gets in.
-    const proof = await relayPhone();
+    const proof = await relayPhone(sessions);
     const mint = await viaTunnel(port, TUNNEL, "POST", "/v1/relay/mint", {}, JSON.stringify({ request: "good" }));
     const grant = await viaTunnel(port, TUNNEL, "POST", "/v1/auth/bootstrap", { DPoP: proof("POST", BOOTSTRAP), "CF-Connecting-IP": "198.51.100.4" }, JSON.stringify({ credential: mint.json.credential }));
     expect(grant.status).toBe(200);
+  });
+
+  it("pairs on the network with a proof for the phone's key, never needing the secret itself", async () => {
+    const { sessions, base } = await withCoach();
+    expect(await (await fetch(`${base}/v1/descriptor`)).json()).toMatchObject({ pairing: ["proof", "secret"] });
+    const { secret } = sessions.startPairing();
+    const mine = phoneKey(), theirs = phoneKey();
+    const jkt = (await import("./dpop")).thumbprint(JSON.parse(Buffer.from(mine("GET", "x").split(".")[0], "base64url").toString()).jwk);
+    const pair = (key: typeof mine, body: object) => fetch(`${base}/v1/auth/pair`, { method: "POST", headers: { DPoP: key("POST", `${base}/v1/auth/pair`) }, body: JSON.stringify(body) });
+    // Someone who copied the proof off the Wi-Fi can't use it with their own key.
+    expect((await pair(theirs, { proof: pairingProof(secret, jkt), label: "Laptop" })).status).toBe(401);
+    expect((await pair(mine, { proof: pairingProof(secret, jkt), label: "iPhone" })).status).toBe(200);
+    expect(sessions.list().map((p) => p.label)).toEqual(["iPhone"]);
+  });
+
+  /** This computer's environment key. */
+  function computerKey(): ChannelIdentity {
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const jwk = privateKey.export({ format: "jwk" });
+    const publicJwk: EcJwk = { kty: "EC", crv: "P-256", x: String(jwk.x), y: String(jwk.y) };
+    return { publicJwk, thumbprint: thumbprint(publicJwk), signBytes: (data) => sign("sha256", data, { key: privateKey, dsaEncoding: "ieee-p1363" }) };
+  }
+
+  /** One request sealed for `channel`, as it goes on the wire. */
+  function sealedRequest(channel: { id: string; keys: { c2s: Buffer } }, method: string, pathName: string, headers: Record<string, string>, body = "") {
+    const nonce = Buffer.from(Array.from({ length: 12 }, () => Math.floor(Math.random() * 256)));
+    return Buffer.concat([nonce, seal(channel.keys.c2s, nonce, frame({ method, path: pathName, headers }, Buffer.from(body)), `clink-req-v1.${channel.id}`)]);
+  }
+
+  /** A phone's side of the sealed channel, as CorosKit's CoachChannel does it. */
+  async function phoneChannel(base: string, environmentId: string, pinned: string) {
+    const ephemeral = createECDH("prime256v1");
+    ephemeral.generateKeys();
+    const raw = ephemeral.getPublicKey();
+    const epk: EcJwk = { kty: "EC", crv: "P-256", x: b64url(raw.subarray(1, 33)), y: b64url(raw.subarray(33)) };
+    const answer = await (await fetch(`${base}/v1/channel`, { method: "POST", body: JSON.stringify({ v: 1, epk }) })).json() as Record<string, unknown>;
+    const { id, computerEpk } = verifyHandshake(answer, environmentId, epk, pinned);
+    const shared = ephemeral.computeSecret(Buffer.concat([Buffer.from([4]), Buffer.from(computerEpk.x, "base64url"), Buffer.from(computerEpk.y, "base64url")]));
+    const keys = deriveKeys(shared, signedString(environmentId, epk, computerEpk, id));
+    const send = async (method: string, pathName: string, headers: Record<string, string>, body = "") => {
+      const nonce = Buffer.from(Array.from({ length: 12 }, () => Math.floor(Math.random() * 256)));
+      const sealed = Buffer.concat([nonce, seal(keys.c2s, nonce, frame({ method, path: pathName, headers }, Buffer.from(body)), `clink-req-v1.${id}`)]);
+      const reply = await fetch(`${base}/v1/sealed`, { method: "POST", headers: { "Clink-Channel": id }, body: sealed });
+      expect(reply.status).toBe(200);
+      const data = Buffer.from(await reply.arrayBuffer());
+      const opened = unframe(openSealed(keys.s2c, data.subarray(0, 12), data.subarray(12), `clink-res-v1.${id}.${b64url(nonce)}`));
+      return { status: opened.header.status as number, json: JSON.parse(opened.body.toString()) as Record<string, unknown> };
+    };
+    return { id, keys, send };
+  }
+
+  it("seals pairing, sync and the socket end to end, and keeps a sealed phone sealed", async () => {
+    const key = computerKey();
+    const { sessions, base } = await withCoach(key);
+    expect(await (await fetch(`${base}/v1/descriptor`)).json()).toMatchObject({ channel: 1, keyThumbprint: key.thumbprint });
+    // The QR code carries the key the phone pins.
+    expect(server!.pairingLink("S")).toContain(`&k=${key.thumbprint}`);
+
+    const channel = await phoneChannel(base, sessions.environmentId, key.thumbprint);
+    const proof = phoneKey();
+    const { secret } = sessions.startPairing();
+    const jkt = thumbprint(JSON.parse(Buffer.from(proof("GET", "x").split(".")[0], "base64url").toString()).jwk);
+    const paired = await channel.send("POST", "/v1/auth/pair", { dpop: proof("POST", `${base}/v1/auth/pair`) }, JSON.stringify({ proof: pairingProof(secret, jkt), label: "iPhone" }));
+    expect(paired.status).toBe(200);
+    const token = paired.json.sessionToken as string;
+    const auth = (method: string, pathName: string) => ({ authorization: `DPoP ${token}`, dpop: proof(method, `${base}${pathName}`, token) });
+
+    expect(await channel.send("GET", "/v1/sync/status", auth("GET", "/v1/sync/status"))).toMatchObject({ status: 200 });
+    // Paired through the channel, the phone's token no longer works in plain, whoever sends it.
+    const plain = await fetch(`${base}/v1/sync/status`, { headers: { Authorization: `DPoP ${token}`, DPoP: proof("GET", `${base}/v1/sync/status`, token) } });
+    expect(plain.status).toBe(403);
+    expect(await plain.json()).toMatchObject({ error: { code: "sealed_required" } });
+    // A channel this computer didn't make is refused; so is the relay's route.
+    expect((await fetch(`${base}/v1/sealed`, { method: "POST", headers: { "Clink-Channel": "AAAAAAAAAAAAAAAAAAAAAA" }, body: Buffer.alloc(40) })).status).toBe(401);
+    expect(await channel.send("POST", "/v1/relay/mint", {}, "{}")).toMatchObject({ status: 404 });
+
+    // The socket: its ticket comes through the channel and opens a sealed socket on that channel only.
+    const { ticket } = (await channel.send("POST", "/v1/auth/ws-ticket", auth("POST", "/v1/auth/ws-ticket"), "{}")).json as { ticket: string };
+    const wrong = new WebSocket(`${base.replace("http", "ws")}/v1/ws?ticket=${ticket}`);
+    await expect(new Promise((resolve, reject) => { wrong.once("open", resolve); wrong.once("error", reject); })).rejects.toThrow();
+    // One socket per channel: a second would count its frames from 0 with the same keys. Asked for another ticket,
+    // the computer says the channel is gone, and the phone makes a new one.
+    const again = await fetch(`${base}/v1/sealed`, { method: "POST", headers: { "Clink-Channel": channel.id }, body: sealedRequest(channel, "POST", "/v1/auth/ws-ticket", auth("POST", "/v1/auth/ws-ticket"), "{}") });
+    expect(again.status).toBe(401);
+    expect(await again.json()).toMatchObject({ error: { code: "channel_unknown" } });
+    expect(await channel.send("GET", "/v1/sync/status", auth("GET", "/v1/sync/status"))).toMatchObject({ status: 200 });
+    const next = await phoneChannel(base, sessions.environmentId, key.thumbprint);
+    const { ticket: second } = (await next.send("POST", "/v1/auth/ws-ticket", auth("POST", "/v1/auth/ws-ticket"), "{}")).json as { ticket: string };
+    const ws = new WebSocket(`${base.replace("http", "ws")}/v1/ws?ticket=${second}&channel=${next.id}`);
+    await new Promise((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
+    const phone = new FrameSealer({ id: next.id, ...next.keys, expiresAt: Infinity }, "phone");
+    const reply = new Promise<string>((resolve) => ws.once("message", (data: Buffer) => resolve(phone.open(data))));
+    ws.send(phone.seal(JSON.stringify({ id: 1, method: "coach.listSessions" })));
+    expect(JSON.parse(await reply)).toEqual({ id: 1, result: { sessions: [] } });
+    // A plain frame on a sealed socket ends it.
+    const closed = new Promise<number>((resolve) => ws.once("close", (code) => resolve(code)));
+    ws.send(JSON.stringify({ id: 2, method: "coach.listSessions" }));
+    expect(await closed).toBe(1008);
+  });
+
+  it("keeps working in plain for phones from before the channel", async () => {
+    const { sessions, base } = await withCoach(computerKey());
+    const proof = phoneKey();
+    const { secret } = sessions.startPairing();
+    const grant = await (await fetch(`${base}/v1/auth/pair`, { method: "POST", headers: { DPoP: proof("POST", `${base}/v1/auth/pair`) }, body: JSON.stringify({ secret, label: "Phone" }) })).json() as { sessionToken: string };
+    const status = await fetch(`${base}/v1/sync/status`, { headers: { Authorization: `DPoP ${grant.sessionToken}`, DPoP: proof("GET", `${base}/v1/sync/status`, grant.sessionToken) } });
+    expect(status.status).toBe(200);
   });
 });

@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { corosMcpUrl, corosRegion, pickCorosServer } from "./corosMcp";
 import { MAX_RESULT, McpHub, resultText, schemaOf } from "./mcp";
 import { MAX_NAME, serverSlug, toolName, uniqueSlug } from "./mcpNames";
 import { checkInput, McpInputError, McpStore } from "./mcpStore";
@@ -140,6 +141,18 @@ describe("MCP servers for Coach", () => {
     expect((await extra.run("fixture__pace_from_speed", { kmh: 10 })).text).toBe("6:00 min/km");
   });
 
+  it("run one server's tool for the app's own services, whatever is on for Coach", async () => {
+    const { hub } = setup();
+    hubs.push(hub);
+    const { body } = await ask(hub, "/add", { name: "Fixture", transport: "stdio", command: process.execPath, args: [FIXTURE] });
+    const id = body.servers[0].id;
+    expect((await hub.serverTools(id)).find((t) => t.name === "echo")?.inputSchema.required).toEqual(["text"]);
+    expect(await hub.callServerTool(id, "echo", { text: "hi" })).toEqual({ text: "hi", isError: false });
+    expect((await hub.callServerTool(id, "fail", {})).isError).toBe(true);
+    await ask(hub, "/enable", { id, enabled: false });
+    await expect(hub.callServerTool(id, "echo", { text: "hi" })).rejects.toThrow(/off/);
+  });
+
   it("says why a server can't start", async () => {
     const { hub } = setup();
     hubs.push(hub);
@@ -153,5 +166,21 @@ describe("MCP servers for Coach", () => {
     expect((await ask(hub, "/add", { name: "", transport: "stdio" })).status).toBe(400);
     expect((await ask(hub, "/remove", { id: "nope" })).status).toBe(404);
     expect((await ask(hub, "/nothing", {})).status).toBe(404);
+  });
+});
+
+describe("COROS MCP", () => {
+  it("is known by its address, for each region", () => {
+    expect(["https://mcpus.coros.com/mcp", "https://mcpeu.coros.com/mcp", "https://mcpcn.coros.com/mcp", "https://mcp.coros.com/mcp"].map(corosRegion)).toEqual(["us", "eu", "cn", "us"]);
+    expect(["http://mcpus.coros.com/mcp", "https://mcpus.coros.com.evil.example/mcp", "https://mcp.strava.com/mcp", "nonsense"].map(corosRegion)).toEqual([null, null, null, null]);
+    expect(corosMcpUrl("eu")).toBe("https://mcpeu.coros.com/mcp");
+    const servers = [
+      { id: "s", url: "https://mcp.strava.com/mcp", enabled: true, transport: "http" },
+      { id: "a", url: "https://mcpus.coros.com/mcp", enabled: false, transport: "http" },
+      { id: "b", url: "https://mcpeu.coros.com/mcp", enabled: true, transport: "http" },
+    ];
+    expect(pickCorosServer(servers)?.id).toBe("b");
+    expect(pickCorosServer(servers.slice(0, 2))?.id).toBe("a");
+    expect(pickCorosServer(servers.slice(0, 1))).toBeUndefined();
   });
 });

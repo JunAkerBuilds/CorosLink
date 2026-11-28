@@ -1,0 +1,50 @@
+{
+  "environmentId": "AAECAwQFBgcICQoLDA0ODw",
+  "id": "EBESExQVFhcYGRobHB0eHw",
+  "phoneEphemeralPrivate": "1111111111111111111111111111111111111111111111111111111111111111",
+  "phoneEpk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "AhfmF_C2RDkoJ4-WmZ5pojpPLBUr321s32bluAKC1O0",
+    "y": "GUp968uXcS0t2jyoWqh2Wlb0X8dYWZZS8ol8ZTBuV5Q"
+  },
+  "computerEphemeralPrivate": "2222222222222222222222222222222222222222222222222222222222222222",
+  "computerEpk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "1lqTl3yqPRsIGFL_V6eeRl8WYFdzBLrq1QXdOkhYnPM",
+    "y": "UBheiVNy32Ih6joTdVfkc_3bZ1XwW9UHw8Uz_OnJEoU"
+  },
+  "signed": "clink-channel-v1.AAECAwQFBgcICQoLDA0ODw.OEurnbzOGbRad4qOD9lNK8VYMQGvg5cmLnVKeydAqL4.IYSTfWVkEEZyrkea6dxuW3QW2EKDRcVFfBIUXpYO0Rc.EBESExQVFhcYGRobHB0eHw",
+  "shared": "ccfc261f58193c98ca4ad4a53bbac6f0ee29bc4d48438090446908622ca79af6",
+  "c2s": "56c6c4384cbcec5145ac12d2aee0f8d90ff46ff4731cd4341bad153de7cdd9c7",
+  "s2c": "c0ad46a713e09912b7de30ae006d838532df3655393f98671d1cf0c5c2cd7bd8",
+  "request": {
+    "plaintext": "000000587b226d6574686f64223a22474554222c2270617468223a222f76312f73796e632f737461747573222c2268656164657273223a7b22617574686f72697a6174696f6e223a2244506f5020746f6b5f6578616d706c65227d7d",
+    "nonce": "333333333333333333333333",
+    "sealed": "3333333333333333333333335f63e38c7575c7edde9889c5b4a58a743f771835646b7f524311da2e952270a99020ad29cfad45f543a7658da7faf06d036818b72399a45dca49ee354911be141f114cf5f802c7d431914ad0836d136a82b5eb111b34554abbd0f0b36a47002a163f573b7b9c3033c6fd382e"
+  },
+  "answer": {
+    "plaintext": "0000003c7b22737461747573223a3230302c2268656164657273223a7b22636f6e74656e742d74797065223a226170706c69636174696f6e2f6a736f6e227d7d7b226f6b223a747275657d",
+    "nonce": "444444444444444444444444",
+    "sealed": "444444444444444444444444664694c2649256497b722e0a4f74a92586388621e39e931165c61735587c8106869cbb0bc31b8d6b7c4c8f66e1642f38d3c2568787111ee60608ce3623e4a1e4a79195caeb18abc9e4d62d4cc604306f3bc0fa61edc3c354fff0a6"
+  },
+  "frames": {
+    "phoneToComputer": [
+      {
+        "text": "{\"id\":1,\"method\":\"coach.listSessions\"}",
+        "sealed": "75f30970eea549589f1d15b065c88acaec01eb8ae8370e34eec9db801aa1238d1b5d551b265063ee35aced92e87f28fe4a54364be9fd"
+      },
+      {
+        "text": "second",
+        "sealed": "12bd383a596e3a1bef865f9e2d375f82503e51f57783"
+      }
+    ],
+    "computerToPhone": [
+      {
+        "text": "{\"id\":1,\"result\":{}}",
+        "sealed": "fd073319b13b04af01471e86257e871bb68b7220294bce1361161d0b5b74a834291fd0a1"
+      }
+    ]
+  }
+}

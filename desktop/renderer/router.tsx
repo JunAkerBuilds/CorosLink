@@ -82,6 +82,13 @@ export function useHistoryPlace(): { back: boolean; forward: boolean } {
   return useSyncExternalStore((l) => { placeListeners.add(l); return () => placeListeners.delete(l); }, () => place);
 }
 
+/** Calls `listener` with the new location after every move inside the app; returns the way to stop. */
+export function onLocation(listener: (where: Location) => void): () => void {
+  const call = () => listener(current);
+  listeners.add(call);
+  return () => { listeners.delete(call); };
+}
+
 export function useLocation(): Location {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => current);
 }

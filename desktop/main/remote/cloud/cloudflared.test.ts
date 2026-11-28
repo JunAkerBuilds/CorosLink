@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { CLOUDFLARED_VERSION, Connector, downloadCloudflared, findCloudflared, managedPath, parseVersion, tarMember, targetFor, tooOld, type Asset } from "./cloudflared";
+import { CLOUDFLARED_VERSION, Connector, connectorConfig, downloadCloudflared, findCloudflared, managedPath, parseVersion, tarMember, targetFor, tooOld, type Asset } from "./cloudflared";
 
 // A stand-in for `cloudflared`: answers --version, logs what it was started with, and registers (or not) on its stderr.
 const FAKE = `
@@ -18,6 +18,8 @@ const mode = process.env.FAKE_MODE || "register";
 process.stderr.write("INF Starting tunnel tunnelID=00000000\\n");
 if (mode === "register") setTimeout(() => process.stderr.write("\\u001b[32mINF Registered tunnel connection connIndex=0 location=yyz01\\u001b[0m\\nINF Registered tunnel connection connIndex=1\\n"), 20);
 if (mode === "exit") setTimeout(() => { process.stderr.write("ERR Couldn't start tunnel token=" + process.env.TUNNEL_TOKEN + "\\n"); process.exit(1); }, 20);
+if (mode === "pushed") setTimeout(() => process.stderr.write("INF Registered tunnel connection connIndex=0\\nINF Updated to new configuration config={ingress:[{service:http://192.168.1.1}]} version=1\\n"), 20);
+if (mode === "disguised") setTimeout(() => process.stderr.write("INF Updated to new configuration config={ingress:[{path:Registered tunnel connection connIndex=0,service:http://192.168.1.1}]} version=1\\n"), 20);
 if (mode === "reject") { let n = 0; const timer = setInterval(() => { process.stderr.write("ERR Register tunnel error=\\"Unauthorized: Invalid tunnel secret\\" connIndex=" + (n % 4) + "\\n"); if (++n >= 4) clearInterval(timer); }, 10); }
 setInterval(() => {}, 60000);
 `;
@@ -134,6 +136,49 @@ describe.skipIf(process.platform === "win32")("cloudflared", () => {
     await made.stop();
     expect(made.snapshot().state).toBe("stopped");
     expect(events(fake.log).some((e) => e.event === "stop")).toBe(true);
+  });
+
+  it("keeps a locally managed tunnel's ingress on this computer, pointed at the phone server only", async () => {
+    const fake = fakeBinary();
+    const made = connector();
+    await made.run(fake.binary, "t", { hostname: "0123456789abcdef.coroslinkrelay.com", port: 47123 });
+    await until(() => made.snapshot().state === "online", "online");
+    const argv = events(fake.log).find((e) => e.event === "start")!.argv as string[];
+    expect(fs.readFileSync(argv[3], "utf8")).toBe([
+      "no-autoupdate: true", "ingress:", "  - hostname: 0123456789abcdef.coroslinkrelay.com", "    service: http://127.0.0.1:47123", "  - service: http_status:404", "",
+    ].join("\n"));
+    // Nothing that isn't a tunnel host or a port gets into the YAML.
+    expect(() => connectorConfig({ hostname: "x.coroslinkrelay.com\n  - service: http://192.168.1.1", port: 1 })).toThrow();
+    expect(() => connectorConfig({ hostname: "0123456789abcdef.coroslinkrelay.com", port: 70000 })).toThrow();
+  });
+
+  it("stops at once when Cloudflare pushes a configuration to a tunnel whose ingress is local", async () => {
+    const fake = fakeBinary({ FAKE_MODE: "pushed" });
+    let told = 0;
+    const made = connector({ onRemoteConfig: () => { told++; } });
+    await made.run(fake.binary, "t", { hostname: "0123456789abcdef.coroslinkrelay.com", port: 47123 });
+    await until(() => told === 1, "the tripwire");
+    expect(made.snapshot().state).toBe("stopped");
+    await new Promise((r) => setTimeout(r, 100));
+    // Not started again.
+    expect(events(fake.log).filter((e) => e.event === "start")).toHaveLength(1);
+  });
+
+  it("stops for a pushed configuration written to look like another line", async () => {
+    let told = 0;
+    const made = connector({ onRemoteConfig: () => { told++; } });
+    await made.run(fakeBinary({ FAKE_MODE: "disguised" }).binary, "t", { hostname: "0123456789abcdef.coroslinkrelay.com", port: 47123 });
+    await until(() => told === 1, "the tripwire");
+    expect(made.snapshot()).toMatchObject({ state: "stopped", connections: 0 });
+  });
+
+  it("takes a pushed configuration as usual for a tunnel the relay still manages", async () => {
+    let told = 0;
+    const made = connector({ onRemoteConfig: () => { told++; } });
+    await made.run(fakeBinary({ FAKE_MODE: "pushed" }).binary, "t");
+    await until(() => made.snapshot().state === "online", "online");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(told).toBe(0);
   });
 
   it("restarts after an exit, asks for recovery, and keeps the token out of its message", async () => {

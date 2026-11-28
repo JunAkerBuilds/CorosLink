@@ -13,6 +13,7 @@ import { HealthSleepCards, HealthSleepStrip } from "@/components/sleep/HealthSle
 import { scoreGlow, scoreVar } from "@/components/sleep/common";
 import { parseDay, thousands } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
+import { platformSlots } from "@/lib/platform";
 import { addDays, clockOfDay, dayLabel, dayMonth, durationShort, hoursLong, lastDays, mean, nightTotals, present } from "@/lib/health";
 
 type Range = "7" | "30" | "90" | "365";
@@ -88,7 +89,7 @@ function Health({ data, origin }: { data: HealthData; origin: Origin }) {
         <Segmented label={t("Range")} options={RANGES.map((r) => ({ ...r, label: t(r.label) }))} value={range} onChange={setRange} />
       </div>
 
-      {empty ? <div className="notice">{t("Nothing from your phone yet")}</div> : (
+      {empty ? <><div className="notice">{t("Nothing from your phone yet")}</div>{platformSlots.healthEmpty ? <platformSlots.healthEmpty /> : null}</> : (
       <>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "stretch", gap: 24 }}>
         <NightSky aria-label={t("Last night")} className="health-night">

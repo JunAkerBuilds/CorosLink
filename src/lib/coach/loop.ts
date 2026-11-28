@@ -30,6 +30,8 @@ export interface ModelRequest {
   /** False on the last round: the model must answer in words. */
   allowTools: boolean;
   onText: (delta: string) => void;
+  /** The model is reasoning before it writes (agents that say so: Antigravity, Gemini CLI, OpenCode). */
+  onThinking?: () => void;
   signal?: AbortSignal;
 }
 
@@ -88,8 +90,9 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
   if (run.files?.length && newest?.role === "user" && typeof newest.content === "string") newest.content = withFiles(newest.content, run.files);
   const blocks: CoachBlock[] = [], sources: CoachSource[] = [], steps: WorkingCard["steps"] = [];
   const failures = new Map<string, string>();
-  let tokens = 0, rounds = 0;
-  const working = (thinking: boolean) => run.emit({ t: "working", card: { kind: "working", id: "working", title: t("Coach is on it"), steps: [...steps, ...(thinking ? [{ text: steps.length ? t("Putting it together") : t("Reading your question"), done: false }] : [])] } });
+  let tokens = 0, rounds = 0, reasoning = false;
+  const live = () => (reasoning ? t("Thinking it through") : steps.length ? t("Putting it together") : t("Reading your question"));
+  const working = (thinking: boolean) => run.emit({ t: "working", card: { kind: "working", id: "working", title: t("Coach is on it"), steps: [...steps, ...(thinking ? [{ text: live(), done: false }] : [])] } });
   working(true);
 
   for (let round = 0; round < maxRounds; round++) {
@@ -97,10 +100,13 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
     rounds = round + 1;
     const last = round === maxRounds - 1 || tokens >= cap;
     let streamed = false;
+    reasoning = false;
     const turn = await run.model.turn({
       rules: run.rules, context: run.context, messages, tools: offered, allowTools: !last, signal: run.signal,
       onText: (delta) => { if (delta) { streamed = true; run.emit({ t: "text", delta }); } },
+      onThinking: () => { if (!reasoning) { reasoning = true; working(true); } },
     });
+    reasoning = false;
     tokens += turn.inputTokens + turn.outputTokens;
     if (turn.stop === "refusal") {
       if (streamed) run.emit({ t: "reset" });

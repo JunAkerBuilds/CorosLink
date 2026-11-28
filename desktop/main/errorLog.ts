@@ -19,7 +19,12 @@ export function redact(text: string, home = homedir()): string {
   return out
     .replace(/\b(Bearer|Basic)\s+[\w.~+/=-]+/gi, "$1 [hidden]")
     .replace(/\b(sk|pk|rk|cl(?:in)?k_local|sess|ghp|gho|xox[abp])[-_][\w-]{8,}/gi, "[hidden]")
-    .replace(/\b(token|key|secret|password|passphrase|code|authorization|cookie)(["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi, "$1$2[hidden]")
+    // Google API keys and OAuth access tokens, wherever they appear.
+    .replace(/\bAIza[\w-]{30,}/g, "[hidden]")
+    .replace(/\bya29\.[\w.-]+/g, "[hidden]")
+    // Named values, also as part of a longer name: access_token, refresh-token, apiKey, GEMINI_API_KEY, client_secret.
+    .replace(/([\w-]*(?:token|key|secret|password|passphrase|authorization|cookie))(["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi, "$1$2[hidden]")
+    .replace(/\b(code|auth_code)(["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi, "$1$2[hidden]")
     .replace(/\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]+/g, "[hidden]")
     .slice(0, MAX_MESSAGE);
 }

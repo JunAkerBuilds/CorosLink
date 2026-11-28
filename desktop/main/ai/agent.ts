@@ -16,6 +16,8 @@ export interface AgentAsk {
   bridge: ToolBridge;
   signal: AbortSignal;
   onText: (delta: string) => void;
+  /** The agent is reasoning (its thought chunks). */
+  onThinking?: () => void;
 }
 
 export interface AgentDone { text: string; inputTokens: number; outputTokens: number }
@@ -40,7 +42,7 @@ interface Held { call: ToolCall; reply: (result: { text: string; isError?: boole
 
 export function agentModel(driver: AgentDriver): CoachModel {
   let run: {
-    held: Held[]; text: string; onText: (d: string) => void; noMoreTools: boolean;
+    held: Held[]; text: string; onText: (d: string) => void; onThinking: () => void; noMoreTools: boolean;
     done: AgentDone | null; failed: unknown; wake: () => void; abort: AbortController; bridge: ToolBridge;
   } | null = null;
   let n = 0;
@@ -48,7 +50,7 @@ export function agentModel(driver: AgentDriver): CoachModel {
   async function start(request: ModelRequest): Promise<NonNullable<typeof run>> {
     const abort = new AbortController();
     const state = {
-      held: [] as Held[], text: "", onText: request.onText, noMoreTools: false,
+      held: [] as Held[], text: "", onText: request.onText, onThinking: request.onThinking ?? (() => {}), noMoreTools: false,
       done: null as AgentDone | null, failed: null as unknown, wake: () => {}, abort,
       bridge: null as unknown as ToolBridge,
     };
@@ -60,6 +62,7 @@ export function agentModel(driver: AgentDriver): CoachModel {
     driver({
       system: [request.rules, request.context].filter(Boolean).join("\n\n"), prompt, files, bridge: state.bridge, signal: abort.signal,
       onText: (delta) => { state.text += delta; state.onText(delta); },
+      onThinking: () => state.onThinking(),
     }).then((done) => { state.done = done; }, (error: unknown) => { state.failed = error; }).finally(() => { state.bridge.close(); state.wake(); });
     return state;
   }
@@ -76,6 +79,7 @@ export function agentModel(driver: AgentDriver): CoachModel {
         if (held) { held.reply({ text: String(r.content ?? ""), isError: r.is_error }); current.held.splice(current.held.indexOf(held), 1); }
       }
       current.onText = request.onText;
+      current.onThinking = request.onThinking ?? (() => {});
       current.noMoreTools = !request.allowTools;
       if (current.noMoreTools) for (const h of current.held.splice(0)) h.reply({ text: "Error: no more look-ups for this answer. Answer now.", isError: true });
       const onAbort = () => current.abort.abort();

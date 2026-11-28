@@ -132,6 +132,7 @@ function HubSignedIn({ session }: { session: HubSessionInfo }) {
         <div><dt>{t("Signed in as")}</dt><dd>{session.email}</dd></div>
         <div><dt>{t("Region")}</dt><dd>{session.region}</dd></div>
       </dl>
+      {platformSlots.hubSignedIn ? <platformSlots.hubSignedIn /> : null}
       <Problem text={step.problem} />
       <div className="cn-card-actions">
         <Button disabled={step.busy} onClick={() => step.run(hubSignOut)}>{t("Sign out")}</Button>
@@ -357,6 +358,7 @@ export default function ConnectPage() {
         <h3>{t("Training")}</h3>
         <div className="cn-grid">
           <HubCard session={session} />
+          {platformSlots.connectTraining ? <platformSlots.connectTraining /> : null}
           <HevyCard hevy={hevy} />
           <IntervalsCard read={intervals} onChange={(value) => setIntervals({ state: "known", value })} />
         </div>

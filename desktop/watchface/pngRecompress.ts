@@ -3,6 +3,8 @@ import { promisify } from "node:util";
 
 const deflate = promisify(zlib.deflate);
 const inflate = promisify(zlib.inflate);
+/** Larger pictures are left as they are (a watch face's art is a few megabytes unpacked). */
+const MAX_PIXEL_BYTES = 256 * 1024 * 1024;
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** Chunks that only describe the file (editor XMP, print size, timestamps). Pixels and colour never depend on them. */
@@ -139,7 +141,10 @@ export async function recompressPngLossless(png: Buffer): Promise<Buffer> {
   const bpp = BYTES_PER_PIXEL[colorType];
   if (bitDepth === 8 && bpp && interlace === 0 && width > 0 && height > 0) {
     const stride = width * bpp;
-    const pixels = unfilter(await inflate(idat).catch(() => Buffer.alloc(0)), height, stride, bpp);
+    // The pixels are exactly this long: a stream that inflates to more is refused, not unpacked until memory runs out.
+    const expected = height * (stride + 1);
+    if (expected > MAX_PIXEL_BYTES) return png;
+    const pixels = unfilter(await inflate(idat, { maxOutputLength: expected }).catch(() => Buffer.alloc(0)), height, stride, bpp);
     if (!pixels) return png;
     // Watch-face art is mostly flat colour, where no filter wins; the per-row
     // pick covers photos. The single Sub/Up/Paeth passes saved under 0.01%.

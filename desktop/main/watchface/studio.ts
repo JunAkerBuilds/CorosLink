@@ -363,7 +363,7 @@ export class WatchfaceStudio {
     }
     if (bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
       // Package CDNs sometimes serve the archive gzip-wrapped.
-      try { bytes = (await import("node:zlib")).gunzipSync(bytes); } catch { /* checked below */ }
+      try { bytes = (await import("node:zlib")).gunzipSync(bytes, { maxOutputLength: MAX_PACKAGE }); } catch { /* checked below */ }
     }
     if (!bytes.length || bytes.length > MAX_PACKAGE || !valid(bytes)) throw new StudioProblem(t("COROS sent something that isn't a template."), "download", 502);
     await fs.promises.mkdir(folder, { recursive: true });

@@ -11,6 +11,7 @@ import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { t } from "@/lib/i18n";
+import { TUNNEL_HOSTNAME } from "./relay";
 
 // ----- The pinned release -----
 
@@ -241,6 +242,25 @@ const REGISTERED = /Registered tunnel connection/i;
 const UNREGISTERED = /Unregistered tunnel connection|Connection terminated|Lost connection with the edge/i;
 const REJECTED = /Unauthorized|Invalid tunnel secret|Tunnel not found|token is not valid|tunnel credentials/i;
 const EDGE_UNREACHABLE = /failed to dial to edge|Unable to establish connection with Cloudflare edge/i;
+/** cloudflared's orchestrator taking a configuration from Cloudflare (orchestration/orchestrator.go, UpdateConfig). */
+const REMOTE_CONFIG = /Updated to new configuration/;
+
+/** Where a locally managed tunnel sends requests: its own host name, to the phone server on this computer. */
+export interface Ingress { hostname: string; port: number }
+
+/** The connector's config.yml. Host and port are checked here too: they go into YAML. */
+export function connectorConfig(ingress: Ingress | null): string {
+  if (!ingress) return "no-autoupdate: true\n";
+  if (!TUNNEL_HOSTNAME.test(ingress.hostname) || !Number.isInteger(ingress.port) || ingress.port < 1 || ingress.port > 65535) throw new Error("bad ingress");
+  return [
+    "no-autoupdate: true",
+    "ingress:",
+    `  - hostname: ${ingress.hostname}`,
+    `    service: http://127.0.0.1:${ingress.port}`,
+    "  - service: http_status:404",
+    "",
+  ].join("\n");
+}
 
 /** What the child sees of the environment: enough to run, the token, and a HOME of its own. */
 function childEnv(env: NodeJS.ProcessEnv, home: string, token: string): NodeJS.ProcessEnv {
@@ -272,6 +292,11 @@ export interface ConnectorOptions {
   onNeedsRecovery?: (reason: "exit" | "rejected") => void;
   /** A dial to Cloudflare's edge got nowhere. */
   onEdgeUnreachable?: () => void;
+  /**
+   * The tunnel's ingress is local (`run`'s `ingress`) and Cloudflare pushed a configuration anyway: whoever holds the
+   * Cloudflare account moved the tunnel to remote management to point it elsewhere. The connector is stopped first.
+   */
+  onRemoteConfig?: () => void;
   restartDelayMs?: (attempt: number) => number;
   now?: () => number;
 }
@@ -279,7 +304,7 @@ export interface ConnectorOptions {
 /** Keeps one cloudflared running: restarts it with backoff when it exits, and asks for recovery when it should. */
 export class Connector {
   private child: ChildProcess | null = null;
-  private spec: { binary: string; token: string } | null = null;
+  private spec: { binary: string; token: string; ingress: Ingress | null } | null = null;
   private readonly connections = new Set<string>();
   private registered = false;
   private stopped = true;
@@ -305,17 +330,22 @@ export class Connector {
     return { state, connections: this.connections.size, ...(state !== "online" && this.message ? { message: this.message } : {}) };
   }
 
-  /** Starts the connector, or restarts it with a new binary or token. A leftover one from a crash is stopped first. */
-  async run(binary: string, token: string): Promise<void> {
-    if (!this.stopped && this.child && this.spec?.binary === binary && this.spec.token === token) return;
+  /**
+   * Starts the connector, or restarts it with a new binary, token or ingress. A leftover one from a crash is stopped
+   * first. With `ingress` (a locally managed tunnel) the tunnel answers for that host only, and only with the phone
+   * server on 127.0.0.1; any configuration Cloudflare pushes after that stops it (`onRemoteConfig`).
+   */
+  async run(binary: string, token: string, ingress: Ingress | null = null): Promise<void> {
+    const same = (s: typeof this.spec) => s?.binary === binary && s.token === token && s.ingress?.hostname === ingress?.hostname && s?.ingress?.port === ingress?.port;
+    if (!this.stopped && this.child && same(this.spec)) return;
     this.stopped = false;
-    this.spec = { binary, token };
+    this.spec = { binary, token, ingress };
     this.clearRestart();
     await this.end();
     await this.killLeftover();
     await fs.promises.mkdir(this.home, { recursive: true });
-    await fs.promises.writeFile(this.config, "no-autoupdate: true\n");
-    if (this.stopped || this.spec.binary !== binary || this.spec.token !== token) return;
+    await fs.promises.writeFile(this.config, connectorConfig(ingress));
+    if (this.stopped || !same(this.spec)) return;
     this.launch();
   }
 
@@ -389,6 +419,17 @@ export class Connector {
   /** One line of output: `line` to read, `shown` (the token taken out) to keep as the message. */
   private line(child: ChildProcess, line: string, shown: string): void {
     if (child !== this.child) return;
+    // Checked before every other pattern: the line carries the pushed configuration's own text, which could be
+    // written to look like one of them.
+    if (this.spec?.ingress && REMOTE_CONFIG.test(line)) {
+      // Stopped at once, before anything else is read: every moment it runs, it may be answering for someone else.
+      this.stopped = true;
+      this.clearRestart();
+      try { child.kill("SIGKILL"); } catch { /* gone */ }
+      this.message = t("The tunnel was told from outside to point somewhere else, so it was stopped.");
+      this.changed();
+      return this.options.onRemoteConfig?.();
+    }
     const index = /connIndex=(\d+)/.exec(line)?.[1] ?? "?";
     if (REGISTERED.test(line)) {
       this.connections.add(index);

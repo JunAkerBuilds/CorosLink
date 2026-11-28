@@ -7,8 +7,8 @@ import { hubSignOut, useHubSession } from "@/data/hub";
 import { dataMode, readSettings, setDataMode } from "../settings";
 import { navigate } from "../router";
 import {
-  AUTO_SYNC, autoSyncLabel, cancelWatch, disconnectWatch, forgetWatchKey, pairWatch, ringWatch, scanWatches, setAutoSync, stepLabel, syncWatch, unpairWatch,
-  useMinute, useWatchLink, watchSignIn, whenSynced, type Region, type WatchStatus,
+  AUTO_SYNC, autoSyncLabel, backUpWatchKey, cancelWatch, cancelWatchKeyRestore, chooseWatchKeyBackup, disconnectWatch, forgetWatchKey, restoreWatchKey, pairWatch, ringWatch, scanWatches, setAutoSync, stepLabel, syncWatch, unpairWatch,
+  useMinute, useWatchLink, watchSignIn, whenSynced, WatchLinkProblem, type KeyFacts, type Region, type WatchStatus,
 } from "../watchLink";
 import { LocalWatchSettings, WatchFacesCard, WeatherRow } from "./LocalWatchSettings";
 import { locale, msg, t, tx } from "@/lib/i18n";
@@ -196,6 +196,7 @@ export function PairDialog({ onClose }: { onClose: () => void }) {
   const [region, setRegion] = useState<Region>(guessRegion);
   const [conflict, setConflict] = useState(false);
   const [paired, setPaired] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const keySaved = !!status?.keySaved;
   const busy = status?.busy ?? null;
   const step = !keySaved ? "key" : paired ? "done" : busy === "connecting" ? "connect" : "find";
@@ -215,7 +216,8 @@ export function PairDialog({ onClose }: { onClose: () => void }) {
       <div className="lm-steps" aria-label={tx("process", "Steps")}>
         <span data-on="">{t("Watch key")}</span><span data-on={step !== "key" ? "" : undefined}>{t("Find the watch")}</span><span data-on={step === "connect" || step === "done" ? "" : undefined}>{t("Connect")}</span>
       </div>
-      {step === "key" ? (<>
+      {step === "key" && restoring ? <KeyRestore inDialog onBack={() => setRestoring(false)} onClose={onClose} /> : null}
+      {step === "key" && !restoring ? (<>
         <h2>{t("Get your watch key")}</h2>
         <p>{t("The watch only answers to your COROS account's key. Sign in to COROS once and C-LINK keeps just the key, sealed on this computer.")}</p>
         <form className="lm-form" onSubmit={(e) => { e.preventDefault(); signIn(); }}>
@@ -224,6 +226,7 @@ export function PairDialog({ onClose }: { onClose: () => void }) {
           <label className="set-label">{t("Region")}<Select field value={region} onChange={(e) => setRegion(e.target.value as Region)}>{REGIONS.map((r) => <option key={r.value} value={r.value}>{t(r.label)}</option>)}</Select></label>
           {conflict ? <p className="lm-ask-note">{t("Your COROS account is signed in somewhere else, maybe the COROS app. Continuing may sign it out there.")}</p> : null}
           <div className="lm-dialog-actions">
+            <button type="button" className="set-link lm-actions-start" onClick={() => { setProblem(null); setRestoring(true); }}>{t("Restore from a backup")}</button>
             <Button onClick={onClose}>{t("Later")}</Button>
             <Button variant="primary" type="submit" disabled={busy === "signingIn" || !email || !password}>{busy === "signingIn" ? t("Signing in…") : conflict ? t("Continue anyway") : t("Sign in")}</Button>
           </div>
@@ -260,6 +263,142 @@ export function PairDialog({ onClose }: { onClose: () => void }) {
       </>) : null}
       {problem ? <p className="lm-problem" role="alert">{problem}</p> : null}
     </Dialog>
+  );
+}
+
+/**
+ * A watch key backup (`.coroswatchkey`, from C-LINK or CorosLink) and its passphrase: the pairing dialog's other way
+ * to the key (`inDialog`), and the Watch key card's Restore. A different key already saved is replaced only after the
+ * athlete has seen both.
+ */
+function KeyRestore({ inDialog, onBack, onClose, onDone }: { inDialog?: boolean; onBack?: () => void; onClose: () => void; onDone?: (note: string) => void }) {
+  const [chosen, setChosen] = useState(false);
+  const [passphrase, setPassphrase] = useState("");
+  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState<{ saved: KeyFacts; backup: KeyFacts } | null>(null);
+  // Leaving drops the chosen file in the app too.
+  useEffect(() => () => { void cancelWatchKeyRestore().catch(() => undefined); }, []);
+  const run = (work: () => Promise<unknown>) => { setProblem(null); setWorking(true); void work().catch((e: unknown) => setProblem(said(e))).finally(() => setWorking(false)); };
+  const choose = () => run(async () => { setReplacing(null); const answer = await chooseWatchKeyBackup(); setChosen(answer.keyBackup === "chosen"); setPassphrase(""); });
+  // In the dialog, once restored the status says a key is saved and the dialog moves on to finding the watch.
+  const restore = (replace = false) => run(async () => {
+    try {
+      const answer = await restoreWatchKey(passphrase, replace);
+      setPassphrase(""); setReplacing(null);
+      onDone?.(answer.keyBackup === "same" ? t("This watch key is already saved.") : t("Watch key restored."));
+    } catch (error) {
+      if (error instanceof WatchLinkProblem && error.replace) { setReplacing(error.replace); return; }
+      throw error;
+    }
+  });
+  const describe = (k: KeyFacts) => t("Key {id}, {account}", { id: k.id ?? t("unknown"), account: k.account ?? t("unknown account") });
+  return (<>
+    {inDialog ? <><h2>{t("Restore your watch key")}</h2><p>{t("Pick a watch key backup made in C-LINK or CorosLink, then type the passphrase it was saved with. No COROS sign-in needed.")}</p></> : null}
+    <form className={inDialog ? "lm-form" : "lm-form lm-key-form"} aria-label={t("Restore watch key")} onSubmit={(e) => { e.preventDefault(); if (chosen && passphrase) restore(); }}>
+      {inDialog ? null : <p className="lm-quiet">{t("Pick a watch key backup made in C-LINK or CorosLink, then type the passphrase it was saved with. No COROS sign-in needed.")}</p>}
+      <div className="lm-option">
+        <span className="lm-ico" data-hue="violet"><Icon d={I.key} /></span>
+        <span className="lm-row-text"><strong>{t("Backup file")}</strong><span>{chosen ? t("File chosen") : t("None chosen")}</span></span>
+        <span className="lm-row-end"><Button disabled={working} onClick={choose}>{chosen ? t("Choose another…") : t("Choose backup…")}</Button></span>
+      </div>
+      {chosen ? <label className="set-label">{t("Backup passphrase")}<Field type="password" autoComplete="off" autoFocus value={passphrase} onChange={(e) => { setPassphrase(e.target.value); setReplacing(null); }} /></label> : null}
+      {replacing ? (
+        <div className="lm-ask-note" role="alert">
+          <strong>{t("Replace the saved watch key?")}</strong>
+          <p>{t("Saved now: {key}.", { key: describe(replacing.saved) })}<br />{t("In the backup: {key}.", { key: describe(replacing.backup) })}</p>
+          <p>{t("The watch stays paired and signs in with the restored key next time.")}</p>
+        </div>
+      ) : null}
+      <div className="lm-dialog-actions">
+        {onBack ? <button type="button" className="set-link lm-actions-start" onClick={onBack}>{t("Sign in to COROS instead")}</button> : null}
+        <Button onClick={onClose}>{inDialog ? t("Later") : t("Cancel")}</Button>
+        {replacing
+          ? <Button variant="primary" className="lm-danger" disabled={working} onClick={() => restore(true)}>{t("Replace watch key")}</Button>
+          : <Button variant="primary" type="submit" disabled={working || !chosen || !passphrase}>{working && chosen ? t("Restoring…") : t("Restore")}</Button>}
+      </div>
+    </form>
+    {problem ? <p className="lm-problem" role="alert">{problem}</p> : null}
+  </>);
+}
+
+/** The Watch key card's backup form: a passphrase typed twice, then a native save dialog. */
+function KeyBackupForm({ onDone }: { onDone: (note: string | null) => void }) {
+  const [passphrase, setPassphrase] = useState("");
+  const [again, setAgain] = useState("");
+  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const short = passphrase.length < 8, differs = !!again && again !== passphrase;
+  const save = () => {
+    setProblem(null); setWorking(true);
+    backUpWatchKey(passphrase).then((answer) => { if (answer.keyBackup === "saved") onDone(t("Watch key backup saved. Keep the passphrase somewhere safe: without it the file can't be opened.")); },
+      (e: unknown) => setProblem(said(e))).finally(() => setWorking(false));
+  };
+  return (
+    <form className="lm-form lm-key-form" aria-label={t("Back up watch key")} onSubmit={(e) => { e.preventDefault(); if (!short && again === passphrase) save(); }}>
+      <p className="lm-quiet">{t("The backup restores the key on this or another computer, in C-LINK or CorosLink, without signing in to COROS. Anyone with the file and the passphrase can sign in to your watch.")}</p>
+      <label className="set-label">{t("Passphrase")}<Field type="password" autoComplete="new-password" autoFocus value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
+      <label className="set-label">{t("Passphrase again")}<Field type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+      {passphrase && short ? <p className="lm-quiet">{t("At least {n} characters.", { n: 8 })}</p> : differs ? <p className="lm-quiet">{t("The passphrases don't match.")}</p> : null}
+      <div className="lm-dialog-actions">
+        <Button onClick={() => onDone(null)}>{t("Cancel")}</Button>
+        <Button variant="primary" type="submit" disabled={working || short || again !== passphrase}>{working ? t("Saving…") : t("Save backup…")}</Button>
+      </div>
+      {problem ? <p className="lm-problem" role="alert">{problem}</p> : null}
+    </form>
+  );
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString(locale("en-GB"), { dateStyle: "medium", timeStyle: "short" });
+
+/**
+ * The saved watch key, as CorosLink's panel showed it: the account, when it was saved, the last watch that took it, its
+ * key ID (what the watch reports, to tell whether they match), and back up, restore and remove. Shown in Local mode
+ * whenever a key is saved, paired or not.
+ */
+function WatchKeyCard({ status }: { status: WatchStatus }) {
+  const [form, setForm] = useState<null | "backup" | "restore" | "remove">(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const key = status.key;
+  const open = (next: typeof form) => { setNote(null); setProblem(null); setForm(next); };
+  const done = (text: string | null) => { setForm(null); setNote(text); };
+  const remove = () => { setProblem(null); forgetWatchKey().then(() => setForm(null), (e: unknown) => setProblem(said(e))); };
+  const facts: [string, string][] = [
+    [t("Account"), status.account ?? t("Unknown")],
+    [tx("watchKey", "Saved"), key ? when(key.savedAt) : t("Unknown")],
+    [t("Last used"), key?.lastUsed ? `${key.lastUsed.watch.replace(/\s+[A-F0-9]{6}$/i, "")} · ${when(key.lastUsed.at)}` : t("Not yet")],
+    [t("Key ID"), key?.id ?? t("Unknown")],
+  ];
+  return (
+    <Card className="wa-card lm-w12" aria-label={t("Watch key")}>
+      <h2>{t("Watch key")}</h2>
+      <p className="lm-quiet">{t("Saved on this computer. It doesn't expire.")}</p>
+      <dl className="lm-facts">
+        {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+      </dl>
+      <p className="lm-quiet">{t("It stops working if you pair or reset your watch in the COROS app. Remove it here and pair again to get the new key.")}</p>
+      {note ? <p className="lm-done" role="status"><Icon d={I.check} size={14} />{note}</p> : null}
+      {form === null ? (
+        <div className="lm-key-actions">
+          <Button onClick={() => open("backup")}>{t("Back up watch key")}</Button>
+          <Button disabled={!!status.busy} onClick={() => open("restore")}>{t("Restore watch key…")}</Button>
+          <Button onClick={() => open("remove")}>{t("Remove watch key")}</Button>
+        </div>
+      ) : null}
+      {form === "backup" ? <KeyBackupForm onDone={done} /> : null}
+      {form === "restore" ? <KeyRestore onClose={() => setForm(null)} onDone={done} /> : null}
+      {form === "remove" ? (
+        <div className="lm-key-form">
+          <p className="lm-quiet">{status.paired ? t("Removing the key also unpairs the watch. To use it here again, sign in to COROS or restore a backup.") : t("To use a watch here again, sign in to COROS or restore a backup.")}</p>
+          <div className="lm-key-actions">
+            <Button onClick={() => setForm(null)}>{tx("key", "Keep it")}</Button>
+            <Button className="lm-danger" onClick={remove}>{status.paired ? t("Forget key and unpair") : t("Remove watch key")}</Button>
+          </div>
+        </div>
+      ) : null}
+      {problem ? <p className="lm-problem" role="alert">{problem}</p> : null}
+    </Card>
   );
 }
 
@@ -315,15 +454,16 @@ export function LocalModeCards() {
   );
 }
 
-/** Under the page's own cards: the watch's settings and training profile, then the watch tools (find the watch, the
- * clock, the watch key and Local mode itself). */
+/** Under the page's own cards: the watch's settings and training profile, the watch tools (find the watch, the clock
+ * and Local mode itself), then the watch key. */
 export function LocalModeTools() {
   const mode = useMode();
   const status = useWatchLink();
   const [problem, setProblem] = useState<string | null>(null);
-  const [forgetting, setForgetting] = useState(false);
   const [ringing, setRinging] = useState<"sending" | "sent" | null>(null);
-  if (mode !== "localOnly" || !status?.paired) return null;
+  if (mode !== "localOnly" || !status) return null;
+  // No watch paired yet, but a key saved: the key's card alone.
+  if (!status.paired) return status.keySaved ? <WatchKeyCard status={status} /> : null;
   const run = (work: () => Promise<unknown>) => { setProblem(null); work().catch((e: unknown) => setProblem(said(e))); };
   const ring = () => {
     setProblem(null); setRinging("sending");
@@ -349,15 +489,6 @@ export function LocalModeTools() {
           <span className="lm-row-end"><span className="lm-done"><Icon d={I.check} size={14} />{zone}</span></span>
         </div>
         <div className="lm-row">
-          <span className="lm-ico" data-hue="violet"><Icon d={I.key} /></span>
-          <span className="lm-row-text"><strong>{t("Watch key")}</strong><span>{status.account ? t("From {account}. Sealed on this computer; the watch only answers to it.", { account: status.account }) : t("Sealed on this computer; the watch only answers to it.")}</span></span>
-          <span className="lm-row-end">
-            {forgetting
-              ? <><Button onClick={() => setForgetting(false)}>{tx("key", "Keep it")}</Button><Button className="lm-danger" onClick={() => run(forgetWatchKey)}>{t("Forget key and unpair")}</Button></>
-              : <Button onClick={() => setForgetting(true)}>{t("Forget")}</Button>}
-          </span>
-        </div>
-        <div className="lm-row">
           <span className="lm-ico" data-hue="rose"><Icon d={I.laptop} /></span>
           <span className="lm-row-text"><strong>{t("Local mode")}</strong><span>{t("Leave to pair the watch with your phone again")}</span></span>
           <span className="lm-row-end">
@@ -368,6 +499,7 @@ export function LocalModeTools() {
       </div>
       {problem ? <p className="lm-problem" role="alert">{problem}</p> : null}
     </Card>
+    <WatchKeyCard status={status} />
     </>
   );
 }

@@ -46,13 +46,23 @@ export function checkProof(proof: string | null, expected: { method: string; url
   return { jkt: thumbprint({ crv: "P-256", kty: "EC", x: jwk.x, y: jwk.y }), jti: claims.jti };
 }
 
-/** Remembers recent `jti`s for twice the allowed skew, so a captured proof can't be sent again. */
+/** `jti`s remembered at once. Proofs are checked before any secret, so a flood of self-signed ones must not grow this without end. */
+const MAX_REMEMBERED = 20_000;
+
+/**
+ * Remembers recent `jti`s for twice the allowed skew, so a captured proof can't be sent again. When full, new
+ * proofs are refused until old ones age out: forgetting one early would let it be replayed.
+ */
 export class ReplayGuard {
   private readonly seen = new Map<string, number>();
-  check = (jti: string): boolean => {
-    const now = Date.now();
-    for (const [k, at] of this.seen) if (now - at > 2 * SKEW_SECONDS * 1000) this.seen.delete(k);
-    if (this.seen.has(jti)) return true;
+  constructor(private readonly max = MAX_REMEMBERED) {}
+  check = (jti: string, now = Date.now()): boolean => {
+    // Kept in the order seen, so the stale ones are at the front.
+    for (const [k, at] of this.seen) {
+      if (now - at <= 2 * SKEW_SECONDS * 1000) break;
+      this.seen.delete(k);
+    }
+    if (this.seen.has(jti) || this.seen.size >= this.max) return true;
     this.seen.set(jti, now);
     return false;
   };

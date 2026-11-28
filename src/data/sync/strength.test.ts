@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   changeText, dateText, doneSetCount, durationSeconds, liftedRanges, liftNote, mainLifts, muscleRow, strengthFromItems,
-  suggestionCard, topLine, volumeKg, weeksAgo, weekStart, workingSets, workoutRows,
+  suggestionCard, topLine, volumeKg, weeksAgo, weekStart, workingSets, workoutDetail, workoutExercises, workoutRows,
 } from "./strength";
 import { dateToRef, type NativeGymSet, type NativeGymWorkout, type ViewStrengthBody } from "./native";
 import { seedItems } from "@/data/sampleSeed";
@@ -60,6 +60,41 @@ describe("one workout", () => {
     expect(rows.map((r) => r.date)).toEqual(["Tue 17 Nov", "Tue 3 Nov"]);
     expect(rows[0]).toMatchObject({ id: w.id, name: "Upper body", sets: 6, liftedKg: 1015, seconds: 3150 });
     expect(rows[1]).toMatchObject({ name: "Workout", top: "Bench press 75 kg × 5", sets: 1, liftedKg: 375, seconds: 1800 });
+    expect(rows[1].exercises).toEqual([{ name: "Bench press", sets: [{ kind: "normal", weightKg: 75, reps: 5 }] }]);
+  });
+
+  it("makes the workout's own page, compared with the last time and every time before", () => {
+    const before = workout(at(11, 3), [["bench", [set(75, 6), set(77.5, 4)]]], 40);
+    const long = workout(at(10, 1), [["bench", [set(77.5, 2)]], ["pull-up", [set(5, 8)]]], 40);
+    const d = workoutDetail(w, [before, w, long], { bench: "Bench press" });
+    expect(d).toMatchObject({ id: w.id, name: "Upper body", sets: 6, liftedKg: 1015, reps: 5 + 5 + 3 + 8, records: 2 });
+    const [bench, pull, plank] = d.exercises;
+    expect(bench).toMatchObject({
+      name: "Bench press", volumeKg: 1015, best: { weightKg: 80, reps: 3 },
+      previous: { date: "Tue 3 Nov", weightKg: 77.5, reps: 4 }, record: true,
+    });
+    // The warm-up keeps its place but lifts nothing; only the best set is marked.
+    expect(bench.sets.map((s) => [s.kind, s.volumeKg, !!s.best])).toEqual([
+      ["warmUp", 0, false], ["normal", 387.5, false], ["normal", 387.5, false], ["failure", 240, true],
+    ]);
+    // Last done in October, at 5 kg: 10 kg now is heavier, but the previous one is still that.
+    expect(pull).toMatchObject({ best: { weightKg: 10 }, previous: { date: "Thu 1 Oct", weightKg: 5, reps: 8 }, record: true });
+    expect(plank.best).toBeUndefined();
+    expect(plank.previous).toBeUndefined();
+    // A first time is not a record.
+    expect(workoutDetail(w, [w], {}).records).toBe(0);
+  });
+
+  it("lists every exercise and done set for the opened row, warm-ups included", () => {
+    const lines = workoutExercises(w, { bench: "Bench press" });
+    expect(lines.map((x) => x.name)).toEqual(["Bench press", "pull-up", "plank"]);
+    // The set never done is left out; the warm-up and the failure set keep their kind.
+    expect(lines[0].sets).toEqual([
+      { kind: "warmUp", weightKg: 40, reps: 8 }, { kind: "normal", weightKg: 77.5, reps: 5 },
+      { kind: "normal", weightKg: 77.5, reps: 5 }, { kind: "failure", weightKg: 80, reps: 3 },
+    ]);
+    expect(lines[2].sets).toEqual([{ kind: "normal", seconds: 60 }]);
+    expect(workoutExercises({ id: "e", start: 0, entries: [{ id: "x", exerciseID: "bench", sets: [{ id: "n", kind: "normal", weightKg: 50, reps: 5 }] }] }, {})).toEqual([]);
   });
 
   it("matches the seeded athlete's first workout, worked out by hand", () => {

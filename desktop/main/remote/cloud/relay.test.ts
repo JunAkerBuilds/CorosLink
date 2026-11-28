@@ -40,7 +40,7 @@ const allocation = { environmentId: ENV_ID, hostname: HOST, httpBaseUrl: `https:
 describe("the relay client", () => {
   it("links with a signed call and the website token", async () => {
     const relay = fakeRelay((_route, body) => {
-      expect(body).toEqual({ environmentId: ENV_ID, publicJwk: key.publicJwk, label: "Aker's Mac", platform: "darwin", port: 41234 });
+      expect(body).toEqual({ environmentId: ENV_ID, publicJwk: key.publicJwk, label: "Aker's Mac", platform: "darwin", port: 41234, ingress: "local" });
       return Response.json({ ...allocation, userId: "user-1", connectorToken: "secret-token", keyThumbprint: key.thumbprint });
     });
     const client = new RelayClient({ origin: RELAY_URL, key, environmentId: ENV_ID, fetch: relay.fetch });
@@ -69,7 +69,7 @@ describe("the relay client", () => {
 
   it("recovers, and passes a new connector token on", async () => {
     const relay = fakeRelay((_r, body) => {
-      expect(body).toEqual({ environmentId: ENV_ID, tunnelId: "tun-1", port: 5000 });
+      expect(body).toEqual({ environmentId: ENV_ID, tunnelId: "tun-1", port: 5000, ingress: "local" });
       return Response.json({ ...allocation, tunnelId: "tun-2", action: "reprovisioned", connectorToken: "new-token" });
     });
     const client = new RelayClient({ origin: RELAY_URL, key, environmentId: ENV_ID, fetch: relay.fetch });

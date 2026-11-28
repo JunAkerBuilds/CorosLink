@@ -12,6 +12,7 @@ import { ffmpegArgs, run } from "./tools";
 import type { Work } from "./downloads";
 import { WatchProblem } from "./watchDrive";
 import { t } from "@/lib/i18n";
+import { limitedText, publicOnly } from "./publicFetch";
 
 export interface Show { id: string; title: string; author: string; artwork: string | null; episodes?: number; genre?: string | null }
 export interface Episode {
@@ -28,6 +29,8 @@ const SEARCH_LIMIT = 25;
 const FEED_TTL = 10 * 60_000;
 const MAX_EPISODE = 1024 * 1024 * 1024;
 
+/** A feed is text; past this it isn't one (and would only fill memory). */
+const MAX_FEED = 20 * 1024 * 1024;
 type Get = (url: string, init?: RequestInit) => Promise<Response>;
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
@@ -99,7 +102,7 @@ export function showId(input: string): string | null {
 export class Podcasts {
   private readonly feeds = new Map<string, { at: number; show: Show & { feed: string; about: string | null }; episodes: Episode[] }>();
 
-  constructor(private readonly get: Get = (url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(15_000) })) {}
+  constructor(private readonly get: Get = publicOnly((url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(15_000) }))) {}
 
   private async json<T>(url: URL): Promise<T> {
     const answer = await this.get(url.href, { headers: { Accept: "application/json" } });
@@ -138,7 +141,7 @@ export class Podcasts {
     const show = await this.lookup(id);
     const answer = await this.get(show.feed, { headers: { Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1" } });
     if (!answer.ok) throw new WatchProblem(t("The show's feed didn't load. Try again in a moment."), "feed");
-    const parsed = parseFeed(await answer.text());
+    const parsed = parseFeed(await limitedText(answer, MAX_FEED));
     const entry = { at: Date.now(), show: { ...show, artwork: show.artwork ?? parsed.artwork, about: parsed.about }, episodes: parsed.episodes };
     this.feeds.set(id, entry);
     if (this.feeds.size > 12) this.feeds.delete(this.feeds.keys().next().value!);

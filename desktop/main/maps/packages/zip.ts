@@ -161,24 +161,29 @@ export class ZipReader {
       : createReadStream(this.path, { start, end: start + entry.compressedSize - 1, signal: options.signal });
     const stages: NodeJS.ReadWriteStream[] = [];
     if (entry.method === 8) stages.push(zlib.createInflateRaw());
-    if (options.verify) stages.push(checker(entry));
-    if (!stages.length) return raw;
+    // Never more than the directory says, checked as the bytes come: an entry that inflates past it would fill the disk.
+    stages.push(checker(entry, !!options.verify));
     // pipeline() destroys every stage with the first error, so the reader of the last one sees it.
     return pipeline(raw, ...(stages as [NodeJS.ReadWriteStream]), () => undefined) as unknown as Readable;
   }
 }
 
-/** Passes bytes through and fails at the end when the size or CRC-32 doesn't match the directory. */
-function checker(entry: ZipEntry): Transform {
+/**
+ * Passes bytes through, failing as soon as there are more than the directory says; with `verify`, also at the end
+ * when the size or CRC-32 doesn't match it.
+ */
+function checker(entry: ZipEntry, verify: boolean): Transform {
   let crc = 0, length = 0;
+  const damaged = () => new ZipProblem(t("Map file entry {name} is damaged. Download the map again.", { name: entry.name }));
   return new Transform({
     transform(chunk: Buffer, _encoding, done) {
-      crc = zlib.crc32(chunk, crc);
       length += chunk.length;
+      if (length > entry.size) { done(damaged()); return; }
+      if (verify) crc = zlib.crc32(chunk, crc);
       done(null, chunk);
     },
     flush(done) {
-      if (length !== entry.size || (crc >>> 0) !== (entry.crc32 >>> 0)) done(new ZipProblem(t("Map file entry {name} is damaged. Download the map again.", { name: entry.name })));
+      if (verify && (length !== entry.size || (crc >>> 0) !== (entry.crc32 >>> 0))) done(damaged());
       else done();
     },
   });

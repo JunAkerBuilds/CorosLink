@@ -32,12 +32,13 @@ function fakeServers(clock: () => number) {
   const calls: { route: string; body: Record<string, unknown>; signed: boolean }[] = [];
   let recovery: Response | null = null;
   let tunnel = 1;
+  let localIngress = false;
   const fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = new URL(String(input));
     const route = `${init.method ?? "GET"} ${url.host}${url.pathname}`;
     const body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ route, body, signed: Boolean((init.headers as Record<string, string> | undefined)?.[SIGNATURE_HEADER]) });
-    const allocation = { environmentId: ENV_ID, hostname: HOST, httpBaseUrl: `https://${HOST}`, tunnelId: `tun-${tunnel}`, generation: tunnel };
+    const allocation = { environmentId: ENV_ID, hostname: HOST, httpBaseUrl: `https://${HOST}`, tunnelId: `tun-${tunnel}`, generation: tunnel, ...(localIngress ? { localIngress: true } : {}) };
     switch (route) {
       case "POST watchfaces.coroslink.com/api/v1/app/token": return Response.json({ accessToken: APP_TOKEN, viewer: { handle: "aker" }, expiresAt: "2027-05-01T00:00:00Z" });
       case "POST watchfaces.coroslink.com/api/v1/app/relay-token": return Response.json({ token: "relay-jwt", expiresAt: new Date(clock() + 600_000).toISOString() });
@@ -53,18 +54,20 @@ function fakeServers(clock: () => number) {
     fetch, calls,
     routes: () => calls.map((c) => c.route.replace(/^(\w+) [^/]+/, "$1 ")),
     answerRecovery: (response: Response | null) => { recovery = response; },
+    makeLocal: () => { localIngress = true; },
+    makeRemote: () => { localIngress = false; },
     rebuildTunnel: () => { tunnel++; },
   };
 }
 
 /** A connector that registers at once and stops when told; what it was started with is kept. */
 function fakeSpawn() {
-  const started: { args: string[]; env: NodeJS.ProcessEnv }[] = [];
+  const started: { args: string[]; env: NodeJS.ProcessEnv; child: { stderr: PassThrough } }[] = [];
   let alive = 0;
   const spawn = ((_binary: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
     const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), pid: undefined, exitCode: null as number | null, signalCode: null });
     Object.assign(child, { kill: () => { child.exitCode = 0; alive--; setImmediate(() => child.emit("exit", 0)); return true; } });
-    started.push({ args, env: options.env });
+    started.push({ args, env: options.env, child });
     alive++;
     setTimeout(() => child.stderr.write("INF Registered tunnel connection connIndex=0\n"), 5);
     return child;
@@ -119,6 +122,53 @@ async function linked() {
 }
 
 describe("Reach from anywhere", () => {
+  it("keeps a locally managed tunnel pointed at the phone server, and turns off when it's re-pointed from outside", async () => {
+    const env = setup();
+    env.servers.makeLocal();
+    const cloud = env.make();
+    await cloud.start();
+    await signIn(cloud, env.opened);
+    await cloud.setEnabled(true);
+    await until(() => cloud.status().state === "online", "online");
+    const { args, child } = env.connector.started.at(-1)!;
+    expect(fs.readFileSync(args[args.indexOf("--config") + 1], "utf8")).toContain(`  - hostname: ${HOST}\n    service: http://127.0.0.1:41000\n`);
+
+    child.stderr.write("INF Updated to new configuration config={} version=1\n");
+    await until(() => !cloud.status().enabled, "switched off");
+    expect(cloud.status()).toMatchObject({ enabled: false, message: expect.stringMatching(/point somewhere else/) });
+    expect(env.connector.alive()).toBe(0);
+  });
+
+  async function linkedLocally() {
+    const env = setup();
+    env.servers.makeLocal();
+    const cloud = env.make();
+    await cloud.start();
+    await signIn(cloud, env.opened);
+    await cloud.setEnabled(true);
+    await until(() => cloud.status().state === "online", "online");
+    return { ...env, cloud };
+  }
+  const configOf = (env: { connector: { started: { args: string[] }[] } }) => { const { args } = env.connector.started.at(-1)!; return fs.readFileSync(args[args.indexOf("--config") + 1], "utf8"); };
+
+  it("re-points a locally managed tunnel at a new port even when the relay can't be reached", async () => {
+    const env = await linkedLocally();
+    env.servers.answerRecovery(Response.json({ error: { code: "upstream_error", message: "Cloudflare is down." } }, { status: 502 }));
+    env.setPort(41_777);
+    await env.cloud.checkPort();
+    expect(configOf(env)).toContain("    service: http://127.0.0.1:41777\n");
+    await until(() => env.cloud.status().state === "online", "online");
+  });
+
+  it("turns off, and keeps the tripwire, when the relay stops saying the ingress is local", async () => {
+    const env = await linkedLocally();
+    env.servers.makeRemote();
+    env.setPort(41_778);
+    await env.cloud.checkPort();
+    expect(env.cloud.status()).toMatchObject({ enabled: false, linked: true, message: expect.stringMatching(/stopped leaving the tunnel's address/) });
+    expect(env.connector.alive()).toBe(0);
+  });
+
   it("calls no server until the athlete signs in, and none but the website until the switch is on", async () => {
     const env = setup();
     const cloud = env.make();
@@ -144,9 +194,9 @@ describe("Reach from anywhere", () => {
       "POST /api/v1/app/token", "POST /api/v1/app/relay-token", "POST /v1/environments/link", "GET /.well-known/jwks.json", "POST /v1/environments/recovery",
     ]);
     const link = servers.calls.find((c) => c.route.endsWith("/link"))!;
-    expect(link.body).toEqual({ environmentId: ENV_ID, publicJwk: key.publicJwk, label: "Aker's Mac", platform: "darwin", port: 41_000 });
+    expect(link.body).toEqual({ environmentId: ENV_ID, publicJwk: key.publicJwk, label: "Aker's Mac", platform: "darwin", port: 41_000, ingress: "local" });
     expect(link.signed).toBe(true);
-    expect(servers.calls.find((c) => c.route.endsWith("/recovery"))!.body).toEqual({ environmentId: ENV_ID, tunnelId: "tun-1", port: 41_000 });
+    expect(servers.calls.find((c) => c.route.endsWith("/recovery"))!.body).toEqual({ environmentId: ENV_ID, tunnelId: "tun-1", port: 41_000, ingress: "local" });
     expect(connector.started).toHaveLength(1);
     expect(connector.started[0].env.TUNNEL_TOKEN).toBe("connector-1");
     expect(cloud.status()).toMatchObject({ enabled: true, linked: true, state: "online", hostname: HOST, connector: { source: "env", connections: 1, needsDownload: false } });

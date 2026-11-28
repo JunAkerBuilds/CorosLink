@@ -564,5 +564,21 @@
   "Against the 4 weeks before": "Gegenüber den 4 Wochen davor",
   "Recent sessions": "Letzte Einheiten",
   "No sessions yet": "Noch keine Einheiten",
-  "Your bests": "Deine Bestwerte"
+  "Your bests": "Deine Bestwerte",
+  "Drop set": "Drop-Satz",
+  "To failure": "Bis zum Versagen",
+  "Rest-pause": "Rest-Pause",
+  "Cluster": "Cluster",
+  "Sets in {name}": "Sätze in {name}",
+  "This workout isn't here any more.": "Dieses Training ist nicht mehr da.",
+  "1 new best": "1 neue Bestleistung",
+  "{n} new bests": "{n} neue Bestleistungen",
+  "Where the weight went": "Wohin das Gewicht ging",
+  "Superset": "Supersatz",
+  "New best": "Neue Bestleistung",
+  "RPE": "RPE",
+  "Last time, {date}": "Letztes Mal, {date}",
+  "+{n} reps": "+{n} Wdh.",
+  "−{n} reps": "−{n} Wdh.",
+  "Same as last time": "Wie beim letzten Mal"
 }

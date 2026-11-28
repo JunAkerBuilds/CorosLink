@@ -65,6 +65,11 @@ export class EnvironmentKey {
     return new EnvironmentKey(key, publicJwk);
   }
 
+  /** An ES256 signature (r ‖ s) of `data`: the phone channel's handshake (phones/channel.ts). */
+  signBytes(data: Buffer): Buffer {
+    return sign("sha256", data, { key: this.key, dsaEncoding: "ieee-p1363" });
+  }
+
   /** A compact ES256 JWS of `payload`; `alg` and `kid` are always this key's. */
   sign(header: Record<string, unknown>, payload: object): string {
     const input = `${b64url(JSON.stringify({ ...header, alg: "ES256", kid: this.thumbprint }))}.${b64url(JSON.stringify(payload))}`;

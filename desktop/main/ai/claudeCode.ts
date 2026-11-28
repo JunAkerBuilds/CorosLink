@@ -2,7 +2,8 @@
 // and signed in to. Each answer runs `claude -p` with no built-in tools, no settings, no saved session, and only
 // Coach's tools (over the bridge). Signing in is Claude Code's own (`claude auth login`).
 import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { CoachModel } from "@/lib/coach/loop";
 import { textFileBlock } from "@/lib/coach/files";
@@ -23,12 +24,19 @@ const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 const env = () => programEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_SKIP_PROMPT_HISTORY: "1" }, NOT_SUBSCRIPTION);
 
-/** The `claude -p` arguments for one answer. */
-export function claudeArgs(model: string, system: string, bridge: { url: string; token: string }, effort?: string): string[] {
-  const mcp = { mcpServers: { [BRIDGE_NAME]: { type: "http", url: bridge.url, headers: { Authorization: `Bearer ${bridge.token}` } } } };
+/** The bridge as Claude Code's MCP config. */
+export function claudeMcpConfig(bridge: { url: string; token: string }): string {
+  return JSON.stringify({ mcpServers: { [BRIDGE_NAME]: { type: "http", url: bridge.url, headers: { Authorization: `Bearer ${bridge.token}` } } } });
+}
+
+/**
+ * The `claude -p` arguments for one answer. The system prompt (the athlete's profile, calendar and page) and the MCP
+ * config (the bridge's token) are files only this user can read: on the command line any process could see them.
+ */
+export function claudeArgs(model: string, files: { system: string; mcp: string }, effort?: string): string[] {
   return [
     "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-    "--system-prompt", system, "--tools", "", "--mcp-config", JSON.stringify(mcp), "--strict-mcp-config",
+    "--system-prompt-file", files.system, "--tools", "", "--mcp-config", files.mcp, "--strict-mcp-config",
     "--allowedTools", `mcp__${BRIDGE_NAME}__*`, "--permission-mode", "dontAsk", "--setting-sources", "", "--no-session-persistence",
     ...(model ? ["--model", model] : []),
     ...(effort ? ["--effort", effort] : []),
@@ -54,10 +62,16 @@ function failure(text: string): CoachModelError {
 
 function run(program: string, workspace: string, model: string, ask: AgentAsk, effort?: string): Promise<AgentDone> {
   return new Promise((resolve, reject) => {
+    const id = randomUUID();
+    const files = { system: path.join(workspace, `${id}.system.md`), mcp: path.join(workspace, `${id}.mcp.json`) };
+    const cleanUp = () => { for (const file of Object.values(files)) rmSync(file, { force: true }); };
     let child: ChildProcessWithoutNullStreams;
     try {
-      child = startProgram(program, claudeArgs(model, ask.system, ask.bridge, effort), { cwd: workspace, env: env(), stdio: ["pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams;
+      writeFileSync(files.system, ask.system, { mode: 0o600 });
+      writeFileSync(files.mcp, claudeMcpConfig(ask.bridge), { mode: 0o600 });
+      child = startProgram(program, claudeArgs(model, files, effort), { cwd: workspace, env: env(), stdio: ["pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams;
     } catch (error) {
+      cleanUp();
       reject(new CoachModelError("unreachable", error instanceof Error ? error.message : t("Claude Code couldn't be started.")));
       return;
     }
@@ -67,6 +81,7 @@ function run(program: string, workspace: string, model: string, ask: AgentAsk, e
       if (settled) return;
       settled = true;
       clearTimeout(idle);
+      cleanUp();
       ask.signal.removeEventListener("abort", stop);
       if (child.exitCode === null) child.kill();
       if (error) reject(error); else resolve(done!);
@@ -170,7 +185,7 @@ export class ClaudeCodeAccount implements AccountProvider {
 
   model(model: string, effort?: string): CoachModel {
     const workspace = path.join(this.folder, "claude-coach");
-    mkdirSync(workspace, { recursive: true });
+    mkdirSync(workspace, { recursive: true, mode: 0o700 });
     return agentModel(async (ask) => run(await this.program(), workspace, model, ask, effort));
   }
 }

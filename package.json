@@ -64,7 +64,6 @@
       {
         "name": "C-LINK",
         "schemes": [
-          "clink",
           "coroslink"
         ]
       }
@@ -82,6 +81,14 @@
       "dist/**/*",
       "package.json"
     ],
+    "electronFuses": {
+      "runAsNode": true,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "extraResources": [
       {
         "from": "bin/${platform}-${arch}",

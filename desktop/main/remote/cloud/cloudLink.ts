@@ -41,7 +41,11 @@ export interface CloudStatus {
   };
 }
 
-interface Link { relayOrigin: string; environmentId: string; keyThumbprint: string; userId: string; hostname: string; tunnelId: string; generation: number; port: number }
+interface Link {
+  relayOrigin: string; environmentId: string; keyThumbprint: string; userId: string; hostname: string; tunnelId: string; generation: number; port: number;
+  /** The tunnel is locally managed: its ingress is written here, and a configuration pushed from Cloudflare stops it. */
+  localIngress?: boolean;
+}
 interface State { version: 1; enabled: boolean; link?: Link; jwks?: { keys: RelayKey[]; fetchedAt: number } }
 
 /** An unknown relay `kid` fetches the relay's keys again at most this often. */
@@ -116,6 +120,13 @@ export class CloudLink {
         this.changed();
       },
       onNeedsRecovery: () => void this.recover().catch(() => {}),
+      // Cloudflare pushed a configuration to a tunnel whose ingress is this computer's: someone re-pointed it.
+      onRemoteConfig: () => void this.serial(async () => {
+        await this.connector.stop();
+        await this.setFlag(false);
+        this.error = t("Reach from anywhere was turned off: the tunnel was told from outside to point somewhere else. Turn it on again to set it back up.");
+        this.changed();
+      }).catch(() => {}),
       onEdgeUnreachable: () => this.probeEdge(),
     });
     this.ready = this.load();
@@ -219,8 +230,17 @@ export class CloudLink {
   /** The phone server moved to another port: point the tunnel at it. */
   checkPort(): Promise<void> {
     const link = this.state.link;
-    if (!this.state.enabled || !link || link.port === this.options.port()) return Promise.resolve();
-    return this.recover(true);
+    const port = this.options.port();
+    if (!this.state.enabled || !link || link.port === port) return Promise.resolve();
+    if (!link.localIngress) return this.recover(true);
+    // The ingress is this computer's own: re-point it now, whether or not the relay answers, then tell the relay.
+    return this.serial(async () => {
+      if (!this.state.enabled || this.state.link !== link) return;
+      this.state.link = { ...link, port };
+      await this.save();
+      if (this.connector.running) await this.runConnector();
+      await this.recover(true);
+    });
   }
 
   // ----- The website account -----
@@ -343,6 +363,7 @@ export class CloudLink {
     this.state.link = {
       relayOrigin: client.origin, environmentId: this.options.environmentId, keyThumbprint: this.options.key.thumbprint,
       userId: answer.userId, hostname: answer.hostname, tunnelId: answer.tunnelId, generation: answer.generation, port,
+      ...(answer.localIngress ? { localIngress: true } : {}),
     };
     this.state.jwks = { keys, fetchedAt: this.now() };
     await this.save();
@@ -366,7 +387,8 @@ export class CloudLink {
     if (!this.state.enabled || !this.state.link) return;
     const token = await this.loadToken();
     if (!token) throw new Error(t("This computer's tunnel key is missing. Turn Reach from anywhere off and on again."));
-    if (this.found) await this.connector.run(this.found.path, token);
+    const link = this.state.link;
+    if (this.found) await this.connector.run(this.found.path, token, link.localIngress ? { hostname: link.hostname, port: link.port } : null);
   }
 
   /**
@@ -384,12 +406,23 @@ export class CloudLink {
       try {
         const answer = await this.client(link.relayOrigin).recovery({ tunnelId: link.tunnelId, port });
         this.notice = undefined;
+        // The ingress was kept here and the relay now says it isn't: taken as said, that would let Cloudflare point
+        // the tunnel anywhere again. Stop instead; signing out and in links afresh.
+        if (link.localIngress && !answer.localIngress) {
+          await this.connector.stop();
+          await this.setFlag(false);
+          this.error = t("Reach from anywhere was turned off: the relay stopped leaving the tunnel's address to this computer. Sign out and sign in again to set it up afresh.");
+          return;
+        }
         if (answer.connectorToken) await this.saveToken(answer.connectorToken);
         if (this.state.link === link) {
-          this.state.link = { ...link, hostname: answer.hostname, tunnelId: answer.tunnelId, generation: answer.generation, port };
+          const next: Link = { ...link, hostname: answer.hostname, tunnelId: answer.tunnelId, generation: answer.generation, port };
+          if (answer.localIngress) next.localIngress = true;
+          this.state.link = next;
           await this.save();
         }
-        if (answer.connectorToken && this.connector.running) await this.runConnector();
+        // A new token, or (with the ingress kept here) a new port or address: the connector starts again with them.
+        if (this.connector.running) await this.runConnector();
       } catch (error) {
         if (!(error instanceof RelayError)) throw error;
         if (error.notLinked) {

@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import QRCode from "qrcode";
 import { allowThroughFirewall, firewallState, type FirewallState } from "./firewall";
 import { lanAddresses, PhoneServer, type PhoneServerOptions, type SyncStore } from "./server";
-import { PhoneSessions } from "./sessions";
+import { PhoneSessions, type PhoneRequest } from "./sessions";
 import type { CloudLink } from "../remote/cloud/cloudLink";
 import { mintAnswer, mintRequestKid, verifyMintRequest, type MintClaims } from "../remote/cloud/mint";
 import type { EnvironmentKey } from "../remote/identity";
@@ -32,6 +32,8 @@ export class PhoneSync {
     this.server = new PhoneServer({
       sessions: this.sessions, store, name: this.name, appVersion, platform: process.platform, ...extra,
       keyThumbprint: () => this.cloud?.key.thumbprint ?? null,
+      // The same key signs the sealed channel's handshake, so phones check one key for both.
+      identity: () => this.cloud?.key ?? null,
       tunnel: {
         hostname: () => this.cloud?.link.hostname ?? null,
         verifyMint: async (request) => {
@@ -86,6 +88,9 @@ export class PhoneSync {
     return this.firewall.state;
   }
 
+  /** Called when a phone not known here asks to connect through the relay (main.ts shows a notification). */
+  onRequest(notify: (request: PhoneRequest) => void): void { this.sessions.onRequest = notify; }
+
   /** `/api/desktop/phones`: the app's own page for phones. */
   async answer(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -94,7 +99,14 @@ export class PhoneSync {
         name: this.name, listening: this.server.listening, port: this.server.port, addresses: lanAddresses(), items: this.store.size,
         pairing: this.sessions.pairingOpen, firewall: await this.firewallState(),
         phones: this.sessions.list().map(({ id, label, createdAt, lastUsedAt }) => ({ id, label, createdAt, lastUsedAt })),
+        requests: this.sessions.pendingRequests().map(({ id, requestedAt }) => ({ id, requestedAt })),
       });
+    }
+    // A phone asking through the relay: the athlete allows or denies it here.
+    if (url.pathname === "/api/desktop/phones/requests" && request.method === "POST") {
+      const body = (await request.json().catch(() => ({}))) as { id?: unknown; allow?: unknown };
+      if (typeof body.id !== "string" || typeof body.allow !== "boolean") return Response.json({ error: { code: "invalid", message: t("That didn't work.") } }, { status: 400 });
+      return Response.json({ answered: this.sessions.answerRequest(body.id, body.allow) });
     }
     if (url.pathname === "/api/desktop/phones/pair" && request.method === "POST") {
       await this.start();

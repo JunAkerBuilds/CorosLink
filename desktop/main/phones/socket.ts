@@ -1,6 +1,7 @@
 // One phone's Coach socket: `{"id", "method", "params"}` in, `{"id", "result"}` or `{"id", "error"}` out, and the
 // sessions' numbered events pushed as they happen (CorosKit CoachContract, protocol 1).
 import type { WebSocket } from "ws";
+import type { FrameSealer } from "./channel";
 import { CoachRpcError, type CoachClient, type CoachHub, type EventFrame } from "./coachHub";
 import { t } from "@/lib/i18n";
 
@@ -32,6 +33,8 @@ export interface SocketContext {
   models: CoachModels;
   permissions: readonly string[];
   info: () => { lanRoutes: { host: string; port: number }[] };
+  /** A socket opened through a sealed channel: every frame both ways is sealed (binary), and nothing else is taken. */
+  sealer?: FrameSealer;
 }
 
 const isBag = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -41,10 +44,11 @@ const text = (v: unknown, max = 200): string => (typeof v === "string" ? v.slice
 export const MAX_FRAME = 64 * 1024;
 
 export function serveSocket(socket: WebSocket, context: SocketContext): void {
-  const { hub } = context;
-  const client: CoachClient = { send: (frame: EventFrame) => { if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(frame)); } };
+  const { hub, sealer } = context;
+  const out = (text: string) => { if (socket.readyState === socket.OPEN) socket.send(sealer ? sealer.seal(text) : text); };
+  const client: CoachClient = { send: (frame: EventFrame) => out(JSON.stringify(frame)) };
   const answer = (id: unknown, body: { result: unknown } | { error: { code: string; message: string; requiredPermission?: string } }) => {
-    if (socket.readyState === socket.OPEN) socket.send(JSON.stringify({ id: typeof id === "number" || typeof id === "string" ? id : null, ...body }));
+    out(JSON.stringify({ id: typeof id === "number" || typeof id === "string" ? id : null, ...body }));
   };
 
   const call = async (method: Method, params: Record<string, unknown>): Promise<unknown> => {
@@ -73,9 +77,18 @@ export function serveSocket(socket: WebSocket, context: SocketContext): void {
   };
 
   socket.on("message", (data, binary) => {
-    if (binary) return;
+    let textIn: string;
+    if (sealer) {
+      // A sealed socket takes sealed frames only; one that doesn't open (forged, replayed, out of order) ends it.
+      if (!binary) { socket.close(1008, "sealed"); return; }
+      try { textIn = sealer.open(Buffer.isBuffer(data) ? data : Buffer.concat(Array.isArray(data) ? data : [Buffer.from(data)])); }
+      catch { socket.close(1008, "sealed"); return; }
+    } else {
+      if (binary) return;
+      textIn = data.toString();
+    }
     let request: unknown;
-    try { request = JSON.parse(data.toString()); } catch { return answer(null, { error: { code: "invalid", message: "Not JSON." } }); }
+    try { request = JSON.parse(textIn); } catch { return answer(null, { error: { code: "invalid", message: "Not JSON." } }); }
     if (!isBag(request) || typeof request.method !== "string") return answer(isBag(request) ? request.id : null, { error: { code: "invalid", message: "Not a request." } });
     const { id } = request;
     const method = request.method as Method;

@@ -170,6 +170,8 @@ export function acpFailure(name: string, error: unknown, log = ""): CoachModelEr
 }
 
 const IDLE_MS = 3 * 60_000;
+/** An agent that keeps calling tools past this is stopped: once Coach's rounds are used up its calls are refused, and an agent that keeps trying would never go quiet. */
+export const MAX_TOOL_CALLS = 24;
 
 /**
  * One answer from an ACP agent already started: a session with Coach's tools, the model set, one prompt. The
@@ -183,14 +185,23 @@ export async function acpAnswer(agent: AcpAgent, ask: AgentAsk, options: {
   started?: (session: Json, sessionId: string) => Promise<void>;
   /** The agent's log, for saying why it failed. */
   log?: () => string;
+  /** The bridge as the session's MCP server, when not over HTTP (Antigravity's stdio relay). */
+  server?: (bridge: ToolBridge) => Promise<Json>;
+  /** How far the answer got, for the error report: initialized, session, prompt, tool. */
+  step?: (what: "initialized" | "session" | "prompt" | "tool") => void;
 }): Promise<AgentDone> {
-  let text = "", idle: NodeJS.Timeout | undefined;
+  let text = "", idle: NodeJS.Timeout | undefined, sessionId = "", toolCalls = 0;
   const awake = () => { clearTimeout(idle); idle = setTimeout(() => agent.close(), IDLE_MS); };
   const stop = () => agent.close();
   ask.signal.addEventListener("abort", stop, { once: true });
   agent.onUpdate = (u) => {
     awake();
+    if (u.sessionUpdate === "tool_call") {
+      options.step?.("tool");
+      if (++toolCalls > MAX_TOOL_CALLS && sessionId) agent.notify("session/cancel", { sessionId });
+    }
     const content = u.content as { type?: string; text?: unknown } | undefined;
+    if (u.sessionUpdate === "agent_thought_chunk" && content?.type === "text" && content.text) ask.onThinking?.();
     if (u.sessionUpdate === "agent_message_chunk" && content?.type === "text" && typeof content.text === "string" && content.text) {
       text += content.text;
       ask.onText(content.text);
@@ -199,13 +210,18 @@ export async function acpAnswer(agent: AcpAgent, ask: AgentAsk, options: {
   awake();
   try {
     await agent.initialize(options.protocolVersion ?? 1);
-    const session = (await agent.request("session/new", { cwd: options.cwd, mcpServers: options.bridgeInSession === false ? [] : [bridgeServer(ask.bridge)], ...options.extra })) as Json;
-    const sessionId = typeof session?.sessionId === "string" ? session.sessionId : "";
+    options.step?.("initialized");
+    const servers = options.bridgeInSession === false ? [] : [options.server ? await options.server(ask.bridge) : bridgeServer(ask.bridge)];
+    const session = (await agent.request("session/new", { cwd: options.cwd, mcpServers: servers, ...options.extra })) as Json;
+    sessionId = typeof session?.sessionId === "string" ? session.sessionId : "";
     if (!sessionId) throw new AcpError(t("{name} didn't start a session.", { name: options.name }));
+    options.step?.("session");
     await options.started?.(session, sessionId);
     await setModel(agent, sessionId, options.model);
+    options.step?.("prompt");
     const result = (await agent.request("session/prompt", { sessionId, prompt: acpPrompt(ask.prompt, ask.files) })) as { stopReason?: string; usage?: { inputTokens?: number; outputTokens?: number; thoughtTokens?: number } } | null;
     if (!text.trim() && result?.stopReason === "refusal") throw new CoachModelError("refused_request", `${options.name} declined to answer.`);
+    if (!text.trim() && toolCalls > MAX_TOOL_CALLS) throw new CoachModelError("overloaded", t("{name} kept looking things up without answering. Ask again, more narrowly.", { name: options.name }));
     // Token use, where the agent reports it.
     const usage = result?.usage ?? {};
     return { text, inputTokens: usage.inputTokens ?? 0, outputTokens: (usage.outputTokens ?? 0) + (usage.thoughtTokens ?? 0) };

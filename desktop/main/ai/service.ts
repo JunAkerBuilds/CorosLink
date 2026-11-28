@@ -25,9 +25,13 @@ export interface AccountProvider {
   /** The installed program it runs (`claude`, `gemini`, `opencode`), when the athlete may say where it is. */
   readonly programName?: string;
   /** Whether it can answer now, the account it is signed in as, and why not when it can't. */
-  status(): Promise<{ ready: boolean; account?: string; problem?: string; program?: string; signingIn?: boolean }>;
-  /** Signs in, however the provider does it (a window, a browser). Resolves once signed in. */
+  status(): Promise<{ ready: boolean; account?: string; problem?: string; program?: string; signingIn?: boolean; signInPage?: boolean; canCancelSignIn?: boolean }>;
+  /** Signs in, however the provider does it (a window, a browser). Resolves once signed in, or once started. */
   signIn(): Promise<void>;
+  /** Stops a sign-in still under way (Antigravity). */
+  cancelSignIn?(): Promise<void>;
+  /** Opens the sign-in page again, for an athlete who closed it (Antigravity). */
+  openSignInPage?(): Promise<void>;
   signOut(): Promise<void>;
   /** The account's models; "" is the account's own default. */
   models(): Promise<string[]>;
@@ -47,6 +51,10 @@ export interface ProviderView {
   programName?: string;
   /** A sign-in is open in the browser; the page checks again until it's done. */
   signingIn?: boolean;
+  /** The sign-in's page can be opened again. */
+  signInPage?: boolean;
+  /** The sign-in under way can be cancelled. */
+  canCancelSignIn?: boolean;
   /** Whether "Sign out" / "Forget" applies. */
   canForget: boolean;
 }
@@ -229,6 +237,13 @@ export class AIService implements HostAI {
         // Signing in picks it for Coach. A sign-in that finishes later in the browser (Claude Code) is picked by the
         // page once it's done.
         if (await this.ready(p)) this.vault.choose({ picked: p.id });
+        return reply(await this.status());
+      }
+
+      if (request.method === "POST" && (action === "signin-cancel" || action === "signin-page")) {
+        const account = this.accounts[p.id];
+        if (action === "signin-cancel") await account?.cancelSignIn?.();
+        else await account?.openSignInPage?.();
         return reply(await this.status());
       }
 

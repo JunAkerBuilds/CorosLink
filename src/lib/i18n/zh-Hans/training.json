@@ -564,5 +564,21 @@
   "Against the 4 weeks before": "与之前 4 周相比",
   "Recent sessions": "最近的记录",
   "No sessions yet": "还没有记录",
-  "Your bests": "你的最佳"
+  "Your bests": "你的最佳",
+  "Drop set": "递减组",
+  "To failure": "力竭",
+  "Rest-pause": "休息暂停",
+  "Cluster": "簇组",
+  "Sets in {name}": "{name} 的组",
+  "This workout isn't here any more.": "这次训练已不在了。",
+  "1 new best": "1 项新纪录",
+  "{n} new bests": "{n} 项新纪录",
+  "Where the weight went": "重量都去哪儿了",
+  "Superset": "超级组",
+  "New best": "新纪录",
+  "RPE": "RPE",
+  "Last time, {date}": "上次，{date}",
+  "+{n} reps": "+{n} 次",
+  "−{n} reps": "−{n} 次",
+  "Same as last time": "与上次相同"
 }

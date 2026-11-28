@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, protocol, safeStorage, session, shell, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, Notification, protocol, safeStorage, session, shell, type MenuItemConstructorOptions } from "electron";
 import { readAccount, setLocalAccountServer, signInLocally } from "@/server/local/http";
 import { hostAI } from "@/server/ai/host";
 import { ChatGPTAccount } from "./ai/chatgpt";
@@ -55,12 +55,16 @@ import { LocalWatch } from "./watch/service";
 import { ActivityScreens } from "./watch/activityScreens";
 import { runSmoke } from "./smoke";
 import { CorosLinkMove } from "./coroslink/move";
+import { CorosImport, detailInWorker } from "./activities/corosImport";
+import { CorosHealth, corosMcpAccess, parseInWorker } from "./activities/corosHealth";
 import { ActivityRules } from "./activities/duplicates";
 import { smokeWatchmakerEngine } from "./smokeStudioWatchmaker";
 import { simulatedPacePro } from "./smokeActivityScreens";
 
 const ORIGIN = "clink://app";
-const DEV_SERVER = process.env.CLINK_DEV_SERVER; // set by `npm run dev`: the Vite server for the screens
+// Set by `npm run dev`: the Vite server for the screens. Never in a shipped app: whatever it serves would be the app,
+// with all of /api.
+const DEV_SERVER = app.isPackaged ? undefined : process.env.CLINK_DEV_SERVER;
 const RENDERER = path.join(__dirname, "..", "renderer");
 
 protocol.registerSchemesAsPrivileged([
@@ -72,7 +76,10 @@ process.env.NODE_ENV = app.isPackaged ? "production" : "development";
 // A separate data folder (tests, a second profile) when asked for. A development build otherwise keeps its own,
 // "C-LINK Dev": it seals with a different keychain item than the shipped app, so sharing the shipped app's folder
 // would leave values there that the shipped app has to ask the system for.
-if (process.env.CLINK_USER_DATA) app.setPath("userData", process.env.CLINK_USER_DATA);
+// Folders and secrets a development run may be handed; a shipped app takes none of them from its surroundings.
+if (app.isPackaged) for (const name of ["CLINK_WATCH_PATH", "CLINK_COOKIE_SECRET", "HUB_COOKIE_SECRET"]) delete process.env[name];
+// Development builds only: in a shipped app the variable would let anything that can set it swap in another folder.
+if (!app.isPackaged && process.env.CLINK_USER_DATA) app.setPath("userData", process.env.CLINK_USER_DATA);
 else if (!app.isPackaged) app.setPath("userData", path.join(app.getPath("appData"), "C-LINK Dev"));
 // Shipped Mac builds seal with CorosLink's keychain item (secrets.ts keychainName): its name is fixed now, before
 // ready. The data folder is pinned first so it stays C-LINK's; the name shown goes back to C-LINK once ready.
@@ -91,9 +98,15 @@ if (process.platform === "darwin") {
   }));
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// A second launch hands its links to the first (second-instance below) and stops here, before it opens a database.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
 
 let window: BrowserWindow | null = null;
+/** "A phone wants to connect" notifications still showing. */
+const phoneNotes = new Set<Notification>();
 
 // Error logs (Settings → Error logs): what the main process and the screens report as errors, kept on this computer.
 const errors = new ErrorLog(app.getPath("userData"));
@@ -123,6 +136,9 @@ const CONTENT_TYPES: Record<string, string> = {
 // Scripts and styles only from the app itself; data from the app, Mapbox and the weather service.
 const CSP = [
   "default-src 'self'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "form-action 'self'",
   "script-src 'self'" + (DEV_SERVER ? " 'unsafe-inline' http://localhost:5174" : ""),
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://api.mapbox.com https://tile.waymarkedtrails.org https://*.tile.opentopomap.org https://tiles.openfreemap.org https://server.arcgisonline.com",
@@ -269,7 +285,8 @@ void app.whenReady().then(async () => {
   // The keychain's name is fixed by now; menus and dialogs say C-LINK.
   if (KEYCHAIN) app.setName(SHOWN_NAME);
   const data = app.getPath("userData");
-  process.env.CLINK_COOKIE_SECRET ??= await cookieSecret(path.join(data, "secret.bin"));
+  // The shipped app always seals with its own secret; a development build may be handed one.
+  if (app.isPackaged || !process.env.CLINK_COOKIE_SECRET) process.env.CLINK_COOKIE_SECRET = await cookieSecret(path.join(data, "secret.bin"));
   const jar = await CookieJar.open(path.join(data, "cookies.bin"), keychain);
 
   // Everything stays on this computer: the app's own store answers the sync API, and the app is always signed in
@@ -315,7 +332,8 @@ void app.whenReady().then(async () => {
       save: (value) => vault.setSecret("chatgpt", value),
       // Its own window and an in-memory session each time, so the account picker always shows.
       openSignIn: (url, state, onClosed) => {
-        const signIn = new BrowserWindow({ width: 520, height: 720, title: t("Sign in with ChatGPT"), parent: window ?? undefined, webPreferences: { partition: `chatgpt-signin-${state}`, sandbox: true } });
+        const signIn = new BrowserWindow({ width: 520, height: 720, title: t("Sign in with ChatGPT"), parent: window ?? undefined, webPreferences: { partition: `chatgpt-signin-${state}`, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+        signIn.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
         signIn.on("closed", onClosed);
         void signIn.loadURL(url);
         return () => { signIn.removeListener("closed", onClosed); if (!signIn.isDestroyed()) signIn.close(); };
@@ -324,7 +342,7 @@ void app.whenReady().then(async () => {
     "claude-code": new ClaudeCodeAccount(data, () => vault.current.programs["claude-code"] ?? null),
     "gemini-cli": new GeminiCliAccount(data, () => vault.current.programs["gemini-cli"] ?? null),
     opencode: new OpenCodeAccount(data, () => vault.current.programs.opencode ?? null),
-    antigravity: new AntigravityAccount(data, { openExternal: (url) => void shell.openExternal(url) }),
+    antigravity: new AntigravityAccount(data, { openExternal: (url) => void shell.openExternal(url), log: (line) => errors.add("app", line) }),
   });
   // The athlete's own MCP servers: their tools, once turned on, go to Coach next to its own (ai/mcp.ts).
   const mcpStore = new McpStore(data, vault);
@@ -360,6 +378,32 @@ void app.whenReady().then(async () => {
       cloudflaredDir: path.join(data, "cloudflared"),
     });
     phones.connectCloud(cloudLink, environmentKey);
+    // A phone this computer doesn't know asking through the relay: the athlete answers on the Connections page.
+    phones.onRequest(() => {
+      const show = () => {
+        if (!window) return;
+        if (window.isMinimized()) window.restore();
+        window.focus();
+        // Already there: the page finds the request by itself, and a reload would drop what's on screen.
+        let at = "";
+        try { at = new URL(window.webContents.getURL()).pathname; } catch { /* nothing loaded yet */ }
+        if (at !== "/connect") void window.loadURL(`${ORIGIN}/connect`);
+      };
+      if (Notification.isSupported()) {
+        const note = new Notification({ title: t("A phone wants to connect"), body: t("A phone signed in to your coroslink.com account is asking to reach this computer. Allow it on the Connections page if it's yours.") });
+        // Held until it's clicked or goes away: one nothing refers to can be collected, and then its click does nothing.
+        phoneNotes.add(note);
+        note.on("click", () => { phoneNotes.delete(note); show(); });
+        note.on("close", () => phoneNotes.delete(note));
+        note.show();
+      }
+      if (window && !window.isFocused()) {
+        const flashing = window;
+        flashing.flashFrame(true);
+        flashing.once("focus", () => flashing.flashFrame(false));
+      }
+      app.dock?.bounce("informational");
+    });
     pendingLinks.splice(0).forEach((url) => cloudLink!.handleDeepLink(url));
   }
   void phones.startIfPaired().then(() => cloudLink?.start()).catch((error: unknown) => errors.add("app", `Reach from anywhere couldn't start: ${error instanceof Error ? error.message : "unknown"}`));
@@ -436,8 +480,44 @@ void app.whenReady().then(async () => {
     localMode: () => settings.guard.localOnly(),
     engine: existsSync(bleBinary) ? (onEvent, onLog) => new WatchEngine(spawnBle(bleBinary), onEvent, onLog) : null,
     log: (line) => errors.add("app", line),
+    keyFiles: {
+      save: async (name) => {
+        const options = { title: t("Back up watch key"), defaultPath: path.join(app.getPath("documents"), name), filters: [{ name: t("Watch key backup"), extensions: ["coroswatchkey"] }] };
+        const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+        return picked.canceled ? null : picked.filePath ?? null;
+      },
+      open: async () => {
+        const options = { title: t("Restore watch key"), properties: ["openFile" as const], filters: [{ name: t("Watch key backup"), extensions: ["coroswatchkey"] }] };
+        const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+        return picked.canceled ? null : picked.filePaths[0] ?? null;
+      },
+    },
   });
   app.on("before-quit", () => watch.stop());
+  // Activities from the COROS account, for someone with the COROS app and no phone paired here: Connected mode only,
+  // signed in to COROS on Connections (activities/corosImport.ts).
+  const corosImport = new CorosImport({
+    store: () => store,
+    localMode: () => settings.guard.localOnly(),
+    fitFolder: path.join(data, "watch", "fit"),
+    stateFile: path.join(data, "coros-import.json"),
+    detail: detailInWorker(path.join(__dirname, "activityFit.cjs")),
+    log: (line) => errors.add("app", line),
+  });
+  corosImport.start();
+  app.on("before-quit", () => corosImport.stop());
+  // Sleep and daily health from COROS's own MCP server, for someone with the COROS app and no phone paired here:
+  // Connected mode only, with COROS MCP added and signed in (activities/corosHealth.ts).
+  const corosHealth = new CorosHealth({
+    store: () => store,
+    localMode: () => settings.guard.localOnly(),
+    mcp: corosMcpAccess(mcpStore, mcp),
+    stateFile: path.join(data, "coros-health.json"),
+    parse: parseInWorker(path.join(__dirname, "corosHealth.cjs")),
+    log: (line) => errors.add("app", line),
+  });
+  corosHealth.start();
+  app.on("before-quit", () => corosHealth.stop());
   // C-LINK's own updates from the CorosLink release feed (updates.ts); packaged builds only.
   const updater = app.isPackaged ? ((await import("electron-updater")).autoUpdater as unknown as Updater) : null;
   const updates = new Updates(data, app.getVersion(), updater, (line) => errors.add("app", line));
@@ -541,18 +621,24 @@ void app.whenReady().then(async () => {
   app.on("before-quit", () => void automation.stop());
   // Local-Only Mode holds for Chromium's own requests too, not only the server code's fetch (dataMode.ts).
   guardSession(session.defaultSession, settings.guard.localOnly, settings.guard.blocked);
-  app.on("session-created", (made) => guardSession(made, settings.guard.localOnly, settings.guard.blocked));
+  lockDevices(session.defaultSession, false);
+  app.on("session-created", (made) => {
+    guardSession(made, settings.guard.localOnly, settings.guard.blocked);
+    lockDevices(made, true);
+  });
 
   protocol.handle("clink", async (request) => {
     const { pathname, host } = new URL(request.url);
     if (host !== "app") return new Response("Not found", { status: 404 });
     if (pathname.startsWith("/api/desktop/phones") && phones) return phones.answer(request);
+    if (pathname === "/api/desktop/coros-import") return corosImport.answer(request);
     if (pathname === "/api/desktop/settings" || pathname.startsWith("/api/desktop/settings/")) return settings.answer(request);
     if (pathname === "/api/desktop/updates" || pathname.startsWith("/api/desktop/updates/")) return updates.answer(request);
     if (pathname === "/api/desktop/setup") return firstRun.answer(request);
     if (pathname === "/api/desktop/watch" || pathname.startsWith("/api/desktop/watch/")) return watch.answer(request);
     if (pathname === "/api/desktop/ai" || pathname.startsWith("/api/desktop/ai/")) return ai.answer(request);
     if (pathname === "/api/desktop/mcp" || pathname.startsWith("/api/desktop/mcp/")) return mcp.answer(request);
+    if (pathname === "/api/desktop/coros-health") return corosHealth.answer(request);
     if (pathname === "/api/desktop/media" || pathname.startsWith("/api/desktop/media/")) return media.answer(request);
     if (pathname.startsWith("/api/desktop/studio/watchmaker")) return (await watchmaker.answer(request)) ?? new Response("Not found", { status: 404 });
     if (pathname.startsWith("/api/desktop/studio/automation")) return (await automation.answer(request)) ?? new Response("Not found", { status: 404 });
@@ -581,6 +667,25 @@ void app.whenReady().then(async () => {
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowed.has(permission));
 
   createWindow();
+});
+
+/**
+ * No web page in the app gets this computer's devices (Bluetooth, USB, HID, serial: the watch is reached by the
+ * native helper), and the sign-in and music sessions get no permission they don't ask for in their own code
+ * (electronWeb.ts lets YouTube play media). The app's window has its own short list (above).
+ */
+function lockDevices(ses: Electron.Session, denyAll: boolean): void {
+  if (denyAll) {
+    ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    ses.setPermissionCheckHandler(() => false);
+  }
+  ses.setDevicePermissionHandler(() => false);
+  ses.on("select-hid-device", (event, _details, callback) => { event.preventDefault(); callback(); });
+  ses.on("select-serial-port", (event, _ports, _contents, callback) => { event.preventDefault(); callback(""); });
+  ses.on("select-usb-device", (event, _details, callback) => { event.preventDefault(); callback(); });
+}
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("select-bluetooth-device", (event, _devices, callback) => { event.preventDefault(); callback(""); });
 });
 
 app.on("window-all-closed", () => {

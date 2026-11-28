@@ -1,0 +1,362 @@
+// Sleep, HRV, resting and average heart rate, steps, stress and training load from COROS's own MCP server, for someone who keeps the COROS app
+// on their phone and has no phone paired here: in Connected mode, with COROS's MCP server added and signed in (Coach
+// settings → Tools, or "Connect COROS MCP" on Connections), the computer reads the last days into `health.night` and
+// `health.day`, the items the Sleep and Health screens draw. CorosLink read the same tools (its sleepDataService,
+// dailyHealthDataService and healthInsightsService); what is read, and how, is in corosHealthParse.ts.
+//
+// - Only in Connected mode. In Local mode the watch syncs straight to this computer, and that stays the one source.
+// - Only reads: the tools it calls only query. It goes through the athlete's own MCP server entry (ai/mcp.ts), and a
+//   run never opens a sign-in: only the athlete's "Connect" does.
+// - A night or day the phone or the watch wrote is theirs. A night of theirs is never touched; a day of theirs only has
+//   what it lacks filled in (COROS's resting heart rate on a day the watch gave steps for). What this service wrote
+//   itself it updates, as COROS's figures settle over the next syncs.
+// - Answers are read in a worker. A value COROS didn't measure stays out, never zero.
+// - The first run reaches back 28 days, a week per call; later runs read the last 7 days again. COROS's warning that
+//   it is seeing too many calls ends the run, and nothing from it is kept.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { Worker } from "node:worker_threads";
+import { t } from "@/lib/i18n";
+import { corosMcpUrl, corosRegion, pickCorosServer, type CorosRegion, COROS_REGIONS } from "../ai/corosMcp";
+import type { McpHub } from "../ai/mcp";
+import type { McpStore } from "../ai/mcpStore";
+import { HEALTH_TOOLS, healthArgs, parseHealthAnswers, takesRange, type HealthAnswer, type HealthKind, type ParsedHealth, type ToolSchema } from "./corosHealthParse";
+import type { HealthWorkerResponse } from "./corosHealthWorker";
+
+const FIRST_WEEKS = 4;
+const DAY_MS = 86_400_000;
+const PARSE_TIMEOUT_MS = 30_000;
+
+type Body = Record<string, unknown>;
+
+/** The store as this service uses it (LocalStore). */
+export interface HealthStore {
+  get(collection: string, id: string): Body | undefined;
+  /** Whether the store ever held the item, deleted since included. */
+  known?(collection: string, id: string): boolean;
+  write(changes: readonly { collection: string; id: string; body?: object }[]): unknown;
+}
+
+/** The athlete's COROS MCP server, as this service reaches it (ai/mcp.ts, ai/mcpStore.ts). */
+export interface CorosMcpAccess {
+  server(): { id: string; name: string; enabled: boolean; region: CorosRegion } | undefined;
+  signedIn(id: string): Promise<boolean>;
+  tools(id: string): Promise<readonly ToolSchema[]>;
+  call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }>;
+  add(region: CorosRegion): Promise<string>;
+  enable(id: string): void;
+  /** Opens COROS's sign-in in the browser and waits for it. */
+  signIn(id: string): Promise<void>;
+}
+
+export interface HealthHost {
+  store: () => HealthStore;
+  localMode: () => boolean;
+  mcp: CorosMcpAccess;
+  /** Where the service keeps its own state (JSON). */
+  stateFile: string;
+  /** The answers read into bodies; in a worker when the app runs. */
+  parse?: (answers: HealthAnswer[]) => Promise<ParsedHealth>;
+  log?: (line: string) => void;
+  now?: () => Date;
+  timeZone?: string;
+}
+
+export type HealthState = "idle" | "running" | "localMode" | "noServer" | "off" | "signin" | "failed";
+
+export interface HealthStatus {
+  state: HealthState;
+  /** When the last run went through, ISO. */
+  lastRun?: string;
+  /** Nights and days the last run wrote. */
+  nights: number;
+  days: number;
+  /** The COROS region of the athlete's server. */
+  region?: CorosRegion;
+  /** Why the last run stopped, in words. */
+  problem?: string;
+}
+
+interface Saved {
+  /** Items this service wrote, by `collection/id`: a hash of the body it wrote, so it knows them again. */
+  mine: Record<string, string>;
+  /** Set once a run went through: later runs read only the last week. */
+  through?: string;
+  lastRun?: string;
+  nights?: number;
+  days?: number;
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+const dayKey = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+
+/** The same text for the same body, whatever order its members came in. */
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stable((value as Body)[k])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+const hash = (body: unknown) => createHash("sha256").update(stable(body)).digest("base64url").slice(0, 22);
+
+/** The bodies one run writes, given what the store holds: theirs stay theirs, ours are kept current. */
+export function healthChanges(parsed: ParsedHealth, store: HealthStore, mine: Record<string, string>): { changes: { collection: string; id: string; body: object }[]; mine: Record<string, string> } {
+  const changes: { collection: string; id: string; body: object }[] = [];
+  const nextMine = { ...mine };
+  const consider = (collection: "health.night" | "health.day", id: string, ours: Body) => {
+    const k = `${collection}/${id}`;
+    const existing = store.get(collection, id);
+    if (!existing) {
+      // Deleted here: not brought back.
+      if (store.known?.(collection, id) && !mine[k]) return;
+      changes.push({ collection, id, body: ours });
+      nextMine[k] = hash(ours);
+      return;
+    }
+    if (mine[k] && mine[k] === hash(existing)) {
+      if (stable(existing) !== stable(ours)) { changes.push({ collection, id, body: ours }); nextMine[k] = hash(ours); }
+      return;
+    }
+    // The phone's or the watch's.
+    delete nextMine[k];
+    if (collection === "health.night" && (existing.totalMinutes != null || existing.score != null || (Array.isArray(existing.stages) && existing.stages.length > 0))) return;
+    const filled: Body = { ...existing };
+    for (const [field, value] of Object.entries(ours)) if (filled[field] === undefined) filled[field] = value;
+    if (stable(filled) !== stable(existing)) changes.push({ collection, id, body: filled });
+  };
+  for (const [id, night] of Object.entries(parsed.nights)) consider("health.night", id, night as unknown as Body);
+  for (const [id, day] of Object.entries(parsed.days)) consider("health.day", id, day as unknown as Body);
+  return { changes, mine: nextMine };
+}
+
+/** `parseHealthAnswers` in a worker thread; in-process when the worker isn't built or can't start. */
+export function parseInWorker(script: string): (answers: HealthAnswer[]) => Promise<ParsedHealth> {
+  return (answers) => {
+    const inProcess = () => Promise.resolve(parseHealthAnswers(answers));
+    if (!existsSync(script)) return inProcess();
+    let worker: Worker;
+    try { worker = new Worker(script); } catch { return inProcess(); }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (work: () => void) => {
+        if (settled) return;
+        settled = true; clearTimeout(timer); work();
+        void worker.terminate();
+      };
+      const timer = setTimeout(() => finish(() => reject(new Error("health answers took too long to read"))), PARSE_TIMEOUT_MS);
+      worker.once("message", (r: HealthWorkerResponse) => finish(() => ("error" in r ? reject(new Error(r.error)) : resolve(r))));
+      worker.once("error", (e) => finish(() => reject(e)));
+      worker.once("exit", () => finish(() => reject(new Error("the health reader stopped"))));
+      worker.postMessage(answers);
+    });
+  };
+}
+
+/** The athlete's MCP servers as this service reaches COROS's. */
+export function corosMcpAccess(store: McpStore, hub: McpHub): CorosMcpAccess {
+  return {
+    server: () => {
+      const s = pickCorosServer(store.list());
+      const region = s && corosRegion(s.url);
+      return s && region ? { id: s.id, name: s.name, enabled: s.enabled, region } : undefined;
+    },
+    signedIn: async (id) => {
+      const s = store.get(id);
+      return !!s && (s.auth !== "oauth" || !!(await store.secrets(id)).oauth?.tokens);
+    },
+    tools: (id) => hub.serverTools(id),
+    call: (id, tool, args) => hub.callServerTool(id, tool, args),
+    add: async (region) => (await store.add({ name: "COROS", transport: "http", url: corosMcpUrl(region), auth: "oauth" })).id,
+    enable: (id) => { store.update(id, { enabled: true }); },
+    signIn: (id) => hub.signIn(id),
+  };
+}
+
+const anomaly = (text: string) => /tool call anomal|session context pollution/i.test(text);
+const wantsSignIn = (e: unknown) => !!(e as { signin?: unknown })?.signin;
+
+export class CorosHealth {
+  private saved: Saved;
+  private running: Promise<HealthStatus> | null = null;
+  private status: HealthStatus;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly parse: (answers: HealthAnswer[]) => Promise<ParsedHealth>;
+  private readonly now: () => Date;
+  /** Tools COROS doesn't list, said once in the log. */
+  private readonly missingSaid = new Set<string>();
+
+  constructor(private readonly host: HealthHost) {
+    this.parse = host.parse ?? ((answers) => Promise.resolve(parseHealthAnswers(answers)));
+    this.now = host.now ?? (() => new Date());
+    try {
+      const raw = JSON.parse(readFileSync(host.stateFile, "utf8")) as Partial<Saved>;
+      const mine = raw.mine && typeof raw.mine === "object" ? Object.fromEntries(Object.entries(raw.mine).filter(([, v]) => typeof v === "string")) : {};
+      this.saved = { mine, ...(typeof raw.through === "string" ? { through: raw.through } : {}), ...(typeof raw.lastRun === "string" ? { lastRun: raw.lastRun } : {}),
+        ...(typeof raw.nights === "number" ? { nights: raw.nights } : {}), ...(typeof raw.days === "number" ? { days: raw.days } : {}) };
+    } catch {
+      this.saved = { mine: {} };
+    }
+    this.status = this.made("idle");
+  }
+
+  private made(state: HealthState, problem?: string): HealthStatus {
+    const region = this.host.mcp.server()?.region;
+    return { state, nights: this.saved.nights ?? 0, days: this.saved.days ?? 0, ...(this.saved.lastRun ? { lastRun: this.saved.lastRun } : {}), ...(region ? { region } : {}), ...(problem ? { problem } : {}) };
+  }
+
+  /** Runs soon after launch, then every `everyMs` while the app is open. */
+  start(everyMs = 60 * 60_000, firstMs = 20_000): void {
+    const tick = (delay: number) => {
+      this.timer = setTimeout(() => { void this.run().finally(() => { if (this.timer) tick(everyMs); }); }, delay);
+      this.timer.unref?.();
+    };
+    tick(firstMs);
+  }
+
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  /** What the page shows: whether it can run here, and how the last run went. */
+  async current(): Promise<HealthStatus> {
+    if (this.running) return { ...this.status, state: "running" };
+    if (this.host.localMode()) return this.made("localMode");
+    const server = this.host.mcp.server();
+    if (!server) return this.made("noServer");
+    if (!server.enabled) return this.made("off");
+    if (!(await this.host.mcp.signedIn(server.id))) return this.made("signin");
+    // Connected (or out of Local mode) since the last run stopped for it: run now rather than at the next tick.
+    if (["noServer", "off", "localMode"].includes(this.status.state)) {
+      void this.run();
+      return { ...this.status, state: "running" };
+    }
+    return { ...this.status, region: server.region };
+  }
+
+  /** One run; a run already going is joined rather than started twice. */
+  run(): Promise<HealthStatus> {
+    this.running ??= this.go().finally(() => { this.running = null; });
+    return this.running;
+  }
+
+  private save(): void {
+    try {
+      mkdirSync(path.dirname(this.host.stateFile), { recursive: true });
+      const temp = `${this.host.stateFile}.tmp`;
+      writeFileSync(temp, JSON.stringify(this.saved));
+      renameSync(temp, this.host.stateFile);
+    } catch (e) {
+      this.host.log?.(`COROS health state wasn't saved (${e instanceof Error ? e.name : "error"})`);
+    }
+  }
+
+  private finish(state: HealthState, problem?: string, written?: { nights: number; days: number }): HealthStatus {
+    if (state === "idle" && written) { this.saved.lastRun = this.now().toISOString(); this.saved.nights = written.nights; this.saved.days = written.days; }
+    this.save();
+    this.status = this.made(state, problem);
+    return this.status;
+  }
+
+  private failed(e: unknown): HealthStatus {
+    if (wantsSignIn(e)) return this.finish("signin", t("COROS MCP wants you to sign in again."));
+    this.host.log?.(`COROS health: ${e instanceof Error ? e.message.slice(0, 200) : "error"}`);
+    return this.finish("failed", t("COROS MCP couldn't be reached. Check your connection and try again."));
+  }
+
+  private async go(): Promise<HealthStatus> {
+    if (this.host.localMode()) return this.finish("localMode");
+    const server = this.host.mcp.server();
+    if (!server) return this.finish("noServer");
+    if (!server.enabled) return this.finish("off");
+    let tools: readonly ToolSchema[];
+    try { tools = await this.host.mcp.tools(server.id); } catch (e) { return this.failed(e); }
+
+    const today = this.now();
+    const weeks = this.saved.through ? 1 : FIRST_WEEKS;
+    const zone = this.host.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const answers: HealthAnswer[] = [];
+    for (const kind of Object.keys(HEALTH_TOOLS) as HealthKind[]) {
+      const tool = HEALTH_TOOLS[kind].map((name) => tools.find((x) => x.name === name)).find(Boolean);
+      if (!tool) {
+        if (!this.missingSaid.has(kind)) { this.missingSaid.add(kind); this.host.log?.(`COROS health: COROS MCP lists no ${HEALTH_TOOLS[kind][0]}`); }
+        continue;
+      }
+      // Newest week first, so a run cut short still has the latest days.
+      for (let week = 0; week < (takesRange(tool) ? weeks : 1); week++) {
+        if (this.host.localMode()) return this.finish("localMode");
+        const to = new Date(today.getTime() - week * 7 * DAY_MS), from = new Date(to.getTime() - 6 * DAY_MS);
+        let args: Record<string, unknown>;
+        try { args = healthArgs(tool, from, to, zone); } catch (e) {
+          this.host.log?.(`COROS health: ${e instanceof Error ? e.message : "a tool"} can't be asked`);
+          break;
+        }
+        let answer: { text: string; isError: boolean };
+        try { answer = await this.host.mcp.call(server.id, tool.name, args); } catch (e) { return this.failed(e); }
+        if (anomaly(answer.text)) {
+          this.host.log?.("COROS health: COROS MCP warned of too many calls; nothing from this run is kept");
+          return this.finish("failed", t("COROS turned the request away. C-LINK tries again later."));
+        }
+        if (answer.isError) { this.host.log?.(`COROS health: ${tool.name} failed: ${answer.text.slice(0, 200)}`); break; }
+        answers.push({ kind, text: answer.text });
+      }
+    }
+
+    let parsed: ParsedHealth;
+    try { parsed = await this.parse(answers); } catch (e) {
+      this.host.log?.(`COROS health: answers weren't read (${e instanceof Error ? e.message : "error"})`);
+      return this.finish("failed", t("COROS answered in a form C-LINK can't read yet."));
+    }
+    if (parsed.refused) return this.finish("failed", t("COROS turned the request away. C-LINK tries again later."));
+    for (const kind of parsed.unread) this.host.log?.(`COROS health: ${HEALTH_TOOLS[kind][0]} answered in a form this version can't read`);
+    // Nothing from the future: a day COROS dated ahead of this computer's calendar is left out.
+    const todayKey = dayKey(today);
+    for (const map of [parsed.nights, parsed.days]) for (const id of Object.keys(map)) if (id > todayKey) delete (map as Record<string, unknown>)[id];
+
+    if (this.host.localMode()) return this.finish("localMode");
+    const { changes, mine } = healthChanges(parsed, this.host.store(), this.saved.mine);
+    try {
+      if (changes.length) this.host.store().write(changes);
+    } catch (e) {
+      this.host.log?.(`COROS health: the store refused the write (${e instanceof Error ? e.message : "error"})`);
+      return this.finish("failed", t("C-LINK couldn't save what COROS sent. Try again."));
+    }
+    // Only items of the last year are remembered as this service's.
+    const oldest = dayKey(new Date(today.getTime() - 400 * DAY_MS));
+    this.saved.mine = Object.fromEntries(Object.entries(mine).filter(([k]) => k.slice(k.indexOf("/") + 1) >= oldest));
+    this.saved.through = todayKey;
+    const written = { nights: changes.filter((c) => c.collection === "health.night").length, days: changes.filter((c) => c.collection === "health.day").length };
+    if (changes.length) this.host.log?.(`COROS health: ${written.nights} nights and ${written.days} days from COROS MCP`);
+    return this.finish("idle", undefined, written);
+  }
+
+  /** Adds COROS's server for `region` if there is none, turns it on, and signs in. The athlete's click, never a run's. */
+  private async connect(region: unknown): Promise<HealthStatus> {
+    let server = this.host.mcp.server();
+    if (!server) {
+      if (typeof region !== "string" || !COROS_REGIONS.includes(region as CorosRegion)) throw new Error(t("Pick your COROS account's region."));
+      await this.host.mcp.add(region as CorosRegion);
+      server = this.host.mcp.server();
+      if (!server) throw new Error(t("That didn't work."));
+    }
+    if (!server.enabled) this.host.mcp.enable(server.id);
+    if (!(await this.host.mcp.signedIn(server.id))) await this.host.mcp.signIn(server.id);
+    if (!(await this.host.mcp.signedIn(server.id))) return this.current();
+    return this.run();
+  }
+
+  /** The endpoint: GET for the status; POST { action: "run" } to read now, { action: "connect", region } to connect. */
+  async answer(request: Request): Promise<Response> {
+    const headers = { "Cache-Control": "no-store" };
+    if (request.method === "GET") return Response.json(await this.current(), { headers });
+    if (request.method !== "POST") return Response.json({ error: { message: t("Not allowed.") } }, { status: 405, headers });
+    if (this.host.localMode()) return Response.json(await this.current(), { headers });
+    const body = (await request.json().catch(() => ({}))) as { action?: unknown; region?: unknown };
+    try {
+      if (body.action === "connect") return Response.json(await this.connect(body.region), { headers });
+      return Response.json(await this.run(), { headers });
+    } catch (e) {
+      return Response.json({ error: { message: e instanceof Error ? e.message : t("That didn't work.") } }, { status: 502, headers });
+    }
+  }
+}
