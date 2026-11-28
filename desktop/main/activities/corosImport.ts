@@ -23,6 +23,8 @@ import { detailFromFit } from "./duplicates";
 import type { FitDetailRequest, FitDetailResponse } from "./fitWorker";
 
 const FIRST_DAYS = 30;
+/** Every run lists at least this far back: an activity reaches COROS when the watch next syncs, which can be days after it was done. */
+const LOOK_BACK_DAYS = 30;
 const MAX_NEW = 50;
 const MAX_TRIES = 3;
 const MAX_FIT_BYTES = 32 << 20;
@@ -120,6 +122,8 @@ export class CorosImport {
   private running: Promise<ImportStatus> | null = null;
   /** When a run last started (ms), whatever came of it: what "a check a moment ago" is measured from. */
   private startedAt = 0;
+  /** The token of a session COROS said had ended. */
+  private expiredToken: string | null = null;
   private status: ImportStatus;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly hub: TrainingHub;
@@ -162,7 +166,7 @@ export class CorosImport {
     if (this.host.localMode()) return { ...this.status, state: "localMode" };
     if (!this.session()) return { ...this.status, state: "signedOut" };
     // Signed in (or out of Local mode) since the last run stopped for it: run now rather than at the next tick.
-    if (this.status.state === "signedOut" || this.status.state === "localMode") {
+    if ((this.status.state === "signedOut" && this.session()?.accessToken !== this.expiredToken) || this.status.state === "localMode") {
       void this.run();
       return { ...this.status, state: "running" };
     }
@@ -203,6 +207,12 @@ export class CorosImport {
     }
   }
 
+  /** COROS ended the session: remembered by its token, so it isn't sent again. */
+  private expired(session: HubSession, added: number, problem: string): ImportStatus {
+    this.expiredToken = session.accessToken;
+    return this.finish("signedOut", added, problem);
+  }
+
   private finish(state: ImportState, added: number, problem?: string): ImportStatus {
     // "Checked" means a run that went through: one stopped before COROS answered keeps the last one's time.
     if (state === "idle") { this.saved.lastRun = this.now().toISOString(); this.saved.added = added; }
@@ -216,12 +226,16 @@ export class CorosImport {
     const session = this.session();
     if (!session) return this.finish("signedOut", 0);
     const today = this.now();
-    const from = this.saved.through ? new Date(fromHubDay(this.saved.through).getTime() - DAY_MS) : new Date(today.getTime() - FIRST_DAYS * DAY_MS);
+    // A session COROS already ended isn't tried again until the athlete signs in (a new token).
+    if (session.accessToken === this.expiredToken) return this.finish("signedOut", 0, t("COROS signed you out. Sign in again on Connections."));
+    const from = this.saved.through
+      ? new Date(Math.min(fromHubDay(this.saved.through).getTime() - DAY_MS, today.getTime() - LOOK_BACK_DAYS * DAY_MS))
+      : new Date(today.getTime() - FIRST_DAYS * DAY_MS);
     let listed: HubActivity[];
     try {
       listed = await activities(this.hub, session, hubDay(from), hubDay(today));
     } catch (e) {
-      if (e instanceof Error && e.name === "HubExpired") return this.finish("signedOut", 0, t("COROS signed you out. Sign in again on Connections."));
+      if (e instanceof Error && e.name === "HubExpired") return this.expired(session, 0, t("COROS signed you out. Sign in again on Connections."));
       return this.finish("failed", 0, said(e));
     }
     let added = 0, capped = false;
@@ -249,7 +263,7 @@ export class CorosImport {
       const listedIds = new Set(listed.map((a) => a.id));
       for (const id of Object.keys(this.saved.pending)) if (!listedIds.has(id)) await this.fillDetail(session, id);
     } catch (e) {
-      if (e instanceof Error && e.name === "HubExpired") return this.finish("signedOut", added, t("COROS signed you out. Sign in again on Connections."));
+      if (e instanceof Error && e.name === "HubExpired") return this.expired(session, added, t("COROS signed you out. Sign in again on Connections."));
       return this.finish("failed", added, said(e));
     }
     if (!capped) this.saved.through = hubDay(today);

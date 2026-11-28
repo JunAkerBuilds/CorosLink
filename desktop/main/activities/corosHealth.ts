@@ -114,7 +114,10 @@ export function healthChanges(parsed: ParsedHealth, store: HealthStore, mine: Re
       return;
     }
     if (mine[k] && mine[k] === hash(existing)) {
-      if (stable(existing) !== stable(ours)) { changes.push({ collection, id, body: ours }); nextMine[k] = hash(ours); }
+      // Laid over what an earlier run wrote: a tool that failed or went missing this run leaves its figures as they
+      // were, where writing only this run's would take them away.
+      const merged: Body = { ...existing, ...ours };
+      if (stable(existing) !== stable(merged)) { changes.push({ collection, id, body: merged }); nextMine[k] = hash(merged); }
       return;
     }
     // The phone's or the watch's.
@@ -340,7 +343,9 @@ export class CorosHealth {
       if (!server) throw new Error(t("That didn't work."));
     }
     if (!server.enabled) this.host.mcp.enable(server.id);
-    if (!(await this.host.mcp.signedIn(server.id))) await this.host.mcp.signIn(server.id);
+    // Also when the last run was told to sign in again: tokens COROS no longer takes can still be stored, and with
+    // them kept the button would do nothing.
+    if (!(await this.host.mcp.signedIn(server.id)) || this.status.state === "signin") await this.host.mcp.signIn(server.id);
     if (!(await this.host.mcp.signedIn(server.id))) return this.current();
     return this.run();
   }

@@ -8,16 +8,29 @@ import { t } from "@/lib/i18n";
 type Get = (url: string, init?: RequestInit) => Promise<Response>;
 const MAX_REDIRECTS = 10;
 
+/**
+ * The IPv4 address an IPv6 one stands for: IPv4-mapped (`::ffff:127.0.0.1`, or `::ffff:7f00:1` as a URL spells it) and
+ * NAT64 (`64:ff9b::7f00:1`). Without this, loopback written that way would pass for a public IPv6 host.
+ */
+function embeddedIPv4(address: string): string | null {
+  const m = /^(?:::ffff:|64:ff9b::)(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/i.exec(address);
+  if (!m) return null;
+  if (m[1]) return m[1];
+  const high = parseInt(m[2], 16), low = parseInt(m[3], 16);
+  return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+}
+
 /** Whether an address is on this computer or a private network: loopback, private, link-local, CGNAT, multicast, unspecified. */
 export function isNonPublicAddress(address: string): boolean {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
-  const ip = mapped ?? address;
+  const ip = embeddedIPv4(address) ?? address;
   if (isIP(ip) === 4) {
     const [a, b] = ip.split(".").map(Number);
     return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
       || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
   }
   const v6 = ip.toLowerCase();
+  // An IPv4 address inside an IPv6 one that couldn't be read above is refused rather than guessed at.
+  if (/^(::ffff:|64:ff9b:|::[0-9a-f])/.test(v6) && v6 !== "::1") return true;
   return v6 === "::" || v6 === "::1" || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || v6.startsWith("ff");
 }
 

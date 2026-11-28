@@ -82,6 +82,21 @@ describe("activities from the COROS account", () => {
     expect(store.list("activity")).toEqual([]);
   });
 
+  it("doesn't send an ended session's token again, until the athlete signs in anew", async () => {
+    const { importer, store, calls } = setup({ expired: true });
+    await importer.run();
+    const asked = calls.length;
+    // The page reading the status, and the next tick, ask COROS nothing.
+    expect(importer.current()).toMatchObject({ state: "signedOut" });
+    expect(await importer.run()).toMatchObject({ state: "signedOut" });
+    expect(calls.length).toBe(asked);
+    // A new sign-in is a new token: that one is tried.
+    store.write([{ collection: "hub.session", id: "me", body: { ...SESSION, accessToken: "token-2" } }]);
+    expect(importer.current().state).toBe("running");
+    await importer.run();
+    expect(calls.length).toBeGreaterThan(asked);
+  });
+
   it("leaves a phone's copy alone, and a phone pushing the same id later updates the one activity", async () => {
     const { store, importer, calls } = setup();
     store.write([{ collection: "activity", id: "481944391810842725", body: { id: "481944391810842725", name: "From the phone", sport: "run", start: UNIX - REFERENCE_EPOCH } }]);
