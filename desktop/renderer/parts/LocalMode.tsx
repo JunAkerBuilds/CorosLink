@@ -149,11 +149,11 @@ export function TurnOnDialog({ onCancel, onDone }: { onCancel: () => void; onDon
     <Dialog label={t("Turn on Local mode?")}>
       <div className="lm-pair-art" aria-hidden="true"><span className="lm-mini-watch" /><span className="lm-dots"><i /><i /><i /></span><span className="lm-mini-mac" /></div>
       <h2>{t("Turn on Local mode?")}</h2>
-      <p>{t("This pairs your watch to this computer. Choose it only if you'll use C-LINK Desktop on its own, without the COROS app or C-LINK on your phone.")}</p>
+      <p>{t("This pairs your watch to this computer, which becomes its main device. C-LINK on your phone keeps working by syncing with this computer.")}</p>
       <ul className="lm-list">
         <li><span className="lm-ico" data-hue="mint"><Icon d={I.bluetooth} size={16} /></span><span>{t("The watch syncs activities, sleep and health with this computer over Bluetooth.")}</span></li>
         <li><span className="lm-ico" data-hue="mint"><Icon d={I.shield} size={16} /></span><span>{t("Nothing is uploaded to COROS, except watch faces you send.")}</span></li>
-        <li><span className="lm-ico" data-hue="gold"><Icon d={I.phoneOff} size={16} /></span><span>{t("The COROS app and C-LINK on your phone stop syncing with this watch. Turn off the watch's Wi-Fi too.")}</span></li>
+        <li><span className="lm-ico" data-hue="gold"><Icon d={I.phoneOff} size={16} /></span><span>{t("The COROS app stops syncing with this watch. Turn off the watch's Wi-Fi too.")}</span></li>
         <li><span className="lm-ico" data-hue="gold"><Icon d={I.alert} size={16} /></span><span>{t("Strava and TrainingPeaks stop getting activities through COROS, and firmware updates stop.")}</span></li>
       </ul>
       {hub?.state === "signedIn" ? (

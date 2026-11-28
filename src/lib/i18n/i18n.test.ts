@@ -16,10 +16,15 @@ describe("languageFor", () => {
   it("maps German and Portuguese tags", () => {
     expect(languageFor("system", ["de-AT"])).toBe("de");
     expect(languageFor("system", ["de"])).toBe("de");
-    expect(languageFor("system", ["pt-PT"])).toBe("pt-BR");
+    expect(languageFor("system", ["pt-PT"])).toBe("pt-PT");
+    expect(languageFor("system", ["pt-pt"])).toBe("pt-PT");
+    expect(languageFor("system", ["pt-PT-u-nu-latn"])).toBe("pt-PT");
     expect(languageFor("system", ["pt"])).toBe("pt-BR");
+    expect(languageFor("system", ["pt-AO"])).toBe("pt-BR");
+    expect(languageFor("system", ["fr-FR", "pt-PT", "pt-BR"])).toBe("pt-PT");
     expect(languageFor("system", ["fr-FR", "pt-BR", "de-DE"])).toBe("pt-BR");
     expect(languageFor("de", ["pt-BR"])).toBe("de");
+    expect(languageFor("pt-PT", ["pt-BR"])).toBe("pt-PT");
   });
   it("falls back to English", () => expect(languageFor("system", ["fr", "it"])).toBe("en"));
 });
@@ -66,13 +71,16 @@ describe("locale", () => {
     expect(locale()).toBe("de-DE");
     setLanguageWords("pt-BR", {});
     expect(locale("en-US")).toBe("pt-BR");
+    setLanguageWords("pt-PT", {});
+    expect(locale("en-US")).toBe("pt-PT");
   });
 });
 
 describe("isLang", () => {
   it("knows every language on offer", () => {
     for (const l of LANGUAGES) expect(isLang(l.id)).toBe(true);
-    expect(LANGUAGES.map((l) => l.id)).toEqual(["en", "es", "de", "pt-BR", "zh-Hans"]);
+    expect(LANGUAGES.map((l) => l.id)).toEqual(["en", "es", "de", "pt-BR", "pt-PT", "zh-Hans"]);
+    expect(new Set(LANGUAGES.map((l) => l.label)).size).toBe(LANGUAGES.length);
   });
   it("refuses the rest", () => {
     for (const v of ["pt", "de-DE", "fr", "", null, undefined, 1]) expect(isLang(v)).toBe(false);

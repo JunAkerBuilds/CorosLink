@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.5";
+export const RELEASE = "0.2.0-clink.6";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -56,48 +56,52 @@ export const ICON = {
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
 export const FEATURES: Feature[] = [
   {
-    id: "phone-coach", icon: ICON.phone, tint: "blue", open: "/connect", beta: true,
-    title: msg("Coach on your phone, anywhere"),
-    detail: msg("Your paired phone talks to Coach on this computer, in the same conversations."),
+    id: "coros-account", icon: ICON.watch, tint: "mint", open: "/connect",
+    title: msg("Your COROS data, no phone needed"),
+    detail: msg("Signed in to COROS on Connections, this computer brings in what COROS recorded."),
     points: [
-      { icon: ICON.chat, text: msg("Pick up a conversation on whichever screen is closer") },
-      { icon: ICON.globe, text: msg("Reach from anywhere, on Connections, keeps it working away from home. Off until you turn it on.") },
-      { icon: ICON.watch, text: msg("No phone? Dashboard and Coach work from your watch's activities") },
+      { icon: ICON.chart, text: msg("New activities arrive in minutes, with their full detail") },
+      { icon: ICON.sparkle, text: msg("Sleep and daily vitals come from COROS MCP") },
+      { icon: ICON.phone, text: msg("Pair a phone later and it picks up the same activities") },
     ],
   },
   {
-    id: "sports", icon: ICON.mountain, tint: "mint", open: "/sports",
-    title: msg("A page for every sport you do"),
-    detail: msg("Walking, Hiking, Skiing and Climbing join the others, shown only when you do them."),
+    id: "watch-key", icon: ICON.shield, tint: "amber", open: "/watch",
+    title: msg("Back up your watch key"),
+    detail: msg("Keep a copy behind a passphrase and bring it back on any computer."),
     points: [
-      { icon: ICON.chart, text: msg("Your week, the last four weeks and the climb") },
-      { icon: ICON.trophy, text: msg("Recent sessions and records") },
-      { icon: ICON.grip, text: msg("Drag the sport tabs into your own order. The hub and Go to follow it.") },
+      { icon: ICON.swap, text: msg("CorosLink's backups restore here, and C-LINK's restore there") },
+      { icon: ICON.tag, text: msg("See the saved key, its ID and the watch that last used it") },
+      { icon: ICON.tick, text: msg("Pair with a backup instead of signing in to COROS") },
     ],
   },
   {
-    id: "studio", icon: ICON.sparkle, tint: "violet", open: "/studio",
-    title: msg("Watch Studio, closer to the watch"),
-    detail: msg("What you see while you edit is what the watch will show."),
+    id: "strength-workout", icon: ICON.weight, tint: "violet", open: "/strength",
+    title: msg("A page for every strength workout"),
+    detail: msg("Each set as you did it, and what changed since last time."),
     points: [
-      { icon: ICON.play, text: msg("The canvas plays a face's animation as the watch will") },
-      { icon: ICON.phone, text: msg("Send to iPhone brings the editable project too") },
-      { icon: ICON.sparkle, text: msg("Watchmaker runs your own Codex CLI, with all its tools") },
-      { icon: ICON.ruler, text: msg("Values, colons and icons in a slot scale as one") },
+      { icon: ICON.trophy, text: msg("New bests, and where the weight went") },
+      { icon: ICON.chart, text: msg("Warm-up sets are marked and kept out of your totals") },
+      { icon: ICON.grip, text: msg("Supersets stay together") },
+    ],
+  },
+  {
+    id: "phone-security", icon: ICON.phone, tint: "blue", open: "/connect",
+    title: msg("Phones, sealed end to end"),
+    detail: msg("What your phone and this computer say to each other is sealed, on Wi-Fi and through the tunnel."),
+    points: [
+      { icon: ICON.shield, text: msg("A phone new to this computer waits for your OK when it comes through Reach from anywhere") },
+      { icon: ICON.tick, text: msg("Pairing proves the code without sending its secret") },
     ],
   },
 ];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Watch Studio: dragging stays smooth on busy faces"),
-  msg("Watch Studio: always-on selection boxes sit in the right place on PACE Pro"),
-  msg("Watch Studio: the barometer's icon can be dragged"),
-  msg("Always-on digits have clean, solid edges"),
-  msg("Phones on Windows: the pairing code puts Wi-Fi first, and Allow lets them through Windows Firewall"),
-  msg("Calendar: the unsaved-changes bar stays at the bottom of the window"),
-  msg("Checking for updates no longer fails while a new release is still being published"),
-  msg("Back and forward arrows at the top of the sidebar"),
+  msg("Coach shows when the AI is thinking it through, and stops an agent that keeps looking things up"),
+  msg("Antigravity: signing in shows each step and can be cancelled, and Coach's tools work with it on Windows"),
+  msg("Podcast and audiobook downloads can't reach into your home network"),
+  msg("Restoring a backup leaves your data as it was when it fails"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

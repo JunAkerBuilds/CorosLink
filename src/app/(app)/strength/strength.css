@@ -124,6 +124,8 @@
 .st-page .st-row[data-opens] { position: relative; cursor: pointer; }
 .st-page .st-open { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; color: inherit; text-decoration: none; }
 .st-page .st-open::after { content: ""; position: absolute; inset: 0; }
+/* The global press shrink (globals.css) would make the link the overlay's box, so the press would end off the link. */
+.st-page .st-open:active { transform: none; }
 .st-page .st-open:focus-visible { outline: none; }
 .st-page .st-row:has(.st-open:focus-visible) { outline: 2px solid var(--h-blue-ink); outline-offset: -2px; }
 

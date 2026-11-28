@@ -3,6 +3,40 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.6] - 2026-11-28
+
+### Your COROS data, no phone needed
+- Signed in to COROS on Connections, this computer brings in what COROS recorded: new activities arrive in minutes,
+  with their full detail. It checks when the window comes forward and when the Dashboard, Activities or Calendar
+  opens.
+- Sleep and daily vitals come from COROS MCP once it's connected on Connections.
+- Pair a phone later and it picks up the same activities.
+
+### Back up your watch key
+- Keep a copy behind a passphrase and bring it back on any computer. CorosLink's backups restore here, and C-LINK's
+  restore there.
+- Local mode shows the saved key, its ID and the watch that last used it.
+- Pair with a backup instead of signing in to COROS.
+
+### A page for every strength workout
+- Each set as you did it, and what changed since last time. Click anywhere on a workout's row to open it.
+- New bests, and where the weight went. Warm-up sets are marked and kept out of your totals; supersets stay together.
+
+### Phones, sealed end to end
+- What your phone and this computer say to each other is sealed, on Wi-Fi and through the tunnel.
+- A phone new to this computer waits for your OK when it comes through Reach from anywhere.
+- Pairing proves the code without sending its secret. Phones on the current C-LINK Mobile builds still pair as before.
+
+### European Portuguese
+- C-LINK now speaks European Portuguese (Português (Portugal)), next to Brazilian Portuguese. Thanks to Filipe Rocha.
+
+### Fixes
+- Coach shows when the AI is thinking it through, and stops an agent that keeps looking things up.
+- Antigravity: signing in shows each step and can be cancelled, and Coach's tools work with it on Windows.
+- Local mode says it plainly: C-LINK on your phone keeps working by syncing with this computer.
+- Podcast and audiobook downloads can't reach into your home network.
+- Restoring a backup leaves your data as it was when it fails.
+
 ## [0.2.0-clink.5] - 2026-11-28
 
 ### Coach on your phone, anywhere
