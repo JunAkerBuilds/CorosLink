@@ -269,6 +269,21 @@ interface CorosLinkWatchfaceProjectManifest {
   openAsTemplate?: boolean;
   /** For the website only; the app ignores it when it opens the project. */
   previewAnimation?: CorosWatchfacePreviewAnimation;
+  /** For the website only: who exported it and the SHA-256 of each file beside the manifest. */
+  exportedBy?: { app: string; version?: string; sha256: Record<string, string> };
+}
+
+/**
+ * Who wrote an exported project, and the SHA-256 of each file beside its manifest, as every C-LINK
+ * and CorosLink export writes it. The face gallery checks the hashes, so a project re-zipped or
+ * edited after export (a shrunk preview.png, say) is turned away. Not a signature: it works offline.
+ */
+export function projectExportStamp(files: Array<{ name: string; data: Buffer }>, version?: string) {
+  return {
+    app: "CorosLink",
+    ...(version ? { version } : {}),
+    sha256: Object.fromEntries(files.map((file) => [file.name, crypto.createHash("sha256").update(file.data).digest("hex")]))
+  };
 }
 
 interface CorosLinkWatchfaceProjectPackage {
@@ -1746,6 +1761,10 @@ export async function exportCorosWatchfaceProject(
     normalizeOptionalFirmwareType(input.firmwareType) ?? source.firmwareType;
   const preview = decodePortableProjectPreview(input.previewDataUrl);
   const previewAnimation = portablePreviewAnimation(input.previewAnimation, preview);
+  const files = [
+    { name: "starter.dat", data: await distributableStarterArchive(source.path, name) },
+    { name: "preview.png", data: preview }
+  ];
   const manifest: CorosLinkWatchfaceProjectManifest = {
     format: "coroslink-watchface-project",
     version: 1,
@@ -1753,15 +1772,15 @@ export async function exportCorosWatchfaceProject(
     sourceTemplateId: verified.sourceTemplateId,
     ...(firmwareType ? { firmwareType } : {}),
     design: input.design,
-    ...(previewAnimation ? { previewAnimation } : {})
+    ...(previewAnimation ? { previewAnimation } : {}),
+    exportedBy: projectExportStamp(files, app?.getVersion?.())
   };
   const projectZip = createStoreZip([
     {
       name: "coroslink-project.json",
       data: Buffer.from(JSON.stringify(manifest), "utf8")
     },
-    { name: "starter.dat", data: await distributableStarterArchive(source.path, name) },
-    { name: "preview.png", data: preview }
+    ...files
   ]);
   if (projectZip.byteLength > MAX_PROJECT_PACKAGE_BYTES) {
     throw new Error("The editable watch-face package is too large to export.");

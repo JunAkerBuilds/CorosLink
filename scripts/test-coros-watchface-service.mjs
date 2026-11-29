@@ -1056,6 +1056,12 @@ try {
   );
   assert.deepEqual(editablePackage.preview, preview);
   assert.equal(editablePackage.manifest.openAsTemplate, undefined, "Studio's own exports keep their design");
+  // The face gallery's export stamp: the SHA-256 of every file beside the manifest.
+  const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
+  assert.deepEqual(editablePackage.manifest.exportedBy, {
+    app: "CorosLink",
+    sha256: { "starter.dat": sha256(editablePackage.starterArchive), "preview.png": sha256(preview) }
+  });
 
   // C-LINK exports a finished face that should open as Studio opens the face
   // itself; only `true` counts, and the design stays for older versions.
