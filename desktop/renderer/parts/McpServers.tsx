@@ -4,17 +4,10 @@ import { useState, type FormEvent } from "react";
 import { Button, Field, Segmented, Switch } from "@/components/ui";
 import { TOOLS } from "@/lib/coach/tools";
 import {
-  addMcp, enableMcp, parsePairs, reconnectMcp, removeMcp, setMcpTool, setMcpTools, signInMcp, signOutMcp, splitCommand,
+  addMcp, enableMcp, MCP_PRESETS, parsePairs, reconnectMcp, removeMcp, setMcpTool, setMcpTools, signInMcp, signOutMcp, splitCommand,
   type McpServerInput, type McpServerView, type McpStatus,
 } from "../mcp";
-import { msg, t } from "@/lib/i18n";
-
-/** Hosted servers with browser sign-in, one click to add. */
-const PRESETS: { name: string; url: string; line: string }[] = [
-  { name: "Strava", url: "https://mcp.strava.com/mcp", line: msg("Activities and routes") },
-  { name: "Hevy", url: "https://mcp.hevy-mcp.dev/mcp", line: msg("Gym workouts · Hevy Pro") },
-  { name: "Freddy", url: "https://freddy.coach/mcp", line: msg("Training and recovery") },
-];
+import { t } from "@/lib/i18n";
 
 const said = (e: unknown) => (e instanceof Error ? e.message : t("That didn't work."));
 
@@ -63,11 +56,11 @@ export function McpServers({ status, onChange }: { status: McpStatus | null; onC
       {servers.length ? servers.map((s) => <Server key={s.id} s={s} busy={busy} run={run} />)
         : !adding ? <p className="cs-empty">{t("None yet. Add a server to give Coach more tools.")}</p> : null}
 
-      {PRESETS.some((p) => !taken.has(p.url)) ? (
+      {MCP_PRESETS.some((p) => !taken.has(p.url)) ? (
         <div className="cs-mcp-presets">
           <span className="cs-field">{t("Quick add")}</span>
           <div className="cs-line">
-            {PRESETS.filter((p) => !taken.has(p.url)).map((p) => (
+            {MCP_PRESETS.filter((p) => !taken.has(p.url)).map((p) => (
               <button key={p.url} type="button" className="cs-mcp-preset" disabled={!!busy}
                 onClick={() => run(`preset-${p.name}`, () => addMcp({ name: p.name, transport: "http", url: p.url, auth: "oauth" }))}>
                 <strong>+ {p.name}</strong><span>{t(p.line)}</span>

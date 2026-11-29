@@ -115,7 +115,15 @@ export interface WatchRoute { id: string; name: string; crc: number }
 /** OpenStreetMap's marked routes near the map (Explore). */
 export interface TrailRoute { id: string; name: string; kind: "hike" | "cycle" | "mtb"; distanceKm?: number; network?: string }
 
-export interface RoutingConfig { engine: RoutingEngine; hasOrsKey: boolean }
+export interface RoutingConfig {
+  engine: RoutingEngine;
+  hasOrsKey: boolean;
+  /** After a key is saved or checked: whether OpenRouteService took it, or couldn't be reached to ask. */
+  checked?: "ok" | "unreachable";
+}
+
+/** A saved route's GPX, open on the local network for a few minutes (Share to phone). */
+export interface RouteShare { url: string; qrDataUrl: string; fileName: string; expiresAt: number }
 
 // ---- Watch (shared by Map areas and COROS Maps) ----
 

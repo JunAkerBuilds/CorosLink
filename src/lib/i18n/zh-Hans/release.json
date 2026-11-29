@@ -139,5 +139,8 @@
   "Media and Maps no longer send you to the watch to allow it": "媒体和地图不再让你到手表上去允许",
   "Coach setup says what each AI needs, with the link to get it": "Coach 设置会说明每种 AI 需要什么，并附上获取链接",
   "Antigravity replaces Gemini CLI for signing in with Google, and stays running between Coach messages": "Antigravity 取代 Gemini CLI 用于 Google 登录，并在 Coach 消息之间保持运行",
-  "Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them": "Windows：Coach 的 Antigravity 和 Claude Code 能干净地停止，并能在 npm 安装的位置被找到"
+  "Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them": "Windows：Coach 的 Antigravity 和 Claude Code 能干净地停止，并能在 npm 安装的位置被找到",
+  "Coach on an Android phone opens your conversations and shows answers as Coach writes them": "安卓手机上的 Coach 能打开你的对话，并在 Coach 撰写时实时显示回答",
+  "OpenRouteService works again at its new address, and a spent quota no longer reads as a refused key": "OpenRouteService 在新地址上恢复可用，额度用完也不再显示为密钥被拒",
+  "The calendar keeps the day names at the top while you scroll": "滚动时，日历顶部始终显示星期名称"
 }

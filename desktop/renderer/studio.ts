@@ -155,6 +155,22 @@ export const corosPicture = (catalog: CorosCatalog, id: string) => `${BASE}/coro
 export const openCorosFace = (catalog: CorosCatalog, id: string, watch: string, name?: string) =>
   post<{ project: ProjectSummary }>(`/coros/faces/${id}/open`, { catalog, watch, name }).then((b) => b.project);
 
+// ───── The watch-face MCP server (main: watchface/automation) ─────
+
+export interface AutomationState { enabled: boolean; url: string | null; tokenHint: string | null; editor: boolean; problem?: string }
+
+async function automation(path: string, body?: unknown): Promise<AutomationState> {
+  const r = await fetch(`${BASE}/automation${path}`, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json", "x-clink-hub": "1" }, body: JSON.stringify(body) });
+  const json = (await r.json()) as AutomationState & { message?: string };
+  if (!r.ok) throw new Error(json.message ?? t("That didn't work."));
+  return json;
+}
+export const readAutomation = () => automation("");
+/** Turning it off revokes the token. */
+export const setAutomation = (enabled: boolean) => automation("", { enabled });
+/** Puts the Codex configuration on the clipboard (the main process writes it, token included). */
+export const copyAutomationConfig = () => automation("/copy", {});
+
 export const said = (e: unknown): string => (e instanceof Error ? e.message : t("That didn't work."));
 
 /** "12 minutes ago", "Yesterday", "3 Nov". */

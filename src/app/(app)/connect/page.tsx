@@ -1,18 +1,16 @@
 "use client";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Card, Field, LinkButton, Switch } from "@/components/ui";
+import { AreaLink, ConnectArea, ConnectBoard, ConnectFilters, ConnectJump, ConnectRow, Mono, Problem } from "./parts";
 import { CoachError, loadCoachAccess, type CoachAccessInfo } from "@/data/coach";
 import { NotWiredError } from "@/data/core";
 import { connectHevy, disconnectHevy, openHevy, setHevyWarmups, syncHevyNow, useHevy, useHevyWarmups, type HevyView } from "@/data/hevy";
 import { HubError, hubResendCode, hubSession, hubSignIn, hubSignOut, hubVerifyCode, useHubSession, type HubSessionInfo } from "@/data/hub";
 import { disconnectIntervals, intervalsStatus, type IntervalsStatus } from "@/data/intervals";
-import { SyncError, useSyncItems, useSyncStatus } from "@/data/sync";
-import {
-  COACH_KEY_WORDS, coachKeyConnected, connectedCount, hevyCachedLabel, hevyPill, hevyProgress, managedOnPhone,
-  type ElsewhereRow, type MonoHue, type Tone,
-} from "@/lib/connections";
+import { SyncError } from "@/data/sync";
+import { COACH_KEY_WORDS, coachKeyConnected, hevyCachedLabel, hevyPill, hevyProgress, type MonoHue, type Standing, type Tone } from "@/lib/connections";
 import { lastSyncedText } from "@/lib/hevy";
-import { t, tx } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
 import { platformSlots } from "@/lib/platform";
 import "./connect.css";
@@ -36,16 +34,8 @@ function useStep() {
   return { busy, problem, run, clear: () => setProblem(null) };
 }
 
-function Problem({ text }: { text: string | null }) {
-  return text ? <p role="alert" className="cn-problem">{text}</p> : null;
-}
-
 function Pill({ tone = "quiet", children }: { tone?: Tone; children: ReactNode }) {
   return <span className="cn-pill" data-tone={tone}>{children}</span>;
-}
-
-function Mono({ hue, children }: { hue: MonoHue; children: string }) {
-  return <span aria-hidden="true" className="cn-mono" data-hue={hue}>{children}</span>;
 }
 
 /** One connection: monogram, name, one line, status pill, then its rows, forms and actions. */
@@ -141,8 +131,9 @@ function HubSignedIn({ session }: { session: HubSessionInfo }) {
   );
 }
 
-/** The athlete's COROS account through Training Hub: calendar, workouts, uploads and recordings. */
-function HubCard({ session }: { session: HubSessionInfo | undefined }) {
+/** The athlete's COROS account through Training Hub: calendar, workouts, uploads and recordings. Also the desktop's
+ * first-run setup, for someone who uses the COROS app. */
+export function HubCard({ session }: { session: HubSessionInfo | undefined }) {
   return (
     <ConnectionCard mono="CO" hue="coral" name={t("COROS account")} line={t("Calendar, workouts and uploads")}
       busy={session === undefined}
@@ -221,23 +212,42 @@ function HevyConnected({ hevy }: { hevy: HevyView }) {
   );
 }
 
-function HevyCard({ hevy }: { hevy: HevyView }) {
+/** Where the COROS sign-in stands, as the row says it. */
+function hubStanding(session: HubSessionInfo | undefined): { standing: Standing; status: string } {
+  if (session === undefined) return { standing: "quiet", status: t("Checking…") };
+  if (session.state === "signedIn") return { standing: "ok", status: t("Connected") };
+  if (session.state === "needsCode") return { standing: "warn", status: t("Enter the code") };
+  if (session.state === "ended") return { standing: "warn", status: t("Sign in again") };
+  return { standing: "off", status: t("Not connected") };
+}
+
+function HubRow({ session }: { session: HubSessionInfo | undefined }) {
+  const { standing, status } = hubStanding(session);
+  return (
+    <ConnectRow id="coros" mono="CO" hue="coral" name={t("COROS account")} how={t("Sign in")} standing={standing} status={status}
+      busy={session === undefined} openLabel={session?.state === "signedIn" ? t("Manage") : t("Sign in")}>
+      {session === undefined ? null
+        : session.state === "signedIn" ? <HubSignedIn session={session} />
+        : session.state === "needsCode" ? <CodeForm session={session} />
+        : <SignInForm key={session.state} session={session} />}
+    </ConnectRow>
+  );
+}
+
+function HevyRow({ hevy }: { hevy: HevyView }) {
   const connected = hevy.status?.connected === true;
   const pill = hevyPill({ connected, syncing: hevy.syncing, syncProblem: hevy.syncProblem });
+  const standing: Standing = hevy.read === "checking" ? "quiet" : hevy.read === "failed" || pill.tone === "bad" ? "warn" : connected ? "ok" : "off";
+  const status = hevy.read === "checking" ? t("Checking…") : hevy.read === "failed" ? t("Couldn’t check") : hevy.status?.mock ? t("Dev mock") : t(pill.text);
   return (
-    <ConnectionCard mono="HV" hue="blue" name="Hevy" line={t("Finished gym workouts, read only")} busy={hevy.read === "checking" || hevy.syncing}
-      pill={hevy.read === "checking" ? null : hevy.read === "failed" ? <Pill>{t("Couldn’t check")}</Pill> : (
-        <span className="cn-pills" role="status">{hevy.status?.mock ? <Pill>{t("Dev mock")}</Pill> : null}<Pill tone={pill.tone}>{t(pill.text)}</Pill></span>
-      )}>
-      {hevy.read === "checking" ? <p className="cn-note" role="status">{t("Checking…")}</p> : null}
+    <ConnectRow id="hevy" mono="HV" hue="blue" name="Hevy" how={t("API key")} standing={standing} status={status} busy={hevy.read === "checking" || hevy.syncing}>
       {hevy.read === "failed" ? (
         <>
           <Problem text={hevy.problem} />
           <div className="cn-card-actions"><Button onClick={() => { void openHevy(); }}>{t("Try again")}</Button></div>
         </>
-      ) : null}
-      {hevy.read === "known" ? (connected ? <HevyConnected hevy={hevy} /> : <HevyConnectForm />) : null}
-    </ConnectionCard>
+      ) : hevy.read === "known" ? (connected ? <HevyConnected hevy={hevy} /> : <HevyConnectForm />) : null}
+    </ConnectRow>
   );
 }
 
@@ -246,80 +256,59 @@ function HevyCard({ hevy }: { hevy: HevyView }) {
 /** What a status read came to: not back yet, the status, or why it couldn't be read. */
 type Read<T> = { state: "checking" } | { state: "known"; value: T } | { state: "failed"; problem: string };
 
-function IntervalsCard({ read, onChange }: { read: Read<IntervalsStatus>; onChange: (next: IntervalsStatus) => void }) {
+function IntervalsRow({ read, onChange }: { read: Read<IntervalsStatus>; onChange: (next: IntervalsStatus) => void }) {
   const step = useStep();
   const status = read.state === "known" ? read.value : null;
+  const standing: Standing = read.state === "checking" ? "quiet" : read.state === "failed" ? "warn" : status?.connected ? "ok" : "off";
+  const words = read.state === "checking" ? t("Checking…") : read.state === "failed" ? t("Couldn’t check") : status?.connected ? t("Connected") : t("Not connected");
   return (
-    <ConnectionCard mono="IC" hue="pink" name="intervals.icu" line={t("Imports activities COROS is missing")} busy={read.state === "checking"}
-      pill={read.state === "checking" ? null : status?.connected ? <Pill tone="ok">{t("Connected")}</Pill> : status ? <Pill>{t("Not connected")}</Pill> : <Pill>{t("Couldn’t check")}</Pill>}>
-      {read.state === "checking" ? <p className="cn-note" role="status">{t("Checking…")}</p> : null}
-      {read.state === "failed" ? <Problem text={read.problem} /> : null}
-      {status?.connected && status.athleteId ? (
-        <dl className="cn-rows"><div><dt>{t("Athlete")}</dt><dd>{status.athleteId}</dd></div></dl>
+    <ConnectRow id="intervals" mono="IC" hue="pink" name="intervals.icu" how={t("API key")} standing={standing} status={words} busy={read.state === "checking"}
+      action={status?.connected || read.state === "checking" ? null : { label: t("Set up"), href: "/activities/import" }}>
+      {status?.connected ? (
+        <>
+          {status.athleteId ? <dl className="cn-rows"><div><dt>{t("Athlete")}</dt><dd>{status.athleteId}</dd></div></dl> : null}
+          <Problem text={step.problem} />
+          <div className="cn-card-actions">
+            <LinkButton href="/activities/import">{t("Open import")}</LinkButton>
+            <Button disabled={step.busy} onClick={() => step.run(() => disconnectIntervals().then(onChange))}>{t("Disconnect")}</Button>
+          </div>
+        </>
       ) : null}
-      <Problem text={step.problem} />
-      {read.state === "checking" ? null : (
-        <div className="cn-card-actions">
-          {status?.connected ? (
-            <>
-              <LinkButton href="/activities/import">{t("Open import")}</LinkButton>
-              <Button disabled={step.busy} onClick={() => step.run(() => disconnectIntervals().then(onChange))}>{t("Disconnect")}</Button>
-            </>
-          ) : <LinkButton href="/activities/import">{status ? t("Set up") : t("Open import")}</LinkButton>}
-        </div>
-      )}
-    </ConnectionCard>
+    </ConnectRow>
   );
 }
 
-function CoachKeyCard({ read }: { read: Read<CoachAccessInfo> }) {
+/** Coach's AI where the host app has no picker of its own: whether a key is behind Coach. */
+function CoachKeyRow({ read }: { read: Read<CoachAccessInfo> }) {
   const access = read.state === "known" ? read.value : null;
+  const standing: Standing = read.state === "checking" ? "quiet" : !access ? "warn" : coachKeyConnected(access.key) ? "ok" : "off";
+  const status = read.state === "checking" ? t("Checking…") : access ? t(COACH_KEY_WORDS[access.key]) : t("Couldn’t check");
   return (
-    <ConnectionCard mono="AI" hue="amber" name="AI" line={access?.model || (access?.key === "mock" ? t("Dev mock") : tx("model", "None yet"))} busy={read.state === "checking"}
-      pill={read.state === "checking" ? null : access ? <Pill tone={coachKeyConnected(access.key) ? "ok" : "quiet"}>{t(COACH_KEY_WORDS[access.key])}</Pill> : <Pill>{t("Couldn’t check")}</Pill>}>
-      {read.state === "checking" ? <p className="cn-note" role="status">{t("Checking…")}</p> : null}
-      {read.state === "failed" ? <Problem text={read.problem} /> : null}
-      {access && platformSlots.aiSettingsHref ? (
-        <div className="cn-card-actions"><LinkButton href={platformSlots.aiSettingsHref}>{access.key === "own" ? t("Change") : t("Set up")}</LinkButton></div>
-      ) : null}
-    </ConnectionCard>
+    <ConnectRow id="ai" mono="AI" hue="amber" name={access?.model || "AI"} how={t("Your pick")} standing={standing} status={status}
+      action={access && platformSlots.aiSettingsHref ? { label: access.key === "own" ? t("Change") : t("Set up"), href: platformSlots.aiSettingsHref } : null} />
   );
 }
 
-// MARK: Quiet lists
+// MARK: The page
 
-function ElsewhereList({ title, rows }: { title: string; rows: readonly ElsewhereRow[] }) {
-  return (
-    <Card className="cn-list" aria-label={title}>
-      <h3>{title}</h3>
-      <ul>
-        {rows.map((row) => (
-          <li key={row.mono}>
-            <span className="cn-list-what">
-              <Mono hue={row.hue}>{row.mono}</Mono>
-              <span><b>{row.name}</b><small>{t(row.line)}</small></span>
-            </span>
-            <Pill>{t(row.where)}</Pill>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
+const ICON = {
+  training: "M3 12h4l3-8 4 16 3-8h4",
+  health: "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5a4 4 0 0 1 7 2.5c0 5.5-7 10-7 10z",
+  coach: "M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8zM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z",
+};
 
 export default function ConnectPage() {
-  const sync = useSyncStatus();
   const session = useHubSession();
-  const watchState = useSyncItems("watch.state")[0]?.body;
   const [intervals, setIntervals] = useState<Read<IntervalsStatus>>({ state: "checking" });
   const [coachKey, setCoachKey] = useState<Read<CoachAccessInfo>>({ state: "checking" });
   const hevy = useHevy();
+  const CoachRows = platformSlots.connectCoach;
 
   // Once per visit, ask COROS whether the session still stands, so an ended one shows here and not mid-task.
   useEffect(() => { hubSession(true).catch(() => {}); }, []);
   // Hevy: whether a key is saved, what this browser has cached, and Hevy's changes when that is over 15 minutes old.
   useEffect(() => { void openHevy(); }, []);
-  // The other two connections only say what this browser's sealed cookies hold; neither read leaves this app's server.
+  // The other two connections only say what this app's sealed store holds; neither read leaves this computer.
   useEffect(() => {
     let live = true;
     const readIntervals = () => intervalsStatus().then(
@@ -330,48 +319,48 @@ export default function ConnectPage() {
     // Connected or disconnected in another browser: the sync pull that brought it says so.
     const changed = (event: Event) => { if ((event as CustomEvent<string[]>).detail?.includes("intervals")) void readIntervals(); };
     window.addEventListener("clink:connections", changed);
-    loadCoachAccess().then(
-      (value) => { if (live) setCoachKey({ state: "known", value }); },
-      (error: unknown) => { if (live) setCoachKey({ state: "failed", problem: said(error) }); },
-    );
+    if (!CoachRows) {
+      loadCoachAccess().then(
+        (value) => { if (live) setCoachKey({ state: "known", value }); },
+        (error: unknown) => { if (live) setCoachKey({ state: "failed", problem: said(error) }); },
+      );
+    }
     return () => { live = false; window.removeEventListener("clink:connections", changed); };
-  }, []);
-
-  const checking = session === undefined || intervals.state === "checking" || coachKey.state === "checking" || hevy.read === "checking";
-  const connected = connectedCount([
-    session?.state === "signedIn",
-    hevy.read === "known" && hevy.status?.connected,
-    intervals.state === "known" && intervals.value.connected,
-    coachKey.state === "known" && coachKeyConnected(coachKey.value.key),
-  ]);
+  }, [CoachRows]);
 
   return (
     <main className="page cn-page">
       {platformSlots.connectProfile ? <platformSlots.connectProfile /> : null}
 
-      <div className="cn-heading">
-        <h2>{t("Connections")}</h2>
-        {checking ? null : <Pill tone={connected > 0 ? "ok" : "quiet"}>{t("{n} connected", { n: connected })}</Pill>}
-      </div>
-
-      <section className="cn-group" aria-label={t("Training")}>
-        <h3>{t("Training")}</h3>
-        <div className="cn-grid">
-          <HubCard session={session} />
-          {platformSlots.connectTraining ? <platformSlots.connectTraining /> : null}
-          <HevyCard hevy={hevy} />
-          <IntervalsCard read={intervals} onChange={(value) => setIntervals({ state: "known", value })} />
+      <ConnectBoard>
+        <div className="cn-heading">
+          <h2>{t("Connections")}</h2>
+          <ConnectFilters />
         </div>
-      </section>
+        <ConnectJump />
 
-      <section className="cn-group" aria-label={t("Coach")}>
-        <h3>{t("Coach")}</h3>
-        <div className="cn-grid">
-          <CoachKeyCard read={coachKey} />
+        <div className="cn-areas">
+          <ConnectArea id="training" title={t("Training data")} icon={ICON.training}>
+            <HubRow session={session} />
+            <HevyRow hevy={hevy} />
+            <IntervalsRow read={intervals} onChange={(value) => setIntervals({ state: "known", value })} />
+            {platformSlots.connectTraining ? <platformSlots.connectTraining /> : null}
+          </ConnectArea>
+
+          <ConnectArea id="health" title={t("Health")} icon={ICON.health}>
+            {platformSlots.connectHealth ? <platformSlots.connectHealth /> : null}
+            <ConnectRow id="apple-health" mono="AH" hue="pink" name="Apple Health" how={t("On your phone")} standing="quiet" status={t("In the C-LINK app")} />
+          </ConnectArea>
+
+          <ConnectArea id="coach" title={t("Coach AI")} icon={ICON.coach}
+            action={platformSlots.aiSettingsHref ? <AreaLink href={platformSlots.aiSettingsHref}>{t("Coach settings")}</AreaLink> : undefined}>
+            {CoachRows ? <CoachRows /> : <CoachKeyRow read={coachKey} />}
+          </ConnectArea>
+
+          {platformSlots.connectMore ? <platformSlots.connectMore /> : null}
         </div>
-      </section>
-
-      <ElsewhereList title={t("Managed on your phone")} rows={managedOnPhone(sync.viewer ? watchState?.model ?? watchState?.name : null)} />
+      </ConnectBoard>
     </main>
   );
 }
+

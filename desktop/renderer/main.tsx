@@ -22,7 +22,8 @@ import { CoachAI } from "./parts/CoachAI";
 import { startCorosImportChecks } from "./corosImport";
 import { CorosImportRow } from "./parts/CorosImport";
 import { ActivitiesExportMenu, ActivityExportMenu } from "./parts/ActivityExport";
-import { CorosHealthCard, CorosHealthEmpty } from "./parts/CorosHealth";
+import { CoachRows, ConnectMore } from "./parts/ConnectAreas";
+import { CorosHealthEmpty, CorosHealthRow } from "./parts/CorosHealth";
 import { ThisComputer } from "./parts/ThisComputer";
 import { WatchLink } from "./parts/WatchLink";
 import { startAutomationInbox } from "./studioAutomationInbox";
@@ -52,7 +53,10 @@ platformSlots.activityExport = ActivityExportMenu;
 platformSlots.activitiesExport = ActivitiesExportMenu;
 // New activities from COROS when the window comes to the front and when a screen that shows them opens.
 startCorosImportChecks();
-platformSlots.connectTraining = CorosHealthCard;
+platformSlots.connectHealth = CorosHealthRow;
+// Connections: Coach's AI providers, then MCP servers, Maps keys, Media sign-ins, Studio's account and privacy.
+platformSlots.connectCoach = CoachRows;
+platformSlots.connectMore = ConnectMore;
 platformSlots.healthEmpty = CorosHealthEmpty;
 // Everything is kept on this computer, so "From your phone" / "From C-LINK" say nothing here. Live COROS data and
 // sample data still say where they come from.

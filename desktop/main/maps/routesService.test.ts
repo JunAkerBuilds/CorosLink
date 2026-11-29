@@ -4,6 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RouteCandidate, SavedRoute } from "../../maps/types";
 import type { Sealer } from "../secrets";
+import http from "node:http";
+import { RouteShare } from "./routeShare";
 import { RoutesService } from "./routesService";
 import { brouterAnswer, fakeBrouter, fakeClock, lonlatsOf } from "./routing/fakes";
 
@@ -17,10 +19,10 @@ beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), "clink-routes-svc-")); 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 type Handler = (url: string, init?: RequestInit) => Promise<Response>;
-function service(handler: Handler, onWatch?: (id: string) => boolean) {
+function service(handler: Handler, onWatch?: (id: string) => boolean, share?: RouteShare) {
   const seen: string[] = [];
   const svc = new RoutesService({
-    folder: dir, sealer, onWatch, clock: fakeClock(),
+    folder: dir, sealer, onWatch, clock: fakeClock(), share,
     fetch: ((input: RequestInfo | URL, init?: RequestInit) => { seen.push(String(input)); return handler(String(input), init); }) as typeof fetch,
   });
   const ask = async (method: string, sub: string, body?: unknown) =>
@@ -44,11 +46,58 @@ describe("Route Studio API", () => {
     expect(bad!.status).toBe(400);
     const key = "5b3ce3597851110001cf6248abcdef0123456789";
     const ok = await ask("PUT", "/routing", { engine: "ors", orsKey: key });
-    expect(await ok!.json()).toEqual({ engine: "ors", hasOrsKey: true });
+    expect(await ok!.json()).toEqual({ engine: "ors", hasOrsKey: true, checked: "unreachable" });
     const onDisk = readFileSync(path.join(dir, "ors-key.bin"), "utf8");
     expect(onDisk.startsWith("sealed:")).toBe(true);
     expect(onDisk).not.toContain(key);
     expect(await (await ask("PUT", "/routing", { engine: "keyless", orsKey: null }))!.json()).toEqual({ engine: "keyless", hasOrsKey: false });
+  });
+
+  it("tries a new OpenRouteService key, refuses one it rejects, and drops to keyless when the key is removed", async () => {
+    let status = 403;
+    const { ask } = service(async (url) => (url.includes("openrouteservice") ? new Response("{}", { status }) : new Response("", { status: 500 })));
+    const key = "5b3ce3597851110001cf6248abcdef0123456789";
+    const refused = await ask("PUT", "/routing", { engine: "ors", orsKey: key });
+    expect(refused!.status).toBe(400);
+    expect(((await refused!.json()) as { error: { code: string } }).error.code).toBe("ors_key");
+    expect(await (await ask("GET", "/routing"))!.json()).toEqual({ engine: "keyless", hasOrsKey: false });
+
+    status = 200;
+    expect(await (await ask("PUT", "/routing", { engine: "ors", orsKey: key }))!.json()).toEqual({ engine: "ors", hasOrsKey: true, checked: "ok" });
+    expect(await (await ask("POST", "/routing/check"))!.json()).toEqual({ engine: "ors", hasOrsKey: true, checked: "ok" });
+    status = 403;
+    expect((await ask("POST", "/routing/check"))!.status).toBe(400);
+    expect(await (await ask("PUT", "/routing", { engine: "ors", orsKey: null }))!.json()).toEqual({ engine: "keyless", hasOrsKey: false });
+    expect((await ask("POST", "/routing/check"))!.status).toBe(400);
+    expect(await ask("POST", "/routing/check/again")).toBeNull();
+  });
+
+  it("shares a saved route's GPX on the local network until it's stopped", async () => {
+    const share = new RouteShare({ hosts: () => ["127.0.0.1"] });
+    const { ask } = service(async () => new Response("", { status: 500 }), undefined, share);
+    try {
+      const saved = (await (await ask("POST", "/routes", {
+        name: "Park loop", sport: "run", kind: "loop", source: "draw",
+        route: { points: [[49.28, -123.12, 10], [49.281, -123.121, 12]], distanceM: 140, ascentM: 2, descentM: 0 },
+      }))!.json()) as SavedRoute;
+      expect((await ask("POST", "/routes/nope/share"))!.status).toBe(404);
+      const res = await ask("POST", `/routes/${saved.id}/share`);
+      expect(res!.status).toBe(200);
+      const info = (await res!.json()) as { url: string; qrDataUrl: string; fileName: string; expiresAt: number };
+      expect(info.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/r\/[\w-]{22}\/Park%20loop\.gpx$/);
+      expect(info.qrDataUrl.startsWith("data:image/png;base64,")).toBe(true);
+      const got = await fetchLocal(info.url);
+      expect(got.status).toBe(200);
+      expect(got.type).toBe("application/gpx+xml");
+      expect(got.body).toContain("<gpx");
+      expect((await fetchLocal(info.url.replace(/\/r\/[^/]+\//, "/r/wrongtoken/"))).status).toBe(404);
+      expect(share.sharing).toBe(true);
+      expect(await (await ask("DELETE", "/share"))!.json()).toEqual({ sharing: false });
+      expect(share.sharing).toBe(false);
+      await expect(fetchLocal(info.url)).rejects.toThrow();
+    } finally {
+      share.stop();
+    }
   });
 
   it("generates loop candidates with the keyless router", async () => {
@@ -128,3 +177,14 @@ describe("Route Studio API", () => {
     expect(line.ascentM).toBe(10);
   });
 });
+
+function fetchLocal(url: string) {
+  return new Promise<{ status?: number; type?: string; body: string }>((resolve, reject) => {
+    http.get(url, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (c: string) => { body += c; });
+      res.on("end", () => resolve({ status: res.statusCode, type: res.headers["content-type"], body }));
+    }).on("error", reject);
+  });
+}

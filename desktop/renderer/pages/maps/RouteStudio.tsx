@@ -7,15 +7,15 @@ import type * as maplibregl from "maplibre-gl";
 import { msg, t, tx } from "@/lib/i18n";
 import { distanceIn, distanceUnit, heightIn, heightUnit, imperial } from "@/lib/units";
 import type {
-  Elevation, LatLon, MapsWatch, Place, RouteCandidate, RouteGeometry, RouteKind, RouteSport, RouteSync, RoutingConfig, SavedRoute,
+  Elevation, LatLon, MapsWatch, Place, RouteCandidate, RouteGeometry, RouteKind, RouteShare, RouteSport, RouteSync, RoutingConfig, SavedRoute,
   SavedRouteSummary, Surface, TrailRoute,
 } from "../../../maps/types";
 import {
-  cancelRouteSync, deleteAllRoutes, deleteRoute, generate, gpxHref, heights, importGpx, km, listRoutes, loadRoute, placeAt, renameRoute,
-  routeLeg, routeSync, routingConfig, said, saveRoute, searchPlaces, setRouting, shortDate, sketch, syncRoute, trail, trailsIn,
+  CARTO_CHANGED, cancelRouteSync, cartoConfig, checkOrsKey, deleteAllRoutes, ORS_KEY_PAGE, deleteRoute, generate, gpxHref, heights, importGpx, km, listRoutes, loadRoute, placeAt, renameRoute,
+  routeLeg, routeSync, routingConfig, said, saveRoute, searchPlaces, setRouting, shareRoute, shortDate, sketch, stopShare, syncRoute, trail, trailsIn,
 } from "../../maps";
 import { MapsIcon } from "./MapsIcon";
-import { BASE_MAPS, baseMapName, baseStyle, lngLat, overlayColor, setOverlays, useMap, type BaseMap, type Overlay } from "./basemap";
+import { BASE_MAPS, baseMapName, baseStyle, isCarto, lngLat, overlayColor, setOverlays, useMap, type BaseMap, type Overlay } from "./basemap";
 import { clock, estimate, joinLegs, pointAt, profile, shares, straightLeg, SURFACE_LABEL, terrain, WAY_LABEL } from "./routeMath";
 import { place, SHAPES, shapeName, shapeOutline, TEXT_CHARS, textOutline, type ShapeId, type Unit } from "./sketchShapes";
 
@@ -151,6 +151,10 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const [hover, setHover] = useState<number | null>(null);
   const [routing, setRoutingState] = useState<RoutingConfig | null>(null);
   const [orsKey, setOrsKey] = useState("");
+  /** OpenRouteService picked while no key is saved yet: the key field shows, routing stays keyless until one is. */
+  const [wantOrs, setWantOrs] = useState(false);
+  const [orsNote, setOrsNote] = useState<string | null>(null);
+  const [phoneShare, setPhoneShare] = useState<RouteShare | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const fail = (e: unknown) => setProblem(said(e));
@@ -163,6 +167,8 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     listRoutes(page * PAGE, PAGE, q).then(setSaved, fail), [savedPage, savedQuery]);
   useEffect(() => { void loadSaved(); }, [loadSaved]);
   useEffect(() => { routingConfig().then(setRoutingState, () => {}); }, []);
+  // Leaving Route Studio closes Share to phone's link.
+  useEffect(() => () => { void stopShare().catch(() => {}); }, []);
 
   // ---------- the map's own layers ----------
   useEffect(() => {
@@ -286,6 +292,21 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
 
   // Base map
   const pickBase = (b: BaseMap) => { setBase(b); map?.setStyle(baseStyle(b)); };
+  // CARTO's maps are offered while a CARTO key is saved; removing it (Connections → Maps) goes back to Street.
+  const [hasCarto, setHasCarto] = useState(false);
+  const baseNow = useRef(base);
+  baseNow.current = base;
+  const mapNow = useRef(map);
+  mapNow.current = map;
+  useEffect(() => {
+    const read = () => cartoConfig().then((c) => c.hasKey, () => false).then((has) => {
+      setHasCarto(has);
+      if (!has && isCarto(baseNow.current)) { setBase("street"); mapNow.current?.setStyle(baseStyle("street")); }
+    });
+    void read();
+    window.addEventListener(CARTO_CHANGED, read);
+    return () => window.removeEventListener(CARTO_CHANGED, read);
+  }, []);
 
   // ---------- Explore: marked routes in view ----------
   useEffect(() => {
@@ -472,6 +493,31 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     const a = document.createElement("a");
     a.href = gpxHref(id); a.download = ""; a.click();
   });
+
+  const shareToPhone = (id?: string) => act("sharing", async () => {
+    const source = current ?? (shown ? { route: shown, source: "draw" as const, kind: "loop" as const, sport, name: t("Drawn route") } : null);
+    const routeId = id ?? (source ? await keep(source) : null);
+    if (routeId) setPhoneShare(await shareRoute(routeId));
+  });
+  const closeShare = () => { setPhoneShare(null); void stopShare().catch(() => {}); };
+
+  const routingSaved = (r: RoutingConfig) => {
+    setRoutingState(r);
+    setWantOrs(false);
+    setOrsNote(r.checked === "unreachable" ? t("Saved. OpenRouteService couldn't be reached to check the key; it's tried on your next route.") : r.checked === "ok" ? t("OpenRouteService accepted the key.") : null);
+  };
+  const pickEngine = (engine: RoutingConfig["engine"]) => {
+    if (!routing) return;
+    setOrsNote(null);
+    if (engine === "ors" && !routing.hasOrsKey) { setWantOrs(true); return; }
+    setWantOrs(false);
+    if (engine !== routing.engine) void setRouting(engine).then(setRoutingState, fail);
+  };
+  const saveOrsKey = () => act("ors", async () => { routingSaved(await setRouting("ors", orsKey.trim())); setOrsKey(""); });
+  const removeOrsKey = () => {
+    if (!confirm(t("Remove your OpenRouteService key from this computer? Routing goes back to keyless."))) return;
+    void act("ors", async () => { routingSaved(await setRouting("keyless", null)); });
+  };
 
   const saveDrawn = () => act("saving", async () => {
     if (!shown) return;
@@ -665,13 +711,26 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
         {mode !== "explore" && routing && (
           <details className="mp-advanced">
             <summary><MapsIcon name="gear" size={15} />{t("Advanced routing")}<span className="mp-grow" /><span className="mp-tag">{routing.engine === "ors" ? "OpenRouteService" : t("Keyless")}</span><span className="mp-chev"><MapsIcon name="chevD" size={14} /></span></summary>
-            <Seg label={t("Routing engine")} value={routing.engine} onChange={(engine) => { if (engine === "keyless" || routing.hasOrsKey) void setRouting(engine).then(setRoutingState, fail); else setRoutingState({ ...routing, engine }); }}
+            <Seg label={t("Routing engine")} value={routing.engine === "ors" || wantOrs ? "ors" : "keyless"} onChange={pickEngine}
               options={[{ value: "keyless", label: t("Keyless") }, { value: "ors", label: "OpenRouteService" }]} />
-            {routing.engine === "keyless" ? <span className="mp-note">{t("Keyless routing uses BRouter & Nominatim — free, no signup.")}</span> : (
-              <div className="mp-row">
-                <input className="field" type="password" placeholder={routing.hasOrsKey ? t("Key saved") : t("OpenRouteService key")} value={orsKey} onChange={(e) => setOrsKey(e.target.value)} aria-label={t("OpenRouteService key")} />
-                <button type="button" className="btn btn-glass" disabled={!orsKey.trim()} onClick={() => void setRouting("ors", orsKey.trim()).then((r) => { setRoutingState(r); setOrsKey(""); }, fail)}>{t("Save")}</button>
-              </div>
+            {routing.engine !== "ors" && !wantOrs ? <span className="mp-note">{t("Keyless routing uses BRouter & Nominatim — free, no signup.")}</span> : (
+              <>
+                <span className="mp-note">
+                  <span>{routing.hasOrsKey ? t("Generate, Draw and Sketch use your OpenRouteService key. It stays on this computer, encrypted.") : t("Paste your OpenRouteService key. It stays on this computer, encrypted, and goes only to OpenRouteService.")}{" "}
+                    <a href={ORS_KEY_PAGE} target="_blank" rel="noreferrer">{t("Get a free key")}</a></span>
+                </span>
+                <form className="mp-row" onSubmit={(e) => { e.preventDefault(); if (orsKey.trim()) void saveOrsKey(); }}>
+                  <input className="field" type="password" autoComplete="off" spellCheck={false} placeholder={routing.hasOrsKey ? t("Key saved · paste a new one to replace it") : t("OpenRouteService key")} value={orsKey} onChange={(e) => { setOrsKey(e.target.value); setOrsNote(null); }} aria-label={t("OpenRouteService key")} />
+                  <button type="submit" className="btn btn-glass" disabled={!orsKey.trim() || busy === "ors"}>{busy === "ors" ? t("Checking…") : routing.hasOrsKey ? t("Replace") : t("Save")}</button>
+                </form>
+                {routing.hasOrsKey && (
+                  <div className="mp-row">
+                    <button type="button" className="mp-link" disabled={busy === "ors"} onClick={() => void act("ors", async () => routingSaved(await checkOrsKey()))}>{t("Check key")}</button>
+                    <button type="button" className="mp-link" disabled={busy === "ors"} onClick={removeOrsKey}>{t("Remove key")}</button>
+                  </div>
+                )}
+                {orsNote && <span className="mp-note" role="status">{orsNote}</span>}
+              </>
             )}
           </details>
         )}
@@ -697,7 +756,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
         <div className="mp-pop mp-base" role="dialog" aria-label={t("Base map")}>
           <span className="mp-label">{t("Base map")}</span>
           <div className="mp-base-grid">
-            {BASE_MAPS.map((b) => <button key={b.value} type="button" className="mp-opt" aria-pressed={base === b.value} onClick={() => pickBase(b.value)}><i style={{ background: b.swatch }} aria-hidden="true" />{baseMapName(b.value)}</button>)}
+            {BASE_MAPS.filter((b) => hasCarto || !isCarto(b.value)).map((b) => <button key={b.value} type="button" className="mp-opt" aria-pressed={base === b.value} onClick={() => pickBase(b.value)}><i style={{ background: b.swatch }} aria-hidden="true" />{baseMapName(b.value)}</button>)}
           </div>
           <span className="mp-label">{t("Trail overlays")}</span>
           {(["hike", "cycle", "mtb"] as Overlay[]).map((k) => (
@@ -732,6 +791,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
                         <button type="button" role="menuitem" onClick={() => { setRowMenu(null); void open(r.id); }}><MapsIcon name="map" size={15} />{t("Show on map")}</button>
                         <button type="button" role="menuitem" onClick={() => { setRowMenu(null); const name = prompt(t("Route name"), r.name)?.trim(); if (name) void renameRoute(r.id, name).then(() => loadSaved(), fail); }}><MapsIcon name="pen" size={15} />{t("Rename")}</button>
                         <a role="menuitem" href={gpxHref(r.id)} download onClick={() => setRowMenu(null)}><MapsIcon name="download" size={15} />{t("Export GPX")}</a>
+                        <button type="button" role="menuitem" onClick={() => { setRowMenu(null); void shareToPhone(r.id); }}><MapsIcon name="phone" size={15} />{t("Share to phone")}</button>
                         <button type="button" role="menuitem" onClick={() => { setRowMenu(null); void deleteRoute(r.id).then(() => loadSaved(), fail); if (current?.savedId === r.id) setCurrent({ ...current, savedId: undefined }); }}><MapsIcon name="trash" size={15} />{t("Delete")}</button>
                       </div>
                     )}
@@ -747,6 +807,23 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
             </div>
           )}
         </aside>
+      )}
+
+      {phoneShare && (
+        <div className="mp-pop mp-share" role="dialog" aria-label={t("Share to phone")}>
+          <div className="mp-share-head">
+            <span><b>{t("Scan with your phone's camera")}</b><small>{phoneShare.fileName}</small></span>
+            <button type="button" className="mp-ib" aria-label={t("Close")} onClick={closeShare}><MapsIcon name="close" size={16} /></button>
+          </div>
+          <img src={phoneShare.qrDataUrl} width={200} height={200} alt={t("QR code for the route's GPX")} />
+          <ol>
+            <li>{t("Have your phone on the same Wi-Fi as this computer.")}</li>
+            <li>{t("Scan the code and download the GPX.")}</li>
+            <li>{t("Open it with the COROS app, or any app that takes GPX.")}</li>
+          </ol>
+          <small className="mp-share-url">{phoneShare.url}</small>
+          <small>{t("Works on this network only, and stops in about {n} minutes.", { n: Math.max(1, Math.round((phoneShare.expiresAt - Date.now()) / 60000)) })}</small>
+        </div>
       )}
 
       {syncShown && sync && (
@@ -793,6 +870,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
                 {(mode === "draw" || mode === "sketch") && !isSaved && <button type="button" className="btn btn-glass" onClick={() => void saveDrawn()} disabled={busy === "saving"}><MapsIcon name="bookmark" size={16} />{t("Save route")}</button>}
                 <button type="button" className="btn btn-primary" onClick={() => void startSync()} disabled={Boolean(syncing) || busy === "syncing"} title={watch?.linked ? undefined : t("Turn on Local mode on the Watch page to send routes over Bluetooth")}><MapsIcon name="watch" size={16} />{t("Sync to watch")}</button>
                 <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Export GPX")} title={t("Export GPX")} onClick={() => void exportGpx()}><MapsIcon name="download" size={16} /></button>
+                <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Share to phone")} title={t("Share to phone")} onClick={() => void shareToPhone()} disabled={busy === "sharing"}><MapsIcon name="phone" size={16} /></button>
               </div>
             </div>
             {prof && profilePath ? (

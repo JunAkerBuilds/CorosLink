@@ -139,5 +139,8 @@
   "Media and Maps no longer send you to the watch to allow it": "Multimedia y Mapas ya no te mandan al reloj para permitirlo",
   "Coach setup says what each AI needs, with the link to get it": "La configuración de Coach dice qué necesita cada IA, con el enlace para conseguirlo",
   "Antigravity replaces Gemini CLI for signing in with Google, and stays running between Coach messages": "Antigravity sustituye a Gemini CLI para iniciar sesión con Google y sigue en marcha entre mensajes de Coach",
-  "Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them": "Windows: Antigravity y Claude Code de Coach se detienen limpiamente y se encuentran donde npm los instala"
+  "Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them": "Windows: Antigravity y Claude Code de Coach se detienen limpiamente y se encuentran donde npm los instala",
+  "Coach on an Android phone opens your conversations and shows answers as Coach writes them": "Coach en un teléfono Android abre tus conversaciones y muestra las respuestas mientras Coach las escribe",
+  "OpenRouteService works again at its new address, and a spent quota no longer reads as a refused key": "OpenRouteService vuelve a funcionar en su nueva dirección, y una cuota agotada ya no aparece como clave rechazada",
+  "The calendar keeps the day names at the top while you scroll": "El calendario mantiene los nombres de los días arriba mientras te desplazas"
 }

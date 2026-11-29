@@ -369,6 +369,7 @@ void app.whenReady().then(async () => {
       }), jar);
     },
     provider: async () => vault.current.picked ?? "",
+    seqFile: path.join(data, "coach-event-numbers.json"),
   });
   app.on("before-quit", () => coachHub.stop());
 
@@ -588,6 +589,7 @@ void app.whenReady().then(async () => {
   });
   // Maps: Route Studio, Map areas and COROS Maps (maps/service.ts), with the Bluetooth watch and the USB drive.
   const maps = new MapsService({ data, sealer: keychain, watch: () => watch, drive: media.drive, log: (line) => errors.add("app", line) });
+  app.on("before-quit", () => maps.routes.stopShare());
   // Studio: watch faces on COROS's templates, kept on this computer and built into BINs (watchface/studio.ts).
   // Its COROS account (official faces, saved faces) keeps its session sealed with the keychain (watchface/corosAccount.ts).
   const studio = new WatchfaceStudio(data, {
@@ -631,6 +633,7 @@ void app.whenReady().then(async () => {
     localMode: { on: () => settings.guard.localOnly(), enter: () => settings.enterLocalMode() },
     studioAccount: studio.account,
     adoptOrsKey: (key) => maps.routes.adoptOrsKey(key),
+    adoptCartoKey: (key) => maps.carto.adoptKey(key),
     mcp: {
       urls: () => mcpStore.list().flatMap((s) => (s.url ? [s.url] : [])),
       add: async (input) => (await mcpStore.add(checkInput(input))).id,

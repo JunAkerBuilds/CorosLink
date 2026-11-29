@@ -40,14 +40,36 @@ export function hevyCachedLabel(workouts: number | null): string | null {
   return workouts === 1 ? t("1 workout") : t("{n} workouts", { n: workouts.toLocaleString(locale("en-US")) });
 }
 
-export interface ElsewhereRow { mono: string; hue: MonoHue; name: string; line: string; where: string }
+/** Where one row on the page stands. `quiet` rows (optional, or set up elsewhere) are shown but never counted. */
+export type Standing = "ok" | "warn" | "off" | "quiet";
+/** The page's filter: everything, or the rows that stand one way. */
+export type ConnectFilter = "all" | "ok" | "warn" | "off";
 
-/** What only the phone app sets up. `watchName` is the watch the phone reported; without one the row says "Your watch". */
-export function managedOnPhone(watchName: string | null | undefined): ElsewhereRow[] {
-  const where = t("In the C-LINK app");
-  return [
-    { mono: "AH", hue: "pink", name: "Apple Health", line: t("Sleep, HRV and resting heart rate. Never uploaded."), where },
-    { mono: "W", hue: "mint", name: watchName?.trim() || t("Your watch"), line: t("Watch pairing, watch key and syncing"), where },
-    { mono: "RC", hue: "blue", name: t("Coach on a computer"), line: t("Pairing with C-LINK Desktop"), where },
-  ];
+/** A row is shown under every filter that is its standing; `quiet` rows only under All. */
+export const shownUnder = (filter: ConnectFilter, standing: Standing): boolean => filter === "all" || filter === standing;
+
+export interface Tally { all: number; ok: number; warn: number; off: number; areas: Record<string, { on: number; of: number }> }
+
+/** The counts on the filters and the jump bar: each area's connected rows out of the ones that count. */
+export function tally(rows: Iterable<{ area: string; standing: Standing }>): Tally {
+  const out: Tally = { all: 0, ok: 0, warn: 0, off: 0, areas: {} };
+  for (const row of rows) {
+    const area = (out.areas[row.area] ??= { on: 0, of: 0 });
+    if (row.standing === "quiet") continue;
+    out.all += 1;
+    out[row.standing] += 1;
+    area.of += 1;
+    if (row.standing === "ok") area.on += 1;
+  }
+  return out;
+}
+
+/** The pill's tone for a standing: the page's pills know ok, bad (needs attention) and quiet. */
+export const toneOf = (standing: Standing): Tone => (standing === "ok" ? "ok" : standing === "warn" ? "bad" : "quiet");
+
+/** Two letters for a name with no monogram of its own: "Claude Code" → "CC", "DeepSeek" → "DE". */
+export function monogram(name: string): string {
+  const words = name.replace(/[()]/g, "").split(/[\s-]+/).filter(Boolean);
+  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2);
+  return letters.toUpperCase();
 }

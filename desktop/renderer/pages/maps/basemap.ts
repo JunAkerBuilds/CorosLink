@@ -1,10 +1,10 @@
 // The map Maps draws on: MapLibre GL over OpenStreetMap data (OpenFreeMap's vector tiles, OpenTopoMap, Esri imagery),
-// with no account or token. One map per screen. Also the OpenStreetMap trail overlays (Waymarked Trails).
+// with no account or token, and CARTO's when the athlete adds their own key. One map per screen. Also the OpenStreetMap trail overlays (Waymarked Trails).
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { t, tx } from "@/lib/i18n";
 
-export type BaseMap = "street" | "outdoors" | "topo" | "satellite" | "light" | "dark";
+export type BaseMap = "street" | "outdoors" | "topo" | "satellite" | "light" | "dark" | "cartoLight" | "cartoDark";
 export const BASE_MAPS: { value: BaseMap; swatch: string }[] = [
   { value: "street", swatch: "#e9e3d6" },
   { value: "outdoors", swatch: "#b9d3a5" },
@@ -12,11 +12,16 @@ export const BASE_MAPS: { value: BaseMap; swatch: string }[] = [
   { value: "satellite", swatch: "#3d4a33" },
   { value: "light", swatch: "#eceeee" },
   { value: "dark", swatch: "#262a2b" },
+  { value: "cartoLight", swatch: "#f2f2ef" },
+  { value: "cartoDark", swatch: "#1b1d20" },
 ];
+/** The CARTO base maps, offered only while a CARTO key is saved (Connections → Maps). */
+export const isCarto = (b: BaseMap) => b === "cartoLight" || b === "cartoDark";
 /** A base map's name, in the app's language (read when shown). */
 export const baseMapName = (b: BaseMap) => ({
   street: tx("base map", "Street"), outdoors: tx("base map", "Outdoors"), topo: tx("base map", "Topo"),
   satellite: tx("base map", "Satellite"), light: tx("base map", "Light"), dark: tx("base map", "Dark"),
+  cartoLight: tx("base map", "CARTO Light"), cartoDark: tx("base map", "CARTO Dark"),
 })[b];
 
 type Style = NonNullable<maplibregl.MapOptions["style"]>;
@@ -39,6 +44,9 @@ export function baseStyle(base: BaseMap): Style {
     case "satellite": return raster("imagery", ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], "Imagery © Esri, Maxar, Earthstar Geographics", 19);
     case "light": return "https://tiles.openfreemap.org/styles/positron";
     case "dark": return "https://tiles.openfreemap.org/styles/dark";
+    // Through the main process, which adds the athlete's CARTO key (desktop/main/maps/carto.ts).
+    case "cartoLight": case "cartoDark":
+      return raster("carto", [`${location.origin}/api/desktop/maps/tiles/carto/${base === "cartoLight" ? "light" : "dark"}/{z}/{x}/{y}`], "© OpenStreetMap contributors © CARTO", 20);
   }
 }
 

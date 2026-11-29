@@ -1,7 +1,7 @@
 // Reach from anywhere: paired phones get to this computer away from home, through its own Cloudflare Tunnel. Off
 // until the athlete turns it on; turning it on signs this computer in to the coroslink.com account the phone uses.
 import { useCallback, useEffect, useState } from "react";
-import { Button, Card, Switch } from "@/components/ui";
+import { Button, Switch } from "@/components/ui";
 import { t } from "@/lib/i18n";
 
 export interface CloudStatus {
@@ -50,38 +50,34 @@ export function ReachAnywhere() {
   const needsConnector = status.connector.needsDownload && !status.connector.downloading;
 
   return (
-    <Card className="cn-list cn-wide" aria-label={t("Reach from anywhere")}>
-      <h3 style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        {t("Reach from anywhere")}
-        {status.enabled ? <span className="cn-pill" data-tone={state.tone}>{t(state.text)}</span> : null}
-        <span style={{ marginLeft: "auto" }}>
-          <Switch
-            label={t("Reach from anywhere")}
-            checked={status.enabled}
-            disabled={busy || status.signingIn || !status.signedIn || needsConnector}
-            onChange={(on) => act("enabled", { on })}
-          />
-        </span>
-      </h3>
-      <p className="cn-note">{t("Your phone reaches this computer away from home, through Cloudflare.")}</p>
-      {!status.signedIn ? (
-        <div className="tc-actions">
-          <Button variant="primary" disabled={busy || status.signingIn} onClick={() => act("signin")}>{status.signingIn ? t("Waiting for the browser…") : t("Sign in with coroslink.com")}</Button>
-        </div>
-      ) : (
-        <span className="cn-note">
-          {t("Signed in as {handle}", { handle: status.handle ?? "" })} · <button type="button" className="tc-remove" disabled={busy} onClick={() => act("signout")}>{t("Sign out")}</button>
-        </span>
-      )}
-      {status.signedIn && needsConnector ? (
-        <div className="tc-actions">
-          <Button disabled={busy} onClick={() => act("download")}>{t("Get Cloudflare's connector")}</Button>
-        </div>
-      ) : null}
+    <div className="cn-tile" role="group" aria-label={t("Reach from anywhere")}>
+      <div className="cn-tile-head">
+        <span>{t("Reach from anywhere")}</span>
+        <Switch
+          label={t("Reach from anywhere")}
+          checked={status.enabled}
+          disabled={busy || status.signingIn || !status.signedIn || needsConnector}
+          onChange={(on) => act("enabled", { on })}
+        />
+      </div>
+      <span className="cn-tile-name">
+        {status.enabled ? <span className="cn-pill" data-tone={state.tone}>{t(state.text)}</span> : t("Off")}
+      </span>
       {status.connector.downloading ? <span className="cn-note">{t("Downloading… {n}%", { n: Math.round((status.connector.progress ?? 0) * 100) })}</span> : null}
       {status.enabled && status.connector.portBlocked ? <p role="alert" className="cn-problem">{t("This network blocks Cloudflare's tunnel. Try another network.")}</p> : null}
       {status.enabled && status.message && status.state !== "online" ? <p role="alert" className="cn-problem">{status.message}</p> : null}
       {problem ? <p role="alert" className="cn-problem">{problem}</p> : null}
-    </Card>
+      <div className="cn-tile-actions">
+        {!status.signedIn ? (
+          <Button variant="primary" disabled={busy || status.signingIn} onClick={() => act("signin")}>{status.signingIn ? t("Waiting for the browser…") : t("Sign in with coroslink.com")}</Button>
+        ) : (
+          <>
+            <span className="cn-note">{status.handle ?? ""}</span>
+            <button type="button" className="tc-remove" disabled={busy} onClick={() => act("signout")}>{t("Sign out")}</button>
+          </>
+        )}
+        {status.signedIn && needsConnector ? <Button disabled={busy} onClick={() => act("download")}>{t("Get Cloudflare's connector")}</Button> : null}
+      </div>
+    </div>
   );
 }

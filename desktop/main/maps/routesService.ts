@@ -19,6 +19,7 @@ import { publicGeometry, type Routed } from "./routing/makeup";
 import { Nominatim } from "./routing/nominatim";
 import { makeNet, RoutingProblem, type Net } from "./routing/net";
 import { Ors } from "./routing/ors";
+import { RouteShare } from "./routeShare";
 import { Overpass, type TrailKind } from "./routing/overpass";
 import { shapeMatch, sketchWaypoints } from "./routing/sketch";
 import { checkDistance, ELEVATIONS, SPORTS, SURFACES, type Prefs } from "./routing/sports";
@@ -33,6 +34,8 @@ export interface RoutesHost {
   onWatch?: (id: string) => boolean;
   /** Tests pass a fake clock and sleep. */
   clock?: Partial<Pick<Net, "now" | "sleep">>;
+  /** Share to phone; tests pass one with their own addresses. */
+  share?: RouteShare;
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -50,6 +53,7 @@ export class RoutesService {
   private readonly configFile: string;
   private readonly keyFile: string;
   private engine: RoutingEngine | null = null;
+  private readonly share: RouteShare;
 
   constructor(private readonly host: RoutesHost) {
     mkdirSync(host.folder, { recursive: true });
@@ -61,16 +65,23 @@ export class RoutesService {
     this.heights = new Elevations(this.net);
     this.configFile = path.join(host.folder, "routing.json");
     this.keyFile = path.join(host.folder, "ors-key.bin");
+    this.share = host.share ?? new RouteShare();
+  }
+
+  /** Closes Share to phone's link (on quit). */
+  stopShare(): void {
+    this.share.stop();
   }
 
   async answer(request: Request, sub: string): Promise<Response | null> {
     const parts = sub.split("?")[0].split("/").filter(Boolean);
     const [head, id, tail] = parts;
-    const owned = ["routing", "places", "generate", "leg", "sketch", "elevation", "trails", "routes"];
+    const owned = ["routing", "places", "generate", "leg", "sketch", "elevation", "trails", "routes", "share"];
     if (!head || !owned.includes(head) || parts.length > 3) return null;
-    // /routes/:id/sync is the watch's (areasService), as is anything else under a route but the GPX.
-    if (head === "routes" && parts.length === 3 && tail !== "gpx") return null;
-    if (head !== "routes" && head !== "places" && head !== "trails" && parts.length > 1) return null;
+    // /routes/:id/sync is the watch's (areasService), as is anything else under a route but the GPX and Share to phone.
+    if (head === "routes" && parts.length === 3 && tail !== "gpx" && tail !== "share") return null;
+    if (head === "routing" && id && (id !== "check" || parts.length > 2)) return null;
+    if (head !== "routes" && head !== "places" && head !== "trails" && head !== "routing" && parts.length > 1) return null;
     if ((head === "places" && id && id !== "reverse") || (head === "trails" && parts.length > 2)) return null;
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
@@ -98,9 +109,14 @@ export class RoutesService {
     const q = url.searchParams;
     switch (head) {
       case "routing":
+        if (id === "check") return method === "POST" ? json(await this.checkKey()) : null;
         if (method === "GET") return json(await this.config());
         if (method === "PUT") return json(await this.setConfig(await body(request)));
         return null;
+      case "share":
+        if (method !== "DELETE") return null;
+        this.share.stop();
+        return json({ sharing: false });
       case "places":
         if (method !== "GET") return null;
         if (id === "reverse") {
@@ -155,6 +171,16 @@ export class RoutesService {
       return json({ routes: (await this.store.importGpx(text, q.get("name"))).map((r) => this.marked(r)) });
     }
     if (!isRouteId(id)) return problem(t("That route wasn't found."), "not_found", 404);
+    if (tail === "share") {
+      if (method !== "POST") return null;
+      const route = await this.store.get(id);
+      if (!route) return problem(t("That route wasn't found."), "not_found", 404);
+      try {
+        return json(await this.share.start({ gpx: toGpx(route), fileName: gpxFileName(route.name) }));
+      } catch (e) {
+        throw new RoutingProblem(e instanceof Error ? e.message : t("Couldn't share the route."), "share", 409);
+      }
+    }
     if (tail === "gpx") {
       if (method !== "GET") return null;
       const route = await this.store.get(id);
@@ -222,18 +248,40 @@ export class RoutesService {
     return { engine: await this.savedEngine(), hasOrsKey: (await this.orsKey()) !== null };
   }
 
+  /**
+   * Saves the engine and, when given, a new key (null or "" removes it, and routing goes back to keyless). A new key
+   * is tried first: one OpenRouteService refuses isn't kept; one that couldn't be checked (offline) is.
+   */
   private async setConfig(b: Record<string, unknown>): Promise<RoutingConfig> {
     if (b.engine !== "keyless" && b.engine !== "ors") throw new RoutingProblem(t("Pick keyless routing or OpenRouteService."), "engine");
+    let engine: RoutingEngine = b.engine;
+    let checked: RoutingConfig["checked"];
     if (typeof b.orsKey === "string" || b.orsKey === null) {
       const key = typeof b.orsKey === "string" ? b.orsKey.trim() : "";
       if (key && !/^[\x21-\x7e]{16,400}$/.test(key)) throw new RoutingProblem(t("That doesn't look like an OpenRouteService key."), "ors_key");
-      if (key) await writeFile(this.keyFile, await this.host.sealer.encrypt(key), { mode: 0o600 });
-      else await rm(this.keyFile, { force: true });
+      if (key) {
+        const result = await new Ors(this.net, key).check();
+        if (result === "rejected") throw new RoutingProblem(t("OpenRouteService didn't accept that key. Check you copied all of it."), "ors_key");
+        checked = result;
+        await writeFile(this.keyFile, await this.host.sealer.encrypt(key), { mode: 0o600 });
+      } else {
+        await rm(this.keyFile, { force: true });
+        engine = "keyless";
+      }
     }
-    if (b.engine === "ors" && !(await this.orsKey())) throw new RoutingProblem(t("Add your OpenRouteService key first."), "ors_key");
-    this.engine = b.engine;
-    await writeFile(this.configFile, JSON.stringify({ engine: b.engine }));
-    return this.config();
+    if (engine === "ors" && !(await this.orsKey())) throw new RoutingProblem(t("Add your OpenRouteService key first."), "ors_key");
+    this.engine = engine;
+    await writeFile(this.configFile, JSON.stringify({ engine }));
+    return { ...(await this.config()), ...(checked ? { checked } : {}) };
+  }
+
+  /** Tries the saved key again. */
+  private async checkKey(): Promise<RoutingConfig> {
+    const key = await this.orsKey();
+    if (!key) throw new RoutingProblem(t("Add your OpenRouteService key first."), "ors_key");
+    const result = await new Ors(this.net, key).check();
+    if (result === "rejected") throw new RoutingProblem(t("OpenRouteService doesn't accept the saved key any more. Paste a new one, or remove it."), "ors_key");
+    return { ...(await this.config()), checked: result };
   }
 
   /** OpenRouteService when chosen and keyed; BRouter otherwise. */

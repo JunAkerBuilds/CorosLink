@@ -1,4 +1,4 @@
-/* Profile and connections (/connect). Spec: Connections.dc.html / LightConnections.dc.html. */
+/* Profile and connections (/connect). Spec: ConnectionsHub.dc.html / LightConnectionsHub.dc.html. */
 .cn-page { gap: 20px; padding-top: 24px; }
 
 /* The profile header on the page itself, not a card (the desktop's This computer). */
@@ -29,10 +29,76 @@
 }
 .cn-pill[data-tone="ok"] { background: rgba(83, 203, 161, 0.16); color: var(--h-mint-ink); }
 .cn-pill[data-tone="ok"]::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
-.cn-pill[data-tone="bad"] { background: rgba(255, 107, 129, 0.16); color: var(--h-rose-ink); }
+.cn-pill[data-tone="bad"] { background: color-mix(in srgb, var(--h-amber) 16%, transparent); color: var(--h-amber-ink); }
+.cn-pill[data-tone="bad"]::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
 
 .cn-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
-.cn-heading h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+.cn-heading h2 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+
+/* The top: this computer, then its phones, watch and Reach from anywhere as three tiles. */
+.cn-hero { display: flex; flex-direction: column; gap: 20px; padding: 24px; }
+.cn-hero-top { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 18px; }
+.cn-hero .cn-avatar { flex-basis: 64px; width: 64px; height: 64px; font-size: 26px; }
+.cn-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.cn-tile { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--tile-bg); }
+.cn-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.cn-tile-head > span:first-child { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.cn-tile-name { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.cn-tile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
+.cn-tile-actions .btn { height: 32px; }
+.cn-tile ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cn-tile li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cn-tile li span { display: flex; flex-direction: column; min-width: 0; }
+.cn-tile li small { font-size: 12px; color: var(--muted); }
+
+/* Filters and the jump bar */
+.cn-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.cn-filters button {
+  display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.cn-filters button[aria-pressed="true"] { border-color: var(--h-mint-ink); background: rgba(83, 203, 161, 0.16); color: var(--h-mint-ink); }
+.cn-filter-n { font-weight: 500; opacity: 0.75; }
+.cn-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--muted); }
+.cn-filters [data-filter="all"] .cn-dot, .cn-filters [data-filter="ok"] .cn-dot, [data-tone="ok"] > .cn-dot { background: var(--h-mint-ink); }
+.cn-filters [data-filter="warn"] .cn-dot, [data-tone="warn"] > .cn-dot { background: var(--h-amber); }
+[data-tone="off"] > .cn-dot, [data-tone="quiet"] > .cn-dot { background: rgba(var(--fg-rgb), 0.28); }
+.cn-jump { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-radius: 16px; border: 1px solid var(--line); background: var(--tile-bg); }
+.cn-jump a { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 11px; color: var(--fg); font-size: 13px; font-weight: 600; text-decoration: none; }
+.cn-jump a:hover, .cn-jump a:focus-visible { background: rgba(var(--fg-rgb), 0.06); }
+.cn-jump a span { font-size: 12px; color: var(--muted); }
+
+/* Areas: cards in two columns, each with its rows */
+.cn-areas { columns: 2 460px; column-gap: 16px; }
+.cn-area { break-inside: avoid; display: flex; flex-direction: column; box-sizing: border-box; margin: 0 0 16px; padding: 18px 18px 8px; scroll-margin-top: 16px; }
+.cn-area:not(:has(.cn-row:not([hidden]), .cn-chips:not([hidden]))) { display: none; }
+.cn-area-head { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; }
+.cn-area-head h3 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; }
+.cn-area-icon { flex: 0 0 34px; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 11px; background: rgba(83, 203, 161, 0.16); color: var(--h-mint-ink); }
+.cn-area-action { font-size: 13px; font-weight: 700; color: var(--h-mint-ink); text-decoration: none; }
+.cn-area-action:hover { text-decoration: underline; }
+
+.cn-row { border-top: 1px solid var(--line); }
+.cn-row[hidden] { display: none; }
+.cn-row-main { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 8px 0; }
+.cn-row .cn-mono { flex-basis: 36px; width: 36px; height: 36px; border-radius: 11px; font-size: 12px; }
+.cn-row-name { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cn-row-name b { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.cn-how { height: 18px; line-height: 18px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.cn-row-act { flex: 0 0 auto; min-width: 84px; display: flex; justify-content: flex-end; }
+.cn-row-act .btn { height: 32px; padding: 0 14px; font-size: 12px; }
+.cn-row-panel { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 16px 48px; }
+.cn-row-panel .cn-form { padding-top: 0; border-top: 0; }
+
+.cn-chips { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 10px; border-top: 1px solid var(--line); }
+.cn-chips[hidden] { display: none; }
+.cn-chips-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.cn-chips-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.cn-chips-list > * {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line);
+  background: rgba(var(--fg-rgb), 0.04); color: var(--fg); font-size: 12px; font-weight: 600; text-decoration: none;
+}
+.cn-chips-list > a:hover, .cn-chips-list > a:focus-visible { border-color: var(--h-mint-ink); }
 
 /* Groups of connection cards */
 .cn-group { display: flex; flex-direction: column; gap: 12px; }
@@ -86,6 +152,8 @@
 .cn-list-what small { font-size: 13px; color: var(--muted); }
 
 @media (max-width: 720px) {
+  .cn-row-main { flex-wrap: wrap; }
+  .cn-row-panel { padding-left: 0; }
   .cn-profile { gap: 16px; }
   .cn-who { flex-basis: calc(100% - 100px); }
   .cn-figures, .cn-profile-actions { flex: 1 1 100%; }

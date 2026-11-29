@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.7";
+export const RELEASE = "0.2.0-clink.8";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -57,43 +57,13 @@ export const ICON = {
 };
 
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
-export const FEATURES: Feature[] = [
-  {
-    id: "activity-export", icon: ICON.download, tint: "mint", open: "/activities",
-    title: msg("Take your activities anywhere"),
-    detail: msg("Export one activity, or many at once into a folder, for any other app or your own analysis."),
-    points: [
-      { icon: ICON.route, text: msg("FIT, GPX, TCX, KML and CSV") },
-      { icon: ICON.chart, text: msg("The CSV has every sample: heart rate, pace, cadence, power and running dynamics") },
-      { icon: ICON.swap, text: msg("COROS's own CSV too, while you're signed in to COROS") },
-    ],
-  },
-  {
-    id: "window-look", icon: ICON.window, tint: "blue", open: "/",
-    title: msg("One look on Windows and Linux"),
-    detail: msg("The window has no title bar, as on a Mac: the page runs to the top edge."),
-    points: [
-      { icon: ICON.grip, text: msg("The window buttons sit over the page's corner, in its colours") },
-      { icon: ICON.tag, text: msg("The app menu opens from ≡ at the top of the sidebar") },
-      { icon: ICON.sparkle, text: msg("New app icons") },
-    ],
-  },
-  {
-    id: "watch-usb", icon: ICON.usb, tint: "amber", open: "/watch",
-    title: msg("Your watch's files over USB"),
-    detail: msg("When your watch asks to share its drive with a computer, C-LINK asks you and answers it."),
-    points: [
-      { icon: ICON.tick, text: msg("Allow or Don't Allow, right in C-LINK") },
-      { icon: ICON.watch, text: msg("Media and Maps no longer send you to the watch to allow it") },
-    ],
-  },
-];
+export const FEATURES: Feature[] = [];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Coach setup says what each AI needs, with the link to get it"),
-  msg("Antigravity replaces Gemini CLI for signing in with Google, and stays running between Coach messages"),
-  msg("Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them"),
+  msg("Coach on an Android phone opens your conversations and shows answers as Coach writes them"),
+  msg("OpenRouteService works again at its new address, and a spent quota no longer reads as a refused key"),
+  msg("The calendar keeps the day names at the top while you scroll"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

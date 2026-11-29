@@ -7,7 +7,12 @@ import { asProblem, RoutingProblem, type Net } from "./net";
 import type { Prefs } from "./sports";
 import { t } from "@/lib/i18n";
 
-const BASE = "https://api.openrouteservice.org";
+// api.openrouteservice.org was switched off on 2026-11-24 (it answers 410 Gone); the same service and keys moved to
+// api.heigit.org/openrouteservice.
+export const ORS_BASE = "https://api.heigit.org/openrouteservice";
+const BASE = ORS_BASE;
+/** OpenRouteService answers 403 both for a key it doesn't know and for a key that has used its daily quota. */
+const QUOTA = /quota/i;
 
 export function orsProfile(p: Prefs): string {
   const bySport: Record<RouteSport, string> = { run: "foot-walking", walk: "foot-walking", hike: "foot-hiking", road: "cycling-road", mtb: "cycling-mountain" };
@@ -45,6 +50,25 @@ export class Ors {
     return this.directions([start], prefs, { round_trip: { length: Math.round(distanceM), points: vias, seed: Math.abs(Math.floor(seed)) % 90 } });
   }
 
+  /** Asks for one short walk to learn whether OpenRouteService takes the key. A spent quota still means a good key. */
+  async check(): Promise<"ok" | "rejected" | "unreachable"> {
+    let res: Response;
+    try {
+      res = await this.net.fetch(`${BASE}/v2/directions/foot-walking/geojson`, {
+        method: "POST",
+        headers: { Authorization: this.key, "Content-Type": "application/json", Accept: "application/geo+json, application/json" },
+        // Two corners in Heidelberg, where OpenRouteService is made: always routable.
+        body: JSON.stringify({ coordinates: [[8.681495, 49.41461], [8.687872, 49.420318]], instructions: false }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      return "unreachable";
+    }
+    const text = await res.text().catch(() => "");
+    if (res.ok || res.status === 429 || (res.status === 403 && QUOTA.test(text))) return "ok";
+    return res.status === 401 || res.status === 403 ? "rejected" : "unreachable";
+  }
+
   private async directions(points: LatLon[], prefs: Prefs, options: Record<string, unknown>): Promise<Routed> {
     if (prefs.elevation !== "any") options = { ...options, profile_params: { weightings: { steepness_difficulty: prefs.elevation === "flat" ? 0 : 3 } } };
     const body = {
@@ -68,8 +92,8 @@ export class Ors {
     }
     if (!res.ok) {
       const text = await res.text().catch(() => "");
-      if (res.status === 401 || res.status === 403) throw new RoutingProblem(t("OpenRouteService didn't accept your key. Check it in routing settings."), "ors_key", 401);
-      if (res.status === 429) throw new RoutingProblem(t("Your OpenRouteService key has used its quota for now. Try later, or switch to keyless routing."), "busy", 503);
+      if (res.status === 401 || (res.status === 403 && !QUOTA.test(text))) throw new RoutingProblem(t("OpenRouteService didn't accept your key. Check it in routing settings."), "ors_key", 401);
+      if (res.status === 429 || res.status === 403) throw new RoutingProblem(t("Your OpenRouteService key has used its quota for now. Try later, or switch to keyless routing."), "busy", 503);
       if (/"code"\s*:\s*20(09|10)/.test(text) || res.status === 404) throw new RoutingProblem(t("No path was found near one of your points. Move it closer to a road or trail."), "no_route", 422);
       throw new RoutingProblem(t("OpenRouteService had a problem ({status}).", { status: res.status }), "routing", 502);
     }

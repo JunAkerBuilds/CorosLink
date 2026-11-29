@@ -1,9 +1,9 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { LocalStore } from "../localStore";
-import { CoachHub, type AskApi, type EventFrame } from "./coachHub";
+import { CoachHub, seqBase, type AskApi, type EventFrame } from "./coachHub";
 import { conversationEntries } from "./coachEntries";
 
 const lines = (...events: object[]) => new Response(events.map((e) => `${JSON.stringify(e)}\n`).join(""), { headers: { "Content-Type": "application/x-ndjson" } });
@@ -26,6 +26,43 @@ const settle = async (hub: CoachHub, id: string) => {
 };
 
 describe("Coach for phones", () => {
+  it("numbers events under 2^31, growing from launch to launch", async () => {
+    // Older C-LINK for Android reads `cursor` and `seq` as a 32-bit Int.
+    expect(seqBase(Date.parse("2031-12-31T00:00:00Z"))).toBeLessThan(2 ** 31 - 1);
+    expect(seqBase(Date.parse("2026-11-29T12:00:00Z"))).toBeGreaterThan(seqBase(Date.parse("2026-11-29T11:59:59Z")));
+    const { hub } = setUp();
+    const { id } = (await hub.createSession()).session;
+    expect((await hub.getSession(id)).cursor).toBeLessThan(2 ** 31 - 1);
+  });
+
+  it("starts a restarted hub above every number the last launch used, even within the same second", async () => {
+    const { store, hub, frames, client } = setUp();
+    const seqFile = path.join(mkdtempSync(path.join(tmpdir(), "coach-seq-")), "coach-event-numbers.json");
+    const ask: AskApi = async (p) => (p === "/api/ai/title" ? Response.json({ title: "Rest day" }) : lines(
+      ...Array.from({ length: 300 }, () => ({ t: "text", delta: "a" })),
+      { t: "done", blocks: [{ kind: "text", text: "a".repeat(300) }], suggestions: [], sources: [], tokens: 10 },
+    ));
+    const first = new CoachHub({ items: () => store, ask, provider: async () => "claude-code", pollMs: 60_000, seqFile });
+    const { session } = await first.createSession();
+    await first.subscribe(client, session.id, null);
+    await first.send({ sessionId: session.id, clientMessageId: "m1", text: "Long answer, please" });
+    await settle(first, session.id);
+    const highest = Math.max(...frames.map((f) => f.seq));
+    expect(frames.length).toBeGreaterThan(300);
+    expect(JSON.parse(readFileSync(seqFile, "utf8")).reserved).toBeGreaterThan(highest);
+    first.stop();
+
+    // Restarted at once: the clock alone gives the same start, the saved number moves it past the last launch.
+    const second = new CoachHub({ items: () => store, ask, provider: async () => "claude-code", pollMs: 60_000, seqFile });
+    const cursor = (await second.getSession(session.id)).cursor;
+    expect(cursor).toBeGreaterThan(highest);
+    expect(cursor).toBeLessThan(2 ** 31 - 1);
+    // A phone holding the last launch's cursor gets a snapshot, not this launch's events.
+    expect((await second.subscribe(client, session.id, highest)).mode).toBe("snapshot");
+    second.stop();
+    hub.stop();
+  });
+
   it("answers a phone's question, saves it as the Coach page does, and numbers every event", async () => {
     const { store, hub, asked, frames, client } = setUp();
     const { session } = await hub.createSession();

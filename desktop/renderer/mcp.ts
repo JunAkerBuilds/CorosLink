@@ -1,6 +1,6 @@
 // The athlete's MCP servers (desktop/main/ai/mcp.ts), as Coach settings reads and changes them. Tokens and env
 // values go in; nothing secret comes back out.
-import { t } from "@/lib/i18n";
+import { msg, t } from "@/lib/i18n";
 
 export type McpState = "off" | "idle" | "connecting" | "connected" | "error" | "signin";
 
@@ -17,6 +17,13 @@ export interface McpServerInput {
   command?: string; args?: string[]; env?: Record<string, string>;
   url?: string; auth?: "none" | "bearer" | "oauth"; bearer?: string; scope?: string; headers?: Record<string, string>;
 }
+
+/** Hosted servers with browser sign-in, one click to add (Coach settings → Tools, and Connections). */
+export const MCP_PRESETS: { name: string; url: string; line: string }[] = [
+  { name: "Strava", url: "https://mcp.strava.com/mcp", line: msg("Activities and routes") },
+  { name: "Hevy", url: "https://mcp.hevy-mcp.dev/mcp", line: msg("Gym workouts · Hevy Pro") },
+  { name: "Freddy", url: "https://freddy.coach/mcp", line: msg("Training and recovery") },
+];
 
 async function call<T>(path: string, body?: object): Promise<T> {
   const response = await fetch(`/api/desktop/mcp${path}`, body

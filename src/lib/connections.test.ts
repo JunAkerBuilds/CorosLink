@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COACH_KEY_WORDS, coachKeyConnected, connectedCount, hevyCachedLabel, hevyPill, hevyProgress, managedOnPhone,
+  COACH_KEY_WORDS, coachKeyConnected, connectedCount, hevyCachedLabel, hevyPill, hevyProgress, monogram, shownUnder, tally, toneOf,
 } from "./connections";
 
 describe("connected count", () => {
@@ -35,11 +35,33 @@ describe("the Hevy card", () => {
   });
 });
 
-describe("the lists", () => {
-  it("names the watch only when the phone reported one", () => {
-    expect(managedOnPhone("PACE Pro")[1].name).toBe("PACE Pro");
-    expect(managedOnPhone(undefined)[1].name).toBe("Your watch");
-    expect(managedOnPhone("  ")[1].name).toBe("Your watch");
-    expect(managedOnPhone(null).map((row) => row.where)).toEqual(["In the C-LINK app", "In the C-LINK app", "In the C-LINK app"]);
+describe("the page's counts and filters", () => {
+  const rows = [
+    { area: "training", standing: "ok" as const },
+    { area: "training", standing: "off" as const },
+    { area: "training", standing: "warn" as const },
+    { area: "health", standing: "quiet" as const },
+    { area: "maps", standing: "ok" as const },
+  ];
+  it("counts every row but the quiet ones, and each area's connected out of those", () => {
+    const counts = tally(rows);
+    expect([counts.all, counts.ok, counts.warn, counts.off]).toEqual([4, 2, 1, 1]);
+    expect(counts.areas.training).toEqual({ on: 1, of: 3 });
+    expect(counts.areas.maps).toEqual({ on: 1, of: 1 });
+    // An area with only quiet rows is still listed, with nothing to count.
+    expect(counts.areas.health).toEqual({ on: 0, of: 0 });
+  });
+  it("shows quiet rows only under All", () => {
+    expect(shownUnder("all", "quiet")).toBe(true);
+    expect(shownUnder("off", "quiet")).toBe(false);
+    expect(shownUnder("warn", "warn")).toBe(true);
+    expect(shownUnder("ok", "warn")).toBe(false);
+  });
+  it("gives each standing a pill tone and each name two letters", () => {
+    expect([toneOf("ok"), toneOf("warn"), toneOf("off"), toneOf("quiet")]).toEqual(["ok", "bad", "quiet", "quiet"]);
+    expect(monogram("Claude Code")).toBe("CC");
+    expect(monogram("DeepSeek")).toBe("DE");
+    expect(monogram("Qwen (China)")).toBe("QC");
+    expect(monogram("Gemini CLI")).toBe("GC");
   });
 });

@@ -3,6 +3,26 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.8] - 2026-11-29
+
+### Connections on one page
+- Settings → Connections is one organised page: this computer at the top (Phones, Watch, Reach from anywhere), then
+  filters (All, Connected, Needs attention, Not set up) with live counts and a card for each area: Training data,
+  Health, Coach AI, AI tools & MCP, Maps, Media, Watch faces and Privacy. Sign-in and key forms open inside their row.
+
+### Maps
+- CARTO Basemaps (optional): with a CARTO key, Route Studio offers CARTO Light and CARTO Dark. The key is sealed on
+  this computer and never reaches the page.
+- Share to phone: a saved route's GPX is offered on your local network for 10 minutes, as a QR code any phone camera
+  opens.
+- Maps keys (OpenRouteService and CARTO) are in Connections, with Check key, Replace and Remove key.
+
+### Fixes
+- Coach on an Android phone opens your conversations and shows answers as Coach writes them (with C-LINK for Android
+  1.0.34, older Android builds work too).
+- OpenRouteService works again at its new address, and a spent quota no longer reads as a refused key.
+- The calendar keeps the day names at the top while you scroll.
+
 ## [0.2.0-clink.7] - 2026-11-28
 
 ### Take your activities anywhere

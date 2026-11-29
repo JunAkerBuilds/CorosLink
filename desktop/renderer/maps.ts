@@ -1,7 +1,7 @@
 // What the Maps screens ask the main process for, at /api/desktop/maps (desktop/main/maps/service.ts).
 import type {
   AreaPreview, AreasStatus, GenerateRequest, LatLon, LegRequest, MapManifest, MapsWatch, PackagesStatus, Place, RouteCandidate,
-  RouteGeometry, RouteList, RouteSave, RouteSync, RoutingConfig, SavedRoute, SavedRouteSummary, SketchAnswer, SketchRequest,
+  RouteGeometry, RouteList, RouteSave, RouteShare, RouteSync, RoutingConfig, SavedRoute, SavedRouteSummary, SketchAnswer, SketchRequest,
   Tile, TrailRoute, WatchRoute,
 } from "../maps/types";
 import { language, locale, t } from "@/lib/i18n";
@@ -33,7 +33,22 @@ export const said = (e: unknown) => (e instanceof Error ? e.message : t("Somethi
 
 // Route Studio
 export const routingConfig = () => get<RoutingConfig>("/routing");
-export const setRouting = (engine: RoutingConfig["engine"], orsKey?: string) => send<RoutingConfig>("PUT", "/routing", { engine, orsKey });
+/** `orsKey`: a new key (tried before it's kept), or null to remove the saved one. */
+export const setRouting = (engine: RoutingConfig["engine"], orsKey?: string | null) => send<RoutingConfig>("PUT", "/routing", { engine, orsKey });
+export const checkOrsKey = () => send<RoutingConfig>("POST", "/routing/check");
+export const ORS_KEY_PAGE = "https://playground.heigit.org/";
+// CARTO Basemaps: the key stays in the main process, which adds it to tile requests (desktop/main/maps/carto.ts).
+export const CARTO_KEY_PAGE = "https://carto.com/basemaps/apikey/";
+export const CARTO_KEYS_PAGE = "https://dashboard.basemaps.carto.com/signin";
+export const CARTO_CHANGED = "clink:carto";
+export interface CartoConfig { hasKey: boolean; checked?: "ok" | "unreachable" }
+export const cartoConfig = () => get<CartoConfig>("/carto");
+export const checkCartoKey = () => send<CartoConfig>("POST", "/carto/check");
+export async function setCartoKey(key: string | null): Promise<CartoConfig> {
+  const answer = await send<CartoConfig>("PUT", "/carto", { key });
+  window.dispatchEvent(new Event(CARTO_CHANGED));
+  return answer;
+}
 export const searchPlaces = (q: string) => get<Place[]>(`/places?q=${encodeURIComponent(q)}`);
 export const placeAt = (lat: number, lon: number) => get<Place>(`/places/reverse?lat=${lat}&lon=${lon}`);
 export const generate = (request: GenerateRequest) => send<{ candidates: RouteCandidate[] }>("POST", "/generate", request);
@@ -50,6 +65,8 @@ export const saveRoute = (route: RouteSave) => send<SavedRoute>("POST", "/routes
 export const renameRoute = (id: string, name: string) => send<SavedRoute>("PATCH", `/routes/${encodeURIComponent(id)}`, { name });
 export const deleteRoute = (id: string) => send<unknown>("DELETE", `/routes/${encodeURIComponent(id)}`);
 export const deleteAllRoutes = () => send<unknown>("DELETE", "/routes");
+export const shareRoute = (id: string) => send<RouteShare>("POST", `/routes/${encodeURIComponent(id)}/share`);
+export const stopShare = () => send<unknown>("DELETE", "/share");
 export const gpxHref = (id: string) => `${BASE}/routes/${encodeURIComponent(id)}/gpx`;
 export async function importGpx(file: File): Promise<SavedRouteSummary[]> {
   const text = await file.text();

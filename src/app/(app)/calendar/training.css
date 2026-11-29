@@ -256,3 +256,12 @@
   background: rgba(var(--fg-rgb), 0.03);
 }
 .log-entry > span:first-child { flex: 0 0 4px; width: 4px; height: 24px; border-radius: 2px; }
+
+/* The calendar's day names, kept at the top of the window while the weeks scroll under them. Solid underneath, so
+   rows don't show through the glass. */
+.cal-head {
+  position: sticky; top: 0; z-index: 6; overflow: hidden;
+  border-radius: 22px 22px 0 0;
+  background: var(--page);
+}
+.cal-head > [role="row"] { background: var(--card-bg); }

@@ -214,6 +214,14 @@
 .mp-pager { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--muted); }
 .mp-empty { padding: 20px 6px; justify-content: center; }
 
+.mp-share { left: 50%; top: 70px; transform: translateX(-50%); width: 340px; padding: 14px 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 6; }
+.mp-share-head { align-self: stretch; display: flex; align-items: flex-start; gap: 10px; }
+.mp-share-head > span { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: 13.5px; }
+.mp-share-head small, .mp-share > small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.mp-share img { border-radius: 12px; background: #fff; padding: 6px; }
+.mp-share ol { align-self: stretch; margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; }
+.mp-share-url { font-family: var(--mono); user-select: all; text-align: center; }
+.mp-advanced .mp-note a { color: var(--link); }
 .mp-sync { left: 50%; top: 70px; transform: translateX(-50%); width: 380px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .mp-sync > div:first-child { display: flex; align-items: center; gap: 10px; }
 .mp-sync > div:first-child > span:nth-child(2) { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: 13.5px; }

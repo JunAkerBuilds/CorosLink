@@ -7,8 +7,14 @@ export const platformSlots: {
   connectProfile?: ComponentType;
   /** Under the COROS sign-in on Connections, while signed in (the desktop's activities from the COROS account). */
   hubSignedIn?: ComponentType;
-  /** Another card in Connections' Training group (the desktop's sleep and daily health from COROS MCP). */
+  /** More rows in Connections' Training data area (`ConnectRow`s from connect/parts). */
   connectTraining?: ComponentType;
+  /** Rows in Connections' Health area, before Apple Health (the desktop's sleep and daily health from COROS MCP). */
+  connectHealth?: ComponentType;
+  /** Connections' Coach AI rows, in place of the one-key row (the desktop's providers, from its Coach settings). */
+  connectCoach?: ComponentType;
+  /** Areas of their own in Connections, after Coach AI (the desktop's MCP, Maps, Media, Watch faces, Privacy). */
+  connectMore?: ComponentType;
   /** Under "Nothing from your phone yet" on Health and Sleep: another way to get them (the desktop's COROS MCP). */
   healthEmpty?: ComponentType;
   /** Which "where these numbers come from" badges to show; every one when unset. Sample data always shows. */

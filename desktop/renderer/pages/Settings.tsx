@@ -15,6 +15,7 @@ import {
 } from "../settings";
 import { MEDIA_TABS } from "../media";
 import { hiddenTabsStore } from "../mediaInput";
+import { copyAutomationConfig, readAutomation, setAutomation, type AutomationState } from "../studio";
 import { TurnOnFromSettings } from "../parts/LocalMode";
 import { act, following, setAuto, statusLine, useUpdates } from "../updates";
 import { language, languageFor, LANGUAGES, locale, msg, t, type Choice } from "@/lib/i18n";
@@ -36,7 +37,7 @@ const RAIL: { group?: string; items: Item[] }[] = [
     { id: "weather", label: msg("Weather location"), keys: "city town place automatic" },
   ] },
   { group: msg("Connections"), items: [
-    { href: "/connect", label: msg("Accounts & API"), keys: "coros strava hevy intervals phone pairing sign in" },
+    { href: "/connect", label: msg("Accounts & API"), keys: "coros strava hevy intervals phone pairing sign in openrouteservice carto routing maps api key" },
     { id: "ai", label: msg("External AI"), keys: "mcp codex token watch faces workouts" },
   ] },
   { group: msg("Your data"), items: [
@@ -298,22 +299,14 @@ function ExternalAI() {
   </>);
 }
 
-interface AutomationState { enabled: boolean; url: string | null; tokenHint: string | null; editor: boolean; problem?: string }
-
 /** The watch-face MCP server (main: watchface/automation): on / off, its address, and the Codex configuration. */
 function WatchFaceAutomation() {
   const [state, setState] = useState<AutomationState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const call = async (path: string, body?: unknown) => {
-    const r = await fetch(`/api/desktop/studio/automation${path}`, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json", "x-clink-hub": "1" }, body: JSON.stringify(body) });
-    const json = (await r.json()) as AutomationState & { message?: string };
-    if (!r.ok) throw new Error(json.message ?? t("That didn't work."));
-    return json;
-  };
-  useEffect(() => { call("").then(setState, (e: unknown) => setProblem(said(e))); }, []);
-  const turn = (on: boolean) => { setProblem(null); setCopied(false); call("", { enabled: on }).then(setState, (e: unknown) => setProblem(said(e))); };
-  const copy = () => { setProblem(null); call("/copy", {}).then(() => setCopied(true), (e: unknown) => setProblem(said(e))); };
+  useEffect(() => { readAutomation().then(setState, (e: unknown) => setProblem(said(e))); }, []);
+  const turn = (on: boolean) => { setProblem(null); setCopied(false); setAutomation(on).then(setState, (e: unknown) => setProblem(said(e))); };
+  const copy = () => { setProblem(null); copyAutomationConfig().then(() => setCopied(true), (e: unknown) => setProblem(said(e))); };
   return (
     <Section title={t("Watch faces")} side={<Switch label={t("Watch-face MCP server")} checked={!!state?.enabled} disabled={!state} onChange={turn} />}>
       <Problem text={problem ?? state?.problem ?? null} />

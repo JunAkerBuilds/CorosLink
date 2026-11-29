@@ -4,8 +4,11 @@
 // and the phone show the same conversations. Cards stay on the computer: the phone sees their titles.
 //
 // Events: each session numbers its events with no gaps (C-LINK checks `seq == cursor + 1`). Numbers start from this
-// launch's time, so they only grow across restarts; a phone whose cursor isn't in this launch's log gets a snapshot.
+// launch's time and above every number an earlier launch reserved (`seqFile`), so they only grow across restarts; a phone
+// whose cursor isn't in this launch's log gets a snapshot. They stay under 2^31: C-LINK for Android up to 1.0.33 reads
+// them as a 32-bit Int and can't open a conversation past it.
 import { randomUUID } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { t } from "@/lib/i18n";
 import { conversationEntries, previewOf, type PhoneEntry } from "./coachEntries";
 
@@ -21,6 +24,25 @@ const MAX_TEXT = 4000;
 const NEW_TITLE = "New conversation";
 /** Conversations started but not yet written to, kept at once. */
 const MAX_DRAFTS = 50;
+/** 2026-01-01 in Unix seconds. */
+const SEQ_EPOCH_UNIX = 1_767_225_600;
+/** The clock's floor for a launch's numbers: ten per second since 2026, about 3×10^8 now and under 2^31 until 2032. */
+export function seqBase(nowMs = Date.now()): number {
+  return Math.max(0, Math.floor(nowMs / 1000) - SEQ_EPOCH_UNIX) * 10;
+}
+/** Numbers reserved on disk at a time, so the file is written once per this many events, not on every one. */
+const SEQ_BLOCK = 10_000;
+
+/** The highest number a launch reserved, from `seqFile`; 0 when there is none yet. */
+function readReserved(file: string | undefined): number {
+  if (!file) return 0;
+  try {
+    const n = (JSON.parse(readFileSync(file, "utf8")) as { reserved?: unknown }).reserved;
+    return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
 
 type Change = { collection: string; id: string; body?: object; deleted?: true };
 export interface CoachItems {
@@ -64,6 +86,8 @@ export interface CoachHubOptions {
   provider: () => Promise<string>;
   /** How often the saved conversations are compared, while a phone is watching one (the page writes them too). */
   pollMs?: number;
+  /** Where the highest reserved event number is kept between launches; without it only the clock keeps them growing. */
+  seqFile?: string;
 }
 
 export class CoachHub {
@@ -72,11 +96,30 @@ export class CoachHub {
   private readonly drafts = new Map<string, SessionInfo>();
   /** `clientMessageId` → `requestId`, so a resent message runs once. */
   private readonly sent = new Map<string, string>();
-  private readonly base = Math.floor(Date.now() / 1000) * 1000;
+  private readonly base: number;
+  /** Numbers up to this one are reserved in `seqFile`; past it a new block is written before it's used. */
+  private reserved: number;
   private poll: NodeJS.Timeout | null = null;
   private versions = "";
 
-  constructor(private readonly options: CoachHubOptions) {}
+  constructor(private readonly options: CoachHubOptions) {
+    this.base = Math.max(seqBase(), readReserved(options.seqFile) + 1);
+    this.reserved = this.base;
+    this.reserve(this.base);
+  }
+
+  /** Makes sure `seq` is below what `seqFile` says is reserved, so the next launch starts above it. */
+  private reserve(seq: number): void {
+    if (seq < this.reserved || !this.options.seqFile) return;
+    this.reserved = seq + SEQ_BLOCK;
+    try {
+      const temp = `${this.options.seqFile}.tmp`;
+      writeFileSync(temp, JSON.stringify({ reserved: this.reserved }));
+      renameSync(temp, this.options.seqFile);
+    } catch (error) {
+      console.error("Coach event numbers couldn't be saved:", error instanceof Error ? error.message : error);
+    }
+  }
 
   // ───────────── Reading ─────────────
 
@@ -138,6 +181,7 @@ export class CoachHub {
   // ───────────── Events ─────────────
 
   private emit(live: Live, event: string, data: unknown): void {
+    this.reserve(live.seq + 1);
     const frame: EventFrame = { event, sessionId: live.info.id, seq: ++live.seq, data };
     live.log.push(frame);
     if (live.log.length > LOG_LIMIT) { const drop = live.log.length - LOG_LIMIT; live.log.splice(0, drop); live.from += drop; }
@@ -152,6 +196,7 @@ export class CoachHub {
       // Something was taken away (Retry, a deletion): entries can only be added or replaced, so the phone starts
       // over from a snapshot. Skipping a number makes it ask for one.
       live.entries = now;
+      this.reserve(live.seq + 1);
       live.seq += 1;
       live.log = [];
       live.from = live.seq;

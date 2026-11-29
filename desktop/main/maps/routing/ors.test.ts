@@ -30,4 +30,18 @@ describe("OpenRouteService", () => {
     expect(auth).toBe("test-key-0123456789");
     expect(body.options).toMatchObject({ round_trip: { length: 5000, points: 3, seed: 7 }, profile_params: { weightings: { steepness_difficulty: 0 } } });
   });
+
+  it("tells a spent quota from a refused key", async () => {
+    const answer = (status: number, text: string) => new Ors(netWith(async () => new Response(text, { status })), "test-key-0123456789");
+    const prefs = { sport: "run", surface: "road", elevation: "any" } as const;
+    await expect(answer(403, '{"error":"Quota exceeded"}').route([[49, -123], [49.01, -123]], prefs)).rejects.toMatchObject({ code: "busy" });
+    await expect(answer(403, '{"error":"Access to this API has been disallowed"}').route([[49, -123], [49.01, -123]], prefs)).rejects.toMatchObject({ code: "ors_key" });
+    expect(await answer(200, "{}").check()).toBe("ok");
+    expect(await answer(429, "").check()).toBe("ok");
+    expect(await answer(403, '{"error":"Quota exceeded"}').check()).toBe("ok");
+    expect(await answer(403, "{}").check()).toBe("rejected");
+    expect(await answer(401, "").check()).toBe("rejected");
+    expect(await answer(502, "").check()).toBe("unreachable");
+    expect(await new Ors(netWith(async () => { throw new TypeError("offline"); }), "test-key-0123456789").check()).toBe("unreachable");
+  });
 });

@@ -72,6 +72,8 @@ export interface MoveHost extends Omit<DetectOptions, "ownData"> {
   studioAccount?: { adopt: (input: { session?: { accessToken: string; userId?: string; region?: unknown; email: string }; saved?: { account: string; pwdHash: string } }) => Promise<boolean> };
   /** Route Studio's OpenRouteService key (maps/routesService.ts adoptOrsKey). */
   adoptOrsKey?: (key: string) => Promise<boolean>;
+  /** The CARTO Basemaps key (maps/carto.ts adoptKey). */
+  adoptCartoKey?: (key: string) => Promise<boolean>;
   /** The athlete's MCP servers (ai/mcpStore.ts). */
   mcp?: { urls: () => string[]; add: (input: McpServerInput) => Promise<string>; setOAuth: (id: string, oauth: { tokens?: unknown; client?: unknown; redirect?: string }) => Promise<void> };
   /** Media's library (media/library.ts add moves the file in) and its service settings (media/vault.ts). */
@@ -222,7 +224,7 @@ export class CorosLinkMove {
       const calendars = db.count("SELECT COUNT(*) AS n FROM app_settings WHERE key IN ('appleCalendar.secureState', 'googleCalendar.secureState')");
       const provider = db.setting("chat.provider");
       const mcp = db.count("SELECT COUNT(*) AS n FROM mcp_servers");
-      const settings = (provider && AI_KEYS[provider] ? 1 : 0) + mcp + (db.setting("maps.openRouteServiceApiKey") ? 1 : 0);
+      const settings = (provider && AI_KEYS[provider] ? 1 : 0) + mcp + (db.setting("maps.openRouteServiceApiKey") ? 1 : 0) + (db.setting("maps.cartoApiKeyEncrypted") ? 1 : 0);
       const tracks = await mp3sIn(found.folder);
       const media = await folderSize(path.join(found.folder, "downloads"));
       const watchName = paired?.display ?? device?.name?.replace(/^COROS\s+/i, "").replace(/\s+[A-F0-9]{6}$/i, "") ?? null;
@@ -662,6 +664,9 @@ export class CorosLinkMove {
         tick(2, 3);
         const ors = db.setting("maps.openRouteServiceApiKey");
         if (ors && this.host.adoptOrsKey && (await this.host.adoptOrsKey(ors))) came.push(t("routing key"));
+        // CorosLink sealed this one with its keychain.
+        const carto = this.host.adoptCartoKey ? await this.secret(db, "maps.cartoApiKeyEncrypted") : null;
+        if (carto && (await this.host.adoptCartoKey!(carto))) came.push(t("CARTO key"));
         // Settings C-LINK has no place for yet (language, units, Claude Code's data permissions).
         await this.keep("settings", Object.fromEntries(db.all<{ key: string; value: string }>("SELECT key, value FROM app_settings WHERE key IN ('app.language', 'coach.unitSystem', 'chat.visualizations.enabled') OR key LIKE 'chat.claudeCode.permissions.%'").map((r) => [r.key, r.value])));
         return came.length ? came.join(", ") : t("Nothing new");

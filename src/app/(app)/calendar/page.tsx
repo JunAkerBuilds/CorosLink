@@ -82,6 +82,7 @@ function CalendarScreen() {
   const [say, setSay] = useState("");
   const hover = useRef<{ day: string | null; entry: string | null; keys: boolean }>({ day: null, entry: null, keys: false });
   const dragging = useRef<{ ids: string[]; anchor: string } | null>(null);
+  const headScroll = useRef<HTMLDivElement>(null);
   const [overEntry, setOverEntry] = useState<string | null>(null);
 
   const data = state.status === "ready" ? state.data : null;
@@ -421,12 +422,17 @@ function CalendarScreen() {
           selectable={selectable} picked={picked} toggle={toggle} hiddenCount={hiddenCount} onMenu={openMenu} />
       ) : (
         <div style={{ position: "relative" }}>
-        <div className="card scroll-x">
-          <div role="grid" aria-label={view === "week" ? weekTitle(week) : monthTitle(month)} style={{ minWidth: 1060 }}>
-            <div role="row" className="muted" style={{ display: "grid", gridTemplateColumns: GRID, fontSize: 12, fontWeight: 600, borderBottom: "1px solid var(--line)" }}>
+        {/* The day names stay at the top while the page scrolls; they sit outside the sideways scroller (which would
+            stop them sticking) and follow its scroll. */}
+        <div className="card" role="grid" aria-label={view === "week" ? weekTitle(week) : monthTitle(month)}>
+          <div className="cal-head" ref={headScroll}>
+            <div role="row" className="muted" style={{ display: "grid", gridTemplateColumns: GRID, minWidth: 1060, fontSize: 12, fontWeight: 600, borderBottom: "1px solid var(--line)" }}>
               {weekHeads().map((n, i) => <span role="columnheader" key={i} style={{ padding: "10px 12px" }}>{n}</span>)}
               <span role="columnheader" style={{ padding: "10px 14px", background: "rgba(var(--fg-rgb), 0.03)" }}>{t("Weekly Statistics")}</span>
             </div>
+          </div>
+          <div className="scroll-x" onScroll={(ev) => { if (headScroll.current) headScroll.current.scrollLeft = ev.currentTarget.scrollLeft; }}>
+          <div role="rowgroup" style={{ minWidth: 1060 }}>
             {rows.map((days) => {
               const n = weekNumbers(drafted, days, pairing, weekLoad.get(days[0]));
               return (
@@ -467,6 +473,7 @@ function CalendarScreen() {
                 </div>
               );
             })}
+          </div>
           </div>
         </div>
         {panelDay ? (

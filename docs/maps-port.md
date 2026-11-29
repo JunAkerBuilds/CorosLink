@@ -29,7 +29,7 @@ after `/api/desktop/maps` (`"/routes/abc"`), returning null for paths it doesn't
 
 | | |
 | --- | --- |
-| `GET /routing` → `RoutingConfig`; `PUT /routing` `{ engine, orsKey? }` | Keyless (BRouter + Nominatim) or OpenRouteService with a key kept sealed (safeStorage) |
+| `GET /routing` → `RoutingConfig`; `PUT /routing` `{ engine, orsKey? }`; `POST /routing/check` | Keyless (BRouter + Nominatim) or OpenRouteService with a key kept sealed (safeStorage). A new key is tried first (one short walk): refused → not kept; unreachable → kept, `checked: "unreachable"`. `orsKey: null` removes it and goes back to keyless. Set in Route Studio's Advanced routing or in Connections (Accounts & API) → Maps. OpenRouteService is at `api.heigit.org/openrouteservice` since `api.openrouteservice.org` was switched off (410) on 2026-11-24 |
 | `GET /places?q=` → `Place[]`; `GET /places/reverse?lat=&lon=` → `Place` | Nominatim, ≥ 1.1 s between calls, own User-Agent |
 | `POST /generate` `GenerateRequest` → `{ candidates: RouteCandidate[] }` | Loop or A → B; up to three: Best match, More trail, Flatter |
 | `POST /leg` `LegRequest` → `RouteGeometry` | Draw mode, one leg |
@@ -40,6 +40,7 @@ after `/api/desktop/maps` (`"/routes/abc"`), returning null for paths it doesn't
 | `POST /routes` `RouteSave` → `SavedRoute`; `PATCH /routes/:id` `{ name }`; `DELETE /routes/:id`; `DELETE /routes` | |
 | `POST /routes/import?name=` (body: GPX text) → `{ routes: SavedRouteSummary[] }` | One file per call, tracks or routes inside |
 | `GET /routes/:id/gpx` | GPX 1.1 download |
+| `POST /routes/:id/share` → `RouteShare`; `DELETE /share` | Share to phone: the GPX on a plain http link (one private address, random token in the path) for 10 min, as a QR code any phone camera opens (`routeShare.ts`). One at a time; closed on leaving Route Studio and on quit |
 
 ### Watch, map areas and route sync (areasService)
 
@@ -79,4 +80,8 @@ after `/api/desktop/maps` (`"/routes/abc"`), returning null for paths it doesn't
 
 1. Maps shell, Route Studio (all four modes, saved routes, GPX, sync to watch), Map areas, COROS Maps — built in
    parallel on `claude/maps`.
-2. Later: Share to phone (LAN QR), CARTO key option.
+2. Share to phone (LAN QR), and Connections (Accounts & API) → Maps with the OpenRouteService and CARTO keys: done.
+   CARTO is optional (Light and Dark are keyless from OpenFreeMap): with a key, Route Studio adds CARTO Light and
+   CARTO Dark, whose tiles come through `GET /tiles/carto/:style/:z/:x/:y` so the key stays in the main process
+   (`desktop/main/maps/carto.ts`; `GET|PUT /carto` → `{ hasKey }`, `POST /carto/check`). CARTO never refuses a key: it
+   sends "API KEY REQUIRED" tiles whose ETag starts with `wm-`, which is how a key is checked.
