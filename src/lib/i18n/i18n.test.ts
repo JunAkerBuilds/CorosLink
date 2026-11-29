@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { isValidElement, type ReactElement } from "react";
 import { isLang, LANGUAGES, languageFor, locale, setLanguageWords, t, tx } from "./index";
 import { tr } from "./react";
+import ptPT from "./catalogs/pt-PT";
 
 afterEach(() => setLanguageWords("en", {}));
 
@@ -73,6 +74,15 @@ describe("locale", () => {
     expect(locale("en-US")).toBe("pt-BR");
     setLanguageWords("pt-PT", {});
     expect(locale("en-US")).toBe("pt-PT");
+  });
+});
+
+describe("pt-PT catalog", () => {
+  it("reads a count of one connection and the watch key's saved date with agreement", () => {
+    setLanguageWords("pt-PT", ptPT);
+    expect(t("{n} connected", { n: 1 })).toBe("Ligadas: 1");
+    expect(tx("watchKey", "Saved")).toBe("Guardada");
+    expect(t("Saved")).toBe("Guardado");
   });
 });
 
