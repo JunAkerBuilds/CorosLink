@@ -25,11 +25,21 @@ export class WatchEngine implements WatchDriver {
   private queue: Promise<unknown> = Promise.resolve();
   /** Set by `cancel`, read by a face install between blocks (a route reads routeCancel). */
   private installCancelled = false;
+  /** Whether the watch's USB prompt is up: it sends usb-access-request every 5 s while it is, usb-access-closed when it goes. */
+  private usbAsking = false;
 
   constructor(start: BleSpawner, private readonly onEvent: (e: HelperEvent) => void, private readonly onLog: (line: string) => void = () => {}) {
     this.link = new BleLink(start, (line) => this.onLog(`clink-ble: ${line}`));
     this.link.onEvent = (e) => {
-      if (e.event === "disconnected") {
+      if (e.event === "usb-access-request" || e.event === "usb-access-closed") {
+        const asking = e.event === "usb-access-request";
+        // Only a signed-in session can answer. Any model that asks is passed on: the answer was checked on the PACE 4,
+        // PACE 4 Pro, PACE Pro and APEX 4; a watch that refuses it is not asked about again on this link (service.ts).
+        if (asking && !(this.session?.authenticatedAt && this.link.isConnected)) return;
+        this.usbAsking = asking;
+        this.onEvent({ event: "usbAccess", asking });
+      } else if (e.event === "disconnected") {
+        this.usbAsking = false;
         this.session = null;
         this.onEvent({ event: "disconnected", reason: typeof e.detail?.reason === "string" ? e.detail.reason : "The watch disconnected." });
       }
@@ -156,6 +166,18 @@ export class WatchEngine implements WatchDriver {
       case "activityScreens":
         // Developer mode's Activity screens (watch/activityScreens.ts): read (V3 0x9E) or written (0x9F).
         return activityScreensCommand(this.requireSession(), fields);
+      case "usbAccess": {
+        // The athlete's answer to the watch's USB prompt. It waits here behind a sync or install, as the watch keeps
+        // asking meanwhile; a prompt that closed while it waited (cable out, answered on the watch) isn't answered.
+        if (typeof fields.allow !== "boolean") throw new CorosError("Allow or not?");
+        const session = this.requireSession();
+        if (!this.usbAsking) return { sent: false };
+        // Held past `until` (by default ten minutes) behind a long transfer: the watch was asked too long ago.
+        if (typeof fields.until === "number" && Date.now() > fields.until) throw new CorosError("The watch stayed busy, so its USB question wasn't answered.");
+        await session.answerUsbAccess(fields.allow);
+        this.usbAsking = false;
+        return { sent: true };
+      }
       case "ring":
         // Rings until the watch's back button is pressed (WatchFinding).
         return { status: await ringWatch(this.requireSession()) };

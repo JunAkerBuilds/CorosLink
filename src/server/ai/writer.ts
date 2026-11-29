@@ -17,6 +17,8 @@ export interface WriteInput { instructions: string; prompt: string; files?: read
 export interface Writer {
   /** The model's name, kept with what it wrote. */
   label: string;
+  /** Slow to start an answer: extras like chat titles skip it. */
+  slow?: boolean;
   /** One answer in words. Throws AIError. */
   write(input: WriteInput): Promise<{ text: string; tokens: number }>;
 }
@@ -35,6 +37,7 @@ export async function aiWriter(): Promise<Writer | null> {
   if (!host) return null;
   return {
     label: host.label,
+    ...(host.slow ? { slow: true } : {}),
     write: (input) => answerOnce(host.model, input).catch((error: unknown) => { throw asAIError(error); }),
   };
 }

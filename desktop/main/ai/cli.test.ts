@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareVersions, pickInstall, programNames, registryPathDirs, shimCommand } from "./cli";
+import { compareVersions, installCandidates, pickInstall, programNames, registryPathDirs, shimCommand } from "./cli";
 
 const NPM_DIR = "C:\\Users\\athlete\\AppData\\Roaming\\npm";
 
@@ -84,5 +84,19 @@ describe("registryPathDirs", () => {
   it("drops a folder with a variable it can't fill, and reads nothing from an error", () => {
     expect(registryPathDirs("    Path    REG_SZ    %NOPE%\\bin;D:\\x", env)).toEqual(["D:\\x"]);
     expect(registryPathDirs("", env)).toEqual([]);
+  });
+});
+
+// CorosLink found npm's own claude.exe beside the shim; without it, a shim C-LINK can't read left Claude Code unreachable.
+describe("installCandidates", () => {
+  it("also looks for the claude.exe an npm install keeps beside its shim on Windows", () => {
+    expect(installCandidates("claude", NPM_DIR, "win32")).toEqual([
+      `${NPM_DIR}\\claude.exe`, `${NPM_DIR}\\claude.cmd`, `${NPM_DIR}\\claude.bat`,
+      `${NPM_DIR}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`,
+    ]);
+  });
+  it("adds nothing for other programs, or off Windows", () => {
+    expect(installCandidates("gemini", NPM_DIR, "win32")).toHaveLength(3);
+    expect(installCandidates("claude", "/usr/local/bin", "darwin")).toEqual(["/usr/local/bin/claude"]);
   });
 });

@@ -832,5 +832,16 @@
   "Removing the key also unpairs the watch. To use it here again, sign in to COROS or restore a backup.": "Remover a chave também desemparelha o relógio. Para usá-lo aqui de novo, entre no COROS ou restaure um backup.",
   "To use a watch here again, sign in to COROS or restore a backup.": "Para usar um relógio aqui de novo, entre no COROS ou restaure um backup.",
   "A phone signed in to your coroslink.com account asked to reach this computer {when}. Allow it only if it's yours and you just tried to connect.": "Um celular conectado à sua conta coroslink.com pediu acesso a este computador {when}. Permita apenas se ele for seu e você acabou de tentar se conectar.",
-  "Deny": "Negar"
+  "Deny": "Negar",
+  "Don't Allow": "Não permitir",
+  "Let your watch share its files over USB?": "Deixar seu relógio compartilhar os arquivos por USB?",
+  "Your watch is plugged into a computer. Allow only if you trust that computer.": "Seu relógio está conectado a um computador. Permita só se você confiar nesse computador.",
+  "A ChatGPT window opens to sign in. Coach uses your ChatGPT plan.": "Uma janela do ChatGPT se abre para entrar. O Coach usa seu plano do ChatGPT.",
+  "Claude Code is installed. Signing in opens Claude in your browser; Coach uses your Claude plan.": "O Claude Code está instalado. Entrar abre o Claude no seu navegador; o Coach usa seu plano do Claude.",
+  "Install Claude Code on this {computer}, then come back and check again. C-LINK signs you in after that.": "Instale o Claude Code neste {computer}, depois volte e verifique de novo. Em seguida, o C-LINK faz o seu login.",
+  "Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.": "Entrar baixa o Antigravity do Google e depois abre o Google no seu navegador. A primeira inicialização pode levar um minuto.",
+  "Get a {provider} key": "Obter uma chave do {provider}",
+  "Install Ollama or LM Studio, download a model in it and keep it open, then find its models.": "Instale o Ollama ou o LM Studio, baixe um modelo nele e deixe-o aberto; depois procure os modelos.",
+  "Claude Code isn't on this {computer} yet. If you've just installed it, give it a minute and check again.": "O Claude Code ainda não está neste {computer}. Se você acabou de instalar, espere um minuto e verifique de novo.",
+  "Not installed on this {computer}": "Não instalado neste {computer}"
 }

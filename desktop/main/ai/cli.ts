@@ -77,12 +77,24 @@ const isFile = (file: string) => { try { return statSync(file).isFile(); } catch
 export const programNames = (name: string, platform: NodeJS.Platform = process.platform) =>
   platform === "win32" ? [`${name}.exe`, `${name}.cmd`, `${name}.bat`] : [name];
 
+/** Where npm keeps a package's own program under a global prefix, for the CLIs that ship one. */
+const NPM_PROGRAMS: Record<string, string[]> = { claude: ["node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"] };
+
+/**
+ * The names to look for in one folder: the program's names, then on Windows the program an npm install keeps beside
+ * its shim, which starts without reading the shim at all.
+ */
+export function installCandidates(name: string, dir: string, platform: NodeJS.Platform = process.platform): string[] {
+  const join = platform === "win32" ? path.win32.join : path.posix.join;
+  const npm = platform === "win32" ? NPM_PROGRAMS[name] : undefined;
+  return [...programNames(name, platform).map((file) => join(dir, file)), ...(npm ? [join(dir, ...npm)] : [])];
+}
+
 /** Every install of a program, in search order. */
 export function findInstalls(name: string): string[] {
   const found: string[] = [];
   for (const dir of searchPath()) {
-    for (const file of programNames(name)) {
-      const full = path.join(dir, file);
+    for (const full of installCandidates(name, dir)) {
       if (isFile(full) && !found.some((f) => f.toLowerCase() === full.toLowerCase())) found.push(full);
     }
   }

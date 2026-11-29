@@ -122,5 +122,22 @@
   "Coach shows when the AI is thinking it through, and stops an agent that keeps looking things up": "Coach muestra cuándo la IA está pensando, y detiene a un agente que no para de consultar cosas",
   "Antigravity: signing in shows each step and can be cancelled, and Coach's tools work with it on Windows": "Antigravity: el inicio de sesión muestra cada paso y se puede cancelar, y las herramientas de Coach funcionan con él en Windows",
   "Podcast and audiobook downloads can't reach into your home network": "Las descargas de pódcasts y audiolibros no pueden entrar en tu red doméstica",
-  "Restoring a backup leaves your data as it was when it fails": "Si una restauración falla, tus datos quedan como estaban"
+  "Restoring a backup leaves your data as it was when it fails": "Si una restauración falla, tus datos quedan como estaban",
+  "Take your activities anywhere": "Lleva tus actividades a cualquier parte",
+  "Export one activity, or many at once into a folder, for any other app or your own analysis.": "Exporta una actividad, o muchas a la vez en una carpeta, para cualquier otra app o tu propio análisis.",
+  "FIT, GPX, TCX, KML and CSV": "FIT, GPX, TCX, KML y CSV",
+  "The CSV has every sample: heart rate, pace, cadence, power and running dynamics": "El CSV tiene cada muestra: frecuencia cardiaca, ritmo, cadencia, potencia y dinámica de carrera",
+  "COROS's own CSV too, while you're signed in to COROS": "También el CSV propio de COROS, mientras tengas la sesión iniciada en COROS",
+  "One look on Windows and Linux": "El mismo aspecto en Windows y Linux",
+  "The window has no title bar, as on a Mac: the page runs to the top edge.": "La ventana no tiene barra de título, como en un Mac: la página llega hasta el borde superior.",
+  "The window buttons sit over the page's corner, in its colours": "Los botones de la ventana quedan sobre la esquina de la página, en sus colores",
+  "The app menu opens from ≡ at the top of the sidebar": "El menú de la app se abre desde ≡ arriba de la barra lateral",
+  "New app icons": "Iconos nuevos de la app",
+  "Your watch's files over USB": "Los archivos de tu reloj por USB",
+  "When your watch asks to share its drive with a computer, C-LINK asks you and answers it.": "Cuando tu reloj pide compartir su unidad con un ordenador, C-LINK te pregunta y le responde.",
+  "Allow or Don't Allow, right in C-LINK": "Permitir o No permitir, en el propio C-LINK",
+  "Media and Maps no longer send you to the watch to allow it": "Multimedia y Mapas ya no te mandan al reloj para permitirlo",
+  "Coach setup says what each AI needs, with the link to get it": "La configuración de Coach dice qué necesita cada IA, con el enlace para conseguirlo",
+  "Antigravity replaces Gemini CLI for signing in with Google, and stays running between Coach messages": "Antigravity sustituye a Gemini CLI para iniciar sesión con Google y sigue en marcha entre mensajes de Coach",
+  "Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them": "Windows: Antigravity y Claude Code de Coach se detienen limpiamente y se encuentran donde npm los instala"
 }

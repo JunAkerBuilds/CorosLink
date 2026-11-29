@@ -4,7 +4,7 @@
 import { CorosError } from "./bytes";
 import { nearLocalMidnight, requireAcknowledgement, SYNC_TIME, syncTime } from "./commands";
 import { supports, targetOf } from "./models";
-import { decodeSettings, EXTENDED_SWITCHES, SETTINGS_GET, settingsRequest, switchesFrom, type WatchSwitches } from "./settings";
+import { decodeSettings, encodeSettings, EXTENDED_SWITCHES, SETTINGS_GET, SETTINGS_SET, settingsRequest, switchesFrom, USB_ACCESS, type WatchSwitches } from "./settings";
 import { BIND_OPCODE, describeBindReply, SystemBind, type WatchAccountKey } from "./systemBind";
 import type { BleLink } from "./transport";
 
@@ -77,6 +77,19 @@ export class WatchSession {
       requireAcknowledgement(reply, "The watch didn't accept the time and time zone.");
       this.note("clock set");
       return true;
+    });
+  }
+
+  /**
+   * Answers the watch's USB prompt ("Open the COROS App to authorize", up while it's plugged into a computer): the watch
+   * opens its drive at once on 1, closes the prompt on either, and doesn't ask again for 30 s after an Allow.
+   */
+  answerUsbAccess(allow: boolean): Promise<void> {
+    this.requireAuthenticated();
+    return this.exclusively(async () => {
+      const reply = await this.link.exchange(SETTINGS_SET, encodeSettings([[USB_ACCESS, Uint8Array.of(allow ? 1 : 0)]]), 20);
+      requireAcknowledgement(reply, "The watch didn't take the answer about USB.");
+      this.note(`usb access: ${allow ? "allowed" : "not allowed"}`);
     });
   }
 }

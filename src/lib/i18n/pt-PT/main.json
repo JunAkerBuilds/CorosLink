@@ -51,7 +51,7 @@
   "Claude Code couldn't answer.": "O Claude Code não conseguiu responder.",
   "Claude Code stopped answering.": "O Claude Code deixou de responder.",
   "Claude Code couldn't be started.": "Não foi possível iniciar o Claude Code.",
-  "Install Claude Code first: claude.com/code": "Instale primeiro o Claude Code: claude.com/code",
+  "Install Claude Code first: code.claude.com/docs/en/quickstart": "Instale primeiro o Claude Code: code.claude.com/docs/en/quickstart",
   "Not signed in to Claude Code.": "Sem sessão iniciada no Claude Code.",
   "Claude Code didn't sign in.": "O Claude Code não iniciou sessão.",
   "Sign-in took too long.": "O início de sessão demorou demasiado.",

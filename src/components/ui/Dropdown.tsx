@@ -23,9 +23,11 @@ interface MenuProps {
   style?: CSSProperties;
   id?: string;
   title?: string;
+  /** Shown on the button while no item is chosen (a drop-down of actions, such as Export). */
+  placeholder?: string;
 }
 
-const Menu = forwardRef<HTMLButtonElement, MenuProps>(function Menu({ items, value, onPick, label, labelledBy, disabled, className, style, id, title }, ref) {
+const Menu = forwardRef<HTMLButtonElement, MenuProps>(function Menu({ items, value, onPick, label, labelledBy, disabled, className, style, id, title, placeholder }, ref) {
   const listId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLUListElement>(null);
@@ -35,7 +37,7 @@ const Menu = forwardRef<HTMLButtonElement, MenuProps>(function Menu({ items, val
   const [place, setPlace] = useState<{ left: number; top: number; minWidth: number; up: boolean } | null>(null);
   const typed = useRef({ text: "", at: 0 });
   const chosen = items.findIndex((o) => o.value === value);
-  const shown = items[chosen]?.label ?? "";
+  const shown = items[chosen]?.label ?? placeholder ?? "";
   const groups = new Set(items.map((o) => o.group).filter(Boolean)).size;
   const usable = (k: number) => !!items[k] && !items[k].disabled;
   const step = (from: number, by: 1 | -1) => {
@@ -102,7 +104,8 @@ const Menu = forwardRef<HTMLButtonElement, MenuProps>(function Menu({ items, val
 
   const onButtonKey = (e: KeyboardEvent) => {
     if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); show(); }
-    else if (isLetter(e)) {
+    // A drop-down of actions acts only from its open menu.
+    else if (isLetter(e) && placeholder === undefined) {
       const k = jump(e.key, chosen, e.timeStamp);
       if (k >= 0 && items[k].value !== value) onPick(items[k].value);
     }
@@ -154,11 +157,12 @@ const Menu = forwardRef<HTMLButtonElement, MenuProps>(function Menu({ items, val
 
 export interface DropdownOption<T extends string | number> { value: T; label: string; disabled?: boolean }
 
-/** A drop-down over a plain list of choices. */
-export function Dropdown<T extends string | number>({ label, value, options, onChange, disabled, small, className }: {
+/** A drop-down over a plain list of choices; with `value` null and a `placeholder`, a drop-down of actions. */
+export function Dropdown<T extends string | number>({ label, value, options, onChange, disabled, small, className, placeholder }: {
   /** Read out for the button and the menu. */
   label: string;
-  value: T;
+  value: T | null;
+  placeholder?: string;
   options: readonly DropdownOption<T>[];
   onChange: (next: T) => void;
   disabled?: boolean;
@@ -167,8 +171,8 @@ export function Dropdown<T extends string | number>({ label, value, options, onC
 }) {
   const items = options.map((o) => ({ value: String(o.value), label: o.label, disabled: o.disabled }));
   return (
-    <Menu items={items} value={String(value)} label={label} disabled={disabled} className={cx(small && "dd-small", className)}
-      onPick={(v) => { const o = options.find((x) => String(x.value) === v); if (o) onChange(o.value); }} />
+    <Menu items={items} value={value === null ? "" : String(value)} label={label} disabled={disabled} className={cx(small && "dd-small", className)}
+      placeholder={placeholder} onPick={(v) => { const o = options.find((x) => String(x.value) === v); if (o) onChange(o.value); }} />
   );
 }
 

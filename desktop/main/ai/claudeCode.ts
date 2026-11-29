@@ -54,6 +54,22 @@ export function claudeInput(ask: Pick<AgentAsk, "prompt" | "files">): string {
   return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
+type AuthStatus = { loggedIn?: boolean; email?: string; authMethod?: string; subscriptionType?: string };
+
+/**
+ * What `claude auth status` says. Some installs print more than the status (an update notice, a warning, a byte-order
+ * mark), so the status is read from the braces when the whole output isn't one: else a signed-in athlete reads as
+ * "Not signed in" and Sign in can't fix it.
+ */
+export function parseAuthStatus(output: string): AuthStatus {
+  const text = output.replace(/^\uFEFF/, "").trim();
+  const read = (s: string): AuthStatus | null => {
+    try { const v: unknown = JSON.parse(s); return v && typeof v === "object" && !Array.isArray(v) ? v as AuthStatus : null; } catch { return null; }
+  };
+  const start = text.indexOf("{"), end = text.lastIndexOf("}");
+  return read(text) ?? (start >= 0 && end > start ? read(text.slice(start, end + 1)) : null) ?? {};
+}
+
 function failure(text: string): CoachModelError {
   if (/rate limit|usage limit|limit reached|out of (extra )?usage/i.test(text)) return new CoachModelError("rate_limited", t("Your Claude plan has reached its usage limit for now."));
   if (/log ?in|auth|credential|401/i.test(text)) return new CoachModelError("bad_key", t("Claude Code isn't signed in. Sign in on the AI page."));
@@ -130,17 +146,16 @@ export class ClaudeCodeAccount implements AccountProvider {
 
   private async program(): Promise<string> {
     const found = await locateProgram("claude", this.chosen(), env());
-    if (!found) throw new CoachModelError("unreachable", t("Install Claude Code first: claude.com/code"));
+    if (!found) throw new CoachModelError("unreachable", t("Install Claude Code first: code.claude.com/docs/en/quickstart"));
     return found;
   }
 
   async status() {
     const program = await locateProgram("claude", this.chosen(), env());
-    if (!program) return { ready: false, problem: t("Install Claude Code first: claude.com/code") };
+    if (!program) return { ready: false, problem: t("Install Claude Code first: code.claude.com/docs/en/quickstart") };
     const out = await runProgram(program, ["auth", "status"], { env: env() });
     if (!out) return { ready: false, program, problem: t("Claude Code couldn't be started. Settings → Error logs says why.") };
-    let s: { loggedIn?: boolean; email?: string; authMethod?: string; subscriptionType?: string } = {};
-    try { s = JSON.parse(out.stdout || "{}"); } catch { /* not signed in */ }
+    const s = parseAuthStatus(out.stdout);
     // Only a Claude account counts: an API key would be billed separately, and that is the Anthropic row's job.
     const ready = !!s.loggedIn && (s.authMethod === "claude.ai" || !!s.subscriptionType);
     if (ready) return { ready, program, ...(s.email ? { account: s.email } : {}) };

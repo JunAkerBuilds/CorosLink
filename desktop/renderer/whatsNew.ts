@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.6";
+export const RELEASE = "0.2.0-clink.7";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -50,58 +50,50 @@ export const ICON = {
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
   trophy: "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8",
   play: "M8 5v14l11-7z",
+  download: "M12 3v12M7 10l5 5 5-5M4 21h16",
+  window: "M3 5h18v14H3zM3 9h18M16 7h.01M19 7h.01",
+  usb: "M12 2v14M9 5l3-3 3 3M8 10v2l4 2M16 9v3l-4 2M10 18h4v4h-4z",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
 };
 
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
 export const FEATURES: Feature[] = [
   {
-    id: "coros-account", icon: ICON.watch, tint: "mint", open: "/connect",
-    title: msg("Your COROS data, no phone needed"),
-    detail: msg("Signed in to COROS on Connections, this computer brings in what COROS recorded."),
+    id: "activity-export", icon: ICON.download, tint: "mint", open: "/activities",
+    title: msg("Take your activities anywhere"),
+    detail: msg("Export one activity, or many at once into a folder, for any other app or your own analysis."),
     points: [
-      { icon: ICON.chart, text: msg("New activities arrive in minutes, with their full detail") },
-      { icon: ICON.sparkle, text: msg("Sleep and daily vitals come from COROS MCP") },
-      { icon: ICON.phone, text: msg("Pair a phone later and it picks up the same activities") },
+      { icon: ICON.route, text: msg("FIT, GPX, TCX, KML and CSV") },
+      { icon: ICON.chart, text: msg("The CSV has every sample: heart rate, pace, cadence, power and running dynamics") },
+      { icon: ICON.swap, text: msg("COROS's own CSV too, while you're signed in to COROS") },
     ],
   },
   {
-    id: "watch-key", icon: ICON.shield, tint: "amber", open: "/watch",
-    title: msg("Back up your watch key"),
-    detail: msg("Keep a copy behind a passphrase and bring it back on any computer."),
+    id: "window-look", icon: ICON.window, tint: "blue", open: "/",
+    title: msg("One look on Windows and Linux"),
+    detail: msg("The window has no title bar, as on a Mac: the page runs to the top edge."),
     points: [
-      { icon: ICON.swap, text: msg("CorosLink's backups restore here, and C-LINK's restore there") },
-      { icon: ICON.tag, text: msg("See the saved key, its ID and the watch that last used it") },
-      { icon: ICON.tick, text: msg("Pair with a backup instead of signing in to COROS") },
+      { icon: ICON.grip, text: msg("The window buttons sit over the page's corner, in its colours") },
+      { icon: ICON.tag, text: msg("The app menu opens from ≡ at the top of the sidebar") },
+      { icon: ICON.sparkle, text: msg("New app icons") },
     ],
   },
   {
-    id: "strength-workout", icon: ICON.weight, tint: "violet", open: "/strength",
-    title: msg("A page for every strength workout"),
-    detail: msg("Each set as you did it, and what changed since last time."),
+    id: "watch-usb", icon: ICON.usb, tint: "amber", open: "/watch",
+    title: msg("Your watch's files over USB"),
+    detail: msg("When your watch asks to share its drive with a computer, C-LINK asks you and answers it."),
     points: [
-      { icon: ICON.trophy, text: msg("New bests, and where the weight went") },
-      { icon: ICON.chart, text: msg("Warm-up sets are marked and kept out of your totals") },
-      { icon: ICON.grip, text: msg("Supersets stay together") },
-    ],
-  },
-  {
-    id: "phone-security", icon: ICON.phone, tint: "blue", open: "/connect",
-    title: msg("Phones, sealed end to end"),
-    detail: msg("What your phone and this computer say to each other is sealed, on Wi-Fi and through the tunnel."),
-    points: [
-      { icon: ICON.shield, text: msg("A phone new to this computer waits for your OK when it comes through Reach from anywhere") },
-      { icon: ICON.tick, text: msg("Pairing proves the code without sending its secret") },
+      { icon: ICON.tick, text: msg("Allow or Don't Allow, right in C-LINK") },
+      { icon: ICON.watch, text: msg("Media and Maps no longer send you to the watch to allow it") },
     ],
   },
 ];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Coach shows when the AI is thinking it through, and stops an agent that keeps looking things up"),
-  msg("Antigravity: signing in shows each step and can be cancelled, and Coach's tools work with it on Windows"),
-  msg("Podcast and audiobook downloads can't reach into your home network"),
-  msg("Restoring a backup leaves your data as it was when it fails"),
+  msg("Coach setup says what each AI needs, with the link to get it"),
+  msg("Antigravity replaces Gemini CLI for signing in with Google, and stays running between Coach messages"),
+  msg("Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

@@ -39,6 +39,10 @@ export const platformSlots: {
   watchCards?: ComponentType;
   /** Cards at the foot of Watch's board (the desktop's Watch tools). */
   watchTools?: ComponentType;
+  /** On an activity's page, in place of Export FIT: the host app's export (the desktop's FIT, GPX, TCX, KML, CSV). */
+  activityExport?: ComponentType<{ id: string }>;
+  /** On Activities, beside Export CSV and in the picked bar: the host app's export of those activities' files. */
+  activitiesExport?: ComponentType<{ ids: readonly string[] }>;
 } = {};
 
 export interface NavItem { href: string; label: string; group: number; icon: string }

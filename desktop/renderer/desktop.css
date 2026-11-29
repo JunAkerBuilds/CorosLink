@@ -9,6 +9,16 @@
 [data-titlebar="inset"] :is(a, button, input, select, textarea, [role="button"], [role="switch"], kbd) { -webkit-app-region: no-drag; app-region: no-drag; }
 [data-titlebar="inset"] .rail { padding-top: 46px; }
 
+/* Windows and Linux, the same seamless window (desktop/main/windowChrome.ts): no title bar or menu strip, the
+   minimise, maximise and close buttons over the top-right corner, and the same drag strip along the top edge.
+   The page starts below the buttons so nothing at its top right sits under them. */
+[data-titlebar="overlay"] body::before {
+  content: ""; position: fixed; inset: 0 0 auto 0; height: 40px; z-index: 1000; pointer-events: none; -webkit-app-region: drag; app-region: drag;
+}
+[data-titlebar="overlay"] :is(a, button, input, select, textarea, [role="button"], [role="switch"], kbd) { -webkit-app-region: no-drag; app-region: no-drag; }
+[data-titlebar="overlay"] .page { padding-top: 44px; }
+@media (max-width: 860px) { [data-titlebar="overlay"] .rail { margin-top: 44px; } }
+
 /* Sample data on (developer mode): a pill in the corner, on every screen, that opens the Developer page. */
 .dev-sample-pill {
   position: fixed; right: 92px; bottom: 30px; z-index: 900; padding: 7px 14px; border-radius: 999px;

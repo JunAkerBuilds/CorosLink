@@ -114,9 +114,9 @@ describe("sorting", () => {
 describe("CSV", () => {
   it("quotes commas and quotes, keeps hundredths, leaves gaps empty", () => {
     const lines = toCsv([all[0], all[2], { ...all[1], name: 'The "big" one' }]).split("\r\n");
-    expect(lines[0]).toBe("Start,Activity,Sport,Distance (km),Time,Time (s),Pace / speed,Avg HR,Max HR,Elevation (m),Cadence,Load");
-    expect(lines[1]).toBe("2026-11-19T07:42,Morning tempo,Run,8.020,38:14.52,2294.52,4:46.10 /km,158,172,64,174,96");
-    expect(lines[2]).toBe('2026-11-17T12:30,"Strength, upper body",Strength,,48:10.02,2890.02,,112,141,,,41');
+    expect(lines[0]).toBe("Start,Activity,Sport,Distance (km),Time,Time (s),Pace / speed,Avg HR,Max HR,Elevation (m),Cadence,Load,Calories,Avg power (W),Id");
+    expect(lines[1]).toBe("2026-11-19T07:42,Morning tempo,Run,8.020,38:14.52,2294.52,4:46.10 /km,158,172,64,174,96,,,2026-11-19-morning-tempo");
+    expect(lines[2]).toBe('2026-11-17T12:30,"Strength, upper body",Strength,,48:10.02,2890.02,,112,141,,,41,,,2026-11-17-strength-upper-body');
     expect(lines[3]).toContain('"The ""big"" one"');
     expect(lines[4]).toBe("");
     expect(toCsv([])).toBe(lines[0] + "\r\n");

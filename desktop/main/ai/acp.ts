@@ -1,7 +1,7 @@
 // The Agent Client Protocol: newline-delimited JSON-RPC 2.0 over an agent program's stdio. Gemini CLI, OpenCode and
 // Antigravity all speak it. C-LINK is the client: it starts a session with only Coach's tools (over the bridge),
 // sends one prompt, and streams the agent's words back. Files and terminals are never offered to the agent.
-import type { ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import type { CoachFile } from "@/lib/coach/files";
 import { textFileBlock } from "@/lib/coach/files";
 import { CoachModelError } from "@/server/coach/anthropic";
@@ -16,31 +16,47 @@ export class AcpError extends Error {
   constructor(message: string, readonly code?: number, readonly data?: unknown) { super(message); this.name = "AcpError"; }
 }
 
+interface AgentOptions {
+  onPermission?: (params: Json) => Json;
+  onStderr?: (line: string) => void;
+  /** Every message, output line and process event, for a tracing build. */
+  trace?: (kind: "sent" | "received" | "stderr" | "process", text: string) => void;
+}
+
 export class AcpAgent {
   onUpdate: (update: Json) => void = () => {};
   private next = 1;
-  private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private readonly pending = new Map<number, { method: string; resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private buffer = "";
   private exited = false;
+  private closing = false;
   readonly done: Promise<void>;
 
-  private constructor(private readonly child: ChildProcess, private readonly options: { onPermission?: (params: Json) => Json; onStderr?: (line: string) => void }) {
+  private constructor(private readonly child: ChildProcess, private readonly options: AgentOptions) {
+    options.trace?.("process", `started pid ${child.pid ?? "none"}`);
     child.stdout!.on("data", (d: Buffer) => this.read(d.toString("utf8")));
     let errBuffer = "";
     child.stderr!.on("data", (d: Buffer) => {
       errBuffer += d.toString("utf8");
       const lines = errBuffer.split("\n");
       errBuffer = lines.pop() ?? "";
-      for (const line of lines) options.onStderr?.(line);
+      for (const line of lines) { options.trace?.("stderr", line); options.onStderr?.(line); }
     });
     this.done = new Promise((resolve) => {
-      const end = (why: string) => { this.fail(new AcpError(why)); resolve(); };
-      child.on("error", () => end(t("The program couldn't be started.")));
-      child.on("close", () => end(t("The program stopped.")));
+      let ended = false;
+      const end = (why: string) => { if (ended) return; ended = true; this.fail(new AcpError(why)); resolve(); };
+      child.on("error", (error) => { options.trace?.("process", `couldn't start: ${error.message}`); end(t("The program couldn't be started.")); });
+      // "close" waits for the program's output to close too. A process it started that outlives it can hold that
+      // open for ever (Windows), so its own exit is enough a moment later.
+      child.on("exit", (code, signal) => {
+        options.trace?.("process", `exited, code ${code ?? "none"}${signal ? `, ${signal}` : ""}`);
+        setTimeout(() => end(t("The program stopped.")), 3_000).unref();
+      });
+      child.on("close", () => { options.trace?.("process", "output closed"); end(t("The program stopped.")); });
     });
   }
 
-  static start(file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; onPermission?: (params: Json) => Json; onStderr?: (line: string) => void }): AcpAgent {
+  static start(file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv } & AgentOptions): AcpAgent {
     // Throws when the program can't be started at all (a Windows shim C-LINK can't read).
     return new AcpAgent(startProgram(file, args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"] }), options);
   }
@@ -53,7 +69,7 @@ export class AcpAgent {
     if (this.exited) return Promise.reject(new AcpError(t("The program isn't running.")));
     const id = this.next++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { method, resolve, reject });
       this.write({ jsonrpc: "2.0", id, method, params });
     });
   }
@@ -62,11 +78,57 @@ export class AcpAgent {
     if (!this.exited) this.write({ jsonrpc: "2.0", method, params });
   }
 
+  /**
+   * Stops the program. On Windows that is its whole process tree: an agent there may run its work in processes of
+   * its own, which outlive their parent (holding its files and memory) when only the parent is ended.
+   */
   close(): void {
-    if (this.child.exitCode === null && !this.child.killed) this.child.kill();
+    if (this.child.exitCode !== null || this.child.killed || this.closing) return;
+    this.closing = true;
+    if (process.platform === "win32" && this.child.pid) {
+      // The tree is followed from the parent down, so the parent goes last: ended first, its children are orphaned
+      // and taskkill no longer finds them.
+      const pid = this.child.pid;
+      this.options.trace?.("process", `ending process tree ${pid}`);
+      const last = () => { if (this.child.exitCode === null) this.child.kill(); };
+      try {
+        const killer = spawn("taskkill.exe", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+        const fallback = setTimeout(last, 5_000);
+        killer.on("exit", (code) => { clearTimeout(fallback); this.options.trace?.("process", `taskkill finished, code ${code}`); last(); });
+        killer.on("error", () => { clearTimeout(fallback); last(); });
+      } catch {
+        last();
+      }
+      return;
+    }
+    this.child.kill();
+  }
+
+  /** Still running and not being stopped: one kept between answers can take another. */
+  get alive(): boolean {
+    return !this.exited && !this.closing && !this.child.killed && this.child.exitCode === null;
+  }
+
+  /** The requests still waiting for an answer, for a trace. */
+  get waiting(): string[] {
+    return [...this.pending.entries()].map(([id, p]) => `${p.method} #${id}`);
+  }
+
+  /** The program's process id. */
+  get pid(): number | undefined {
+    return this.child.pid;
+  }
+
+  /** How the program ended, for an error report: stopped by C-LINK or on its own. Null while it runs. */
+  get ending(): string | null {
+    if (this.child.killed || (this.closing && this.child.exitCode !== null)) return "was stopped by C-LINK";
+    if (this.child.exitCode !== null) return `exited on its own with code ${this.child.exitCode}`;
+    if (this.child.signalCode) return `was ended by ${this.child.signalCode}`;
+    return null;
   }
 
   private write(message: Json): void {
+    this.options.trace?.("sent", JSON.stringify(message));
     try { this.child.stdin!.write(`${JSON.stringify(message)}\n`); } catch { /* exiting */ }
   }
 
@@ -76,6 +138,7 @@ export class AcpAgent {
     this.buffer = lines.pop() ?? "";
     for (const line of lines) {
       if (!line.trim()) continue;
+      this.options.trace?.("received", line);
       let m: { id?: number | string; method?: string; params?: Json; result?: unknown; error?: { message?: string; code?: number; data?: unknown } };
       try { m = JSON.parse(line); } catch { continue; }
       if (m.method && m.id !== undefined) this.answer(m.id, m.method, m.params ?? {});
@@ -170,6 +233,8 @@ export function acpFailure(name: string, error: unknown, log = ""): CoachModelEr
 }
 
 const IDLE_MS = 3 * 60_000;
+/** How long a kept agent has to stop an answer after Stop before it is ended (T3 Code allows 15 s too). */
+const CANCEL_MS = 15_000;
 /** An agent that keeps calling tools past this is stopped: once Coach's rounds are used up its calls are refused, and an agent that keeps trying would never go quiet. */
 export const MAX_TOOL_CALLS = 24;
 
@@ -187,12 +252,22 @@ export async function acpAnswer(agent: AcpAgent, ask: AgentAsk, options: {
   log?: () => string;
   /** The bridge as the session's MCP server, when not over HTTP (Antigravity's stdio relay). */
   server?: (bridge: ToolBridge) => Promise<Json>;
-  /** How far the answer got, for the error report: initialized, session, prompt, tool. */
-  step?: (what: "initialized" | "session" | "prompt" | "tool") => void;
+  /** The agent was initialized already (one kept running between answers). */
+  ready?: boolean;
+  /** Leaves the agent running after the answer, for the next one. Stop cancels the answer and keeps it too. */
+  keep?: boolean;
+  /** How far the answer got, for the error report: initialized, session asked for, session, prompt, tool. */
+  step?: (what: "initialized" | "requested" | "session" | "prompt" | "tool") => void;
 }): Promise<AgentDone> {
-  let text = "", idle: NodeJS.Timeout | undefined, sessionId = "", toolCalls = 0;
+  let text = "", idle: NodeJS.Timeout | undefined, sessionId = "", toolCalls = 0, cancelling: NodeJS.Timeout | undefined;
   const awake = () => { clearTimeout(idle); idle = setTimeout(() => agent.close(), IDLE_MS); };
-  const stop = () => agent.close();
+  const stop = () => {
+    if (!options.keep) { agent.close(); return; }
+    // Like coding apps: a kept agent is asked to stop this answer and stays for the next one (a new start costs a
+    // minute on a small Windows PC). Only one that doesn't stop in time is ended.
+    if (sessionId) agent.notify("session/cancel", { sessionId });
+    cancelling = setTimeout(() => agent.close(), CANCEL_MS);
+  };
   ask.signal.addEventListener("abort", stop, { once: true });
   agent.onUpdate = (u) => {
     awake();
@@ -209,17 +284,21 @@ export async function acpAnswer(agent: AcpAgent, ask: AgentAsk, options: {
   };
   awake();
   try {
-    await agent.initialize(options.protocolVersion ?? 1);
+    if (!options.ready) await agent.initialize(options.protocolVersion ?? 1);
     options.step?.("initialized");
     const servers = options.bridgeInSession === false ? [] : [options.server ? await options.server(ask.bridge) : bridgeServer(ask.bridge)];
+    options.step?.("requested");
     const session = (await agent.request("session/new", { cwd: options.cwd, mcpServers: servers, ...options.extra })) as Json;
     sessionId = typeof session?.sessionId === "string" ? session.sessionId : "";
     if (!sessionId) throw new AcpError(t("{name} didn't start a session.", { name: options.name }));
     options.step?.("session");
     await options.started?.(session, sessionId);
+    // Stopped while the session was opening: nothing to cancel, nothing to ask.
+    if (ask.signal.aborted) throw new CoachModelError("unreachable", t("Stopped."));
     await setModel(agent, sessionId, options.model);
     options.step?.("prompt");
     const result = (await agent.request("session/prompt", { sessionId, prompt: acpPrompt(ask.prompt, ask.files) })) as { stopReason?: string; usage?: { inputTokens?: number; outputTokens?: number; thoughtTokens?: number } } | null;
+    if (ask.signal.aborted) throw new CoachModelError("unreachable", t("Stopped."));
     if (!text.trim() && result?.stopReason === "refusal") throw new CoachModelError("refused_request", `${options.name} declined to answer.`);
     if (!text.trim() && toolCalls > MAX_TOOL_CALLS) throw new CoachModelError("overloaded", t("{name} kept looking things up without answering. Ask again, more narrowly.", { name: options.name }));
     // Token use, where the agent reports it.
@@ -230,7 +309,9 @@ export async function acpAnswer(agent: AcpAgent, ask: AgentAsk, options: {
     throw acpFailure(options.name, error, options.log?.() ?? "");
   } finally {
     clearTimeout(idle);
+    clearTimeout(cancelling);
     ask.signal.removeEventListener("abort", stop);
-    agent.close();
+    agent.onUpdate = () => {};
+    if (!options.keep) agent.close();
   }
 }

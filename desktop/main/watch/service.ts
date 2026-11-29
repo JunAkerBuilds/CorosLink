@@ -98,6 +98,11 @@ export interface WatchHost {
   /** The TypeScript watch engine (engine/engine.ts over clink-ble), or null where clink-ble isn't built. */
   engine: ((onEvent: (e: HelperEvent) => void, onLog: (line: string) => void) => WatchDriver) | null;
   log: (line: string) => void;
+  /**
+   * Asks the athlete whether the plugged-in watch may open its drive over USB (main shows the dialog): true for Allow.
+   * The signal aborts when the watch stops asking (cable out, answered on the watch) or the link goes.
+   */
+  usbAccess?: (signal: AbortSignal) => Promise<boolean>;
   /** Native dialogs for watch key backups (keyBackup.ts): the path chosen, or null when cancelled. Paths never come from the page. */
   keyFiles?: { save: (name: string) => Promise<string | null>; open: () => Promise<string | null> };
 }
@@ -108,6 +113,13 @@ class ReplaceKey extends Error {
     super(t("Another watch key is saved here."));
   }
 }
+
+/** After an answer, prompts the watch sent before it arrived (it asks every 5 s) aren't asked again. */
+export const USB_ANSWER_QUIET_MS = 6_000;
+/** After Don't Allow, the watch isn't asked about again for as long as it waits after an Allow. */
+export const USB_DECLINE_QUIET_MS = 30_000;
+/** How long an answer waits for a sync or transfer to free the link. */
+export const USB_WAIT_MS = 10 * 60_000;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const problem = (message: string, code = "problem", status = 400) => json({ error: { code, message } }, status);
@@ -131,6 +143,12 @@ export class LocalWatch {
   private changeTimer: NodeJS.Timeout | null = null;
   /** Who hears a route transfer's progress (Maps), while one runs. */
   private routeProgress: ((phase: string, percent?: number) => void) | null = null;
+  /** The open USB question, from asking until the answer reaches the watch; aborted when the watch stops asking. */
+  private usbQuestion: AbortController | null = null;
+  /** USB prompts before this time aren't asked about. */
+  private usbQuietUntil = 0;
+  /** The link a watch refused the USB answer on: not asked about again until it reconnects. */
+  private usbRefusedOn = -1;
   /** The watch key backup chosen to restore, read once (size-capped), until it is restored or another is chosen. */
   private chosenBackup: Buffer | null = null;
 
@@ -187,10 +205,39 @@ export class LocalWatch {
     } else if (e.event === "step" || e.event === "progress") {
       this.step = { step: String(e.step), ...(typeof e.percent === "number" ? { percent: e.percent } : {}) };
       if (e.step === "route") this.routeProgress?.(String(e.phase ?? "sending"), typeof e.percent === "number" ? e.percent : undefined);
+    } else if (e.event === "usbAccess") {
+      this.usbAccessEvent(e.asking === true);
     } else if (e.event === "disconnected") {
+      this.usbQuestion?.abort();
       this.setConnected(null);
       this.stopWatchingChanges();
     }
+  }
+
+  /**
+   * A watch on 3.2008.0 firmware or later plugged into a computer keeps its drive closed and shows "Open the COROS App to
+   * authorize", asking the connected app every 5 s. Linked here, this computer is that app: the athlete answers in a
+   * dialog and the engine writes the answer (setting 0x31) once nothing else holds the link.
+   */
+  private usbAccessEvent(asking: boolean): void {
+    if (!asking) { this.usbQuestion?.abort(); return; }
+    const prompt = this.host.usbAccess, helper = this.helper;
+    if (this.usbQuestion || Date.now() < this.usbQuietUntil || this.usbRefusedOn === this.generation || !prompt || !helper || !this.connected) return;
+    const question = new AbortController(), link = this.generation;
+    this.usbQuestion = question;
+    void (async () => {
+      const allow = await prompt(question.signal);
+      if (question.signal.aborted) return;
+      // The engine runs commands in order, so a sync or transfer finishes first; the watch keeps asking meanwhile.
+      const answer = await helper.call<{ sent?: boolean }>("usbAccess", { allow, until: Date.now() + USB_WAIT_MS });
+      // The watch closes its prompt on any answer. Prompts already sent aren't asked again, and after Don't Allow the
+      // watch isn't asked about for the 30 s it waits after an Allow.
+      if (answer.sent) this.usbQuietUntil = Date.now() + (allow ? USB_ANSWER_QUIET_MS : USB_DECLINE_QUIET_MS);
+    })().catch((error: unknown) => {
+      // A model whose answer wasn't checked may not take it: the COROS app answers it instead, until it reconnects.
+      this.usbRefusedOn = link;
+      this.host.log(`The watch's USB question wasn't answered: ${error instanceof Error ? error.message : String(error)}`);
+    }).finally(() => { if (this.usbQuestion === question) this.usbQuestion = null; });
   }
 
   // ── State ──
@@ -518,6 +565,7 @@ export class LocalWatch {
   /** Disconnects; the pairing stays, so the next sync connects again. */
   disconnect(): void {
     this.stopWatchingChanges();
+    this.usbQuestion?.abort();
     this.helper?.stop();
     this.setConnected(null);
   }
@@ -617,6 +665,7 @@ export class LocalWatch {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.stopWatchingChanges();
+    this.usbQuestion?.abort();
     this.helper?.stop();
   }
 

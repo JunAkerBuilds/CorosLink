@@ -480,7 +480,7 @@ function Guide({ state, model, waiting, waitingBytes, adding, act, onAdd, sendAl
     detail = t("The watch shows a loading icon for about a minute while it reads the new files.");
   } else if (!watch.connected && watch.waiting) {
     title = t("Connected, but not as a drive");
-    detail = t("Allow the USB connection on the watch, or try another cable or port.");
+    detail = t("Allow it when C-LINK or the COROS app asks, or try another cable or port.");
     actions = <Button onClick={() => act(refreshMedia)}>{t("Check again")}</Button>;
   } else if (!watch.connected) {
     title = t("Plug in your watch");

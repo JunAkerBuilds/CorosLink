@@ -9,6 +9,8 @@
 /* ---- chrome ---- */
 .ix-top { position: absolute; left: 0; right: 0; top: 0; z-index: 20; display: flex; align-items: center; gap: 16px; height: 64px; padding: 0 28px 0 24px; }
 [data-titlebar="inset"] .ix-top { padding: 2px 28px 0 108px; }
+/* Windows, Linux: the window buttons sit in the top-right corner; the bar ends clear of them. */
+[data-titlebar="overlay"] .ix-top { padding-right: 156px; }
 .ix-word { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; letter-spacing: 0.02em; }
 .ix-count { margin-left: auto; font-size: 13px; font-weight: 800; letter-spacing: 0.14em; font-variant-numeric: tabular-nums; color: var(--muted); }
 .ix-bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; justify-content: flex-end; gap: 24px; height: 88px; padding: 0 28px; pointer-events: none; }

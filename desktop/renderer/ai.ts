@@ -40,10 +40,12 @@ export const readAIProvider = (provider: string) => call<{ provider: ProviderVie
  * Signs in and, when the sign-in finishes later in the browser (Claude Code), waits for it: the status once signed in,
  * or the provider's problem when the sign-in closed without it.
  */
-export async function signInAndWait(provider: string, every = 3000): Promise<AIStatus> {
+export async function signInAndWait(provider: string, every = 3000, onProgress?: (p: ProviderView) => void): Promise<AIStatus> {
   const status = await signInAI(provider);
   let p = status.providers.find((x) => x.id === provider);
   while (p?.signingIn && !p.ready) {
+    // What the sign-in is doing now (Antigravity's download and start), for a page that shows it.
+    onProgress?.(p);
     await new Promise((r) => setTimeout(r, every));
     p = (await readAIProvider(provider)).provider;
   }

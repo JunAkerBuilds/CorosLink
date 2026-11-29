@@ -4,6 +4,8 @@
 .mx { position: relative; min-height: 100vh; display: flex; flex-direction: column; color: var(--fg); font-family: Inter, system-ui, sans-serif; }
 .mx-top { display: flex; align-items: center; height: 56px; padding: 0 24px; }
 [data-titlebar="inset"] .mx-top { padding: 10px 24px 0 108px; }
+/* Windows, Linux: the window buttons sit in the top-right corner; the bar ends clear of them. */
+[data-titlebar="overlay"] .mx-top { padding-right: 156px; }
 .mx-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; letter-spacing: 0.02em; }
 
 .mx-hero { position: relative; overflow: hidden; margin: 8px 24px 0; border-radius: 28px; padding: 40px 48px 36px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 40px; align-items: end;

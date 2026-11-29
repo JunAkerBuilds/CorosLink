@@ -120,8 +120,10 @@ group("clock and settings", () => {
 /** A clink-ble stand-in: answers each operation from `answers`, records what was asked. */
 function fakeBle(answers: (op: Record<string, unknown>) => Record<string, unknown>) {
   const asked: Record<string, unknown>[] = [];
+  let out: PassThrough | null = null;
   const spawn = () => {
     const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough();
+    out = stdout;
     const child = Object.assign(new EventEmitter(), { stdin, stdout, stderr, kill: () => true }) as unknown as ChildProcessWithoutNullStreams;
     let buffer = "";
     stdin.on("data", (d: Buffer) => {
@@ -134,7 +136,9 @@ function fakeBle(answers: (op: Record<string, unknown>) => Record<string, unknow
     });
     return child;
   };
-  return { spawn, asked };
+  /** An unasked line from clink-ble, such as the watch's USB prompt. */
+  const event = (line: Record<string, unknown>) => out!.write(JSON.stringify(line) + "\n");
+  return { spawn, asked, event };
 }
 
 group("WatchEngine over clink-ble", () => {
@@ -170,6 +174,59 @@ group("WatchEngine over clink-ble", () => {
     expect(await engine.call("cancel")).toEqual({ cancelled: true });
     expect(await engine.call("disconnect")).toEqual({ connected: false });
     await expect(engine.call("faces")).rejects.toThrow("The watch isn't connected.");
+  });
+
+  it("passes the watch's USB prompt on once signed in, and writes the answer as setting 0x31", async () => {
+    const answers = (current: Record<string, unknown>) => (op: Record<string, unknown>) => {
+      if (op.operation === "connect") return { result: current };
+      if (op.operation === "exchange" && op.opcode === 0xa5) {
+        const signed = Buffer.from(String(op.payload), "base64").length > 17;
+        return { result: current, payload: (signed ? bound : challenge).toString("base64") };
+      }
+      if (op.operation === "exchange" && op.opcode === 0xa7) return { result: current, payload: encodeSettings([[0, Buffer.alloc(4)], [31, Buffer.alloc(8)]]).toString("base64") };
+      if (op.operation === "exchange") return { result: current, payload: Buffer.from([1]).toString("base64") };
+      return { result: current };
+    };
+    const tick = () => new Promise((r) => setTimeout(r, 10));
+    const ble = fakeBle(answers(state));
+    const events: Record<string, unknown>[] = [];
+    const engine = new WatchEngine(ble.spawn, (e) => events.push(e));
+    await engine.call("hello").catch(() => {});
+    // Not signed in yet: the COROS app is still the one to answer.
+    ble.event({ event: "usb-access-request" });
+    await tick();
+    expect(events.filter((e) => e.event === "usbAccess")).toEqual([]);
+    await engine.call("connect", { name: "COROS PACE Pro 2F1A6C", key: keyText });
+    // No prompt up: nothing is written.
+    expect(await engine.call("usbAccess", { allow: true })).toEqual({ sent: false });
+    ble.event({ event: "usb-access-request" });
+    await tick();
+    expect(events.at(-1)).toEqual({ event: "usbAccess", asking: true });
+    await expect(engine.call("usbAccess", { allow: true, until: Date.now() - 1 })).rejects.toThrow(/stayed busy/);
+    expect(await engine.call("usbAccess", { allow: true })).toEqual({ sent: true });
+    // A6 00 31 01 01 33 on the wire: clink-ble adds the opcode, the 00 and the checksum.
+    expect(ble.asked.at(-1)).toMatchObject({ operation: "exchange", opcode: 0xa6, payload: Buffer.from([0x31, 1, 1]).toString("base64") });
+    ble.event({ event: "usb-access-request" });
+    await tick();
+    expect(await engine.call("usbAccess", { allow: false })).toEqual({ sent: true });
+    expect(ble.asked.at(-1)).toMatchObject({ opcode: 0xa6, payload: Buffer.from([0x31, 1, 0]).toString("base64") });
+    ble.event({ event: "usb-access-closed" });
+    await tick();
+    expect(events.at(-1)).toEqual({ event: "usbAccess", asking: false });
+    engine.stop();
+
+    // Every model that asks is asked about, a PACE 3 among them; one that refuses the answer says so.
+    const pace3 = { ...state, deviceName: "COROS PACE 3 1A2B", modelNumber: "COROS W331" };
+    const refusing = answers(pace3);
+    const other = fakeBle((op) => op.opcode === 0xa6 ? { result: pace3, payload: Buffer.from([0]).toString("base64") } : refusing(op));
+    const heard: Record<string, unknown>[] = [];
+    const engine3 = new WatchEngine(other.spawn, (e) => heard.push(e));
+    await engine3.call("connect", { name: "COROS PACE 3 1A2B", key: keyText });
+    other.event({ event: "usb-access-request" });
+    await tick();
+    expect(heard.at(-1)).toEqual({ event: "usbAccess", asking: true });
+    await expect(engine3.call("usbAccess", { allow: true })).rejects.toThrow(/didn't take the answer about USB/);
+    engine3.stop();
   });
 
   it("disconnects when the watch refuses the account", async () => {

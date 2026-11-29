@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
-import { activities, activityFileURL, isActivityFileURL, type HubActivity } from "@/server/hub/activities";
+import { activities, activityFileURL, FIT_FILE, isActivityFileURL, type HubActivity } from "@/server/hub/activities";
 import { TrainingHub, type HubSession } from "@/server/hub/client";
 import { readShared, SHARED_COLLECTION, SHARED_ID } from "@/server/hub/shared";
 import { t } from "@/lib/i18n";
@@ -308,13 +308,31 @@ export class CorosImport {
     return detail;
   }
 
+  /** Whether COROS may be asked for an activity's file now: Connected mode, signed in, a session COROS hasn't ended. */
+  canAsk(): boolean {
+    const session = this.host.localMode() ? null : this.session();
+    return !!session && session.accessToken !== this.expiredToken;
+  }
+
+  /** COROS's own file of one activity (FIT unless asked), for export (exporter.ts); null when COROS can't be asked or has none. */
+  async originalFile(id: string, sportType: number, fileType = FIT_FILE): Promise<Uint8Array | null> {
+    if (!this.canAsk()) return null;
+    const session = this.session()!;
+    try {
+      return await this.download(await activityFileURL(this.hub, session, id, sportType, fileType));
+    } catch (e) {
+      if (e instanceof Error && e.name === "HubExpired") this.expiredToken = session.accessToken;
+      return null;
+    }
+  }
+
   private async download(link: string): Promise<Uint8Array> {
     if (!isActivityFileURL(link)) throw new Error("not a COROS file");
     const response = await this.fetchImpl(link, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(FIT_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (Number(response.headers.get("content-length") ?? 0) > MAX_FIT_BYTES) throw new Error("too large");
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_FIT_BYTES || bytes.byteLength < 14) throw new Error("not a FIT file");
+    if (bytes.byteLength > MAX_FIT_BYTES || bytes.byteLength < 14) throw new Error("not a file");
     return bytes;
   }
 

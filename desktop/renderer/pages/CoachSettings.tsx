@@ -1,9 +1,10 @@
 // Coach settings: who answers Coach (and the workout notes, meal estimates and titles), what Coach remembers, and
 // reaching this computer from a phone. Keys and sign-ins are checked and kept by the main process (ai/service.ts).
 // Sections the app has nothing behind yet say so.
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Button, Card, Field, Select } from "@/components/ui";
+import { LatestFitButton } from "../parts/ActivityExport";
 import { TOOLS } from "@/lib/coach/tools";
 import { factsFrom, forgetMemory, rememberOwnFact } from "@/data/coach";
 import { useSyncItems } from "@/data/sync";
@@ -22,7 +23,7 @@ type Section = "display" | "instructions" | "memory" | "remote" | "mcp" | string
 /** How each provider is shown: its badge, one line about it, and what it means for the athlete's data. */
 const SHOWN: Record<string, { mono: string; hue: string; line: string; note: string; guide?: string }> = {
   chatgpt: { mono: "GP", hue: "mint", line: msg("Your ChatGPT account"), note: msg("Usage counts against your ChatGPT plan.") },
-  "claude-code": { mono: "CL", hue: "orange", line: msg("Your Claude subscription, through Claude Code"), note: msg("C-LINK never reads your Claude sign-in."), guide: "https://claude.com/code" },
+  "claude-code": { mono: "CL", hue: "orange", line: msg("Your Claude subscription, through Claude Code"), note: msg("C-LINK never reads your Claude sign-in."), guide: "https://code.claude.com/docs/en/quickstart" },
   "gemini-cli": { mono: "GC", hue: "cyan", line: msg("Gemini CLI on this computer"), note: msg("Needs a Gemini API key or Vertex AI set up in Gemini CLI."), guide: "https://github.com/google-gemini/gemini-cli" },
   antigravity: { mono: "AG", hue: "amber", line: msg("Google's Antigravity agent"), note: msg("Signing in opens Google in your browser.") },
   opencode: { mono: "OC", hue: "grey", line: msg("OpenCode with the providers you set up in it"), note: msg("Uses the models you connected in OpenCode."), guide: "https://opencode.ai" },
@@ -174,7 +175,7 @@ export default function CoachSettings() {
             : shown === "remote" ? <Panel title={t("Remote access")}><ThisComputer /></Panel>
             : shown === "display" ? <Panel title={t("Display")}><p className="cs-empty">{t("Hiding charts in chat isn't in this app yet. Coach draws a chart when it fits the question.")}</p></Panel>
             : shown === "instructions" ? <Panel title={t("Instructions")}><p className="cs-empty">{t("Custom instructions aren't in this app yet. Tell Coach in a chat what to keep in mind and it saves it to Memory.")}</p></Panel>
-            : shown === "mcp" ? <Panel title={t("Tools")}><McpServers status={mcp} onChange={setMcp} /></Panel>
+            : shown === "mcp" ? <Panel title={t("Tools")}><LatestFitButton /><McpServers status={mcp} onChange={setMcp} /></Panel>
             : null}
         </div>
       </div>
@@ -270,6 +271,18 @@ function ProviderPage({ p, picked, localUrl, onChange, onProvider }: { p: Provid
     work().then((v) => then?.(v), (e: unknown) => setProblem(said(e))).finally(() => setBusy(null));
   };
   const update = (s: AIStatus) => { onChange(s); setKey(""); };
+
+  // Once a provider becomes ready here (signed in, key saved, program found), it's tested at once: nobody should have
+  // to press Test to learn it works. It also starts an agent that's slow to start (Antigravity) before the first question.
+  const wasReady = useRef<{ id: string; ready: boolean }>({ id: p.id, ready: p.ready });
+  useEffect(() => {
+    const before = wasReady.current;
+    wasReady.current = { id: p.id, ready: p.ready };
+    if (before.id !== p.id || before.ready || !p.ready) return;
+    run("test", () => testAI(p.id), (answer) => setTested(t("Answered in {s} s", { s: (answer.ms / 1000).toFixed(1) })));
+    // run is made fresh each render; only the change of readiness matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.id, p.ready]);
 
   const choices = [...new Set([...(p.group === "account" ? [""] : []), ...(p.model ? [p.model] : []), ...(models ?? [])])];
   const note = shown?.note ? t(shown.note) : p.group === "key" ? t("The key is kept encrypted on this computer and sent only to {provider}.", { provider: p.name }) : "";

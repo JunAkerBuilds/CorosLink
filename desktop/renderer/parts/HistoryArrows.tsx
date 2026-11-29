@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { t } from "@/lib/i18n";
 import { historyKey } from "../historyKeys";
 import { back, forward, useHistoryPlace } from "../router";
+import { openAppMenu } from "../windowChrome";
 import "./historyArrows.css";
 
 const MAC = navigator.userAgent.includes("Macintosh");
@@ -36,6 +37,12 @@ export function HistoryArrows() {
   const forwardTip = `${t("Forward")}  ${MAC ? "⌘]" : "Alt+→"}`;
   return (
     <div className="rail-history">
+      {/* Without a menu strip (Windows, Linux), the app menu opens from here, as in Claude. */}
+      {MAC ? null : (
+        <button type="button" className="rail-menu" aria-label={t("Menu")} aria-haspopup="menu" data-tip={t("Menu")} onClick={(e) => openAppMenu(e.currentTarget)}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+      )}
       <button type="button" aria-label={t("Back")} data-tip={backTip} disabled={!place.back} onClick={back}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M15 6l-6 6l6 6" /></svg>
       </button>

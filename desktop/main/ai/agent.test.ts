@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModelMessage, ModelRequest } from "@/lib/coach/loop";
 import { agentModel, promptFrom, type AgentDriver } from "./agent";
-import { claudeArgs, claudeInput, claudeMcpConfig } from "./claudeCode";
+import { claudeArgs, claudeInput, claudeMcpConfig, parseAuthStatus } from "./claudeCode";
 
 /** Calls a tool on the bridge the way an MCP client does. */
 async function callTool(bridge: { url: string; token: string }, name: string, args: unknown, token = bridge.token) {
@@ -65,5 +65,20 @@ describe("An agent as a Coach model", () => {
     expect(JSON.parse(claudeMcpConfig({ url: "http://127.0.0.1:1/mcp", token: "t" }))).toEqual({ mcpServers: { clink: { type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer t" } } } });
     const input = JSON.parse(claudeInput({ prompt: "Look", files: [{ name: "a.png", mime: "image/png", kind: "image", data: "AAAA" }] }));
     expect(input.message.content[1]).toEqual({ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } });
+  });
+});
+
+// CorosLink read the status out of noisy output; a strict read showed a signed-in athlete as "Not signed in".
+describe("parseAuthStatus", () => {
+  const status = { loggedIn: true, authMethod: "claude.ai", email: "athlete@example.com" };
+  it("reads plain output", () => expect(parseAuthStatus(JSON.stringify(status, null, 2))).toEqual(status));
+  it("reads past a byte-order mark and lines around the status", () => {
+    expect(parseAuthStatus(`\uFEFF${JSON.stringify(status)}`)).toEqual(status);
+    expect(parseAuthStatus(`Update available: 2.1.400\n${JSON.stringify(status)}\nDone.\n`)).toEqual(status);
+  });
+  it("reads nothing from empty or broken output", () => {
+    expect(parseAuthStatus("")).toEqual({});
+    expect(parseAuthStatus("Not logged in")).toEqual({});
+    expect(parseAuthStatus("[1]")).toEqual({});
   });
 });

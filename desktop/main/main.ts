@@ -58,8 +58,11 @@ import { CorosLinkMove } from "./coroslink/move";
 import { CorosImport, detailInWorker } from "./activities/corosImport";
 import { CorosHealth, corosMcpAccess, parseInWorker } from "./activities/corosHealth";
 import { ActivityRules } from "./activities/duplicates";
+import { ActivityExport } from "./activities/exporter";
+import { formatInfo } from "./activities/exportFormats";
 import { smokeWatchmakerEngine } from "./smokeStudioWatchmaker";
 import { simulatedPacePro } from "./smokeActivityScreens";
+import { answerWindow, frameOptions, windowBackground } from "./windowChrome";
 
 const ORIGIN = "clink://app";
 // Set by `npm run dev`: the Vite server for the screens. Never in a shipped app: whatever it serves would be the app,
@@ -180,10 +183,10 @@ function createWindow(): void {
     minWidth: 900,
     minHeight: 640,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#151515" : "#f8f9f8",
-    // On a Mac the content runs up to the top edge, with the window buttons inside the sidebar (desktop.css makes
-    // the top strip draggable).
-    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 26, y: 26 } } : {}),
+    backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
+    // The content runs up to the top edge: on a Mac with the window buttons inside the sidebar, elsewhere with them
+    // over the page's top-right corner and no menu strip (windowChrome.ts; desktop.css makes the top strip draggable).
+    ...frameOptions(process.platform, nativeTheme.shouldUseDarkColors),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       sandbox: true,
@@ -326,6 +329,7 @@ void app.whenReady().then(async () => {
   const vault = new AIVault(data, keychain);
   // An AI program that can't start, or doesn't answer, says so in Error logs.
   setProgramLog((line) => errors.add("app", line));
+  const antigravity = new AntigravityAccount(data, { openExternal: (url) => void shell.openExternal(url), log: (line) => errors.add("app", line) });
   const ai = new AIService(vault, {
     chatgpt: new ChatGPTAccount({
       load: () => vault.secret("chatgpt"),
@@ -342,13 +346,15 @@ void app.whenReady().then(async () => {
     "claude-code": new ClaudeCodeAccount(data, () => vault.current.programs["claude-code"] ?? null),
     "gemini-cli": new GeminiCliAccount(data, () => vault.current.programs["gemini-cli"] ?? null),
     opencode: new OpenCodeAccount(data, () => vault.current.programs.opencode ?? null),
-    antigravity: new AntigravityAccount(data, { openExternal: (url) => void shell.openExternal(url), log: (line) => errors.add("app", line) }),
+    antigravity,
   });
   // The athlete's own MCP servers: their tools, once turned on, go to Coach next to its own (ai/mcp.ts).
   const mcpStore = new McpStore(data, vault);
   const mcp = new McpHub(mcpStore, { openExternal: (url) => void shell.openExternal(url), log: (line) => errors.add("app", line) });
   ai.extraTools = () => mcp.coachTools();
-  app.on("before-quit", () => { void mcp.closeAll(); });
+  // The athlete's MCP servers close; Antigravity, kept running between answers, is ended (its programs would outlive
+  // C-LINK on Windows).
+  app.on("before-quit", () => { void mcp.closeAll(); antigravity.stopNow(); });
   app.on("will-quit", () => mcp.stopNow());
   hostAI.current = ai;
 
@@ -480,6 +486,25 @@ void app.whenReady().then(async () => {
     localMode: () => settings.guard.localOnly(),
     engine: existsSync(bleBinary) ? (onEvent, onLog) => new WatchEngine(spawnBle(bleBinary), onEvent, onLog) : null,
     log: (line) => errors.add("app", line),
+    // The watch asks this when it's plugged into a computer, as the COROS app's "Connect device to computer" does.
+    usbAccess: async (signal) => {
+      // Allow sits where each platform puts the affirmative button; Return means Don't Allow, as the watch may be on a
+      // computer the athlete doesn't trust.
+      const options = {
+        type: "question" as const, buttons: [t("Allow"), t("Don't Allow")], defaultId: 1, cancelId: 1, noLink: true, signal,
+        message: t("Let your watch share its files over USB?"),
+        detail: t("Your watch is plugged into a computer. Allow only if you trust that computer."),
+      };
+      const owner = window && !window.isDestroyed() && window.isVisible() ? window : null;
+      // The watch waits on this answer, so it shouldn't sit unseen behind other windows.
+      if (owner?.isMinimized()) owner.restore();
+      if (process.platform === "darwin") app.dock?.bounce("informational"); else owner?.flashFrame(true);
+      try {
+        return (owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options)).response === 0;
+      } finally {
+        if (owner && !owner.isDestroyed()) owner.flashFrame(false);
+      }
+    },
     keyFiles: {
       save: async (name) => {
         const options = { title: t("Back up watch key"), defaultPath: path.join(app.getPath("documents"), name), filters: [{ name: t("Watch key backup"), extensions: ["coroswatchkey"] }] };
@@ -506,6 +531,28 @@ void app.whenReady().then(async () => {
   });
   corosImport.start();
   app.on("before-quit", () => corosImport.stop());
+  // Activities as FIT, GPX, TCX, KML or CSV, one through a save dialog or many into a folder (activities/exporter.ts).
+  const activityExport = new ActivityExport({
+    store: () => store,
+    fitFolder: path.join(data, "watch", "fit"),
+    originalFile: (id, sportCode, fileType) => corosImport.originalFile(id, sportCode, fileType),
+    canAskCoros: () => corosImport.canAsk(),
+    saveDialog: async (suggested, format) => {
+      const info = formatInfo(format);
+      const options = { title: t("Export activity"), defaultPath: path.join(app.getPath("downloads"), suggested), filters: [{ name: t("{format} file", { format: info.label }), extensions: [info.extension] }] };
+      const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+      return picked.canceled ? null : picked.filePath ?? null;
+    },
+    folderDialog: async () => {
+      const options = { title: t("Export activities to a folder"), buttonLabel: t("Export here"), properties: ["openDirectory" as const, "createDirectory" as const] };
+      const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+      return picked.canceled ? null : picked.filePaths[0] ?? null;
+    },
+    reveal: (target) => shell.showItemInFolder(target),
+    workerScript: path.join(__dirname, "activityExport.cjs"),
+    log: (line) => errors.add("app", line),
+  });
+  app.on("before-quit", () => activityExport.stop());
   // Sleep and daily health from COROS's own MCP server, for someone with the COROS app and no phone paired here:
   // Connected mode only, with COROS MCP added and signed in (activities/corosHealth.ts).
   const corosHealth = new CorosHealth({
@@ -630,8 +677,10 @@ void app.whenReady().then(async () => {
   protocol.handle("clink", async (request) => {
     const { pathname, host } = new URL(request.url);
     if (host !== "app") return new Response("Not found", { status: 404 });
+    if (pathname.startsWith("/api/desktop/window/")) return answerWindow(request, window);
     if (pathname.startsWith("/api/desktop/phones") && phones) return phones.answer(request);
     if (pathname === "/api/desktop/coros-import") return corosImport.answer(request);
+    if (pathname === "/api/desktop/activity-export" || pathname.startsWith("/api/desktop/activity-export/")) return activityExport.answer(request);
     if (pathname === "/api/desktop/settings" || pathname.startsWith("/api/desktop/settings/")) return settings.answer(request);
     if (pathname === "/api/desktop/updates" || pathname.startsWith("/api/desktop/updates/")) return updates.answer(request);
     if (pathname === "/api/desktop/setup") return firstRun.answer(request);

@@ -3,6 +3,32 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.7] - 2026-11-28
+
+### Take your activities anywhere
+- Export on an activity's page saves it as FIT, GPX, TCX, KML or CSV. Export files on Activities puts the activities
+  shown, or the ones you picked, into a folder (`YYYY-MM-DD_<name>_<id>`), skipping files already there, with
+  progress and Stop. Coach settings can download your latest activity's FIT file.
+- A FIT file this computer has is saved as it is. Without one, C-LINK fetches the original from COROS while you're
+  signed in there (Connected mode), else it uses its own copy of the recording and says so.
+- The CSV has every sample: heart rate, pace, cadence, power, running dynamics and position, with UTC times.
+- COROS CSV is COROS's own file, as CorosLink saved it, while you're signed in to COROS.
+- The Activities CSV adds calories, average power and the activity's id.
+
+### One look on Windows and Linux
+- The window has no title bar, as on a Mac: the page runs to the top edge and the window buttons sit over its corner,
+  in its colours. The app menu opens from ≡ at the top of the sidebar.
+- New app icons.
+
+### Your watch's files over USB
+- When your watch asks to share its drive with a computer, C-LINK asks you (Allow or Don't Allow) and answers it.
+  Media and Maps no longer send you to the watch to allow it.
+
+### Fixes
+- Coach setup says what each AI needs, with the link to get it.
+- Antigravity replaces Gemini CLI for signing in with Google, and stays running between Coach messages.
+- Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them.
+
 ## [0.2.0-clink.6] - 2026-11-28
 
 ### Your COROS data, no phone needed

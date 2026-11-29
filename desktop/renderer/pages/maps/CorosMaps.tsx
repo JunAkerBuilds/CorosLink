@@ -117,8 +117,8 @@ export default function CorosMaps({ watch, readWatch }: { watch: MapsWatch | nul
             {watch?.storage && <small className="mp-right">{t("{size} used", { size: bytes(watch.storage.totalBytes - watch.storage.freeBytes) })}<br />{t("{size} total", { size: bytes(watch.storage.totalBytes) })}</small>}
           </div>
           {!watch?.storage && <small className="mp-note"><MapsIcon name="usb" size={14} />{watch?.linked
-            ? t("Bluetooth is too slow for COROS packages. Plug the watch into this computer with its USB cable and allow it on the watch.")
-            : t("Plug the watch into this computer with its USB cable and allow it on the watch.")}</small>}
+            ? t("Bluetooth is too slow for COROS packages. Plug the watch into this computer with its USB cable and allow it when asked.")
+            : t("Plug the watch into this computer with its USB cable and allow it when asked.")}</small>}
           {watch?.storage ? <StorageBar storage={watch.storage} /> : <button type="button" className="btn btn-glass" onClick={readWatch}>{t("Check again")}</button>}
           <small className="mp-note"><MapsIcon name="info" size={14} />{t("COROS packages are large. Install only the regions you need.")}</small>
         </section>

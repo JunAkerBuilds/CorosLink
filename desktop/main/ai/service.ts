@@ -17,11 +17,15 @@ export interface EffortLevels { levels: string[]; default?: string }
 
 /** A saved level is a plain name like "high" or "xhigh"; "" is the model's own default. */
 const EFFORT = /^[a-z]{2,16}$/;
+/** How long Test connection waits: an agent that unpacks itself on each start (Antigravity on Windows) takes a minute before it answers. */
+const TEST_MS = 4 * 60_000;
 
 /** A provider the athlete signs in to (ChatGPT, the CLIs), rather than pasting a key. */
 export interface AccountProvider {
   /** False for a program's own sign-in (Claude Code, the CLIs): signing out there would sign every app out. */
   readonly canSignOut?: boolean;
+  /** Starts a program for each answer that takes a while (Antigravity): short extras like chat titles skip it. */
+  readonly slowStart?: boolean;
   /** The installed program it runs (`claude`, `gemini`, `opencode`), when the athlete may say where it is. */
   readonly programName?: string;
   /** Whether it can answer now, the account it is signed in as, and why not when it can't. */
@@ -120,7 +124,7 @@ export class AIService implements HostAI {
       // A saved level goes only to a model that takes it; another would refuse the request.
       const saved = this.vault.current.efforts[p.id];
       const levels = saved ? await this.effortsFor(p, model) : null;
-      return { model: account.model(model, saved && levels?.levels.includes(saved) ? saved : undefined), label };
+      return { model: account.model(model, saved && levels?.levels.includes(saved) ? saved : undefined), label, ...(account.slowStart ? { slow: true } : {}) };
     }
     return { model: keyedModel(p, { key: await this.vault.secret(p.id), localUrl: this.vault.current.localUrl }, model), label };
   }
@@ -209,7 +213,7 @@ export class AIService implements HostAI {
         const host = await this.modelFor(p);
         if (!host) return reply({ error: "not_ready", message: t("Set up {name} first.", { name: p.name }) }, 400);
         const started = Date.now();
-        await answerOnce(host.model, { instructions: "Reply with the single word OK.", prompt: "OK?", signal: AbortSignal.timeout(120_000) });
+        await answerOnce(host.model, { instructions: "Reply with the single word OK.", prompt: "OK?", signal: AbortSignal.timeout(TEST_MS) });
         return reply({ ok: true, ms: Date.now() - started, label: host.label });
       }
 

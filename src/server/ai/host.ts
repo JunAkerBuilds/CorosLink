@@ -8,6 +8,8 @@ export interface HostModel {
   model: CoachModel;
   /** Who answers, for the screens: "ChatGPT · gpt-5.5". */
   label: string;
+  /** Slow to start an answer (a minute on some PCs): extras nobody waits for, like chat titles, aren't asked. */
+  slow?: boolean;
 }
 
 export interface HostAI {

@@ -16,6 +16,7 @@ import {
 import { extent } from "@/lib/chart";
 import { clock, thousands } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { platformSlots } from "@/lib/platform";
 import { tr } from "@/lib/i18n/react";
 import {
   bodyHeightIn, bodyHeightUnit, distanceIn, distanceStep, distanceUnit, height, heightIn, heightUnit, imperial, paceGap, paceIn, paceUnitLabel, speedIn, speedText, speedUnit,
@@ -126,6 +127,7 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
   };
 
   const refuse = (e: unknown) => setNotice(e instanceof Error ? e.message : String(e));
+  const HostExport = platformSlots.activityExport;
   const share = async () => {
     const url = window.location.href;
     try {
@@ -157,12 +159,9 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
         </div>
         <div className="actions">
           <OriginBadge origin={origin} />
-          {a.sport === "Strength" ? null : (
-            <>
-              <Button onClick={() => compareActivity(a.id).catch(refuse)}>{t("Compare")}</Button>
-              <Button onClick={() => exportActivityFit(a.id).catch(refuse)}>{t("Export FIT")}</Button>
-            </>
-          )}
+          {a.sport === "Strength" ? null : <Button onClick={() => compareActivity(a.id).catch(refuse)}>{t("Compare")}</Button>}
+          {HostExport && origin === "synced" ? <HostExport id={a.id} />
+            : a.sport === "Strength" ? null : <Button onClick={() => exportActivityFit(a.id).catch(refuse)}>{t("Export FIT")}</Button>}
           <Button variant="primary" onClick={share}>{t("Share")}</Button>
         </div>
       </div>

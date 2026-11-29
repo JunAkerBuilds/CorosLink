@@ -11,6 +11,8 @@ export const SWITCHES = 0;
 export const USER_INFO = 10;
 /** Two more words of switches. */
 export const EXTENDED_SWITCHES = 31;
+/** The answer to the watch's USB prompt: 1 opens its drive to the computer it's plugged into, 0 keeps it closed. */
+export const USB_ACCESS = 0x31;
 
 /** Splits a settings reply (or request) into type → value, joining chunks. */
 export function decodeSettings(payload: Uint8Array): Map<number, Buffer> {

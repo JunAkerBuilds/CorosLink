@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalStore } from "../localStore";
 import type { Sealer } from "../secrets";
 import { LineDriver } from "./lineDriver";
-import { LocalWatch } from "./service";
+import type { HelperEvent } from "./helper";
+import { LocalWatch, USB_ANSWER_QUIET_MS, USB_DECLINE_QUIET_MS, USB_WAIT_MS } from "./service";
 
 /** A stand-in for the CorosKit helper: answers each command from `answers`, and remembers what it was sent. */
 function fakeHelper(answers: Record<string, (req: Record<string, unknown>) => unknown>) {
@@ -241,5 +242,102 @@ describe("Local mode's watch", () => {
     local = false;
     expect(watch.faceConnection().connected).toBe(false);
     watch.stop();
+  });
+
+  it("asks once per USB prompt, answers through the engine, and keeps CorosLink's quiet times", async () => {
+    let emit: (e: HelperEvent) => void = () => {};
+    let refuse = false;
+    const calls: { cmd: string; fields: Record<string, unknown> }[] = [];
+    const questions: { signal: AbortSignal; answer: (allow: boolean) => void }[] = [];
+    const watch = new LocalWatch(dir, {
+      store: () => store, sealer, localMode: () => true, log: () => undefined,
+      engine: (onEvent) => {
+        emit = onEvent;
+        return {
+          running: true, stop: () => {},
+          call: async <T,>(cmd: string, fields: Record<string, unknown> = {}) => {
+            calls.push({ cmd, fields });
+            const answers: Record<string, unknown> = { hello: { bluetooth: "ready" }, signIn: { key: KEY, account: "a" }, connect: info, usbAccess: { sent: true } };
+            if (cmd === "usbAccess" && refuse) throw new Error("The watch didn't take the answer about USB.");
+            if (!(cmd in answers)) throw new Error("not in this test");
+            return answers[cmd] as T;
+          },
+        };
+      },
+      usbAccess: (signal) => new Promise<boolean>((answer) => questions.push({ signal, answer })),
+    });
+    const answered = () => calls.filter((c) => c.cmd === "usbAccess").map((c) => c.fields.allow);
+
+    // Before the watch is linked here, the COROS app answers.
+    emit({ event: "usbAccess", asking: true });
+    expect(questions).toHaveLength(0);
+    await ask(watch, "/signin", { email: "a@example.com", password: "x", region: "us" });
+    await ask(watch, "/pair", { name: "COROS PACE Pro 2F1A6C" });
+    await settle();
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.now();
+      // The watch asks every 5 s: one dialog, however often it asks.
+      emit({ event: "usbAccess", asking: true });
+      emit({ event: "usbAccess", asking: true });
+      expect(questions).toHaveLength(1);
+      questions[0].answer(true);
+      await settle();
+      expect(answered()).toEqual([true]);
+      // Ten minutes for a sync or transfer to free the link.
+      expect(calls.at(-1)!.fields.until).toBe(start + USB_WAIT_MS);
+      // Prompts sent before the answer arrived aren't asked about…
+      emit({ event: "usbAccess", asking: true });
+      expect(questions).toHaveLength(1);
+      // …but a new one after the quiet time is.
+      vi.setSystemTime(start + USB_ANSWER_QUIET_MS + 1);
+      emit({ event: "usbAccess", asking: true });
+      expect(questions).toHaveLength(2);
+      questions[1].answer(false);
+      await settle();
+      expect(answered()).toEqual([true, false]);
+      // After Don't Allow, 30 s pass before it's asked about again.
+      vi.setSystemTime(start + USB_ANSWER_QUIET_MS + USB_DECLINE_QUIET_MS - 1000);
+      emit({ event: "usbAccess", asking: true });
+      expect(questions).toHaveLength(2);
+      vi.setSystemTime(start + USB_ANSWER_QUIET_MS + USB_DECLINE_QUIET_MS + 1000);
+      emit({ event: "usbAccess", asking: true });
+      expect(questions).toHaveLength(3);
+      // The watch stops asking (cable out, answered on the watch): the dialog goes, and nothing is sent.
+      emit({ event: "usbAccess", asking: false });
+      expect(questions[2].signal.aborted).toBe(true);
+      questions[2].answer(true);
+      await settle();
+      expect(answered()).toEqual([true, false]);
+      // Asked again while the link drops: withdrawn too.
+      emit({ event: "usbAccess", asking: true });
+      expect(questions).toHaveLength(4);
+      emit({ event: "disconnected" });
+      expect(questions[3].signal.aborted).toBe(true);
+      // Electron closes a dialog whose signal aborts.
+      questions[3].answer(false);
+      await settle();
+
+      // A watch that won't take the answer (a model it wasn't checked on) isn't asked about again until it reconnects.
+      await ask(watch, "/pair", { name: "COROS PACE Pro 2F1A6C" });
+      await settle();
+      refuse = true;
+      emit({ event: "usbAccess", asking: true });
+      expect(questions).toHaveLength(5);
+      questions[4].answer(true);
+      await settle();
+      vi.setSystemTime(Date.now() + USB_DECLINE_QUIET_MS * 10);
+      emit({ event: "usbAccess", asking: true });
+      expect(questions).toHaveLength(5);
+      emit({ event: "disconnected" });
+      await ask(watch, "/pair", { name: "COROS PACE Pro 2F1A6C" });
+      await settle();
+      emit({ event: "usbAccess", asking: true });
+      expect(questions).toHaveLength(6);
+    } finally {
+      vi.useRealTimers();
+      watch.stop();
+    }
   });
 });

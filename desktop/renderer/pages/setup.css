@@ -5,6 +5,8 @@
 /* On a Mac the window buttons sit in the top-left corner (main.ts): the brand starts clear of them and lines up
    with their middle. */
 [data-titlebar="inset"] .ob-bar { padding: 10px 24px 0 108px; }
+/* Windows, Linux: the window buttons sit in the top-right corner; the bar ends clear of them. */
+[data-titlebar="overlay"] .ob-bar { padding-right: 156px; }
 .ob-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; letter-spacing: 0.02em; }
 .ob-mark { width: 20px; height: 22px; object-fit: contain; }
 .ob-bar .ob-skip { margin-left: auto; }
@@ -104,6 +106,9 @@
 .ob-tile[data-tone="violet"] { background: color-mix(in srgb, var(--h-violet) 16%, transparent); color: var(--h-violet-ink); }
 .ob-tile[data-tone="honey"] { background: rgba(216, 155, 34, 0.16); color: var(--h-gold-ink); }
 .ob-keyrow { display: flex; gap: 10px; align-items: center; }
+/* What the picked AI needs and where to get it, under the choices. */
+.ob-panel > p.ob-help { margin: 0; font-size: 13px; line-height: 19px; color: var(--muted); }
+.ob-help-link { border: 0; background: none; padding: 0; margin-left: 6px; font: inherit; font-weight: 600; color: var(--fg); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .ob-keyrow .field { flex: 1; }
 
 /* This Mac */

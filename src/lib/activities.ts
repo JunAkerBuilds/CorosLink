@@ -301,7 +301,7 @@ function csvCell(value: string | number | null): string {
 }
 
 /** The CSV's column names, with the distance and elevation in the shown units. */
-export const csvHeader = (): string[] => ["Start", "Activity", "Sport", `Distance (${distanceUnit()})`, "Time", "Time (s)", "Pace / speed", "Avg HR", "Max HR", `Elevation (${heightUnit()})`, "Cadence", "Load"];
+export const csvHeader = (): string[] => ["Start", "Activity", "Sport", `Distance (${distanceUnit()})`, "Time", "Time (s)", "Pace / speed", "Avg HR", "Max HR", `Elevation (${heightUnit()})`, "Cadence", "Load", "Calories", "Avg power (W)", "Id"];
 
 /** The rows as a CSV file body (RFC 4180, CRLF lines). Times keep their hundredths. */
 export function toCsv(list: readonly Activity[]): string {
@@ -318,6 +318,9 @@ export function toCsv(list: readonly Activity[]): string {
     a.elevationGainM == null || !imperial() ? a.elevationGainM : Math.round(heightIn(a.elevationGainM)),
     a.cadence,
     a.load,
+    a.calories ?? null,
+    a.avgPowerW ?? null,
+    a.id,
   ]);
   return [csvHeader(), ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }

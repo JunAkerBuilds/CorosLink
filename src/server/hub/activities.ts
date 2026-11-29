@@ -102,8 +102,9 @@ export function activities(hub: TrainingHub, session: HubSession, fromDay: strin
   return pages(hub, session, fromDay, toDay, parseActivities);
 }
 
-/** COROS's file types for an activity's download. */
+/** COROS's file types for an activity's download (CorosLink's export: 0 CSV, 1 GPX, 2 KML, 3 TCX, 4 FIT). */
 export const FIT_FILE = 4;
+export const CSV_FILE = 0;
 
 /** Where COROS keeps activity files: https on its own hosts or its storage buckets, nothing else. */
 export function isActivityFileURL(value: string): boolean {
@@ -114,9 +115,9 @@ export function isActivityFileURL(value: string): boolean {
   return host === "coros.com" || host.endsWith(".coros.com") || host.endsWith(".amazonaws.com") || host.endsWith(".aliyuncs.com");
 }
 
-/** The link to an activity's FIT file. COROS takes the request as a POST with its parameters in the query. */
-export async function activityFileURL(hub: TrainingHub, session: HubSession, id: string, sportType: number): Promise<string> {
-  const data = await hub.postQuery("activity/detail/download", { labelId: id, sportType: String(sportType), fileType: String(FIT_FILE) }, session);
+/** The link to an activity's file (FIT unless asked). COROS takes the request as a POST with its parameters in the query. */
+export async function activityFileURL(hub: TrainingHub, session: HubSession, id: string, sportType: number, fileType = FIT_FILE): Promise<string> {
+  const data = await hub.postQuery("activity/detail/download", { labelId: id, sportType: String(sportType), fileType: String(fileType) }, session);
   const link = text(at(data, "fileUrl"));
   if (!link || !isActivityFileURL(link)) throw new HubProblem(t("COROS didn't give a file for this activity."));
   return link;

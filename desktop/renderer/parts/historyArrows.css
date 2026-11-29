@@ -1,6 +1,9 @@
 /* Back and forward at the top of the sidebar (HistoryArrows.tsx): a row above the brand, or folded, under it. */
 .rail-history { display: flex; justify-content: flex-end; gap: 2px; margin-bottom: 2px; }
-.rail[data-collapsed="true"] .rail-history { justify-content: center; }
+.rail[data-collapsed="true"] .rail-history { justify-content: center; flex-wrap: wrap; }
+/* The app menu (Windows, Linux): first in the row, apart from the arrows; folded, on a line of its own. */
+.rail-history .rail-menu { margin-right: auto; }
+.rail[data-collapsed="true"] .rail-history .rail-menu { margin: 0 calc(50% - 14px) 2px; }
 .rail-history button {
   position: relative; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer;

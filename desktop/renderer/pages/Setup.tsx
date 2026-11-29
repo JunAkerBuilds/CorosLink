@@ -3,7 +3,7 @@
 // pairing of Connections, the sample store of Developer, the backup restore of Settings and the AI of Coach settings.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Field, Select, Switch } from "@/components/ui";
-import { AIProblem, connectAI, detectLocalAI, pickAI, readAI, signInAndWait, type AIStatus } from "../ai";
+import { AIProblem, connectAI, detectLocalAI, openSignInPageAI, pickAI, readAI, signInAndWait, type AIStatus, type ProviderView } from "../ai";
 import { readDeveloper } from "../developer";
 import { language, locale, msg, t, tx } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
@@ -321,15 +321,39 @@ function SportsStep({ setup, hasData, onSaved, onBack, onNext }: { setup: SetupS
 /* ───────────── Coach ───────────── */
 
 /** Names and lines are English with {computer} for "Mac" / "PC" / "computer"; `say` gives them on screen. */
-type Choice = "chatgpt" | "claude-code" | "gemini-cli" | "key" | "local";
+type Choice = "chatgpt" | "claude-code" | "antigravity" | "key" | "local";
 const CHOICES: { id: Choice; mono: string; tone: string; name: string; line: string }[] = [
   { id: "chatgpt", mono: "C", tone: "mint", name: "ChatGPT", line: msg("Sign in with your ChatGPT plan") },
   { id: "claude-code", mono: "C", tone: "orange", name: "Claude Code", line: msg("Uses Claude Code on this {computer}") },
-  { id: "gemini-cli", mono: "G", tone: "cyan", name: "Gemini", line: msg("Sign in with Google") },
+  { id: "antigravity", mono: "AG", tone: "cyan", name: "Antigravity", line: msg("Sign in with Google") },
   { id: "key", mono: "", tone: "violet", name: msg("Your own API key"), line: "OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter" },
   { id: "local", mono: "PC", tone: "honey", name: msg("A model on this {computer}"), line: msg("Ollama or LM Studio. Nothing leaves the {computer}") },
 ];
 const say = (text: string) => t(text, { computer: computerWord() });
+
+/** Where to get what a choice needs before it can be set up: the installer, the key page, the app. */
+const CLAUDE_GUIDE = "https://code.claude.com/docs/en/quickstart";
+const LOCAL_APPS = [{ name: "Ollama", href: "https://ollama.com/download" }, { name: "LM Studio", href: "https://lmstudio.ai" }];
+
+/** What a choice needs and what happens when it's pressed, with the link to get what's missing. */
+function ChoiceHelp({ shown, p }: { shown: Choice; p: ProviderView | undefined }) {
+  if (!p || p.ready) return null;
+  const link = (href: string, label: string) => <a key={href} className="ob-help-link" href={href} target="_blank" rel="noreferrer">{label}</a>;
+  switch (shown) {
+    case "chatgpt":
+      return <p className="ob-help">{t("A ChatGPT window opens to sign in. Coach uses your ChatGPT plan.")}</p>;
+    case "claude-code":
+      return p.program
+        ? <p className="ob-help">{t("Claude Code is installed. Signing in opens Claude in your browser; Coach uses your Claude plan.")}</p>
+        : <p className="ob-help">{say("Install Claude Code on this {computer}, then come back and check again. C-LINK signs you in after that.")} {link(CLAUDE_GUIDE, t("Setup guide"))}</p>;
+    case "antigravity":
+      return <p className="ob-help">{t("Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.")}</p>;
+    case "key":
+      return <p className="ob-help">{t("The key is kept encrypted on this computer and sent only to {provider}.", { provider: p.name })} {p.keyPage ? link(p.keyPage, t("Get a {provider} key", { provider: p.name })) : null}</p>;
+    case "local":
+      return <p className="ob-help">{say("Install Ollama or LM Studio, download a model in it and keep it open, then find its models.")} {LOCAL_APPS.map((a) => link(a.href, a.name))}</p>;
+  }
+}
 
 function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onChange: (s: AIStatus) => void; onBack: () => void; onNext: () => void }) {
   const pickedNow = ai?.providers.find((p) => p.id === ai.picked);
@@ -341,24 +365,36 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The sign-in under way, as the app reports it (Antigravity's download and start, "finish in your browser").
+  const [live, setLive] = useState<ProviderView | null>(null);
 
   const id = shown === "key" ? provider : shown;
   const p = ai?.providers.find((x) => x.id === id);
   const choiceName = CHOICES.find((c) => c.id === shown)?.name;
-  const cta = p?.ready ? t("Use {name}", { name: shown === "key" ? p.name : choiceName ? say(choiceName) : "" })
-    : { chatgpt: t("Sign in with ChatGPT"), "claude-code": t("Use Claude Code"), "gemini-cli": t("Sign in with Google"), key: t("Save key"), local: t("Find models") }[shown];
+  // Claude Code has to be installed first: until it's found, the button looks again.
+  const missing = shown === "claude-code" && !!p && !p.ready && !p.program;
+  const cta = missing ? t("Check again") : p?.ready ? t("Use {name}", { name: shown === "key" ? p.name : choiceName ? say(choiceName) : "" })
+    : { chatgpt: t("Sign in with ChatGPT"), "claude-code": t("Use Claude Code"), antigravity: t("Sign in with Google"), key: t("Save key"), local: t("Find models") }[shown];
 
   // The calls Coach settings makes: sign in, a key checked by asking the provider, or the local server found.
   const go = async () => {
     if (!p) return;
     setBusy(true);
     setProblem(null);
+    if (missing) {
+      // Installed since? C-LINK looks again; on Windows a new PATH can take a minute to be seen.
+      const status = await readAI().catch(() => null);
+      if (status) onChange(status);
+      if (!status?.providers.find((x) => x.id === p.id)?.program) setProblem(say("Claude Code isn't on this {computer} yet. If you've just installed it, give it a minute and check again."));
+      setBusy(false);
+      return;
+    }
     try {
       let status: AIStatus;
       if (shown === "key" && !p.ready) status = await connectAI(p.id, { key });
       else if (shown === "local" && !p.ready) status = await connectAI("local", { url: (await detectLocalAI()).url });
       // Claude Code's sign-in finishes in the browser: this waits for it, since the athlete picked it here.
-      else if (!p.ready) status = await signInAndWait(p.id);
+      else if (!p.ready) status = await signInAndWait(p.id, 3000, setLive);
       else status = ai ?? (await readAI());
       if (status.picked !== p.id) status = await pickAI(p.id);
       onChange(status);
@@ -366,6 +402,8 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
     } catch (e) {
       setProblem(said(e));
       setBusy(false);
+    } finally {
+      setLive(null);
     }
   };
 
@@ -379,7 +417,8 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
           return (
             <button key={c.id} type="button" role="radio" className="ob-ai" aria-checked={shown === c.id} disabled={busy} onClick={() => { setChoice(c.id); setProblem(null); }}>
               <span className="ob-tile" data-tone={c.tone} aria-hidden="true">{c.mono || <Glyph d={KEY} size={15} />}</span>
-              <span className="lm-row-text"><strong>{say(c.name)}</strong><span>{ready ? (c.id === "key" ? t("{names} saved", { names: keyed.filter((k) => k.ready).map((k) => k.name).join(", ") }) : t("Ready on this {computer}", { computer: computerWord() })) : say(c.line)}</span></span>
+              <span className="lm-row-text"><strong>{say(c.name)}</strong><span>{ready ? (c.id === "key" ? t("{names} saved", { names: keyed.filter((k) => k.ready).map((k) => k.name).join(", ") }) : t("Ready on this {computer}", { computer: computerWord() }))
+                : c.id === "claude-code" && ai && !ai.providers.find((x) => x.id === c.id)?.program ? say("Not installed on this {computer}") : say(c.line)}</span></span>
             </button>
           );
         })}
@@ -393,6 +432,9 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
             : <Field type="password" aria-label={t("API key")} autoComplete="off" spellCheck={false} placeholder={p?.keyHint ? t("Paste your API key ({hint})", { hint: p.keyHint }) : t("Paste your API key")} value={key} onChange={(e) => setKey(e.target.value)} />}
         </div>
       ) : null}
+      {busy && live?.problem ? (
+        <p className="ob-help" role="status">{live.problem} {live.signInPage ? <button type="button" className="ob-help-link" onClick={() => void openSignInPageAI(live.id)}>{t("Open Google's page")}</button> : null}</p>
+      ) : busy ? null : <ChoiceHelp shown={shown} p={p} />}
       {problem ? <p className="notice" role="alert">{problem}</p> : null}
       <Foot onBack={onBack}>
         <button type="button" className="ob-link" onClick={onNext}>{t("Not now")}</button>

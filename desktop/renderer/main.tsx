@@ -21,6 +21,7 @@ import { MobileBeta } from "./parts/MobileBeta";
 import { CoachAI } from "./parts/CoachAI";
 import { startCorosImportChecks } from "./corosImport";
 import { CorosImportRow } from "./parts/CorosImport";
+import { ActivitiesExportMenu, ActivityExportMenu } from "./parts/ActivityExport";
 import { CorosHealthCard, CorosHealthEmpty } from "./parts/CorosHealth";
 import { ThisComputer } from "./parts/ThisComputer";
 import { WatchLink } from "./parts/WatchLink";
@@ -28,6 +29,7 @@ import { startAutomationInbox } from "./studioAutomationInbox";
 import { msg } from "@/lib/i18n";
 import { loadLanguage } from "@/lib/i18n/load";
 import { tellLanguage } from "./settings";
+import { startWindowLook } from "./windowChrome";
 
 // What the web app's theme boot script does before the first paint: light, dark, or the system's.
 try {
@@ -39,10 +41,15 @@ try {
 }
 
 // What the desktop puts into the shared screens.
-// The Mac window has no title bar (main.ts): desktop.css then clears the window buttons and adds a drag strip.
-if (navigator.userAgent.includes("Macintosh")) document.documentElement.dataset.titlebar = "inset";
+// No window has a title bar (windowChrome.ts): desktop.css clears the Mac's window buttons, or elsewhere the ones
+// over the top-right corner, and adds a drag strip. The window buttons follow the page's look.
+document.documentElement.dataset.titlebar = navigator.userAgent.includes("Macintosh") ? "inset" : "overlay";
+startWindowLook();
 platformSlots.connectProfile = ThisComputer;
 platformSlots.hubSignedIn = CorosImportRow;
+// Activities as FIT, GPX, TCX, KML or CSV, one or many (main: activities/exporter.ts).
+platformSlots.activityExport = ActivityExportMenu;
+platformSlots.activitiesExport = ActivitiesExportMenu;
 // New activities from COROS when the window comes to the front and when a screen that shows them opens.
 startCorosImportChecks();
 platformSlots.connectTraining = CorosHealthCard;

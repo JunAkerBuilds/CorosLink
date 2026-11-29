@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ToolDef } from "@/lib/coach/tools";
-import { agentEnv, failureReport, loginMessage, sessionExtra } from "./antigravity";
+import { AntigravityAccount, agentEnv, failureReport, loginMessage, sessionExtra } from "./antigravity";
 import { BRIDGE_NAME, bridgeStdioServer, openBridge, type ToolBridge } from "./bridge";
 
 describe("Antigravity", () => {
@@ -35,6 +35,10 @@ describe("Antigravity", () => {
 
   it("reports a failure with the steps reached and the last lines", () => {
     expect(failureReport("sign-in", "No plan.", ["starting 0.2 s", "signing-in 3.0 s"], ["a", "b"])).toBe("Antigravity sign-in: No plan. — reached starting 0.2 s, signing-in 3.0 s — last lines: a | b");
+    // A hang on Windows left only "The program stopped." in the log: how it ended, and a silent agent, are said too.
+    expect(failureReport("model list", "no session in 60 s", ["started 0.0 s", "initialized 4.1 s", "requested 4.1 s"], [], { ending: "was stopped by C-LINK", heard: 0 }))
+      .toBe("Antigravity model list: no session in 60 s — reached started 0.0 s, initialized 4.1 s, requested 4.1 s — the program was stopped by C-LINK — Antigravity wrote nothing");
+    expect(failureReport("Coach answer", "x", [], [], { ending: "exited on its own with code 1", heard: 3 })).toBe("Antigravity Coach answer: x — the program exited on its own with code 1 — Antigravity wrote 3 lines, none kept");
   });
 });
 
@@ -67,5 +71,111 @@ describe("The stdio tool relay", () => {
     expect(byId[1]).toMatchObject({ capabilities: { tools: {} } });
     expect(byId[2]).toMatchObject({ tools: [{ name: "get_weather" }] });
     expect(byId[3]).toMatchObject({ content: [{ type: "text", text: "called get_weather" }] });
+  });
+});
+
+// On a small Windows PC each Antigravity start unpacks 321 MB; three at once (sign-in, model list, Coach answer)
+// all timed out, and every ended run left its unpacked copy behind (1.6 GB after five tries).
+describe("Antigravity runs", () => {
+  const dirs: string[] = [];
+  afterEach(async () => { for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true }); });
+  type Inside = { exclusive<T>(run: () => Promise<T>): Promise<T>; sweep(): Promise<void>; sweeping: Promise<void>; forget(id: unknown): Promise<void> };
+
+  it("runs one at a time, and a failed run doesn't block the next", async () => {
+    const account = new AntigravityAccount("/nowhere", { openExternal: () => {} }) as unknown as Inside;
+    const order: string[] = [];
+    const run = (name: string, ms: number, fail = false) => account.exclusive(async () => {
+      order.push(`${name} start`);
+      await new Promise((r) => setTimeout(r, ms));
+      order.push(`${name} end`);
+      if (fail) throw new Error(name);
+      return name;
+    });
+    const results = await Promise.allSettled([run("a", 20, true), run("b", 5), run("c", 1)]);
+    expect(order).toEqual(["a start", "a end", "b start", "b end", "c start", "c end"]);
+    expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled", "fulfilled"]);
+  });
+
+  it("clears what earlier runs left in the temp folder", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "agy-"));
+    dirs.push(folder);
+    const old = path.join(folder, "antigravity", "tmp", "run-1");
+    await mkdir(path.join(old, "_MEI12345"), { recursive: true });
+    await writeFile(path.join(old, "_MEI12345", "python.dll"), "x");
+    const account = new AntigravityAccount(folder, { openExternal: () => {} }) as unknown as Inside;
+    await account.sweep();
+    await account.sweeping;
+    expect(await readdir(path.join(folder, "antigravity", "tmp"))).toEqual([]);
+  });
+
+  // On Windows the conversation file is locked while Antigravity runs: deleting it then failed the whole sign-in
+  // and model list (EBUSY). It's deleted after the agent stops, and a failure there is never the run's failure.
+  it("deletes Antigravity's copy of a conversation, and never fails on it", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "agy-"));
+    dirs.push(folder);
+    const acp = path.join(folder, "antigravity", "home", "antigravity-acp");
+    const id = "2352c644-c209-49ae-9293-27596cbb2d57";
+    await mkdir(path.join(acp, "conversations"), { recursive: true });
+    await mkdir(path.join(acp, "brain", id), { recursive: true });
+    await writeFile(path.join(acp, "conversations", `${id}.db`), "x");
+    await writeFile(path.join(acp, "conversations", "other.db"), "x");
+    const account = new AntigravityAccount(folder, { openExternal: () => {} }) as unknown as Inside;
+    await account.forget(id);
+    expect(await readdir(path.join(acp, "conversations"))).toEqual(["other.db"]);
+    expect(await readdir(path.join(acp, "brain"))).toEqual([]);
+    await expect(account.forget("../escape")).resolves.toBeUndefined();
+  });
+
+  // Coding apps keep their agent running between messages; starting Antigravity for each answer cost a minute per
+  // message on a small Windows PC. A second answer, and the model list, reuse the one already running.
+  it("keeps one Antigravity running for the next answer and the model list", async () => {
+    if (process.platform === "win32") return;
+    const folder = await mkdtemp(path.join(tmpdir(), "agy-"));
+    dirs.push(folder);
+    const root = path.join(folder, "antigravity");
+    const runtime = path.join(root, "runtime", "1.4.3");
+    const starts = path.join(folder, "starts.txt");
+    await mkdir(runtime, { recursive: true });
+    await mkdir(path.join(root, "home", "antigravity-acp"), { recursive: true });
+    await writeFile(path.join(root, "home", "antigravity-acp", "acp_token.json"), "{}");
+    // A stand-in agent: counts its starts, opens sessions with two models, answers prompts with "OK"; a prompt saying
+    // "wait" is answered only once it's cancelled.
+    const fake = `#!${process.execPath}
+require("node:fs").appendFileSync(${JSON.stringify(starts)}, "start\\n");
+let n = 0, buf = "", waiting = null;
+const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+process.stdin.on("data", (d) => {
+  buf += d; const lines = buf.split("\\n"); buf = lines.pop();
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const m = JSON.parse(line);
+    if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 2 } });
+    else if (m.method === "session/new") send({ id: m.id, result: { sessionId: "session-" + (++n) + "-abcdefgh", configOptions: [{ id: "model", type: "select", options: [{ value: "g-1" }, { value: "g-2" }] }] } });
+    else if (m.method === "session/prompt" && JSON.stringify(m.params).includes("wait")) waiting = m.id;
+    else if (m.method === "session/cancel") { if (waiting !== null) send({ id: waiting, result: { stopReason: "cancelled" } }); waiting = null; }
+    else if (m.method === "session/prompt") { send({ method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "OK" } } } }); send({ id: m.id, result: { stopReason: "end_turn" } }); }
+    else if (m.id !== undefined) send({ id: m.id, result: null });
+  }
+});
+`;
+    await writeFile(path.join(runtime, "agy_acp_server.par"), fake);
+    await chmod(path.join(runtime, "agy_acp_server.par"), 0o755);
+    const account = new AntigravityAccount(folder, { openExternal: () => {} });
+    const inside = account as unknown as { answerNow(model: string, ask: unknown): Promise<{ text: string }> };
+    const ask = (prompt = "OK?", signal = new AbortController().signal) => ({ system: "", prompt, files: [], bridge: { url: "http://127.0.0.1:1/mcp", token: "t", close: () => {} }, signal, onText: () => {} });
+    try {
+      expect((await inside.answerNow("", ask())).text).toBe("OK");
+      expect((await inside.answerNow("", ask())).text).toBe("OK");
+      expect(await account.models()).toEqual(["", "g-1", "g-2"]);
+      // Stop cancels the answer; the same Antigravity answers the next question.
+      const stop = new AbortController();
+      const stopped = inside.answerNow("", ask("wait for me", stop.signal));
+      setTimeout(() => stop.abort(), 300);
+      await expect(stopped).rejects.toThrow("Stopped.");
+      expect((await inside.answerNow("", ask())).text).toBe("OK");
+      expect((await readFile(starts, "utf8")).trim().split("\n")).toHaveLength(1);
+    } finally {
+      account.stopNow();
+    }
   });
 });

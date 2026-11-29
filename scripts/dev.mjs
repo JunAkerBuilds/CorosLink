@@ -1,7 +1,7 @@
 // `npm run dev`: the Vite server for the screens, the main process rebuilt on change, and Electron, restarted when
 // the main process is rebuilt.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, watch } from "node:fs";
+import { existsSync, statSync, watch } from "node:fs";
 import path from "node:path";
 import { createServer } from "vite";
 
@@ -14,6 +14,19 @@ if (!existsSync(ble)) {
   if (made.status !== 0) console.warn("The Bluetooth helper didn't build (is Rust installed?); Local mode can't pair a watch this run.");
 }
 
+// On a Mac, Electron starts through scripts/dev/disclaim.c so that it, not what started this run, answers to macOS
+// for Bluetooth: started from an app without a Bluetooth usage description, clink-ble is killed (SIGABRT) on first use.
+let disclaim = null;
+if (process.platform === "darwin") {
+  const source = path.join(root, "scripts/dev/disclaim.c"), binary = path.join(root, "dist/disclaim");
+  if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(source).mtimeMs) {
+    const made = spawnSync("clang", ["-O2", "-o", binary, source], { stdio: "inherit" });
+    if (made.status !== 0) console.warn("[dev] Couldn't build dist/disclaim (are the Xcode command line tools installed?); Local mode's Bluetooth may stop at first use.");
+  }
+  if (existsSync(binary)) disclaim = binary;
+}
+const electronBinary = (await import("electron")).default;
+
 const vite = await createServer({ configFile: path.join(root, "vite.config.mts") });
 await vite.listen();
 
@@ -25,11 +38,12 @@ await new Promise((resolve) => setTimeout(resolve, 1500));
 // Electron when the main bundle changes. CLINK_NO_RESTART=1 keeps the window up and only says a restart is due.
 let electron = null, restarting = false, due = null;
 function launch() {
-  electron = spawn(path.join(root, "node_modules/.bin/electron"), [
+  const args = [
     // CLINK_INSPECT=9223 opens Chrome DevTools Protocol on that port, for looking at the window from outside.
     ...(process.env.CLINK_INSPECT ? [`--remote-debugging-port=${process.env.CLINK_INSPECT}`] : []),
     root,
-  ], {
+  ];
+  electron = spawn(disclaim ?? electronBinary, disclaim ? [electronBinary, ...args] : args, {
     stdio: "inherit",
     env: { ...process.env, CLINK_DEV_SERVER: "http://localhost:5174" },
   });

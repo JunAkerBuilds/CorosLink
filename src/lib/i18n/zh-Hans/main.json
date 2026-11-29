@@ -51,7 +51,7 @@
   "Claude Code couldn't answer.": "Claude Code 无法回答。",
   "Claude Code stopped answering.": "Claude Code 停止了响应。",
   "Claude Code couldn't be started.": "无法启动 Claude Code。",
-  "Install Claude Code first: claude.com/code": "请先安装 Claude Code：claude.com/code",
+  "Install Claude Code first: code.claude.com/docs/en/quickstart": "请先安装 Claude Code：code.claude.com/docs/en/quickstart",
   "Not signed in to Claude Code.": "未登录 Claude Code。",
   "Claude Code didn't sign in.": "Claude Code 登录未成功。",
   "Sign-in took too long.": "登录超时。",

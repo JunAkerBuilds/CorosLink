@@ -122,5 +122,22 @@
   "Coach shows when the AI is thinking it through, and stops an agent that keeps looking things up": "Coach 会显示 AI 正在思考，并会停止一直查资料的代理",
   "Antigravity: signing in shows each step and can be cancelled, and Coach's tools work with it on Windows": "Antigravity：登录时显示每一步并可取消，Coach 的工具在 Windows 上也能配合使用",
   "Podcast and audiobook downloads can't reach into your home network": "播客和有声书下载无法访问你的家庭网络",
-  "Restoring a backup leaves your data as it was when it fails": "恢复备份失败时，你的数据保持原样"
+  "Restoring a backup leaves your data as it was when it fails": "恢复备份失败时，你的数据保持原样",
+  "Take your activities anywhere": "把你的活动带到任何地方",
+  "Export one activity, or many at once into a folder, for any other app or your own analysis.": "导出一个活动，或一次把多个活动导出到文件夹，用于其他应用或你自己的分析。",
+  "FIT, GPX, TCX, KML and CSV": "FIT、GPX、TCX、KML 和 CSV",
+  "The CSV has every sample: heart rate, pace, cadence, power and running dynamics": "CSV 包含每个采样点：心率、配速、步频、功率和跑步动态",
+  "COROS's own CSV too, while you're signed in to COROS": "登录 COROS 时，也可以导出 COROS 自己的 CSV",
+  "One look on Windows and Linux": "Windows 和 Linux 上的同一外观",
+  "The window has no title bar, as on a Mac: the page runs to the top edge.": "窗口没有标题栏，和 Mac 一样：页面一直延伸到顶部。",
+  "The window buttons sit over the page's corner, in its colours": "窗口按钮位于页面一角，使用页面的颜色",
+  "The app menu opens from ≡ at the top of the sidebar": "应用菜单从侧边栏顶部的 ≡ 打开",
+  "New app icons": "全新应用图标",
+  "Your watch's files over USB": "通过 USB 访问手表文件",
+  "When your watch asks to share its drive with a computer, C-LINK asks you and answers it.": "当手表请求与电脑共享存储时，C-LINK 会询问你并回复手表。",
+  "Allow or Don't Allow, right in C-LINK": "在 C-LINK 中直接选择允许或不允许",
+  "Media and Maps no longer send you to the watch to allow it": "媒体和地图不再让你到手表上去允许",
+  "Coach setup says what each AI needs, with the link to get it": "Coach 设置会说明每种 AI 需要什么，并附上获取链接",
+  "Antigravity replaces Gemini CLI for signing in with Google, and stays running between Coach messages": "Antigravity 取代 Gemini CLI 用于 Google 登录，并在 Coach 消息之间保持运行",
+  "Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them": "Windows：Coach 的 Antigravity 和 Claude Code 能干净地停止，并能在 npm 安装的位置被找到"
 }

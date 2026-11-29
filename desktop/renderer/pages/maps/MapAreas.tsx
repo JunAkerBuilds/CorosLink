@@ -300,7 +300,7 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
           ) : !linkReady ? (
             <div className="mp-connect">
               <div><MapsIcon name={via === "wifi" ? "watch" : "usb"} size={17} /><b>{via === "wifi" ? t("Link the watch first") : t("Plug the watch in")}</b></div>
-              <small>{via === "wifi" ? watch?.linkNote ?? t("Map areas go to the watch over Bluetooth. Turn on Local mode on the Watch page to link it to this computer.") : watch?.linked ? t("Bluetooth is linked, but maps copy only over the USB cable. Plug the watch in and allow the computer on the watch.") : t("Connect the watch with its USB cable and allow the computer on the watch.")}</small>
+              <small>{via === "wifi" ? watch?.linkNote ?? t("Map areas go to the watch over Bluetooth. Turn on Local mode on the Watch page to link it to this computer.") : watch?.linked ? t("Bluetooth is linked, but maps copy only over the USB cable. Plug the watch in and allow it when asked.") : t("Connect the watch with its USB cable and allow it when asked.")}</small>
               {via === "wifi" ? <button type="button" className="btn btn-glass" onClick={() => navigate("/watch")}>{t("Open Watch")}</button> : <button type="button" className="btn btn-glass" onClick={reread}>{t("Check again")}</button>}
             </div>
           ) : (

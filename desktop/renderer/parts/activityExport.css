@@ -1,0 +1,14 @@
+/* Activity export (ActivityExport.tsx): the line in the window's corner saying what was saved. The menus are the
+   app's own drop-down (components/ui/Dropdown.tsx). */
+.ax-note {
+  position: fixed; z-index: 1000; right: 24px; bottom: 24px; display: flex; align-items: center; gap: 10px;
+  width: max-content; max-width: min(460px, 80vw); padding: 10px 12px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--tip-bg); color: var(--fg); font-size: 13px; line-height: 1.4;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+}
+.ax-note[data-tone="problem"] span { color: var(--h-crimson-ink); }
+.ax-note span { flex: 1; min-width: 0; }
+.ax-note button { flex: none; border: 0; background: none; color: var(--h-mint-ink); font: inherit; font-weight: 600; cursor: pointer; padding: 0; }
+.ax-note button[aria-label] { color: var(--muted); font-size: 16px; }
+.ax-note progress { width: 90px; flex: none; accent-color: var(--h-mint); }
+.ax-latest { display: inline-flex; margin-bottom: 16px; }

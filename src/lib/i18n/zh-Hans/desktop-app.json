@@ -832,5 +832,16 @@
   "Removing the key also unpairs the watch. To use it here again, sign in to COROS or restore a backup.": "移除密钥也会解除手表配对。要再次在此使用，请登录 COROS 或恢复备份。",
   "To use a watch here again, sign in to COROS or restore a backup.": "要再次在此使用手表，请登录 COROS 或恢复备份。",
   "A phone signed in to your coroslink.com account asked to reach this computer {when}. Allow it only if it's yours and you just tried to connect.": "一部登录了你的 coroslink.com 账号的手机{when}请求访问这台电脑。仅当它是你的手机且你刚刚尝试连接时才允许。",
-  "Deny": "拒绝"
+  "Deny": "拒绝",
+  "Don't Allow": "不允许",
+  "Let your watch share its files over USB?": "允许手表通过 USB 共享文件吗？",
+  "Your watch is plugged into a computer. Allow only if you trust that computer.": "手表已连接到一台电脑。仅在你信任这台电脑时允许。",
+  "A ChatGPT window opens to sign in. Coach uses your ChatGPT plan.": "将打开 ChatGPT 窗口进行登录。Coach 使用你的 ChatGPT 套餐。",
+  "Claude Code is installed. Signing in opens Claude in your browser; Coach uses your Claude plan.": "Claude Code 已安装。登录时会在浏览器中打开 Claude;Coach 使用你的 Claude 套餐。",
+  "Install Claude Code on this {computer}, then come back and check again. C-LINK signs you in after that.": "请在这台{computer}上安装 Claude Code,然后回来重新检查。之后 C-LINK 会帮你登录。",
+  "Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.": "登录时会从 Google 下载 Antigravity,然后在浏览器中打开 Google。首次启动可能需要一分钟。",
+  "Get a {provider} key": "获取 {provider} 密钥",
+  "Install Ollama or LM Studio, download a model in it and keep it open, then find its models.": "安装 Ollama 或 LM Studio,在其中下载一个模型并保持打开,然后查找它的模型。",
+  "Claude Code isn't on this {computer} yet. If you've just installed it, give it a minute and check again.": "这台{computer}上还没有 Claude Code。如果你刚刚安装,请稍等一分钟再检查。",
+  "Not installed on this {computer}": "未安装在这台{computer}上"
 }

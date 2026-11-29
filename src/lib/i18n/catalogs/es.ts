@@ -1,20 +1,21 @@
 // Written by scripts/i18n.mjs from src/lib/i18n/es. Don't edit.
 import type { Catalog } from "../index";
-import c0 from "../es/core.json";
-import c1 from "../es/coros-health.json";
-import c2 from "../es/coros-import.json";
-import c3 from "../es/desktop-app.json";
-import c4 from "../es/lib-data.json";
-import c5 from "../es/main.json";
-import c6 from "../es/media-maps.json";
-import c7 from "../es/plan-coach.json";
-import c8 from "../es/release.json";
-import c9 from "../es/remote.json";
-import c10 from "../es/server.json";
-import c11 from "../es/studio.json";
-import c12 from "../es/training.json";
-import c13 from "../es/units.json";
-import c14 from "../es/wellness-shell.json";
+import c0 from "../es/activity-export.json";
+import c1 from "../es/core.json";
+import c2 from "../es/coros-health.json";
+import c3 from "../es/coros-import.json";
+import c4 from "../es/desktop-app.json";
+import c5 from "../es/lib-data.json";
+import c6 from "../es/main.json";
+import c7 from "../es/media-maps.json";
+import c8 from "../es/plan-coach.json";
+import c9 from "../es/release.json";
+import c10 from "../es/remote.json";
+import c11 from "../es/server.json";
+import c12 from "../es/studio.json";
+import c13 from "../es/training.json";
+import c14 from "../es/units.json";
+import c15 from "../es/wellness-shell.json";
 
-const words: Catalog = { ...c0, ...c1, ...c2, ...c3, ...c4, ...c5, ...c6, ...c7, ...c8, ...c9, ...c10, ...c11, ...c12, ...c13, ...c14 };
+const words: Catalog = { ...c0, ...c1, ...c2, ...c3, ...c4, ...c5, ...c6, ...c7, ...c8, ...c9, ...c10, ...c11, ...c12, ...c13, ...c14, ...c15 };
 export default words;

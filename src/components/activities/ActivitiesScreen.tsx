@@ -13,6 +13,7 @@ import {
 import { dayKey, thousands } from "@/lib/format";
 import { distanceIn, distanceUnit } from "@/lib/units";
 import { locale, msg, t } from "@/lib/i18n";
+import { platformSlots } from "@/lib/platform";
 import { sportWord } from "./parts";
 import "@/app/(app)/activities/activities.css";
 
@@ -137,12 +138,14 @@ export function ActivitiesScreen() {
   };
 
   const open = (a: Activity) => router.push(`/activities/${a.id}`);
+  const HostExport = platformSlots.activitiesExport;
 
   return (
     <main className="page" style={{ gap: 18 }}>
       <PageHead title={t("Activities")}>
         {state.status === "ready" ? <OriginBadge origin={state.origin} /> : null}
         <Button onClick={exportCsv} disabled={rows.length === 0}>{t("Export CSV")}</Button>
+        {HostExport && state.status === "ready" && state.origin === "synced" ? <HostExport ids={(picked.length ? picked : rows).map((a) => a.id)} /> : null}
         <LinkButton variant="primary" href="/activities/import">{t("Import from intervals.icu")}</LinkButton>
       </PageHead>
 

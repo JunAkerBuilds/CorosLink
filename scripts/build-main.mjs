@@ -32,7 +32,8 @@ const shared = {
   external: ["electron"],
   tsconfig: path.join(root, "tsconfig.json"),
   logLevel: "warning",
-  define: { "process.env.NEXT_RUNTIME": '"nodejs"' },
+  // CLINK_AGENT_TRACE=1 at build time makes a tracing build (desktop/main/ai/trace.ts); the app can't turn it on later.
+  define: { "process.env.NEXT_RUNTIME": '"nodejs"', "process.env.CLINK_AGENT_TRACE": JSON.stringify(process.env.CLINK_AGENT_TRACE === "1" ? "1" : "") },
 };
 
 const entries = [
@@ -46,6 +47,8 @@ const entries = [
   { entryPoints: [path.join(root, "desktop/watchface/compiler/fitWorker.ts")], outfile: path.join(root, "dist/main/watchfaceFit.cjs") },
   // An imported activity's detail from its FIT file (desktop/main/activities/corosImport.ts).
   { entryPoints: [path.join(root, "desktop/main/activities/fitWorker.ts")], outfile: path.join(root, "dist/main/activityFit.cjs") },
+  // Activity files for export: FIT, GPX, TCX, KML, CSV (desktop/main/activities/exporter.ts).
+  { entryPoints: [path.join(root, "desktop/main/activities/exportWorker.ts")], outfile: path.join(root, "dist/main/activityExport.cjs") },
   // Reading COROS MCP's health answers (desktop/main/activities/corosHealth.ts).
   { entryPoints: [path.join(root, "desktop/main/activities/corosHealthWorker.ts")], outfile: path.join(root, "dist/main/corosHealth.cjs") },
 ];
