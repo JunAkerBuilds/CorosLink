@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.9";
+export const RELEASE = "0.2.0-clink.10";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -57,22 +57,25 @@ export const ICON = {
 };
 
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
-export const FEATURES: Feature[] = [];
+export const FEATURES: Feature[] = [
+  {
+    id: "plan-editor", icon: ICON.chart, tint: "violet", open: "/calendar/plans",
+    title: msg("Plans show each week's volume"),
+    detail: msg("Every week shows its time and distance, and the chart above switches between load, time and distance."),
+    points: [
+      { icon: ICON.tick, text: msg("Click a workout to see its figures and steps, and change its name and notes") },
+      { icon: ICON.wrench, text: msg("Edit steps in the workout builder, and undo it in one go") },
+      { icon: ICON.chat, text: msg("Ask Coach about that one workout") },
+    ],
+  },
+];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("The Mac icon follows light and dark mode, with the phone app's C"),
-  msg("Maps show the ground in 3D when you tilt them, with hill shading and a sky"),
-  msg("Setup can start from your COROS account"),
-  msg("Leave sample view from any screen, or by pairing a phone"),
-  msg("Studio lines up and spaces layers by what they draw, not the space around them"),
-  msg("The side panel's fold button sits beside back and forward"),
-  msg("The Strength pages have a new look"),
-  msg("Activity routes can go on Mapbox maps with your own token, in Accounts & API"),
-  msg("A much smaller download and update"),
-  msg("Studio previews a face at the 800 px master or at your watch's own size"),
-  msg("Faces keep a template's background and battery ring on the watch"),
-  msg("Digits drawn from a PNG set sit on the watch where Studio shows them"),
+  msg("Analog hands turn on VERTIX 2 and 2S, APEX 2, PACE 3 and other older watches"),
+  msg("Month words over a template with only digits draw in the system font, so January no longer reads 0"),
+  msg("Month words keep one letter size, whether NOV, Nov or November"),
+  msg("Month pictures numbered 01 to 12 show the right month"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

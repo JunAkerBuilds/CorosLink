@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { decodePng, type RgbaImage } from "./png";
-import { encodeFramesBlock, encodeImageBlock, encodeMipFramesBlock, encodeMipImageBlock, fitMipAnimation, InsideType, mipBlockOverflows } from "./bitmap";
+import { encodeFramesBlock, encodeImageBlock, encodeMipFramesBlock, encodeMipHandBlock, encodeMipImageBlock, fitMipAnimation, InsideType, mipBlockOverflows } from "./bitmap";
 import { configPath, parseConfig, parseNumber, parsePos, parseRect, rgb222 } from "./config";
 import { ALIASES, COLORS as COROS_COLORS, FIELDS as COROS_FIELDS, VERSIONS as COROS_VERSIONS, WRITE_ORDER as COROS_WRITE_ORDER } from "./fields";
 import { STUDIO_COLORS, STUDIO_FIELDS, STUDIO_WRITE_AFTER } from "./studioFields";
@@ -144,6 +144,22 @@ class BlockStream {
   }
 
   /**
+   * An analog hand. On memory-in-pixel watches it carries the pre-rotated copies older firmware
+   * draws between the quarter hours (`encodeMipHandBlock`); elsewhere it is an ordinary image.
+   */
+  hand(path: string): number {
+    if (this.target.display !== "mip") return this.single(path);
+    const key = `hand|${this.contentKey(path)}`;
+    const cached = this.encoded.get(key);
+    if (cached !== undefined) { if (cached === 0) this.missing(path); return cached; }
+    const image = this.image(path);
+    if (!image) this.missing(path);
+    const at = image ? this.appendImage(this.checked(encodeMipHandBlock(image, this.smoothEdges), path)) : 0;
+    this.encoded.set(key, at);
+    return at;
+  }
+
+  /**
    * A directory's PNGs (sorted bytewise) as one block, deduplicated by the frames' bytes and
    * `repeat`, so a copied folder costs nothing. `repeat` duplicates the list, as COROS does for
    * the battery level font.
@@ -221,6 +237,9 @@ function written(config: Map<string, string>, key: string): boolean {
   return config.has(key) && gated(config, key);
 }
 
+/** The analog hands the firmware rotates (header 0x300, 0x304, 0x308). */
+const HANDS = new Set(["time_hour_icon", "time_minute_icon", "time_second_icon"]);
+
 /** Icon keys that name a folder (unit and level icons) compile as frame lists, as in COROS. */
 function isDirectory(files: ArchiveFiles, path: string): boolean {
   const prefix = path.replace(/\/+$/, "") + "/";
@@ -297,7 +316,7 @@ function buildLayout(config: Map<string, string>, mode: "normal" | "aod", stream
     if (!supplied || !written(config, supplied)) continue;
     const [kind] = FIELDS[supplied]!, offset = FIELDS[key]![1], value = path(config.get(supplied)!);
     const frames = kind === "frames" || isDirectory(files, value);
-    header.writeUInt32LE(frames ? stream.frames(value, key === "battery_level_font" ? 2 : 1) : stream.single(value), offset);
+    header.writeUInt32LE(frames ? stream.frames(value, key === "battery_level_font" ? 2 : 1) : HANDS.has(key) ? stream.hand(value) : stream.single(value), offset);
   }
   // Colors after their owners; a "_font_color" wins over a plain "_color" sharing its byte.
   for (const [key, [offset, owner]] of Object.entries(COLORS).sort(([a], [b]) => Number(a.endsWith("_font_color")) - Number(b.endsWith("_font_color")))) {

@@ -156,6 +156,14 @@ jobs:
     needs: [check, dependency-scan]
     if: contains(github.ref_name, '-clink.') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
+    # SignPath reads the unsigned artifacts of this run with the job's token.
+    permissions:
+      contents: read
+      actions: read
+    # Signing (SignPath Foundation, docs/releases.md) runs once the repo has the SIGNPATH_* variables and the
+    # SIGNPATH_API_TOKEN secret; without them the installer is built unsigned, as before.
+    env:
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     defaults:
       run:
         shell: bash
@@ -189,8 +197,81 @@ jobs:
       - name: Fetch yt-dlp and ffmpeg
         run: node scripts/prepare-binaries.mjs --platform=win32 --arch=x64
 
+      # Two stages so SignPath can sign the programs inside the installer, then the installer itself.
+      - name: Build the app
+        run: npm run build && npx electron-builder --win --x64 --dir --publish never
+
+      # Artifact names stay off the clink-* pattern the draft job downloads.
+      - name: Upload the unsigned app for signing
+        id: unsigned-app
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signpath-win-app
+          path: release/win-unpacked/
+          retention-days: 1
+
+      - name: Sign C-LINK.exe and clink-ble.exe (SignPath, build/signpath/app.xml)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: release/win-unpacked-signed
+
+      - name: Use the signed app
+        if: env.SIGN == 'true'
+        run: rm -rf release/win-unpacked && mv release/win-unpacked-signed release/win-unpacked
+
       - name: Build NSIS installer
-        run: npm run dist:win
+        run: npx electron-builder --win nsis --x64 --prepackaged release/win-unpacked --publish never
+
+      - name: Upload the unsigned installer for signing
+        id: unsigned-installer
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signpath-win-installer
+          path: release/CorosLink-Setup-*.exe
+          retention-days: 1
+
+      - name: Sign the installer (SignPath, build/signpath/installer.xml)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: release/installer-signed
+
+      # Signing changes the installer's bytes: the feed's sha512 and size and the blockmap are made again from it.
+      - name: Use the signed installer and rewrite the feed
+        if: env.SIGN == 'true'
+        run: |
+          set -euo pipefail
+          mv -f release/installer-signed/*.exe release/
+          rmdir release/installer-signed
+          node scripts/win-update-feed.mjs release
+
+      - name: Check signatures
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $files = @(Get-Item release/CorosLink-Setup-*.exe) + @(Get-Item release/win-unpacked/C-LINK.exe, release/win-unpacked/resources/clink-ble.exe)
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            if ($null -eq $sig.SignerCertificate) { throw "$($f.Name) isn't signed" }
+            "$($f.Name): $($sig.Status), $($sig.SignerCertificate.Subject)"
+          }
 
       - name: Verify installer and feed
         run: |

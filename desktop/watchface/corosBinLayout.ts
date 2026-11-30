@@ -1,3 +1,5 @@
+import { hasMipRotationTable } from "./compiler/bitmap";
+
 export interface CorosBinPoint { x: number; y: number }
 export interface CorosBinRect {
   x0: number; y0: number; x1: number; y1: number; align: number;
@@ -163,6 +165,11 @@ function everyFrameDecodes(buffer: Buffer, block: BitmapBlockShape): boolean {
  */
 export function findCorosBitmapBlocks(buffer: Buffer, start = 0): CorosBitmapBlock[] {
   const blocks: CorosBitmapBlock[] = [];
+  // A memory-in-pixel hand is followed by its pre-rotated copies (`encodeMipHandBlock`), which are not blocks.
+  const blockEnd = (block: BitmapBlockShape) => {
+    const end = block.dataOffset + block.frameEnds.at(-1)!;
+    return block.version === 0 && block.frameCount === 1 ? hasMipRotationTable(buffer, block.offset) || end : end;
+  };
   let decodedBytes = 0;
   const admit = (block: BitmapBlockShape & { note?: string }, viaPointer = false) => {
     decodedBytes += block.width * block.height * 4 * block.frameCount;
@@ -173,9 +180,8 @@ export function findCorosBitmapBlocks(buffer: Buffer, start = 0): CorosBitmapBlo
     const block = readBitmapBlockAt(buffer, offset, true);
     if (!block) continue;
     admit(block);
-    offset = block.dataOffset + block.frameEnds.at(-1)! - 1;
+    offset = blockEnd(block) - 1;
   }
-  const blockEnd = (block: BitmapBlockShape) => block.dataOffset + block.frameEnds.at(-1)!;
   const covered = (at: number) => blocks.some((b) => at >= b.offset && at < blockEnd(b));
   const tried = new Set<number>();
   // Frame lists behind the animation record (header 0x312 of each layout) are

@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { CoachBlockView } from "@/components/coach/CoachBlockView";
 import { ThreadContext, type ThreadApi } from "@/components/coach/thread";
 import { CoachError, latestCard, newConversationId, onCardChanged, sendToCoach, type CoachBlock, type WorkingCard } from "@/data/coach";
-import { usePageCoachState, type PageCoach } from "./pageCoach";
+import { onSideCoachRequest, usePageCoachState, type PageCoach } from "./pageCoach";
 import "@/app/(app)/coach/coach.css";
 import { t, tx } from "@/lib/i18n";
 
@@ -133,6 +133,16 @@ export function CoachDock() {
       (e: unknown) => { setLive(null); if (!controller.signal.aborted) add({ id: lineId(), kind: "problem", text: e instanceof Error ? e.message : t("Coach couldn’t change it.") }); },
     );
   };
+
+  /* A page's own "Ask Coach" button: open, then send its words or leave them in the box to finish. */
+  const latestAsk = useRef({ ask, busy });
+  useEffect(() => { latestAsk.current = { ask, busy }; });
+  useEffect(() => onSideCoachRequest(({ text, send: now }) => {
+    setOpen(true); keepOpen(true); setChangeMode(false);
+    if (now && !latestAsk.current.busy) { latestAsk.current.ask(text); return; }
+    setDraft(text);
+    requestAnimationFrame(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+  }), []);
 
   const send = () => (changing ? doChange(draft) : ask(draft));
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {

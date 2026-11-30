@@ -518,20 +518,92 @@ export function summarizeTrainingPlan(plan: TrainingPlanDocument, pacing: PlanPa
 
 /* ───────────── The editor ───────────── */
 
-export interface EditorWeek { workouts: number; durationSeconds: number; trainingLoad: number }
+export interface EditorWeek { workouts: number; durationSeconds: number; distanceMeters: number; trainingLoad: number }
 
 /** Per-week figures of scheduled workouts only: the holding area belongs to no week. */
 export function scheduledWeeks(plan: TrainingPlanDocument, pacing: PlanPacing = null): EditorWeek[] {
-  const weekly: EditorWeek[] = Array.from({ length: Math.max(0, plan.weekCount) }, () => ({ workouts: 0, durationSeconds: 0, trainingLoad: 0 }));
+  const weekly: EditorWeek[] = Array.from({ length: Math.max(0, plan.weekCount) }, () => ({ workouts: 0, durationSeconds: 0, distanceMeters: 0, trainingLoad: 0 }));
   for (const entry of plan.entries) {
     const week = weekly[entry.weekIndex];
     if (!week || entry.kind !== "workout" || entry.dayIndex === undefined) continue;
     const metrics = trainingPlanEntryMetrics(entry, pacing);
     week.workouts += 1;
     week.durationSeconds += metrics.durationSeconds;
+    week.distanceMeters += metrics.distanceMeters;
     week.trainingLoad += metrics.trainingLoad;
   }
   return weekly;
+}
+
+/** What the overview chart and each week's bar measure: load, time or distance. */
+export type WeekMeasure = "load" | "time" | "distance";
+export const WEEK_MEASURES: readonly { id: WeekMeasure; label: string; chart: string }[] = [
+  { id: "load", label: msg("Load"), chart: msg("Weekly load") },
+  { id: "time", label: msg("Time"), chart: msg("Weekly time") },
+  { id: "distance", label: msg("Distance"), chart: msg("Weekly distance") },
+];
+
+export const weekValue = (week: EditorWeek, measure: WeekMeasure): number =>
+  measure === "load" ? week.trainingLoad : measure === "time" ? week.durationSeconds : week.distanceMeters;
+
+/** The measures some week of the plan has a figure for, in the switch's order. */
+export const weekMeasures = (weekly: readonly EditorWeek[]): WeekMeasure[] =>
+  WEEK_MEASURES.map((m) => m.id).filter((id) => weekly.some((week) => weekValue(week, id) > 0));
+
+/** A week's volume in words: "5 h 10 min · 42.00 km". Empty when it has neither. */
+export function weekVolumeText(week: Pick<EditorWeek, "durationSeconds" | "distanceMeters">): string {
+  return [week.durationSeconds ? durationText(week.durationSeconds) : "", week.distanceMeters ? `${distanceIn(week.distanceMeters).toFixed(2)} ${distanceUnit()}` : ""].filter(Boolean).join(" · ");
+}
+
+/** One measure's figure in words: "380", "5 h 10 min", "42.00 km". */
+export function measureText(value: number, measure: WeekMeasure): string {
+  if (measure === "load") return thousands(Math.round(value));
+  if (measure === "time") return durationText(value);
+  return `${distanceIn(value).toFixed(2)} ${distanceUnit()}`;
+}
+
+/** The heaviest week by one measure: its index and figure, or -1 when no week has one. */
+export function peakBy(weekly: readonly EditorWeek[], measure: WeekMeasure): { index: number; value: number } {
+  const value = Math.max(0, ...weekly.map((week) => weekValue(week, measure)));
+  return value > 0 ? { index: weekly.findIndex((week) => weekValue(week, measure) === value), value } : { index: -1, value: 0 };
+}
+
+/** The overview chart's bars for one measure: each week's share of the tallest, in its phase's colour. */
+export function measureBars(plan: TrainingPlanDocument, weekly: readonly EditorWeek[], measure: WeekMeasure): PlanView["bars"] {
+  const values = weekly.map((week) => weekValue(week, measure));
+  const top = Math.max(0, ...values);
+  return values.map((value, index) => {
+    const phase = phaseForWeek(plan, index);
+    return { value, text: measureText(value, measure), share: top > 0 ? value / top : 0, phase: phase ? phase.kind ?? "custom" : undefined };
+  });
+}
+
+/**
+ * The entry with its workout's steps changed in the plan editor's workout builder. The figures the plan recorded
+ * for the old steps give way to the new steps' own; a recorded load (Coach's estimate) is scaled by the new time.
+ */
+export function withEntryDoc(entry: TrainingPlanEntry, doc: BuilderDoc, pacing: PlanPacing = null): TrainingPlanEntry {
+  if (!entry.workout) return entry;
+  const before = trainingPlanEntryMetrics(entry, pacing);
+  const name = doc.name.trim() || entry.workout.name;
+  const workout: PlanWorkout = { ...entry.workout, name, sport: doc.sport as HubSport, doc: { ...doc, name } };
+  const { plannedDurationSeconds: _d, plannedDistanceMeters: _m, plannedStrengthSets: _s, plannedTrainingLoad, ...rest } = entry;
+  void _d; void _m; void _s;
+  const next: TrainingPlanEntry = { ...rest, title: name, workout };
+  if (plannedTrainingLoad) {
+    const after = trainingPlanEntryMetrics(next, pacing);
+    if (!after.trainingLoad) {
+      const scale = before.durationSeconds > 0 && after.durationSeconds > 0 ? after.durationSeconds / before.durationSeconds : 1;
+      next.plannedTrainingLoad = Math.round(plannedTrainingLoad * scale);
+    }
+  }
+  return next;
+}
+
+/** A workout entry renamed: its card, its workout and the workout's steps document carry the one name. */
+export function renameEntry(entry: TrainingPlanEntry, name: string): TrainingPlanEntry {
+  if (!entry.workout) return { ...entry, title: name };
+  return { ...entry, title: name, workout: { ...entry.workout, name, ...(entry.workout.doc ? { doc: { ...entry.workout.doc, name } } : {}) } };
 }
 
 /** The heaviest week: its index and load, or -1 when no week has a load. */
@@ -621,7 +693,7 @@ export interface PlanView {
   /** "Weekly load", or "Sessions per week" when there is no load to draw. */
   chart: "Weekly load" | "Sessions per week";
   /** One bar per week: its share of the tallest (0 to 1) and the phase it is in. */
-  bars: { value: number; share: number; phase?: PhaseKind }[];
+  bars: { value: number; share: number; phase?: PhaseKind; text?: string }[];
   ribbon: { id: string; label: string; weeks: number; kind: PhaseKind }[];
 }
 

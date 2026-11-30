@@ -3,6 +3,21 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.10] - 2026-11-30
+
+### New
+- Plans show each week's time and distance, and the chart above switches between load, time and distance.
+- Click a workout in a plan to see its figures and steps, change its name and notes, Edit steps in the workout
+  builder (undone in one go), or Ask Coach about that one workout.
+- The Windows app and installer are set up to be signed through the SignPath Foundation (test-signed for now).
+
+### Fixes
+- Analog hands turn on VERTIX 2 and 2S, APEX 2, PACE 3 and other older watches, instead of showing only at 12, 3, 6
+  and 9.
+- Month words over a template with only digits draw in the system font, so January no longer reads "0".
+- Month words keep one letter size, whether NOV, Nov or November.
+- Month pictures numbered 01 to 12 show the right month (September no longer shows August).
+
 ## [0.2.0-clink.9] - 2026-11-29
 
 ### New

@@ -57,3 +57,23 @@ export function usePageCoach(spec: PageCoach | null): void {
     return () => { if (current === spec) { current = null; emit(); } };
   }, [spec]);
 }
+
+/* A page asking the side Coach something from its own buttons (the plan editor's "Ask Coach" on a workout): the
+   dock opens and either sends the words or leaves them in the box for the athlete to finish. */
+export interface CoachRequest { text: string; send: boolean }
+let pending: CoachRequest | null = null;
+const askListeners = new Set<(request: CoachRequest) => void>();
+
+/** Opens the side Coach with `text`: sent at once, or put in the box to finish (`send: false`). */
+export function askSideCoach(text: string, send: boolean): void {
+  const request = { text, send };
+  if (askListeners.size) askListeners.forEach((l) => l(request));
+  else pending = request;
+}
+
+/** For CoachDock: hears the page's requests, including one made before it was listening. */
+export function onSideCoachRequest(listener: (request: CoachRequest) => void): () => void {
+  askListeners.add(listener);
+  if (pending) { const request = pending; pending = null; listener(request); }
+  return () => { askListeners.delete(listener); };
+}

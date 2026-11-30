@@ -10,7 +10,7 @@ import { docFromHub, legacyDoc, sportLabel, SPORTS, type BuilderDoc } from "@/li
 import { addDays, dayMonth, isDayKey, shortDay } from "@/lib/calendar";
 import { msg, t } from "@/lib/i18n";
 import {
-  createTrainingPlan, DAY_NAMES, daysBetween, durationText, MAX_PLAN_WEEKS, PHASE_LABELS, planDate, planDay, planEntryFromWorkout, planEnv, trainingPlanEntryMetrics,
+  createTrainingPlan, DAY_NAMES, daysBetween, durationText, MAX_PLAN_WEEKS, PHASE_LABELS, planDate, planDay, planEntryFromWorkout, planEnv, scheduledWeeks, trainingPlanEntryMetrics,
   type PhaseKind, type PlanDifficulty, type PlanEnv, type TrainingPlanDocument, type TrainingPlanEntry, type TrainingPlanPhase,
 } from "@/lib/plan";
 
@@ -113,8 +113,9 @@ export function generationPrompt(request: PlanGenerationRequest): string {
   ].join("\n");
 }
 
-/** The plan week by week, one line per workout (date, name, sport, minutes, load) and rest day. */
+/** The plan week by week, one line per workout (date, name, sport, minutes, load) and rest day, then the week's volume. */
 function weekLines(plan: TrainingPlanDocument): string[] {
+  const volume = scheduledWeeks(plan);
   return Array.from({ length: plan.weekCount }, (_, week) => {
     const rows = plan.entries
       .filter((e) => e.weekIndex === week && e.dayIndex !== undefined && e.kind === "workout")
@@ -124,7 +125,11 @@ function weekLines(plan: TrainingPlanDocument): string[] {
         return `  ${planDay(plan, week * 7 + e.dayIndex!) ?? ""} ${e.title ?? "Workout"} (${e.workout ? COACH_SPORT[e.workout.sport] : "rest"}${minutes ? `, ${minutes} min` : ""}${e.plannedTrainingLoad ? `, load ${Math.round(e.plannedTrainingLoad)}` : ""})`;
       });
     const rests = plan.entries.filter((e) => e.weekIndex === week && e.kind === "rest" && e.dayIndex !== undefined).map((e) => `  ${planDay(plan, week * 7 + e.dayIndex!) ?? ""} rest day`);
-    return [`Week ${week + 1}:`, ...(rows.length || rests.length ? [...rows, ...rests] : ["  (empty)"])].join("\n");
+    const total = volume[week];
+    const sum = total && total.workouts
+      ? [`  week volume: ${total.workouts} workout${total.workouts === 1 ? "" : "s"}`, total.durationSeconds ? `${Math.round(total.durationSeconds / 60)} min` : "", total.distanceMeters ? `${(total.distanceMeters / 1000).toFixed(2)} km` : "", total.trainingLoad ? `load ${Math.round(total.trainingLoad)}` : ""].filter(Boolean).join(", ")
+      : "";
+    return [`Week ${week + 1}:`, ...(rows.length || rests.length ? [...rows, ...rests] : ["  (empty)"]), ...(sum ? [sum] : [])].join("\n");
   });
 }
 

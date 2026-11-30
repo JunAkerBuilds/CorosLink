@@ -1,8 +1,11 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { usePageCoach, type PageCoach } from "@/components/coach/pageCoach";
 import { Icon, ICONS, PhaseRibbon, PlanCalendarDialog, PlanDialog, PlanOverviewChart } from "@/components/training/PlanParts";
+import { PlanWorkoutDetails } from "@/components/training/PlanWorkout";
+import { LoadingPage } from "@/components/training/LoadStates";
 import { Button, Card, OriginBadge, Select } from "@/components/ui";
 import type { Origin } from "@/data/core";
 import { saveTrainingPlan, type PlanEditorData } from "@/data/plans";
@@ -10,13 +13,15 @@ import { dayMonth } from "@/lib/calendar";
 import { distanceIn, distanceUnit } from "@/lib/units";
 import { thousands } from "@/lib/format";
 import { inferPhases, planOutline } from "@/lib/planGenerate";
+import { entryWhere, openWorkoutText } from "@/lib/planWorkout";
+import type { BuilderDoc } from "@/lib/builder";
 import { TYPE_ORDER, WORKOUT_TYPES, workoutType, type WorkoutType } from "@/lib/workoutType";
 import {
-  addRestDay, addTrainingPlanPhase, addTrainingPlanWeek, calendarBlockedEntries, duplicateTrainingPlanWeek, durationText, entryMeta, holdingEntries, insertRecoveryWeek, installStanding,
+  addRestDay, addTrainingPlanPhase, measureBars, measureText, peakBy, renameEntry, WEEK_MEASURES, weekMeasures, weekValue, weekVolumeText, withEntryDoc, addTrainingPlanWeek, calendarBlockedEntries, duplicateTrainingPlanWeek, durationText, entryMeta, holdingEntries, insertRecoveryWeek, installStanding,
   MAX_PLAN_WEEKS, moveTrainingPlanEntry, peakOf, PHASE_KINDS, PHASE_LABELS, phaseForWeek, phaseLabel, planDate, planDay, planDayNames, planSuggestions,
   planToday, planView, removeTrainingPlanEntry, removeTrainingPlanPhase, removeTrainingPlanWeek, reorderTrainingPlanWeek, saveStatus, scheduledWeeks, shiftTrainingPlan,
   summarizeTrainingPlan, trainingPlanEntryMetrics, updateTrainingPlanPhase, validateTrainingPlan, withDerivedSportMix, withPhaseKind,
-  type PhaseKind, type PlanCalendarInstall, type PlanDifficulty, type TrainingPlanDocument, type TrainingPlanEntry, type TrainingPlanPhase,
+  type PhaseKind, type WeekMeasure, type PlanCalendarInstall, type PlanDifficulty, type TrainingPlanDocument, type TrainingPlanEntry, type TrainingPlanPhase,
 } from "@/lib/plan";
 import { msg, t } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
@@ -25,6 +30,9 @@ const DIFFICULTIES: readonly { value: PlanDifficulty; label: string; full: strin
   { value: "beginner", label: msg("Beginner"), full: msg("Beginner") }, { value: "intermediate", label: msg("Interm."), full: msg("Intermediate") },
   { value: "advanced", label: msg("Advanced"), full: msg("Advanced") }, { value: "custom", label: msg("Custom"), full: msg("Custom") },
 ];
+
+/** The workout builder, loaded only when a plan workout's steps are edited. */
+const PlanWorkoutBuilder = dynamic(() => import("@/components/training/PlanWorkoutBuilder"), { ssr: false, loading: () => <LoadingPage label={t("Workout builder")} /> });
 
 /** What makes a plan "changed": its content, not when it was touched or where it sits on the calendar. */
 const contentOf = (plan: TrainingPlanDocument): string => JSON.stringify({ ...plan, updatedAt: "", syncState: "", calendarInstalls: undefined });
@@ -49,7 +57,7 @@ function WeekBox({ label, value, onCommit }: { label: string; value: number; onC
 
 export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData; origin: Origin; draft: boolean }) {
   const router = useRouter();
-  const { today, toCoros, pacing, differences } = initial;
+  const { today, toCoros, pacing, numbers, differences } = initial;
   const [history, setHistory] = useState<TrainingPlanDocument[]>(() => [structuredClone(initial.plan)]);
   const [at, setAt] = useState(0);
   /* A generated plan is unsaved work; a new blank plan, or a sample one, has nothing to lose yet. */
@@ -67,6 +75,9 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
   const [dragging, setDragging] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<string | null>(null);
   const [calendar, setCalendar] = useState<"install" | "remove" | null>(null);
+  const [measure, setMeasure] = useState<WeekMeasure | null>(null);
+  /** The plan workout open in the workout builder. */
+  const [editing, setEditing] = useState<string | null>(null);
   const moveBox = useRef<HTMLButtonElement>(null);
 
   const edited = history[at];
@@ -97,6 +108,22 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
   const dayNames = planDayNames(plan);
   const held = holdingEntries(plan);
   const pickedEntry = plan.entries.find((entry) => entry.id === picked && entry.kind === "workout");
+  const editingEntry = plan.entries.find((entry) => entry.id === editing && entry.kind === "workout" && entry.workout?.doc);
+  /* The overview chart and each week's bar: load, time or distance, whichever the athlete picked and the plan has. */
+  const volume = useMemo(() => {
+    const measures = weekMeasures(weekly);
+    const shown: WeekMeasure | null = measure && measures.includes(measure) ? measure : measures[0] ?? null;
+    const top = shown ? peakBy(weekly, shown) : null;
+    return {
+      measures, shown, peak: top ?? { index: peakOf(weekly).index, value: peakOf(weekly).load },
+      bars: shown ? measureBars(plan, weekly, shown) : view.bars,
+      chart: shown ? WEEK_MEASURES.find((m) => m.id === shown)!.chart : view.chart,
+      // Each week's volume in words and its bar's share by the shown measure.
+      rows: weekly.map((week) => ({ text: weekVolumeText(week), share: shown && top && top.value > 0 ? weekValue(week, shown) / top.value : 0 })),
+    };
+  }, [plan, weekly, measure, view]);
+  const { measures, shown: shownMeasure, peak: chartPeak, bars: chartBars } = volume;
+  const chartName = t(volume.chart);
   const canSave = !saving && !hasError && (dirty || neverSaved);
 
   useEffect(() => {
@@ -120,6 +147,11 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
   const patch = (change: Partial<TrainingPlanDocument>, message?: string) => commit({ ...edited, ...change }, message);
   const step = (by: number, message: string) => { setAt((i) => Math.max(0, Math.min(history.length - 1, i + by))); setConfirmWeek(null); setPicked(null); setSaid(message); };
 
+  /* The workout open under its week, spelled out for Coach so "change this one" lands on it. */
+  const openText = useMemo(() => {
+    const entry = plan.entries.find((e) => e.id === picked && e.kind === "workout");
+    return entry ? openWorkoutText(plan, entry, pacing) : "";
+  }, [plan, picked, pacing]);
   /* The side Coach: what this plan is, what stands out, and "Change plan", which re-lays it as one undoable edit. */
   const latest = useRef({ edited, commit, step });
   useEffect(() => { latest.current = { edited, commit, step }; });
@@ -127,7 +159,7 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
     title: t("Plan editor"),
     looking: [`“${plan.name || t("Untitled plan")}”`, plan.weekCount === 1 ? t("1 week") : t("{n} weeks", { n: plan.weekCount }),
       summary.workouts === 1 ? t("1 workout") : t("{n} workouts", { n: summary.workouts }), peak.index >= 0 ? t("peak week {n}", { n: peak.index + 1 }) : ""].filter(Boolean).join(" · "),
-    about: planOutline(plan),
+    about: [planOutline(plan), openText].filter(Boolean).join("\n\n"),
     findings: checks.map((c) => ({ ...c, fix: `Fix this in the plan: ${c.text}` })),
     asks: [t("Long runs on Sunday"), t("Add a recovery week"), t("Is this plan right for my goal?"), t("Make it a bit easier"), t("What should I watch out for?")],
     plan: {
@@ -135,7 +167,7 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
       apply: (next, message) => latest.current.commit(next, message),
       undo: () => latest.current.step(-1, t("Undone")),
     },
-  }), [plan, summary.workouts, peak.index, checks]);
+  }), [plan, summary.workouts, peak.index, checks, openText]);
   usePageCoach(coach);
 
   const move = (entryId: string, weekIndex: number, dayIndex?: number) => {
@@ -182,7 +214,7 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
     return (
       <button key={entry.id} type="button" className="pe-entry" draggable aria-pressed={picked === entry.id} data-dragging={dragging === entry.id ? "true" : undefined}
         data-wtype={type} style={{ "--wt": `var(--h-${hue})`, "--wt-ink": `var(--h-${hue}-ink)` } as React.CSSProperties}
-        aria-label={t("{type}: {name}, {meta}. Choose to move or remove", { type: label, name: entry.title ?? t("Workout"), meta: entryMeta(entry, pacing) })}
+        aria-label={t("{type}: {name}, {meta}. Choose to see, edit or move it", { type: label, name: entry.title ?? t("Workout"), meta: entryMeta(entry, pacing) })}
         onClick={() => pick(entry.id)}
         onDragStart={(event) => { event.dataTransfer.setData("text/plan-entry", entry.id); event.dataTransfer.effectAllowed = "move"; setDragging(entry.id); }}
         onDragEnd={() => { setDragging(null); setOver(null); }}>
@@ -195,8 +227,55 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
   /** How many of each kind the plan holds, for the legend over the weeks. */
   const typeCounts = TYPE_ORDER.map((kind) => ({ type: kind, n: plan.entries.filter((e) => e.kind === "workout" && e.dayIndex !== undefined && entryType(e) === kind).length })).filter((x) => x.n);
 
+  /* One workout opened: its details under its week (or under the holding area), with "Move to…" among its buttons. */
+  const changeEntry = (entryId: string, change: (entry: TrainingPlanEntry) => TrainingPlanEntry, message: string) =>
+    commit({ ...edited, entries: edited.entries.map((entry) => (entry.id === entryId ? change(entry) : entry)) }, message);
+  const moveSelect = (entry: TrainingPlanEntry) => (
+    <Select ref={moveBox} aria-label={entry.title ? t("Move {name} to", { name: entry.title }) : t("Move workout to")} value="" className="pw-move"
+      onChange={(e) => {
+        const value = e.target.value;
+        if (value === "hold") move(entry.id, 0, undefined);
+        else if (value) { const [w, d] = value.split(":").map(Number); move(entry.id, w, d); }
+      }}>
+      <option value="">{t("Move to…")}</option>
+      {entry.dayIndex !== undefined ? <option value="hold">{t("Holding area")}</option> : null}
+      {weekly.map((_w, weekIndex) => (
+        <optgroup key={weekIndex} label={t("Week {n}", { n: weekIndex + 1 })}>
+          {dayNames.map((day, dayIndex) => {
+            const date = planDay(plan, weekIndex * 7 + dayIndex);
+            return <option key={dayIndex} value={`${weekIndex}:${dayIndex}`} disabled={entry.weekIndex === weekIndex && entry.dayIndex === dayIndex}>{t("Week {n} · {day}", { n: weekIndex + 1, day: t(day) })}{date ? ` ${dayMonth(date)}` : ""}</option>;
+          })}
+        </optgroup>
+      ))}
+    </Select>
+  );
+  const details = (entry: TrainingPlanEntry) => (
+    <PlanWorkoutDetails key={entry.id} entry={entry} where={entryWhere(plan, entry)} pacing={pacing} typeLabel={t(WORKOUT_TYPES[entryType(entry)].label)} typeHue={WORKOUT_TYPES[entryType(entry)].hue} move={moveSelect(entry)}
+      onRename={(name) => changeEntry(entry.id, (e) => renameEntry(e, name), t("Renamed to “{name}”", { name }))}
+      onNotes={(notes) => changeEntry(entry.id, (e) => { const { notes: _old, ...rest } = e; void _old; return notes.trim() ? { ...rest, notes } : rest; }, t("Notes changed"))}
+      onEditSteps={entry.workout?.doc ? () => { setEditing(entry.id); window.scrollTo({ top: 0 }); } : undefined}
+      onRemove={() => { commit(removeTrainingPlanEntry(edited, entry.id), t("{name} removed", { name: entry.title ?? t("Workout") })); setPicked(null); }}
+      onClose={() => setPicked(null)} />
+  );
+  const backToWeek = (entry: TrainingPlanEntry) => requestAnimationFrame(() =>
+    document.getElementById(entry.dayIndex === undefined ? "pe-holding" : `pe-week-${entry.weekIndex}`)?.scrollIntoView({ block: "center" }));
+
   const calendarTitle = dirty || neverSaved ? t("Save the plan before changing its calendar installation") : undefined;
   const start = planDate(plan.startDate);
+
+  /* "Edit steps": the workout builder on that one workout; Apply puts the steps back as one undoable plan edit. */
+  if (editingEntry?.workout?.doc) {
+    const entry = editingEntry;
+    return (
+      <PlanWorkoutBuilder key={entry.id} origin={origin}
+        initial={{ doc: structuredClone(entry.workout!.doc!), date: planDay(plan, entry.weekIndex * 7 + (entry.dayIndex ?? 0)) ?? today, today, savedId: null, repeatWeeks: 1, coros: null, fromLibrary: false, toCoros, pacing, numbers }}
+        toPlan={{
+          planName: plan.name, where: entryWhere(plan, entry),
+          onApply: (doc: BuilderDoc) => { changeEntry(entry.id, (e) => withEntryDoc(e, doc, pacing), t("{name} changed", { name: doc.name.trim() || entry.title || t("Workout") })); setEditing(null); setPicked(entry.id); backToWeek(entry); },
+          onCancel: () => { setEditing(null); backToWeek(entry); },
+        }} />
+    );
+  }
 
   return (
     <main className="page" style={{ gap: 20, paddingTop: 40 }}>
@@ -286,9 +365,16 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
           <Card aria-label={t("Plan overview")} className="pl-card">
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
               <h2 className="h2">{t("Plan overview")}</h2>
-              {peak.index >= 0 ? <span className="muted" style={{ fontSize: 13 }}>{t("Peak week {n} · {load} load", { n: peak.index + 1, load: thousands(peak.load) })}</span> : null}
+              <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                {chartPeak.index >= 0 && shownMeasure ? <span className="muted" style={{ fontSize: 13 }}>{t("Biggest week {n} · {value}", { n: chartPeak.index + 1, value: measureText(chartPeak.value, shownMeasure) })}</span> : null}
+                {measures.length > 1 ? (
+                  <span role="group" aria-label={t("Chart by")} className="pe-seg pe-measure">
+                    {WEEK_MEASURES.filter((m) => measures.includes(m.id)).map((m) => <button key={m.id} type="button" aria-pressed={shownMeasure === m.id} onClick={() => setMeasure(m.id)}>{t(m.label)}</button>)}
+                  </span>
+                ) : null}
+              </span>
             </div>
-            <PlanOverviewChart bars={view.bars} label={t("{chart}, week 1 to week {n}", { chart: view.chart, n: plan.weekCount })} peak={peak.index}
+            <PlanOverviewChart bars={chartBars} label={t("{chart}, week 1 to week {n}", { chart: chartName, n: plan.weekCount })} peak={chartPeak.index}
               onWeek={(i) => document.getElementById(`pe-week-${i}`)?.scrollIntoView({ behavior: "smooth", block: "center" })} />
             <PhaseRibbon ribbon={view.ribbon} />
             <div className="pe-facts">
@@ -301,11 +387,12 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
             </div>
           </Card>
 
-          <section aria-label={t("Holding area")} className="pe-hold" {...dropZone("holding", 0, undefined)}>
+          <section id="pe-holding" aria-label={t("Holding area")} className="pe-hold" {...dropZone("holding", 0, undefined)}>
             <span style={{ fontSize: 13, fontWeight: 700 }}>{t("Holding area")}</span>
             {held.map((entry) => <div key={entry.id} style={{ width: 170, maxWidth: "100%" }}>{entryCard(entry)}</div>)}
             <span className="muted" style={{ fontSize: 13 }}>{held.length ? t("Drag these onto a day to schedule them") : t("Drag a workout here to take it off its day")}</span>
           </section>
+          {pickedEntry && pickedEntry.dayIndex === undefined ? details(pickedEntry) : null}
 
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 6 }}>
             <h2 className="h2">{t("Weeks")}</h2>
@@ -317,30 +404,6 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
             <Button aria-pressed={compact} style={{ height: 32 }} onClick={() => setCompact((v) => !v)}>{compact ? t("Roomy weeks") : t("Compact weeks")}</Button>
           </div>
 
-          {pickedEntry ? (
-            <div className="pe-bar" role="group" aria-label={pickedEntry.title ? t("Move {name}", { name: pickedEntry.title }) : t("Move workout")}>
-              <span style={{ fontWeight: 700 }}>{pickedEntry.title ?? t("Workout")}</span>
-              <Select ref={moveBox} aria-label={pickedEntry.title ? t("Move {name} to", { name: pickedEntry.title }) : t("Move workout to")} value="" style={{ height: 32 }}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  if (value === "hold") move(pickedEntry.id, 0, undefined);
-                  else if (value) { const [w, d] = value.split(":").map(Number); move(pickedEntry.id, w, d); }
-                }}>
-                <option value="">{t("Move to…")}</option>
-                {pickedEntry.dayIndex !== undefined ? <option value="hold">{t("Holding area")}</option> : null}
-                {weekly.map((_w, weekIndex) => (
-                  <optgroup key={weekIndex} label={t("Week {n}", { n: weekIndex + 1 })}>
-                    {dayNames.map((day, dayIndex) => {
-                      const date = planDay(plan, weekIndex * 7 + dayIndex);
-                      return <option key={dayIndex} value={`${weekIndex}:${dayIndex}`} disabled={pickedEntry.weekIndex === weekIndex && pickedEntry.dayIndex === dayIndex}>{t("Week {n} · {day}", { n: weekIndex + 1, day: t(day) })}{date ? ` ${dayMonth(date)}` : ""}</option>;
-                    })}
-                  </optgroup>
-                ))}
-              </Select>
-              <Button onClick={() => { commit(removeTrainingPlanEntry(edited, pickedEntry.id), t("{name} removed", { name: pickedEntry.title ?? t("Workout") })); setPicked(null); }}>{t("Remove from plan")}</Button>
-              <Button onClick={() => setPicked(null)}>{t("Done")}</Button>
-            </div>
-          ) : null}
 
           <div className="scroll-x">
             <div className={`${compact ? "pe-compact " : ""}${pickedEntry ? "pe-place" : ""}`} style={{ minWidth: 860, display: "flex", flexDirection: "column", gap: 8, padding: 3 }}>
@@ -358,8 +421,8 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
                       <span className="pe-phase-tag" data-phase={phase ? phase.kind ?? "custom" : ""}><span aria-hidden="true" className="pl-dot" data-phase={phase ? phase.kind ?? "custom" : ""} />{phase ? t(phaseLabel(phase)) : t("No phase")}</span>
                       {first && last ? <span className="muted">{dayMonth(first)} – {dayMonth(last)}{weekIndex === now.week ? ` · ${t("This week")}` : ""}</span> : null}
                       <span className="pe-weekfacts">
-                        <span>{week.workouts === 1 ? t("1 workout") : t("{n} workouts", { n: week.workouts })}{week.trainingLoad ? <> · {tr("{load} load", { load: <strong className="pl-load">{thousands(week.trainingLoad)}</strong> })}</> : null}</span>
-                        {week.trainingLoad ? <span aria-hidden="true" className="pe-weekbar"><i style={{ width: `${Math.round((week.trainingLoad / Math.max(1, peak.load)) * 100)}%` }} data-phase={phase ? phase.kind ?? "custom" : "none"} /></span> : null}
+                        <span>{week.workouts === 1 ? t("1 workout") : t("{n} workouts", { n: week.workouts })}{volume.rows[weekIndex]?.text ? <> · <strong className="pe-volume">{volume.rows[weekIndex].text}</strong></> : null}{week.trainingLoad ? <> · {tr("{load} load", { load: <strong className="pl-load">{thousands(week.trainingLoad)}</strong> })}</> : null}</span>
+                        {volume.rows[weekIndex]?.share ? <span aria-hidden="true" className="pe-weekbar"><i style={{ width: `${Math.round(volume.rows[weekIndex].share * 100)}%` }} data-phase={phase ? phase.kind ?? "custom" : "none"} /></span> : null}
                       </span>
                       <button type="button" className="pe-dots" aria-label={t("Week {n} actions", { n: label })} aria-expanded={openWeek === weekIndex} onClick={() => { setOpenWeek(openWeek === weekIndex ? null : weekIndex); setConfirmWeek(null); }}>
                         <Icon d={ICONS.dots} width={2.6} />
@@ -388,6 +451,7 @@ export function PlanEditor({ initial, origin, draft }: { initial: PlanEditorData
                         );
                       })}
                     </div>
+                    {pickedEntry && pickedEntry.weekIndex === weekIndex && pickedEntry.dayIndex !== undefined ? details(pickedEntry) : null}
                     {openWeek === weekIndex ? (
                       <div className="pe-tools" role="toolbar" aria-label={t("Week {n} actions", { n: label })}>
                         <Button disabled={weekIndex === 0} onClick={() => { attempt(() => reorderTrainingPlanWeek(edited, weekIndex, weekIndex - 1), t("Week {n} moved up", { n: label })); setOpenWeek(weekIndex - 1); }}>{t("Move up")}</Button>

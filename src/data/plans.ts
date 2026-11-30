@@ -4,7 +4,7 @@ import { fromBrowser, fromSample, NotWiredError, type Loaded, type Origin } from
 import { dropPlan, planDraftStore, planStore, putPlan, savedPlans } from "@/data/local/plans";
 import { samplePlans } from "@/data/sample/plans";
 import { syncView } from "@/data/sync";
-import { loadAddToCalendar, newStepId, removeWorkout, scheduleLibraryWorkout, standing, type LibraryRow } from "@/data/workouts";
+import { loadAddToCalendar, newStepId, removeWorkout, scheduleLibraryWorkout, standing, type BuilderData, type LibraryRow } from "@/data/workouts";
 import type { CoachEvent } from "@/lib/coach/loop";
 import { t } from "@/lib/i18n";
 import {
@@ -46,6 +46,8 @@ export interface PlanEditorData {
   today: string;
   toCoros: boolean;
   pacing: PlanPacing;
+  /** The athlete's zones and thresholds, for the workout builder opened on one of the plan's workouts. */
+  numbers: BuilderData["numbers"];
   library: LibraryRow[];
   libraryOrigin: Origin;
   /** Why the workout library couldn't be read, when it couldn't. The plan can still be edited. */
@@ -65,7 +67,7 @@ export async function loadPlanEditor(query: PlanEditorQuery): Promise<Loaded<Pla
   } catch (e) {
     libraryProblem = e instanceof Error ? e.message : t("The workout library couldn't be read.");
   }
-  const base = { differences: [], today: at.today, toCoros: at.toCoros, pacing: at.pacing, library, libraryOrigin, libraryProblem };
+  const base = { differences: [], today: at.today, toCoros: at.toCoros, pacing: at.pacing, numbers: at.numbers, library, libraryOrigin, libraryProblem };
   if (query.draft) {
     const draft = planDraftStore.get();
     if (!draft) throw new Error(t("The generated plan is not in this tab any more. Generate it again."));

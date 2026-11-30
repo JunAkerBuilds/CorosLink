@@ -4748,6 +4748,43 @@ function dateMonthUsesLabels(
 }
 
 /**
+ * Month words over a template that has only digit pictures for the month:
+ * there are no letters to copy, so they draw in the system font unless a font
+ * or a PNG set with letters is chosen. Copying the digits made January "0",
+ * February "1"… and November and December "0" again.
+ */
+export function dateMonthWordsLackPictures(
+  source: Pick<CorosWatchfaceSpriteFolder, "kind"> | null | undefined,
+  style: WatchfaceDateSpriteStyle | undefined
+): boolean {
+  return dateMonthUsesLabels(source, style) && source?.kind !== "month";
+}
+
+const MONTH_WORDS_SYSTEM_FONT = "system-ui";
+
+/**
+ * How many picture heights the longest English month takes in the system
+ * font: about 0.8 a capital, 0.6 a lowercase letter. NOV is 2.4.
+ */
+function monthWordsWidthRatio(labelStyle: WatchfaceDateLabelStyle | undefined): number {
+  return Math.max(...watchfaceDateLabels("month", labelStyle).map((word) =>
+    [...word].reduce((sum, letter) => sum + (letter === letter.toUpperCase() ? 8 : 6), 0))) / 10;
+}
+
+/** The family month words draw with: the chosen one, else the system font where the template has no word pictures. */
+export function dateMonthWordFontFamily(
+  source: Pick<CorosWatchfaceSpriteFolder, "kind"> | null | undefined,
+  style: WatchfaceDateSpriteStyle | undefined,
+  family: string,
+  typography: WatchfaceTypography
+): string {
+  if (family || !dateMonthWordsLackPictures(source, style)) return family;
+  return WATCHFACE_MONTH_LABELS.every((label) => rasterFontSupportsText(typography.rasterFont, label))
+    ? family
+    : MONTH_WORDS_SYSTEM_FONT;
+}
+
+/**
  * Resolves the actual exported canvas size for one weekday/month/day PNG.
  * Entered and imported dimensions are authored in the master resolution;
  * `nativeScale` (target width / master width) converts them to this tree.
@@ -4787,8 +4824,13 @@ export function dateSpriteCanvasSize(
     : imported
       ? toTargetSize(imported.height)
       : undefined;
+  // A digit picture is one glyph wide; the words need room for the longest
+  // month in the chosen style, so NOV and November keep one letter size.
+  const fallbackWidth = partId === "dateMonth" && dateMonthWordsLackPictures(source, style)
+    ? Math.max(file.width, Math.ceil(file.height * monthWordsWidthRatio(style?.labelStyle)))
+    : file.width;
   return {
-    width: exactWidth ?? file.width,
+    width: exactWidth ?? fallbackWidth,
     height: exactHeight ?? file.height,
     native: exactWidth !== undefined || exactHeight !== undefined
   };
@@ -4807,6 +4849,15 @@ export function dateMonthShowsLabels(
 ): boolean {
   const part = WATCHFACE_DATE_PARTS.find((candidate) => candidate.id === "dateMonth");
   return dateMonthUsesLabels(part ? findSpriteFolder(resolution, resolution.config[part.fontKey]) : null, style);
+}
+
+/** Whether month words draw in the system font because the template has only digit pictures for the month. */
+export function dateMonthWordsUseSystemFont(
+  resolution: CorosWatchfaceResolutionDetails,
+  style: WatchfaceDateSpriteStyle | undefined
+): boolean {
+  const part = WATCHFACE_DATE_PARTS.find((candidate) => candidate.id === "dateMonth");
+  return dateMonthWordsLackPictures(part ? findSpriteFolder(resolution, resolution.config[part.fontKey]) : null, style);
 }
 
 export type WatchfaceDateLabelStyle = "upper" | "title" | "full";
@@ -8718,7 +8769,10 @@ export function buildDateStyleOverrides(
         (_, value) =>
           dateSpriteCanvasSize(resolution, part.id, style, value, nativeScale)
       ).filter((size): size is NonNullable<typeof size> => Boolean(size));
-      const followsNativeSize = sizes.some((size) => size.native);
+      // Month words drawn over digit-only pictures are a word wide; the
+      // template's box was sized for digits.
+      const followsNativeSize = sizes.some((size) => size.native) ||
+        (part.id === "dateMonth" && dateMonthWordsLackPictures(source, style));
       const rectGlyphCount =
         part.id === "dateDay" || (part.id === "dateMonth" && !monthLabels)
           ? 2
@@ -8854,8 +8908,10 @@ export async function buildDateSpriteComposition(
       if (!style || !source) {
         continue;
       }
-      const partFontFamily = style.fontFamily ?? options.fontFamily;
       const partTypography = resolveWatchfaceComponentTypography(options, style);
+      const partFontFamily = part.id === "dateMonth"
+        ? dateMonthWordFontFamily(source, style, style.fontFamily ?? options.fontFamily, partTypography)
+        : style.fontFamily ?? options.fontFamily;
       const normalizedScale = normalizeSpriteScale(style.scale);
       const monthLabels = part.id === "dateMonth" && dateMonthUsesLabels(source, style);
       const limit = part.kind === "week" ? 7 : monthLabels ? 12 : 10;
@@ -11681,8 +11737,9 @@ export async function drawStudioPreview(
 
   if (monthFile && monthRect) {
     const monthStyle = options.dateStyles?.dateMonth;
-    const monthFontFamily = monthStyle?.fontFamily ?? options.fontFamily;
     const monthTypography = resolveWatchfaceComponentTypography(options, monthStyle);
+    const monthFontFamily = dateMonthWordFontFamily(monthSource, monthStyle,
+      monthStyle?.fontFamily ?? options.fontFamily, monthTypography);
     const label = WATCHFACE_MONTH_LABELS[monthIndex] ?? String(monthIndex + 1);
     const canvasSize = dateSpriteCanvasSize(
       resolution,

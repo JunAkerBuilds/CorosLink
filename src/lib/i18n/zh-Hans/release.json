@@ -154,5 +154,14 @@
   "A much smaller download and update": "下载和更新体积大幅缩小",
   "Studio previews a face at the 800 px master or at your watch's own size": "Studio 可按 800 px 母版或你手表的尺寸预览表盘",
   "Faces keep a template's background and battery ring on the watch": "表盘在手表上保留模板的背景和电量环",
-  "Digits drawn from a PNG set sit on the watch where Studio shows them": "PNG 数字集的数字在手表上的位置与 Studio 显示一致"
+  "Digits drawn from a PNG set sit on the watch where Studio shows them": "PNG 数字集的数字在手表上的位置与 Studio 显示一致",
+  "Plans show each week's volume": "计划显示每周的训练量",
+  "Every week shows its time and distance, and the chart above switches between load, time and distance.": "每周显示其时长和距离，上方图表可在负荷、时长和距离之间切换。",
+  "Click a workout to see its figures and steps, and change its name and notes": "点击一项训练即可查看其数据和步骤，并修改名称和备注",
+  "Edit steps in the workout builder, and undo it in one go": "在训练编辑器中编辑步骤，并可一次撤销",
+  "Ask Coach about that one workout": "就这项训练询问 Coach",
+  "Analog hands turn on VERTIX 2 and 2S, APEX 2, PACE 3 and other older watches": "指针在 VERTIX 2 和 2S、APEX 2、PACE 3 及其他较早的手表上正常转动",
+  "Month words over a template with only digits draw in the system font, so January no longer reads 0": "在只有数字的模板上，月份文字改用系统字体，一月不再显示为 0",
+  "Month words keep one letter size, whether NOV, Nov or November": "月份文字无论是 NOV、Nov 还是 November，字号都保持一致",
+  "Month pictures numbered 01 to 12 show the right month": "编号为 01 到 12 的月份图片显示正确的月份"
 }

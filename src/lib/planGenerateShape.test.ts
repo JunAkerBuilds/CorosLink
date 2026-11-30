@@ -45,7 +45,9 @@ describe("asking Coach to change a plan", () => {
     plan.entries.push({ ...planEntryFromWorkout({ key: "a", name: "Long run", sport: "run" }, 0, 3, undefined, env), plannedTrainingLoad: 141 });
     const text = revisionPrompt(plan, "Long runs on Sunday");
     expect(text).toContain("Week 1:\n  2026-11-28 Long run (run, load 141)");
+    expect(text).toContain("Week 1:\n  2026-11-28 Long run (run, load 141)\n  week volume: 1 workout, load 141");
     expect(text).toContain("Week 2:\n  (empty)");
+    expect(text).not.toContain("Week 2:\n  (empty)\n  week volume");
     expect(text).toContain("My ask: Long runs on Sunday");
     expect(text).toContain("“10K base build”");
     expect(requestFromPlan(plan)).toMatchObject({ goal: "10k end of may", weeks: 2, sessionsPerWeek: 1, startDate: "2026-11-25", sports: ["run"] });

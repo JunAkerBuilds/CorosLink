@@ -154,5 +154,14 @@
   "A much smaller download and update": "Ein viel kleinerer Download und kleinere Updates",
   "Studio previews a face at the 800 px master or at your watch's own size": "Studio zeigt ein Zifferblatt in der 800-px-Vorlage oder in der Größe deiner Uhr",
   "Faces keep a template's background and battery ring on the watch": "Zifferblätter behalten Hintergrund und Akkuring der Vorlage auf der Uhr",
-  "Digits drawn from a PNG set sit on the watch where Studio shows them": "Ziffern aus einem PNG-Satz sitzen auf der Uhr dort, wo Studio sie zeigt"
+  "Digits drawn from a PNG set sit on the watch where Studio shows them": "Ziffern aus einem PNG-Satz sitzen auf der Uhr dort, wo Studio sie zeigt",
+  "Plans show each week's volume": "Pläne zeigen den Umfang jeder Woche",
+  "Every week shows its time and distance, and the chart above switches between load, time and distance.": "Jede Woche zeigt ihre Zeit und Distanz, und das Diagramm darüber wechselt zwischen Belastung, Zeit und Distanz.",
+  "Click a workout to see its figures and steps, and change its name and notes": "Klick auf ein Training, um seine Werte und Schritte zu sehen und Name und Notizen zu ändern",
+  "Edit steps in the workout builder, and undo it in one go": "Schritte im Trainingsbaukasten bearbeiten und in einem Zug rückgängig machen",
+  "Ask Coach about that one workout": "Frag Coach zu genau diesem Training",
+  "Analog hands turn on VERTIX 2 and 2S, APEX 2, PACE 3 and other older watches": "Analoge Zeiger drehen sich auf VERTIX 2 und 2S, APEX 2, PACE 3 und anderen älteren Uhren",
+  "Month words over a template with only digits draw in the system font, so January no longer reads 0": "Monatswörter über einer Vorlage nur mit Ziffern erscheinen in der Systemschrift, Januar heißt also nicht mehr 0",
+  "Month words keep one letter size, whether NOV, Nov or November": "Monatswörter behalten eine Schriftgröße, ob NOV, Nov oder November",
+  "Month pictures numbered 01 to 12 show the right month": "Monatsbilder mit den Nummern 01 bis 12 zeigen den richtigen Monat"
 }

@@ -31,8 +31,14 @@ type Drop = { id: string; after: boolean } | { block: string } | null;
 const sameDrop = (a: Drop, b: Drop) => JSON.stringify(a) === JSON.stringify(b);
 type StepPatch = Partial<Omit<BuilderStep, "id" | "type">>;
 
+/**
+ * Opened from the plan editor on one of its workouts: the steps go back into the plan (unsaved, undoable there)
+ * instead of onto the calendar. `where` names the plan day, e.g. "Week 3 · Tue".
+ */
+export interface BuilderToPlan { planName: string; where: string; onApply: (doc: BuilderDoc) => void; onCancel: () => void }
+
 /** The Structured builder: the steps on the left; the shape, the details and the checks on the right. */
-export function WorkoutBuilder({ initial, origin }: { initial: BuilderData; origin: Origin }) {
+export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderData; origin: Origin; toPlan?: BuilderToPlan }) {
   const router = useRouter();
   const { date, toCoros, coros, savedId, numbers } = initial;
   const existing = Boolean(coros || savedId);
@@ -149,6 +155,14 @@ export function WorkoutBuilder({ initial, origin }: { initial: BuilderData; orig
     <main className="page" style={{ gap: 20, paddingTop: 24 }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 16 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 360px", minWidth: 0 }}>
+          {toPlan ? (
+            <nav aria-label={t("Breadcrumb")} className="pl-crumb">
+              <button type="button" onClick={toPlan.onCancel}>{toPlan.planName || t("Untitled plan")}</button>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page">{toPlan.where}</span>
+              <OriginBadge origin={origin} />
+            </nav>
+          ) : (
           <nav aria-label={t("Breadcrumb")} className="muted" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 13 }}>
             <Link href={backHref} style={{ textDecoration: "none", fontWeight: 600 }}>{t("Calendar")}</Link>
             <span aria-hidden="true">/</span>
@@ -157,6 +171,7 @@ export function WorkoutBuilder({ initial, origin }: { initial: BuilderData; orig
             <span aria-current="page">{t("Structured")}</span>
             <OriginBadge origin={origin} />
           </nav>
+          )}
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
             <h1 className="sr-only">{t("Structured workout")}</h1>
             <input type="text" aria-label={t("Workout name")} placeholder={t(DEFAULT_NAME)} className="field" value={doc.name} maxLength={80} onChange={(e) => patchDoc({ name: e.target.value })}
@@ -180,11 +195,18 @@ export function WorkoutBuilder({ initial, origin }: { initial: BuilderData; orig
             ) : null}
           </div>
         </div>
+        {toPlan ? (
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+            <Button onClick={toPlan.onCancel}>{t("Cancel")}</Button>
+            <Button variant="primary" disabled={!items.length} onClick={() => toPlan.onApply(doc)}>{t("Apply to plan")}</Button>
+          </div>
+        ) : (
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
           {existing ? <Button disabled={busy} onClick={remove} onBlur={() => setConfirmDelete(false)} style={confirmDelete ? { color: "var(--h-rose-ink)" } : undefined}>{confirmDelete ? (coros ? t("Remove from COROS") : t("Delete for good")) : t("Delete")}</Button> : null}
           <LinkButton href={backHref}>{done ? t("Back to the calendar") : t("Cancel")}</LinkButton>
           {done ? null : <Button variant="primary" disabled={busy || !docReady(doc, browser)} onClick={save}>{busy ? t("Saving…") : existing ? t("Save changes") : t("Schedule workout")}</Button>}
         </div>
+        )}
       </div>
       {problem ? <p role="alert" style={{ margin: 0, fontWeight: 600, color: "var(--h-rose-ink)" }}>{problem}</p> : null}
 
@@ -227,7 +249,7 @@ export function WorkoutBuilder({ initial, origin }: { initial: BuilderData; orig
               <textarea className="field" rows={3} maxLength={DESCRIPTION_MAX} placeholder={t("Add coaching notes or the goal of this workout")} value={doc.description}
                 onChange={(e) => patchDoc({ description: e.target.value })} style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", lineHeight: "20px" }} />
             </label>
-            {existing ? null : (
+            {existing || toPlan ? null : (
               <label style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 500 }}>
                 <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} style={{ width: 16, height: 16, accentColor: "var(--h-mint)" }} />
                 {t("Save to library")}

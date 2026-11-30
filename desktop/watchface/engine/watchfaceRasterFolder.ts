@@ -63,11 +63,21 @@ function numericSpriteIndex(fileName: string, maximum = 9): number | null {
     : null;
 }
 
-function monthLabelFor(fileName: string): string | null {
+/**
+ * COROS numbers month pictures from 00 (JAN); a set numbered the calendar way
+ * runs 01–12 instead. Read as 00-first, its 09.png (September) became OCT and
+ * the watch showed August in September.
+ */
+function monthNumberOffset(names: string[]): number {
+  const numbers = new Set(names.map((name) => numericSpriteIndex(name, 12)).filter((n): n is number => n !== null));
+  return !numbers.has(0) && numbers.has(12) ? 1 : 0;
+}
+
+function monthLabelFor(fileName: string, offset = 0): string | null {
   const stem = fileName.replace(/\.png$/i, "").toUpperCase();
   if (MONTH_LABELS.includes(stem)) return stem;
-  const index = numericSpriteIndex(fileName, 11);
-  return index === null ? null : MONTH_LABELS[index] ?? null;
+  const index = numericSpriteIndex(fileName, 11 + offset);
+  return index === null || index < offset ? null : MONTH_LABELS[index - offset] ?? null;
 }
 
 function weekdayLabelFor(fileName: string): string | null {
@@ -128,13 +138,16 @@ export function classifyRasterSpriteFolder(
     sprites.length > 0 &&
     sprites.every((sprite) => numericSpriteIndex(sprite.name) !== null);
 
+  const monthOffset = monthNumberOffset(sprites
+    .filter((sprite) => folderIsMonths || /(^|\/)months?\//.test(normalizedRelativePath(sprite).toLowerCase()))
+    .map((sprite) => sprite.name));
   for (const sprite of sprites) {
     const relativePath = normalizedRelativePath(sprite).toLowerCase();
     if (
       !monthDigitFont &&
       (folderIsMonths || /(^|\/)months?\//.test(relativePath))
     ) {
-      const label = monthLabelFor(sprite.name);
+      const label = monthLabelFor(sprite.name, monthOffset);
       if (label) addUniqueSprite(labelSprites, label, sprite);
       continue;
     }

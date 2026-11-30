@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "app": the unpacked Windows app (release/win-unpacked), uploaded by the release
+  workflow as a GitHub artifact, which is always a zip. Only C-LINK's own programs are signed; yt-dlp, ffmpeg and
+  Electron's DLLs are other people's and stay as they ship. Paste this into the SignPath project with the slug "app".
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="C-LINK.exe">
+      <authenticode-sign/>
+    </pe-file>
+    <pe-file path="resources/clink-ble.exe">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

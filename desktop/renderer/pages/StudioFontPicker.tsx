@@ -10,6 +10,7 @@ import { msg, t } from "@/lib/i18n";
 import type { CorosWatchfaceRasterFont, CorosWatchfaceRasterFontFolder, CorosWatchfaceResolutionDetails, CorosWatchfaceTemplateAsset } from "../../watchface/types";
 import { templateFontGlyphsForLayer } from "../../watchface/engine/watchfaceSpritePreview";
 import { createRasterFontFolderReplacement } from "../../watchface/engine/watchfaceRasterFolder";
+import { dateMonthWordsUseSystemFont } from "../../watchface/engine/watchfaceStudio";
 import { Icon } from "../parts/StudioIcon";
 import { OfficialPicker } from "../parts/StudioOfficialPicker";
 import { officialFolder, officialFontRequest } from "../studioOfficial";
@@ -307,9 +308,11 @@ export function LayerFontPicker({ design, layer, edit, resolution, loadAssets, f
   const ty = typographyOf(design, layer);
   const raster = tt?.rasterFont ?? (tt?.fontFamily === undefined ? design.rasterFont : undefined);
   const canPng = kind === "time" || kind === "metric" || kind === "date" || kind === "selectable" || kind === "ampm";
+  // Month words over a template with only digit pictures have no template letters: they draw in the system font.
+  const systemWords = layer.id === "dateMonth" && resolution !== null && dateMonthWordsUseSystemFont(resolution, design.dateStyles?.dateMonth);
   return (
     <FontPicker label={t("Font")} family={familyOf(design, layer) ?? ""} raster={raster} source={layerSource(design, layer)} weight={ty.fontWeight} style={ty.fontStyle}
-      sample={sampleOf(kind)} template={kind !== "separator" && kind !== "ampm"} empty={kind === "ampm" ? "Template" : undefined} resolution={resolution} layerId={layer.id} loadAssets={loadAssets}
+      sample={sampleOf(kind)} template={kind !== "separator" && kind !== "ampm" && !systemWords} empty={kind === "ampm" ? "Template" : undefined} resolution={resolution} layerId={layer.id} loadAssets={loadAssets}
       onFamily={(f, weight) => edit((x) => setTypo(x, layer, { fontFamily: f, rasterFont: undefined, ...(weight ? { fontWeight: weight } : {}) }))}
       png={canPng ? <PngPane design={design} layer={layer} edit={edit} fail={fail} watch={watch} kind={kind} /> : undefined} />
   );

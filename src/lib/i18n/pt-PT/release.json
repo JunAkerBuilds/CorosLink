@@ -154,5 +154,14 @@
   "A much smaller download and update": "Uma transferência e uma atualização muito mais pequenas",
   "Studio previews a face at the 800 px master or at your watch's own size": "O Studio mostra o mostrador no mestre de 800 px ou no tamanho do seu relógio",
   "Faces keep a template's background and battery ring on the watch": "Os mostradores mantêm no relógio o fundo e o anel de bateria do modelo",
-  "Digits drawn from a PNG set sit on the watch where Studio shows them": "Os dígitos de um conjunto PNG ficam no relógio onde o Studio os mostra"
+  "Digits drawn from a PNG set sit on the watch where Studio shows them": "Os dígitos de um conjunto PNG ficam no relógio onde o Studio os mostra",
+  "Plans show each week's volume": "Os planos mostram o volume de cada semana",
+  "Every week shows its time and distance, and the chart above switches between load, time and distance.": "Cada semana mostra o seu tempo e distância, e o gráfico acima alterna entre carga, tempo e distância.",
+  "Click a workout to see its figures and steps, and change its name and notes": "Clique num treino para ver os seus valores e passos, e mudar o nome e as notas",
+  "Edit steps in the workout builder, and undo it in one go": "Edite os passos no criador de treinos e anule tudo de uma vez",
+  "Ask Coach about that one workout": "Pergunte ao Coach sobre esse treino",
+  "Analog hands turn on VERTIX 2 and 2S, APEX 2, PACE 3 and other older watches": "Os ponteiros analógicos rodam no VERTIX 2 e 2S, APEX 2, PACE 3 e outros relógios mais antigos",
+  "Month words over a template with only digits draw in the system font, so January no longer reads 0": "Os nomes dos meses sobre um modelo só com algarismos usam o tipo de letra do sistema, por isso janeiro já não aparece como 0",
+  "Month words keep one letter size, whether NOV, Nov or November": "Os nomes dos meses mantêm um só tamanho de letra, seja NOV, Nov ou November",
+  "Month pictures numbered 01 to 12 show the right month": "Imagens de mês numeradas de 01 a 12 mostram o mês certo"
 }

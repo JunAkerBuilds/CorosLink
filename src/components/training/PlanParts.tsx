@@ -43,12 +43,12 @@ export function PlanOverviewChart({ bars, label, peak, onWeek }: { bars: PlanVie
     <div className="pe-chart">
       <div role="img" aria-label={label} className="pe-bars">
         {bars.map((bar, i) => (
-          <button key={i} type="button" tabIndex={-1} data-phase={bar.phase ?? "none"} title={t("Week {n}: {load}", { n: i + 1, load: Math.round(bar.value) })} onClick={() => onWeek?.(i)}
+          <button key={i} type="button" tabIndex={-1} data-phase={bar.phase ?? "none"} title={t("Week {n}: {load}", { n: i + 1, load: bar.text ?? Math.round(bar.value) })} onClick={() => onWeek?.(i)}
             style={{ height: `${Math.max(4, Math.round(bar.share * 100))}%`, animationDelay: `${i * 30}ms` }} />
         ))}
       </div>
       <div aria-hidden="true" className="pe-weeks">
-        {bars.map((bar, i) => <span key={i} data-peak={i === peak || undefined}>{many ? i + 1 : t("W{n}", { n: i + 1 })}{i === peak && !many ? ` · ${Math.round(bar.value)}` : ""}</span>)}
+        {bars.map((bar, i) => <span key={i} data-peak={i === peak || undefined}>{many ? i + 1 : t("W{n}", { n: i + 1 })}{i === peak && !many ? ` · ${bar.text ?? Math.round(bar.value)}` : ""}</span>)}
       </div>
     </div>
   );

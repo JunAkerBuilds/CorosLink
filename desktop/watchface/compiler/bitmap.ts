@@ -771,5 +771,150 @@ export function fitMipAnimation(images: RgbaImage[], delays: number[], smoothEdg
 
 /** Frame data past 64 KB, whose u16 ends COROS truncates, so the watch would misread the block. */
 export function mipBlockOverflows(block: Buffer): boolean {
+  // A hand's rotation table is addressed with u32 offsets. Only its base frame has a u16 end, and
+  // when that end wrapped the table is not found where the end points, so the length check applies.
+  if (hasMipRotationTable(block, 0) !== false) return false;
   return block.length - 10 - (block[6]! + 1) * 2 > 0xffff;
+}
+
+// --- Memory-in-pixel analog hands -------------------------------------------
+
+/**
+ * Older memory-in-pixel firmware (VERTIX 2/2S, APEX 2/2 Pro, PACE 3, PACE 2, APEX Pro, VERTIX)
+ * does not rotate a hand. Its blitter (B19S 3.2206.0 at 0x100954f0) takes `(angle % 90) / 6`:
+ * step 0 draws the base image, flipped or turned a quarter for 90/180/270; steps 1–14 skip the
+ * base frame's data and read a table of pre-rotated copies right after it. Without the table those
+ * angles read whatever follows the block and the hands vanish. NOMAD, APEX 4 and the AMOLED
+ * watches rotate the base image themselves and never read the table, so it costs them nothing.
+ *
+ * The table is 15 records of 10 bytes, `u16 width, u16 height, u32 offset from the table's start,
+ * u16 rows`, for 6°, 12° … 84° clockwise, then `{0, 0, end, 0}`. Each copy is centred on the pivot
+ * by its full `width` × `height`, but only its first `rows` rows are stored: trailing transparent
+ * rows are dropped. It is RLE'd like the base frame (the blitter reads the block's compression
+ * byte for every copy), and a copy of more than 308 rows is not drawn. COROS's MIP exporter
+ * (`ExportBin(…, 0)`) writes the same layout with looser canvases; the firmware only needs the
+ * picture centred on the pivot.
+ */
+const MIP_HAND_STEPS = 14, MIP_HAND_RECORD = 10;
+/** The blitter skips a copy whose stored rows reach 0x134 (`rows - 1 >= 0x134`). */
+export const MIP_HAND_MAX_ROWS = 0x134;
+
+/** The image with equal transparent margins cut from opposite sides, so its centre (the pivot) stays put. */
+function cropAroundCentre(image: RgbaImage): RgbaImage {
+  const { width, height, data } = image;
+  let top = height, bottom = -1, left = width, right = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (data[(y * width + x) * 4 + 3]! < 64) continue;
+    if (y < top) top = y; if (y > bottom) bottom = y; if (x < left) left = x; if (x > right) right = x;
+  }
+  if (bottom < 0) return image;
+  // Cut what both sides can spare, then keep within the rows the blitter draws (same parity, so the centre stays).
+  let cutY = Math.min(top, height - 1 - bottom), cutX = Math.min(left, width - 1 - right);
+  if (height - 2 * cutY > MIP_HAND_MAX_ROWS) cutY = Math.ceil((height - MIP_HAND_MAX_ROWS) / 2);
+  if (width - 2 * cutX > MIP_HAND_MAX_ROWS) cutX = Math.ceil((width - MIP_HAND_MAX_ROWS) / 2);
+  if (!cutX && !cutY) return image;
+  const w = width - 2 * cutX, h = height - 2 * cutY, out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) out.set(data.subarray(((y + cutY) * width + cutX) * 4, ((y + cutY) * width + cutX + w) * 4), y * w * 4);
+  return { width: w, height: h, data: out };
+}
+
+/**
+ * `image` turned `degrees` clockwise about its centre, bilinear over premultiplied colour, on the
+ * smallest even canvas (at most 308 square) that holds it centred where the firmware centres it:
+ * the base image's top-left goes to pivot − ⌊size / 2⌋, so its centre sits half a pixel past the
+ * pivot when a side is odd, and every copy keeps that same point.
+ */
+export function rotateHand(image: RgbaImage, degrees: number): RgbaImage {
+  const { width: W, height: H, data } = image;
+  const radians = degrees * Math.PI / 180, cos = Math.cos(radians), sin = Math.sin(radians);
+  const fx = (W % 2) / 2, fy = (H % 2) / 2;
+  // Half-extents of the visible pixels' corners once turned.
+  let reachX = 0, reachY = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!data[(y * W + x) * 4 + 3]) continue;
+    for (const [cx, cy] of [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]] as const) {
+      const sx = cx - W / 2, sy = cy - H / 2;
+      reachX = Math.max(reachX, Math.abs(sx * cos - sy * sin));
+      reachY = Math.max(reachY, Math.abs(sx * sin + sy * cos));
+    }
+  }
+  const limit = MIP_HAND_MAX_ROWS / 2;
+  const halfW = Math.min(limit, Math.ceil(reachX + fx) + 1), halfH = Math.min(limit, Math.ceil(reachY + fy) + 1);
+  const width = 2 * halfW, height = 2 * halfH, out = new Uint8Array(width * height * 4);
+  const premultiplied = new Float64Array(W * H * 4);
+  for (let i = 0; i < W * H * 4; i += 4) {
+    const a = data[i + 3]!;
+    premultiplied[i] = data[i]! * a / 255; premultiplied[i + 1] = data[i + 1]! * a / 255; premultiplied[i + 2] = data[i + 2]! * a / 255; premultiplied[i + 3] = a;
+  }
+  const sample = new Float64Array(4);
+  const at = (x: number, y: number, weight: number) => {
+    if (x < 0 || y < 0 || x >= W || y >= H || !weight) return;
+    const i = (y * W + x) * 4;
+    for (let c = 0; c < 4; c++) sample[c] += premultiplied[i + c]! * weight;
+  };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const dx = x + 0.5 - halfW - fx, dy = y + 0.5 - halfH - fy;
+    // Undo the clockwise turn to find the source point, in pixel-centre coordinates.
+    const sx = dx * cos + dy * sin + W / 2 - 0.5, sy = -dx * sin + dy * cos + H / 2 - 0.5;
+    const x0 = Math.floor(sx), y0 = Math.floor(sy), tx = sx - x0, ty = sy - y0;
+    sample.fill(0);
+    at(x0, y0, (1 - tx) * (1 - ty)); at(x0 + 1, y0, tx * (1 - ty)); at(x0, y0 + 1, (1 - tx) * ty); at(x0 + 1, y0 + 1, tx * ty);
+    const alpha = sample[3]!, o = (y * width + x) * 4;
+    if (alpha <= 0) continue;
+    for (let c = 0; c < 3; c++) out[o + c] = Math.min(255, Math.round(sample[c]! * 255 / alpha));    out[o + 3] = Math.min(255, Math.round(alpha));
+  }
+  return { width, height, data: out };
+}
+
+/** Rows up to the last one with a visible pixel (alpha bits below 3). */
+function storedRows(pixels: Uint8Array, width: number, height: number): number {
+  for (let y = height - 1; y >= 0; y--) for (let x = 0; x < width; x++) if (pixels[y * width + x]! >> 6 !== 3) return y + 1;
+  return 0;
+}
+
+/**
+ * An analog hand for memory-in-pixel watches: the base image (cropped evenly around its centre)
+ * as an ordinary one-frame block, always RLE'd, then the table of pre-rotated copies the older
+ * firmware draws between the quarter hours (see `MIP_HAND_STEPS`).
+ */
+export function encodeMipHandBlock(source: RgbaImage, smoothEdges = false): Buffer {
+  const image = cropAroundCentre(source);
+  const base = cbzCompress(to2222(image, smoothEdges));
+  const header = Buffer.alloc(14);
+  header.writeUInt16LE(image.width & 0xffff, 0); header.writeUInt16LE(image.height & 0xffff, 2);
+  header[4] = 2; header[5] = MIP_EXPORTER_FLAG; header[6] = 1; header[7] = 0;
+  header.writeUInt16LE(base.length & 0xffff, 12);
+  const table = Buffer.alloc((MIP_HAND_STEPS + 1) * MIP_HAND_RECORD), copies: Buffer[] = [];
+  let offset = table.length;
+  for (let step = 1; step <= MIP_HAND_STEPS; step++) {
+    const turned = rotateHand(image, step * 6), pixels = to2222(turned, smoothEdges);
+    const rows = storedRows(pixels, turned.width, turned.height);
+    const copy = cbzCompress(pixels.subarray(0, rows * turned.width));
+    const record = (step - 1) * MIP_HAND_RECORD;
+    table.writeUInt16LE(turned.width, record); table.writeUInt16LE(turned.height, record + 2);
+    table.writeUInt32LE(offset, record + 4); table.writeUInt16LE(rows, record + 8);
+    copies.push(copy); offset += copy.length;
+  }
+  table.writeUInt32LE(offset, MIP_HAND_STEPS * MIP_HAND_RECORD + 4);
+  return Buffer.concat([header, base, table, ...copies]);
+}
+
+/**
+ * The end of the rotation table and copies after a one-frame memory-in-pixel block at `at`, or
+ * false when none follows (`readBitmapBlockAt` and the layout scan step over it).
+ */
+export function hasMipRotationTable(buffer: Buffer, at: number): number | false {
+  if (at + 14 > buffer.length || buffer[at + 5] !== MIP_EXPORTER_FLAG || buffer[at + 6] !== 1 || buffer[at + 7] !== 0) return false;
+  const table = at + 14 + buffer.readUInt16LE(at + 12), size = (MIP_HAND_STEPS + 1) * MIP_HAND_RECORD;
+  if (table + size > buffer.length) return false;
+  let previous = size;
+  for (let step = 0; step < MIP_HAND_STEPS; step++) {
+    const record = table + step * MIP_HAND_RECORD, start = buffer.readUInt32LE(record + 4);
+    if (start !== previous || buffer.readUInt16LE(record + 8) > buffer.readUInt16LE(record + 2)) return false;
+    previous = buffer.readUInt32LE(record + MIP_HAND_RECORD + 4);
+    if (previous < start) return false;
+  }
+  const last = table + MIP_HAND_STEPS * MIP_HAND_RECORD;
+  if (buffer.readUInt16LE(last) || buffer.readUInt16LE(last + 2) || buffer.readUInt16LE(last + 8) || table + previous > buffer.length) return false;
+  return table + previous;
 }

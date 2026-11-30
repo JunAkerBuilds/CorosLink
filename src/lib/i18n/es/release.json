@@ -154,5 +154,14 @@
   "A much smaller download and update": "Una descarga y una actualización mucho más pequeñas",
   "Studio previews a face at the 800 px master or at your watch's own size": "Studio muestra una esfera en el maestro de 800 px o al tamaño de tu reloj",
   "Faces keep a template's background and battery ring on the watch": "Las esferas conservan en el reloj el fondo y el anillo de batería de la plantilla",
-  "Digits drawn from a PNG set sit on the watch where Studio shows them": "Los dígitos de un conjunto PNG quedan en el reloj donde Studio los muestra"
+  "Digits drawn from a PNG set sit on the watch where Studio shows them": "Los dígitos de un conjunto PNG quedan en el reloj donde Studio los muestra",
+  "Plans show each week's volume": "Los planes muestran el volumen de cada semana",
+  "Every week shows its time and distance, and the chart above switches between load, time and distance.": "Cada semana muestra su tiempo y distancia, y el gráfico de arriba cambia entre carga, tiempo y distancia.",
+  "Click a workout to see its figures and steps, and change its name and notes": "Haz clic en un entrenamiento para ver sus cifras y pasos, y cambiar su nombre y notas",
+  "Edit steps in the workout builder, and undo it in one go": "Edita los pasos en el creador de entrenamientos y deshazlo de una vez",
+  "Ask Coach about that one workout": "Pregunta a Coach sobre ese entrenamiento",
+  "Analog hands turn on VERTIX 2 and 2S, APEX 2, PACE 3 and other older watches": "Las agujas analógicas giran en VERTIX 2 y 2S, APEX 2, PACE 3 y otros relojes más antiguos",
+  "Month words over a template with only digits draw in the system font, so January no longer reads 0": "Los nombres de mes sobre una plantilla solo con dígitos usan la fuente del sistema, así que enero ya no aparece como 0",
+  "Month words keep one letter size, whether NOV, Nov or November": "Los nombres de mes mantienen un mismo tamaño de letra, sea NOV, Nov o November",
+  "Month pictures numbered 01 to 12 show the right month": "Las imágenes de mes numeradas del 01 al 12 muestran el mes correcto"
 }
