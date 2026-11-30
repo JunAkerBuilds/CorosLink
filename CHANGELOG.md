@@ -15,6 +15,8 @@ C-LINK betas, and to anyone who downloads them from the release page. Each secti
 - The Strength pages have a new look.
 - Activity routes can go on Mapbox maps with your own public token: paste it in Settings → Accounts & API → Maps.
 - A much smaller download and update: the app no longer carries about 180 MB it never used.
+- Studio previews a face at the 800 px master or at your watch's own size (PACE Pro · 416 × 416, say), from the
+  watch-face chip beside its name.
 
 ### Fixes
 - A face sent from Studio matches its preview: in other watch languages the date sits where English's does, and digits
@@ -22,6 +24,9 @@ C-LINK betas, and to anyone who downloads them from the release page. Each secti
 - Relative Effort leaves out stops.
 - Activity maps show on open map tiles without a Mapbox token.
 - The window's top edge no longer has a frosted strip.
+- Faces keep a template's background and battery ring on the watch when the template names those pictures with "/".
+- Digits drawn from a PNG set (steps and battery on the Tachymeter Chronograph, say) sit on smaller watches where
+  Studio shows them, in the export and in the preview, instead of about 10 px low.
 
 ## [0.2.0-clink.8] - 2026-11-29
 

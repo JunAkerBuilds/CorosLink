@@ -151,5 +151,8 @@
   "The Strength pages have a new look": "Die Kraft-Seiten haben einen neuen Look",
   "The side panel's fold button sits beside back and forward": "Die Schaltfläche zum Einklappen der Seitenleiste sitzt neben Zurück und Vor",
   "Activity routes can go on Mapbox maps with your own token, in Accounts & API": "Aktivitätsrouten können mit deinem eigenen Token auf Mapbox-Karten erscheinen, unter Konten & API",
-  "A much smaller download and update": "Ein viel kleinerer Download und kleinere Updates"
+  "A much smaller download and update": "Ein viel kleinerer Download und kleinere Updates",
+  "Studio previews a face at the 800 px master or at your watch's own size": "Studio zeigt ein Zifferblatt in der 800-px-Vorlage oder in der Größe deiner Uhr",
+  "Faces keep a template's background and battery ring on the watch": "Zifferblätter behalten Hintergrund und Akkuring der Vorlage auf der Uhr",
+  "Digits drawn from a PNG set sit on the watch where Studio shows them": "Ziffern aus einem PNG-Satz sitzen auf der Uhr dort, wo Studio sie zeigt"
 }

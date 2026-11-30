@@ -70,6 +70,9 @@ export const FIXES: string[] = [
   msg("The Strength pages have a new look"),
   msg("Activity routes can go on Mapbox maps with your own token, in Accounts & API"),
   msg("A much smaller download and update"),
+  msg("Studio previews a face at the 800 px master or at your watch's own size"),
+  msg("Faces keep a template's background and battery ring on the watch"),
+  msg("Digits drawn from a PNG set sit on the watch where Studio shows them"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

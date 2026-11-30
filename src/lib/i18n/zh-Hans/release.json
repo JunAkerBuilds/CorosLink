@@ -151,5 +151,8 @@
   "The Strength pages have a new look": "力量页面换上了新外观",
   "The side panel's fold button sits beside back and forward": "侧边栏的折叠按钮现在位于后退和前进旁边",
   "Activity routes can go on Mapbox maps with your own token, in Accounts & API": "活动路线可以用你自己的令牌显示在 Mapbox 地图上，在“账号与 API”中设置",
-  "A much smaller download and update": "下载和更新体积大幅缩小"
+  "A much smaller download and update": "下载和更新体积大幅缩小",
+  "Studio previews a face at the 800 px master or at your watch's own size": "Studio 可按 800 px 母版或你手表的尺寸预览表盘",
+  "Faces keep a template's background and battery ring on the watch": "表盘在手表上保留模板的背景和电量环",
+  "Digits drawn from a PNG set sit on the watch where Studio shows them": "PNG 数字集的数字在手表上的位置与 Studio 显示一致"
 }
