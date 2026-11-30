@@ -19,7 +19,7 @@ this computer, your phone syncs straight to it, and there is no C-LINK account a
   Settings → Computers (`desktop/main/phones`, `phones.db`) syncs straight to it.
 - **Locked-down window** — sandboxed renderer, no Node in the page, a strict Content-Security-Policy, links to
   other sites open in the browser.
-- **Fast by default** — the React Compiler builds every screen, each screen and heavy library (Mapbox) loads only
+- **Fast by default** — the React Compiler builds every screen, each screen and heavy library (the maps) loads only
   when used, fonts are bundled (works offline), the window shows only once it has drawn.
 
 Not in CorosLink and not copied from it: the watch engine (Bluetooth, faces, maps, music) is still to come, ported
@@ -37,7 +37,9 @@ item by item from `CorosLink/docs/replacement-checklist.md` without its bloat.
 | `CLINK_SMOKE=<folder> CLINK_USER_DATA=<empty folder> npm start` | Opens every screen, saves a screenshot of each, any console errors and a test write to `<folder>`, then quits. Add `CLINK_SAMPLE=1` for the sample athlete, `CLINK_SMOKE_SCREENS=/studio,…` for just those screens (`/studio/blank` makes a blank face and builds it up), `CLINK_SMOKE_THEME=light` or `dark` for one look, `CLINK_SMOKE_LANG=es`, `de`, `pt-BR`, `pt-PT` or `zh-Hans` for one language. `CLINK_SMOKE_MCP=1` adds the fixture MCP server (`scripts/mcp-fixture.mjs`) with one tool on, and `CLINK_SMOKE_COACH="…"` asks Coach that and logs the tools it used. The intro is `/welcome?scene=1`…`5`; `/welcome/move/run` shows the move from CorosLink picking, copying and done. `/updates` opens Updates from the account menu, then previews the update prompt (found, downloading, ready); it turns developer mode on. |
 | `CLINK_INTRO=1 npm run dev` | Shows the first-run intro again (also Developer → First-run intro). `CLINK_COROSLINK_DIR=<folder>` reads that CorosLink folder instead of finding one, `CLINK_MOVE_PACE_MS=<ms>` slows the copy down to watch it. |
 
-Settings come from the environment: `MAPBOX_TOKEN`. For development only: `COACH_MODEL=mock` lets a scripted
+Activity maps draw on MapLibre over open tiles. To draw them on Mapbox instead, paste your own public Mapbox token
+(`pk.…`) in Settings → Accounts & API → Maps; it is kept sealed with the keychain. `MAPBOX_TOKEN` in the environment
+does the same for development when none is saved. For development only: `COACH_MODEL=mock` lets a scripted
 stand-in answer Coach when no AI is picked, and `HEVY_API=mock` makes up Hevy workouts. AI is set up in the app (C-LINK → Coach Settings…, or ⌘, from inside Coach; elsewhere ⌘, opens Settings),
 not in the environment.
 

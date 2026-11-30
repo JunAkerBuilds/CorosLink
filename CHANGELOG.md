@@ -13,6 +13,8 @@ C-LINK betas, and to anyone who downloads them from the release page. Each secti
 - Studio lines up and spaces layers by what they draw, not the space around them.
 - The side panel's fold button sits beside back and forward.
 - The Strength pages have a new look.
+- Activity routes can go on Mapbox maps with your own public token: paste it in Settings → Accounts & API → Maps.
+- A much smaller download and update: the app no longer carries about 180 MB it never used.
 
 ### Fixes
 - A face sent from Studio matches its preview: in other watch languages the date sits where English's does, and digits

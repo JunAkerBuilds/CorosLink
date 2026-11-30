@@ -68,6 +68,8 @@ export const FIXES: string[] = [
   msg("Studio lines up and spaces layers by what they draw, not the space around them"),
   msg("The side panel's fold button sits beside back and forward"),
   msg("The Strength pages have a new look"),
+  msg("Activity routes can go on Mapbox maps with your own token, in Accounts & API"),
+  msg("A much smaller download and update"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

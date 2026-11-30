@@ -234,6 +234,8 @@ function buildInWorker(starter: Buffer, input: WatchfaceBuildInput, script: stri
 
 export interface StudioOptions {
   fetch?: typeof fetch;
+  /** The app's version, named in each exported project's stamp. */
+  appVersion?: string;
   now?: () => number;
   archiveWorker?: string;
   compilerWorker?: string;
@@ -264,9 +266,23 @@ export interface CorosFace { id: string; name: string; category?: string; templa
 const CATALOGS: readonly CorosCatalog[] = ["editable", "official", "custom"];
 const catalogOf = (value: unknown): CorosCatalog => (CATALOGS.includes(value as CorosCatalog) ? (value as CorosCatalog) : "editable");
 
+/**
+ * Who wrote an exported project, and the SHA-256 of each file beside its manifest, as every C-LINK
+ * and CorosLink export writes it. The face gallery checks the hashes, so a project re-zipped or
+ * edited after export (a shrunk preview.png, say) is turned away. Not a signature: it works offline.
+ */
+export function exportStamp(files: Array<{ name: string; data: Buffer }>, version?: string) {
+  return {
+    app: "C-LINK desktop",
+    ...(version ? { version } : {}),
+    sha256: Object.fromEntries(files.map((file) => [file.name, createHash("sha256").update(file.data).digest("hex")])),
+  };
+}
+
 export class WatchfaceStudio {
   readonly root: string;
   private readonly fetch: typeof fetch;
+  private readonly appVersion?: string;
   private readonly now: () => number;
   private readonly compiler: CorosWatchfaceCompiler;
   private readonly archiveWorker: string;
@@ -285,6 +301,7 @@ export class WatchfaceStudio {
 
   constructor(data: string, options: StudioOptions = {}) {
     this.root = path.join(data, "studio");
+    this.appVersion = options.appVersion;
     this.fetch = options.fetch ?? ((...args) => globalThis.fetch(...args));
     this.now = options.now ?? Date.now;
     this.archiveWorker = options.archiveWorker ?? ARCHIVE_WORKER;
@@ -664,10 +681,14 @@ export class WatchfaceStudio {
     const all = readZip(starterBytes);
     const standard = standardizeWatchfacePackage(
       all.filter((e) => !e.directory).map((e) => ({ name: e.path, data: e.read() })), all.filter((e) => e.directory).map((e) => e.path), name);
-    const zip = createStoreZip([
-      { name: "coroslink-project.json", data: Buffer.from(JSON.stringify({ format: "coroslink-watchface-project", version: 1, name, sourceTemplateId: stored.sourceTemplateId, ...(stored.firmwareType ? { firmwareType: stored.firmwareType } : {}), design, ...(previewAnimation ? { previewAnimation } : {}) })) },
+    const files = [
       { name: "starter.dat", data: standard.changed ? createStoreZip(standard.entries) : starterBytes },
       { name: "preview.png", data: preview },
+    ];
+    const exportedBy = exportStamp(files, this.appVersion);
+    const zip = createStoreZip([
+      { name: "coroslink-project.json", data: Buffer.from(JSON.stringify({ format: "coroslink-watchface-project", version: 1, name, sourceTemplateId: stored.sourceTemplateId, ...(stored.firmwareType ? { firmwareType: stored.firmwareType } : {}), design, ...(previewAnimation ? { previewAnimation } : {}), exportedBy })) },
+      ...files,
     ]);
     if (zip.length > MAX_PROJECT_ZIP) throw new StudioProblem(t("The editable watch-face package is too large to export."), "tooBig", 413);
     return { zip, name };

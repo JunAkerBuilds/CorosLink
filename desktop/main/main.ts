@@ -6,6 +6,7 @@ import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, Notification, protocol, safeStorage, session, shell, type MenuItemConstructorOptions } from "electron";
 import { readAccount, setLocalAccountServer, signInLocally } from "@/server/local/http";
+import { setMapTokenSource } from "@/server/local/mapToken";
 import { sampleServer } from "./sampleExit";
 import { hostAI } from "@/server/ai/host";
 import { ChatGPTAccount } from "./ai/chatgpt";
@@ -602,10 +603,13 @@ void app.whenReady().then(async () => {
   // Maps: Route Studio, Map areas and COROS Maps (maps/service.ts), with the Bluetooth watch and the USB drive.
   const maps = new MapsService({ data, sealer: keychain, watch: () => watch, drive: media.drive, log: (line) => errors.add("app", line) });
   app.on("before-quit", () => maps.routes.stopShare());
+  // The activity map's Mapbox token, when the athlete saved one (maps/mapbox.ts, src/app/api/map/token).
+  setMapTokenSource(() => maps.mapbox.token());
   // Studio: watch faces on COROS's templates, kept on this computer and built into BINs (watchface/studio.ts).
   // Its COROS account (official faces, saved faces) keeps its session sealed with the keychain (watchface/corosAccount.ts).
   const studio = new WatchfaceStudio(data, {
     watch,
+    appVersion: app.getVersion(),
     account: new CorosAccount(path.join(data, "studio"), { sealer: keychain, secure: keychainSecure }),
     pickFolder: async () => {
       const options = { properties: ["openDirectory" as const, "createDirectory" as const], buttonLabel: t("Save here") };

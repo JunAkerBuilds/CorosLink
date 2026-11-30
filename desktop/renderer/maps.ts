@@ -49,6 +49,17 @@ export async function setCartoKey(key: string | null): Promise<CartoConfig> {
   window.dispatchEvent(new Event(CARTO_CHANGED));
   return answer;
 }
+// Mapbox: the athlete's public token for activity maps (desktop/main/maps/mapbox.ts). The activity map caches the
+// token it was given (src/data/activities.ts loadMapToken), so a change tells it to ask again.
+export const MAPBOX_TOKEN_PAGE = "https://console.mapbox.com/account/access-tokens/";
+export interface MapboxConfig { hasKey: boolean; checked?: "ok" | "unreachable" }
+export const mapboxConfig = () => get<MapboxConfig>("/mapbox");
+export const checkMapboxKey = () => send<MapboxConfig>("POST", "/mapbox/check");
+export async function setMapboxKey(key: string | null): Promise<MapboxConfig> {
+  const answer = await send<MapboxConfig>("PUT", "/mapbox", { key });
+  window.dispatchEvent(new Event("clink:map-token"));
+  return answer;
+}
 export const searchPlaces = (q: string) => get<Place[]>(`/places?q=${encodeURIComponent(q)}`);
 export const placeAt = (lat: number, lon: number) => get<Place>(`/places/reverse?lat=${lat}&lon=${lon}`);
 export const generate = (request: GenerateRequest) => send<{ candidates: RouteCandidate[] }>("POST", "/generate", request);

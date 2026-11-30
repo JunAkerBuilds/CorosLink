@@ -149,5 +149,7 @@
   "Studio lines up and spaces layers by what they draw, not the space around them": "Studio 按图层实际绘制的内容对齐和分布，而不是按周围的留白",
   "The Mac icon follows light and dark mode, with the phone app's C": "Mac 图标随浅色和深色模式变化，并使用手机 App 的 C",
   "The Strength pages have a new look": "力量页面换上了新外观",
-  "The side panel's fold button sits beside back and forward": "侧边栏的折叠按钮现在位于后退和前进旁边"
+  "The side panel's fold button sits beside back and forward": "侧边栏的折叠按钮现在位于后退和前进旁边",
+  "Activity routes can go on Mapbox maps with your own token, in Accounts & API": "活动路线可以用你自己的令牌显示在 Mapbox 地图上，在“账号与 API”中设置",
+  "A much smaller download and update": "下载和更新体积大幅缩小"
 }

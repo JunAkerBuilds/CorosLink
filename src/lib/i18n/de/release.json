@@ -149,5 +149,7 @@
   "Studio lines up and spaces layers by what they draw, not the space around them": "Studio richtet Ebenen nach dem aus, was sie zeichnen, nicht nach dem Platz um sie herum",
   "The Mac icon follows light and dark mode, with the phone app's C": "Das Mac-Symbol folgt dem hellen und dunklen Modus, mit dem C der Handy-App",
   "The Strength pages have a new look": "Die Kraft-Seiten haben einen neuen Look",
-  "The side panel's fold button sits beside back and forward": "Die Schaltfläche zum Einklappen der Seitenleiste sitzt neben Zurück und Vor"
+  "The side panel's fold button sits beside back and forward": "Die Schaltfläche zum Einklappen der Seitenleiste sitzt neben Zurück und Vor",
+  "Activity routes can go on Mapbox maps with your own token, in Accounts & API": "Aktivitätsrouten können mit deinem eigenen Token auf Mapbox-Karten erscheinen, unter Konten & API",
+  "A much smaller download and update": "Ein viel kleinerer Download und kleinere Updates"
 }

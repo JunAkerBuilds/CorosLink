@@ -59,5 +59,6 @@ if (process.argv.includes("--routes")) process.exit(0);
 if (process.argv.includes("--watch")) {
   for (const entry of entries) await (await context({ ...shared, ...entry })).watch();
 } else {
-  await Promise.all(entries.map((entry) => build({ ...shared, ...entry })));
+  // A one-shot build is what gets packaged: minified, with names kept so crash stacks stay readable. Dev (--watch) isn't.
+  await Promise.all(entries.map((entry) => build({ ...shared, ...entry, minify: true, keepNames: true })));
 }

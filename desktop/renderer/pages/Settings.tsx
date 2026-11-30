@@ -37,7 +37,7 @@ const RAIL: { group?: string; items: Item[] }[] = [
     { id: "weather", label: msg("Weather location"), keys: "city town place automatic" },
   ] },
   { group: msg("Connections"), items: [
-    { href: "/connect", label: msg("Accounts & API"), keys: "coros strava hevy intervals phone pairing sign in openrouteservice carto routing maps api key" },
+    { href: "/connect", label: msg("Accounts & API"), keys: "coros strava hevy intervals phone pairing sign in openrouteservice carto mapbox routing maps api key token" },
     { id: "ai", label: msg("External AI"), keys: "mcp codex token watch faces workouts" },
   ] },
   { group: msg("Your data"), items: [

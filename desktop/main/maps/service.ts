@@ -1,12 +1,13 @@
 // Maps (desktop only), answered at /api/desktop/maps: hands each path to the part that owns it (docs/maps-port.md).
 // Route Studio (routesService), the watch with Map areas and route sync (areasService), COROS Maps (packagesService),
-// and the optional CARTO base maps (carto.ts).
+// the optional CARTO base maps (carto.ts) and the optional Mapbox token for activity maps (mapbox.ts).
 import path from "node:path";
 import type { Sealer } from "../secrets";
 import type { WatchDrive } from "../media/watchDrive";
 import type { LocalWatch } from "../watch/service";
 import { AreasService } from "./areasService";
 import { Carto } from "./carto";
+import { Mapbox } from "./mapbox";
 import { areasDrive } from "./areas/usb";
 import { PackagesService } from "./packagesService";
 import { RoutesService } from "./routesService";
@@ -28,6 +29,7 @@ export class MapsService {
   readonly areas: AreasService;
   readonly packages: PackagesService;
   readonly carto: Carto;
+  readonly mapbox: Mapbox;
 
   constructor(host: MapsHost) {
     const folder = (name: string) => path.join(host.data, "maps", name);
@@ -43,6 +45,7 @@ export class MapsService {
       log: host.log,
     });
     this.carto = new Carto({ folder: folder("carto"), sealer: host.sealer });
+    this.mapbox = new Mapbox({ folder: folder("mapbox"), sealer: host.sealer });
     this.routes = new RoutesService({ folder: folder("routes"), sealer: host.sealer, onWatch: (id) => this.areas.onWatch(id) });
     this.packages = new PackagesService({
       folder: folder("packages"),
@@ -63,7 +66,7 @@ export class MapsService {
     const sub = new URL(request.url).pathname.slice(PREFIX.length) || "/";
     try {
       // Route sync and the watch's routes belong to the watch side; ask it before Route Studio's /routes/*.
-      for (const part of [this.areas, this.packages, this.carto, this.routes]) {
+      for (const part of [this.areas, this.packages, this.carto, this.mapbox, this.routes]) {
         const answer = await part.answer(request, sub);
         if (answer) return answer;
       }

@@ -303,10 +303,13 @@ export async function compareActivity(id: string): Promise<never> {
 }
 
 let mapToken: Promise<string | null> | null = null;
+/** Sent when the athlete saves or removes a Mapbox token (desktop/renderer/maps.ts): the next map asks again. */
+export const MAP_TOKEN_CHANGED = "clink:map-token";
+if (typeof window !== "undefined") window.addEventListener(MAP_TOKEN_CHANGED, () => { mapToken = null; });
 
 /**
- * The public Mapbox token the map tiles are asked for with, from this site's server. Null when the site has
- * none set up, or the person is signed out: the route is then drawn as a sketch.
+ * The public Mapbox token the map tiles are asked for with, from this site's server. Null when none is saved, or the
+ * person is signed out: the route then goes on the host's own map, or is drawn as a sketch.
  */
 export function loadMapToken(): Promise<string | null> {
   mapToken ??= fetch("/api/map/token", { cache: "no-store" })

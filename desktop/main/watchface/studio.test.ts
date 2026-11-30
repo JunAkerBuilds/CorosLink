@@ -147,6 +147,12 @@ describe("Studio projects", () => {
     expect(readZip(zip).map((e) => e.path)).toEqual(["coroslink-project.json", "starter.dat", "preview.png"]);
     const manifest = JSON.parse(readZip(zip)[0].read().toString());
     expect(manifest).toMatchObject({ format: "coroslink-watchface-project", version: 1, name: "Mine", sourceTemplateId: "478947569257513340" });
+    // The face gallery's export stamp: the SHA-256 of every file beside the manifest.
+    const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+    expect(manifest.exportedBy).toEqual({
+      app: "C-LINK desktop",
+      sha256: { "starter.dat": sha(readZip(zip)[1].read()), "preview.png": sha(readZip(zip)[2].read()) },
+    });
 
     const imported = (await jsonOf<{ project: ProjectSummary }>(await call(s, "POST", "/projects/import?name=Mine.zip", new Uint8Array(zip)))).project;
     expect(imported.startedFrom).toBeUndefined();
