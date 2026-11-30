@@ -211,6 +211,14 @@ jobs:
           path: release/win-unpacked/
           retention-days: 1
 
+      # SignPath looks the artifact up the moment it's asked; GitHub can take a few seconds to list a new one.
+      - name: Wait for GitHub to list the unsigned app
+        if: env.SIGN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.unsigned-app.outputs.artifact-id }}
+        run: bash scripts/wait-for-artifact.sh
+
       - name: Sign C-LINK.exe and clink-ble.exe (SignPath, build/signpath/app.xml)
         if: env.SIGN == 'true'
         uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
@@ -239,6 +247,14 @@ jobs:
           name: signpath-win-installer
           path: release/CorosLink-Setup-*.exe
           retention-days: 1
+
+      # SignPath looks the artifact up the moment it's asked; GitHub can take a few seconds to list a new one.
+      - name: Wait for GitHub to list the unsigned installer
+        if: env.SIGN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.unsigned-installer.outputs.artifact-id }}
+        run: bash scripts/wait-for-artifact.sh
 
       - name: Sign the installer (SignPath, build/signpath/installer.xml)
         if: env.SIGN == 'true'
