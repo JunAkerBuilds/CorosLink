@@ -72,6 +72,7 @@
   animation: mp-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes mp-pop { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes mp-fade { from { opacity: 0; } to { opacity: 1; } }
 .mp-opt {
   display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line);
   background: transparent; color: var(--fg); font: 600 13px Inter, sans-serif; cursor: pointer; text-align: left; transition: border-color 0.15s, background-color 0.15s;
@@ -97,12 +98,12 @@
 /* ───────────── Route Studio ───────────── */
 .mp-page-wide { max-width: none; }
 .mp-studio {
-  position: relative; height: calc(100vh - 160px); min-height: 600px; border-radius: 22px; overflow: hidden; border: 1px solid var(--line);
+  --mp-top: 0px; position: relative; height: calc(100vh - 160px); min-height: 600px; border-radius: 22px; overflow: hidden; border: 1px solid var(--line);
   background: var(--well-bg);
 }
 .mp-studio-map, .mp-studio-map.maplibregl-map { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mp-studio-map[data-picking] .maplibregl-canvas-container, .mp-studio-map[data-free] .maplibregl-canvas-container { cursor: crosshair; }
-.mp-studio-top { position: absolute; left: 16px; right: 16px; top: 16px; display: flex; align-items: center; gap: 10px; z-index: 4; pointer-events: none; }
+.mp-studio-top { position: absolute; left: 16px; right: 16px; top: calc(var(--mp-top) + 16px); display: flex; align-items: center; gap: 10px; z-index: 4; pointer-events: none; }
 .mp-studio-top > * { pointer-events: auto; }
 .seg.mp-modes { border-radius: 999px; padding: 4px; gap: 2px; background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: blur(18px); }
 .mp-modes button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13.5px; font-weight: 700; }
@@ -116,7 +117,7 @@
 .mp-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: rgba(var(--fg-rgb), 0.1); font-size: 11px; font-weight: 800; }
 
 .mp-tools {
-  position: absolute; left: 16px; top: 70px; bottom: 96px; width: 340px; box-sizing: border-box; z-index: 3; padding: 16px; border-radius: 20px;
+  position: absolute; left: 16px; top: calc(var(--mp-top) + 70px); bottom: 96px; width: 340px; box-sizing: border-box; z-index: 3; padding: 16px; border-radius: 20px;
   display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
 }
 .mp-tools h2 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
@@ -174,7 +175,7 @@
 .mp-advanced[open] .mp-chev { transform: rotate(180deg); }
 .mp-advanced[open] > :not(summary) { margin-top: 10px; }
 .mp-chev { display: inline-flex; transition: transform 0.15s; }
-.mp-float-hint { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); z-index: 3; padding: 6px 12px; border-radius: 999px; background: var(--ink-bg); color: var(--ink-fg); font-size: 12.5px; font-weight: 600; pointer-events: none; }
+.mp-float-hint { position: absolute; left: 50%; top: calc(var(--mp-top) + 74px); transform: translateX(-50%); z-index: 3; padding: 6px 12px; border-radius: 999px; background: var(--ink-bg); color: var(--ink-fg); font-size: 12.5px; font-weight: 600; pointer-events: none; }
 .mp-point-menu { transform: translate(-50%, calc(-100% - 10px)); display: flex; flex-direction: column; padding: 6px; min-width: 190px; }
 .mp-point-menu > span { padding: 6px 10px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .mp-point-menu button, .mp-row-menu button, .mp-row-menu a {
@@ -184,19 +185,21 @@
 .mp-point-menu button:hover:not(:disabled), .mp-row-menu button:hover, .mp-row-menu a:hover { background: var(--hover); }
 .mp-point-menu button:disabled { opacity: 0.4; }
 
-.mp-map-controls { position: absolute; right: 16px; top: 70px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.mp-map-controls { position: absolute; right: 16px; top: calc(var(--mp-top) + 70px); z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .mp-ctl-col { display: flex; flex-direction: column; border-radius: 14px; padding: 2px; }
 .mp-ctl-col > span { height: 1px; margin: 0 6px; background: var(--line); }
 .mp-ctl-col .mp-ib { width: 36px; height: 36px; color: var(--fg); }
+.mp-ctl-col .mp-3d { font: 800 12.5px Inter, sans-serif; letter-spacing: 0.02em; border-radius: 12px; }
+.mp-ctl-col .mp-3d[aria-pressed="true"] { background: var(--h-mint); color: #0b2b20; }
 .mp-base-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 12px; color: var(--fg); font: 600 13px Inter, sans-serif; cursor: pointer; }
-.mp-base { right: 16px; top: 236px; width: 260px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.mp-base { right: 16px; top: calc(var(--mp-top) + 284px); width: 260px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .mp-base-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .mp-base-grid .mp-opt { flex-direction: column; gap: 5px; padding: 6px; font-size: 12px; }
 .mp-base-grid i { width: 100%; height: 30px; border-radius: 8px; }
 .mp-check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .mp-check input { accent-color: var(--h-mint); }
 
-.mp-saved { right: 16px; top: 70px; bottom: 96px; width: 360px; z-index: 5; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.mp-saved { right: 16px; top: calc(var(--mp-top) + 70px); bottom: 96px; width: 360px; z-index: 5; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .mp-saved-head { display: flex; align-items: center; gap: 6px; }
 .mp-saved-head > span:first-child { display: flex; flex-direction: column; }
 .mp-saved-head small { color: var(--muted); font-size: 12px; }
@@ -214,15 +217,25 @@
 .mp-pager { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--muted); }
 .mp-empty { padding: 20px 6px; justify-content: center; }
 
-.mp-share { left: 50%; top: 70px; transform: translateX(-50%); width: 340px; padding: 14px 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 6; }
-.mp-share-head { align-self: stretch; display: flex; align-items: flex-start; gap: 10px; }
-.mp-share-head > span { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: 13.5px; }
-.mp-share-head small, .mp-share > small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.mp-share img { border-radius: 12px; background: #fff; padding: 6px; }
-.mp-share ol { align-self: stretch; margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; }
-.mp-share-url { font-family: var(--mono); user-select: all; text-align: center; }
+/* Share to phone: Studio's white code card (desktop/renderer/pages/studio.css .st-qr-box) beside the steps. */
+.mp-phone-share {
+  left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(600px, calc(100% - 32px)); box-sizing: border-box; padding: 20px;
+  display: flex; align-items: center; gap: 22px; z-index: 7; animation: mp-fade 0.2s ease both;
+}
+.mp-qr-box { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 232px; box-sizing: border-box; padding: 16px 16px 12px; border-radius: 20px; background: #ffffff; box-shadow: 0 0 0 1px var(--line); }
+.mp-qr-box img { display: block; width: 200px; height: 200px; }
+.mp-qr-brand { display: flex; align-items: center; gap: 6px; font: 800 13px Nunito, Inter, sans-serif; color: #101614; letter-spacing: 0.02em; }
+.mp-qr-brand img { width: auto; height: 18px; flex: none; }
+.mp-phone-share-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.mp-phone-share-head { display: flex; align-items: flex-start; gap: 10px; }
+.mp-phone-share-head h3 { flex: 1 1 auto; margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; }
+.mp-phone-share-file { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+.mp-phone-share ol { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.55; color: var(--fg); }
+.mp-phone-share small { color: var(--muted); font-size: 12px; }
+.mp-share-url { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 12px; }
+@media (max-width: 700px) { .mp-phone-share { flex-direction: column; align-items: stretch; } .mp-qr-box { align-self: center; } }
 .mp-advanced .mp-note a { color: var(--link); }
-.mp-sync { left: 50%; top: 70px; transform: translateX(-50%); width: 380px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.mp-sync { left: 50%; top: calc(var(--mp-top) + 70px); transform: translateX(-50%); width: 380px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .mp-sync > div:first-child { display: flex; align-items: center; gap: 10px; }
 .mp-sync > div:first-child > span:nth-child(2) { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: 13.5px; }
 .mp-sync small { color: var(--muted); font-size: 12px; }
@@ -380,3 +393,29 @@
 /* The map's credits stay readable above the stats bar. */
 .mp-studio .maplibregl-ctrl-bottom-right, .mp-studio .maplibregl-ctrl-bottom-left { bottom: 84px; }
 .mp-studio[data-route] .maplibregl-ctrl-bottom-right, .mp-studio[data-route] .maplibregl-ctrl-bottom-left { bottom: 198px; }
+
+/* Route Studio, immersive: the map takes the whole window beside the sidebar, with the same 14px gutter the sidebar
+   keeps, and the Maps title, tabs and watch pill float over it as glass, a row above the studio's own. */
+main.page.mp-page-immersive { position: relative; height: 100vh; box-sizing: border-box; padding: 14px 14px 14px 12px; gap: 0; }
+[data-titlebar="overlay"] main.page.mp-page-immersive { padding-top: 44px; }
+.mp-page-immersive > .mp-title-row {
+  position: absolute; z-index: 8; top: 30px; left: 28px; right: 30px; flex-wrap: nowrap; pointer-events: none;
+}
+[data-titlebar="overlay"] .mp-page-immersive > .mp-title-row { top: 60px; }
+.mp-page-immersive > .mp-title-row > * { pointer-events: auto; }
+.mp-page-immersive > .mp-title-row h1 {
+  display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border-radius: 999px; font-size: 22px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+.mp-page-immersive > .mp-title-row :is(.mp-tabs, .mp-watch-pill) {
+  background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+.mp-page-immersive .mp-studio { --mp-top: 60px; height: 100%; min-height: 0; border-radius: 26px; border: 0; box-shadow: var(--bar-shadow); }
+/* A soft shade along the top so the floating chips read on bright map tiles. */
+.mp-page-immersive .mp-studio::after {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 150px; z-index: 2; pointer-events: none;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.18), transparent);
+}
+.mp-page-immersive .mp-loading { flex: 1 1 auto; border-radius: 26px; }

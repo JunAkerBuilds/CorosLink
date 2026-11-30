@@ -328,17 +328,26 @@ export const canMove = (layer: EditorLayer) => (
   (!!layer.layoutGroupId && layer.capabilities.position && !!layer.bounds) || !!layer.weatherIndicator || !!layer.ampmIndicator || !!layer.staticSeparatorId ||
   !!layer.nativeDataId || !!layer.animation || !!layer.spriteId || !!layer.backgroundElementId);
 
+/**
+ * What a layer draws, in master px, by layer id (studioInk.ts measures it). Align, Distribute and Baseline line up
+ * this ink, as CorosLink's editor did: a layer's box is the slot the watch reserves, so its edges sit away from the
+ * text. A layer missing here (it draws nothing alone, or wasn't measured) uses its box.
+ */
+export type Ink = ReadonlyMap<string, { x0: number; y0: number; x1: number; y1: number }>;
+
+const boxOf = (l: EditorLayer, ink?: Ink) => ink?.get(l.id) ?? l.bounds!;
+
 /** Lines layers up on one edge or centre of the selection, or of the face for one layer. */
-export function align(design: Design, layers: EditorLayer[], edge: "left" | "centerX" | "right" | "top" | "centerY" | "bottom", master: number): Design {
+export function align(design: Design, layers: EditorLayer[], edge: "left" | "centerX" | "right" | "top" | "centerY" | "bottom", master: number, ink?: Ink): Design {
   const boxes = layers.filter((l) => l.bounds && canMove(l));
   if (!boxes.length) return design;
   const all = boxes.length === 1 ? { x0: 0, y0: 0, x1: master, y1: master } : {
-    x0: Math.min(...boxes.map((l) => l.bounds!.x0)), y0: Math.min(...boxes.map((l) => l.bounds!.y0)),
-    x1: Math.max(...boxes.map((l) => l.bounds!.x1)), y1: Math.max(...boxes.map((l) => l.bounds!.y1)),
+    x0: Math.min(...boxes.map((l) => boxOf(l, ink).x0)), y0: Math.min(...boxes.map((l) => boxOf(l, ink).y0)),
+    x1: Math.max(...boxes.map((l) => boxOf(l, ink).x1)), y1: Math.max(...boxes.map((l) => boxOf(l, ink).y1)),
   };
   let next = design;
   for (const l of boxes) {
-    const b = l.bounds!;
+    const b = boxOf(l, ink);
     const dx = edge === "left" ? all.x0 - b.x0 : edge === "right" ? all.x1 - b.x1 : edge === "centerX" ? (all.x0 + all.x1) / 2 - (b.x0 + b.x1) / 2 : 0;
     const dy = edge === "top" ? all.y0 - b.y0 : edge === "bottom" ? all.y1 - b.y1 : edge === "centerY" ? (all.y0 + all.y1) / 2 - (b.y0 + b.y1) / 2 : 0;
     next = nudge(next, l, dx, dy);
@@ -346,22 +355,43 @@ export function align(design: Design, layers: EditorLayer[], edge: "left" | "cen
   return next;
 }
 
-/** Even gaps between three or more layers, across or down. */
-export function distribute(design: Design, layers: EditorLayer[], axis: "x" | "y"): Design {
+/** Even gaps between three or more layers, across or down, in the order of their centres. */
+export function distribute(design: Design, layers: EditorLayer[], axis: "x" | "y", ink?: Ink): Design {
   const boxes = layers.filter((l) => l.bounds && canMove(l));
   if (boxes.length < 3) return design;
   const lo = axis === "x" ? "x0" : "y0", hi = axis === "x" ? "x1" : "y1";
-  const sorted = [...boxes].sort((a, b) => a.bounds![lo] - b.bounds![lo]);
-  const span = sorted[sorted.length - 1].bounds![hi] - sorted[0].bounds![lo];
-  const sizes = sorted.reduce((sum, l) => sum + (l.bounds![hi] - l.bounds![lo]), 0);
+  const mid = (l: EditorLayer) => (boxOf(l, ink)[lo] + boxOf(l, ink)[hi]) / 2;
+  const sorted = [...boxes].sort((a, b) => mid(a) - mid(b));
+  const span = boxOf(sorted[sorted.length - 1], ink)[hi] - boxOf(sorted[0], ink)[lo];
+  const sizes = sorted.reduce((sum, l) => sum + (boxOf(l, ink)[hi] - boxOf(l, ink)[lo]), 0);
   const gap = (span - sizes) / (sorted.length - 1);
-  let at = sorted[0].bounds![lo], next = design;
+  let at = boxOf(sorted[0], ink)[lo], next = design;
   for (const l of sorted) {
-    const move = at - l.bounds![lo];
+    const b = boxOf(l, ink);
+    const move = at - b[lo];
     next = nudge(next, l, axis === "x" ? move : 0, axis === "y" ? move : 0);
-    at += l.bounds![hi] - l.bounds![lo] + gap;
+    at += b[hi] - b[lo] + gap;
   }
   return next;
+}
+
+/** A colon or other separator, which Baseline centres beside the digits instead of sitting it on their line. */
+const isColon = (l: EditorLayer) => l.staticSeparatorId === "colon" || /colon/i.test(l.label);
+
+/**
+ * Sits the layers' visible glyphs on one line: the bottom of the tallest non-colon ink; colons are centred on that
+ * ink instead. Only up and down; layers without measured ink stay put.
+ */
+export function baseline(design: Design, layers: EditorLayer[], ink: Ink): Design {
+  const measured = layers.filter((l) => l.bounds && canMove(l) && ink.has(l.id));
+  const height = (l: EditorLayer) => ink.get(l.id)!.y1 - ink.get(l.id)!.y0;
+  const reference = measured.filter((l) => !isColon(l)).sort((a, b) => height(b) - height(a))[0];
+  if (!reference) return design;
+  const r = ink.get(reference.id)!;
+  return measured.reduce((next, l) => {
+    const b = ink.get(l.id)!;
+    return nudge(next, l, 0, isColon(l) ? (r.y0 + r.y1 - b.y0 - b.y1) / 2 : r.y1 - b.y1);
+  }, design);
 }
 
 /** Where the layer's box starts, in master pixels: its drawn box, else the place the design stores for it. */

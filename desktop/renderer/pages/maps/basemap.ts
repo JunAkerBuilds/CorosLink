@@ -68,13 +68,49 @@ export function setOverlays(map: maplibregl.Map, on: Record<Overlay, boolean>, b
   }
 }
 
+/**
+ * 3D terrain: the open Terrain Tiles (Mapzen's elevation set on AWS Open Data, no key) raise the ground, a hill
+ * shade under the labels models the relief, and a sky fills the horizon once the map tilts. Off takes all three away.
+ * Call again after every style change, like the overlays.
+ */
+const DEM = "terrain-dem";
+export const TERRAIN_PITCH = 60;
+export function setTerrain3d(map: maplibregl.Map, on: boolean, dark: boolean) {
+  if (!on) {
+    map.setTerrain(null);
+    if (map.getLayer("terrain-shade")) map.removeLayer("terrain-shade");
+    for (const id of [DEM, `${DEM}-shade`]) if (map.getSource(id)) map.removeSource(id);
+    map.setSky(undefined as unknown as maplibregl.SkySpecification); // MapLibre types it as required; undefined clears it.
+    return;
+  }
+  const source = (): maplibregl.SourceSpecification => ({
+    type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 15,
+    tiles: ["https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png"],
+    attribution: "Terrain © Mapzen, AWS Open Data",
+  });
+  // Terrain and hill shade read their own copies of the tiles: MapLibre draws them better that way.
+  if (!map.getSource(DEM)) map.addSource(DEM, source());
+  if (!map.getSource(`${DEM}-shade`)) map.addSource(`${DEM}-shade`, source());
+  if (!map.getLayer("terrain-shade")) {
+    const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+    map.addLayer({
+      id: "terrain-shade", type: "hillshade", source: `${DEM}-shade`,
+      paint: { "hillshade-exaggeration": 0.45, "hillshade-shadow-color": dark ? "#000000" : "#3d4a45", "hillshade-highlight-color": "#ffffff" },
+    }, firstLabel ?? (map.getLayer("rs-alt") ? "rs-alt" : undefined));
+  }
+  map.setTerrain({ source: DEM, exaggeration: 1.4 });
+  map.setSky(dark
+    ? { "sky-color": "#0e1a24", "horizon-color": "#22313b", "fog-color": "#1b2228", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.4, "atmosphere-blend": 0.5 }
+    : { "sky-color": "#7fb8e6", "horizon-color": "#dcecf5", "fog-color": "#eef3f2", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.35, "atmosphere-blend": 0.6 });
+}
+
 export type MapState = { map: maplibregl.Map | null; problem: string | null; ready: number };
 
 /**
  * A map in `box`, made once. `ready` goes up each time a style has finished loading (the screen's own layers must
  * then be added again).
  */
-export function useMap(box: RefObject<HTMLDivElement | null>, options: { style: Style; center: [number, number]; zoom: number }): MapState {
+export function useMap(box: RefObject<HTMLDivElement | null>, options: { style: Style; center: [number, number]; zoom: number; bounds?: [[number, number], [number, number]]; cooperative?: boolean }): MapState {
   const [state, setState] = useState<MapState>({ map: null, problem: null, ready: 0 });
   const first = useRef(options);
   useEffect(() => {
@@ -88,7 +124,10 @@ export function useMap(box: RefObject<HTMLDivElement | null>, options: { style: 
       try {
         map = new lib.Map({
           container: box.current, style: first.current.style, center: first.current.center, zoom: first.current.zoom,
-          dragRotate: false, pitchWithRotate: false, attributionControl: { compact: true },
+          ...(first.current.bounds ? { bounds: first.current.bounds, fitBoundsOptions: { padding: 56 } } : {}),
+          // Scrolling a page past the map never zooms it (Ctrl or ⌘ with the wheel does).
+          cooperativeGestures: first.current.cooperative ?? false,
+          dragRotate: false, pitchWithRotate: true, maxPitch: 75, attributionControl: { compact: true },
         });
       } catch {
         setState((s) => ({ ...s, problem: t("This computer can't draw the map (WebGL is off).") }));

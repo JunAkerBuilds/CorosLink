@@ -14,8 +14,9 @@ import {
   CARTO_CHANGED, cancelRouteSync, cartoConfig, checkOrsKey, deleteAllRoutes, ORS_KEY_PAGE, deleteRoute, generate, gpxHref, heights, importGpx, km, listRoutes, loadRoute, placeAt, renameRoute,
   routeLeg, routeSync, routingConfig, said, saveRoute, searchPlaces, setRouting, shareRoute, shortDate, sketch, stopShare, syncRoute, trail, trailsIn,
 } from "../../maps";
+import { BrandMark } from "@/components/shell/BrandMark";
 import { MapsIcon } from "./MapsIcon";
-import { BASE_MAPS, baseMapName, baseStyle, isCarto, lngLat, overlayColor, setOverlays, useMap, type BaseMap, type Overlay } from "./basemap";
+import { BASE_MAPS, baseMapName, baseStyle, isCarto, lngLat, overlayColor, setOverlays, setTerrain3d, TERRAIN_PITCH, useMap, type BaseMap, type Overlay } from "./basemap";
 import { clock, estimate, joinLegs, pointAt, profile, shares, straightLeg, SURFACE_LABEL, terrain, WAY_LABEL } from "./routeMath";
 import { place, SHAPES, shapeName, shapeOutline, TEXT_CHARS, textOutline, type ShapeId, type Unit } from "./sketchShapes";
 
@@ -147,6 +148,8 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [sync, setSync] = useState<RouteSync | null>(null);
   const [baseOpen, setBaseOpen] = useState(false);
+  /** 3D terrain: the ground raised, the map tilted, and right-drag turns it. */
+  const [relief, setRelief] = useState(false);
   const [makeupOpen, setMakeupOpen] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
   const [routing, setRoutingState] = useState<RoutingConfig | null>(null);
@@ -176,6 +179,18 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     addLineLayers(map);
     setOverlays(map, mode === "explore" || Object.values(overlays).some(Boolean) ? overlays : { hike: false, cycle: false, mtb: false }, "rs-alt");
   }, [map, ready, overlays, mode]);
+
+  // 3D terrain, put back after every base-map change; the dark maps get a night sky.
+  useEffect(() => {
+    if (!map || !ready) return;
+    setTerrain3d(map, relief, base === "dark" || base === "cartoDark" || base === "satellite");
+  }, [map, ready, relief, base]);
+  // Tilting (and flattening back to north-up) only when the athlete flips 3D, not on every style reload.
+  useEffect(() => {
+    if (!map) return;
+    if (relief) map.dragRotate.enable(); else map.dragRotate.disable();
+    map.easeTo({ pitch: relief ? TERRAIN_PITCH : 0, bearing: relief ? map.getBearing() : 0, duration: 900 });
+  }, [map, relief]);
 
   const shown: RouteGeometry | null = useMemo(() => {
     if (mode === "draw") return joinLegs(legs);
@@ -331,7 +346,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     if (!map || !lib.current || !route?.points.length) return;
     const b = new lib.current.LngLatBounds();
     route.points.forEach((p) => b.extend(lngLat(p)));
-    map.fitBounds(b, { padding: { top: 90, bottom: 210, left: 380, right: 90 }, duration: 600, maxZoom: 15 });
+    map.fitBounds(b, { padding: { top: 150, bottom: 210, left: 380, right: 90 }, duration: 600, maxZoom: 15 });
   }, [map, shown]);
 
   const show = (c: Current | null, fitIt = true) => { setCurrent(c); setHover(null); if (c && fitIt) fit(c.route); };
@@ -748,6 +763,9 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
           <span aria-hidden="true" />
           <button type="button" className="mp-ib" aria-label={t("Use my location")} onClick={() => locate("view")}><MapsIcon name="locate" size={17} /></button>
         </div>
+        <div className="mp-glass mp-ctl-col">
+          <button type="button" className="mp-ib mp-3d" aria-label={t("3D terrain")} title={t("3D terrain · right-drag to turn the map")} aria-pressed={relief} onClick={() => setRelief((r) => !r)}>3D</button>
+        </div>
         <button type="button" className="mp-glass mp-base-btn" aria-label={t("Change base map")} aria-expanded={baseOpen} onClick={() => setBaseOpen((o) => !o)}>
           <MapsIcon name="layers" size={16} />{baseMapName(base)}
         </button>
@@ -810,19 +828,26 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
       )}
 
       {phoneShare && (
-        <div className="mp-pop mp-share" role="dialog" aria-label={t("Share to phone")}>
-          <div className="mp-share-head">
-            <span><b>{t("Scan with your phone's camera")}</b><small>{phoneShare.fileName}</small></span>
-            <button type="button" className="mp-ib" aria-label={t("Close")} onClick={closeShare}><MapsIcon name="close" size={16} /></button>
+        <div className="mp-pop mp-phone-share" role="dialog" aria-label={t("Share to phone")}>
+          {/* The same white code card as Studio's: readable by any camera, whatever the theme. */}
+          <div className="mp-qr-box">
+            <img src={phoneShare.qrDataUrl} width={200} height={200} alt={t("QR code for the route's GPX")} />
+            <span className="mp-qr-brand"><BrandMark /><b>C-LINK</b></span>
           </div>
-          <img src={phoneShare.qrDataUrl} width={200} height={200} alt={t("QR code for the route's GPX")} />
-          <ol>
-            <li>{t("Have your phone on the same Wi-Fi as this computer.")}</li>
-            <li>{t("Scan the code and download the GPX.")}</li>
-            <li>{t("Open it with the COROS app, or any app that takes GPX.")}</li>
-          </ol>
-          <small className="mp-share-url">{phoneShare.url}</small>
-          <small>{t("Works on this network only, and stops in about {n} minutes.", { n: Math.max(1, Math.round((phoneShare.expiresAt - Date.now()) / 60000)) })}</small>
+          <div className="mp-phone-share-main">
+            <div className="mp-phone-share-head">
+              <h3>{t("Scan with your phone's camera")}</h3>
+              <button type="button" className="mp-ib" aria-label={t("Close")} onClick={closeShare}><MapsIcon name="close" size={16} /></button>
+            </div>
+            <span className="mp-phone-share-file"><MapsIcon name="file" size={14} />{phoneShare.fileName}</span>
+            <ol>
+              <li>{t("Have your phone on the same Wi-Fi as this computer.")}</li>
+              <li>{t("Scan the code and download the GPX.")}</li>
+              <li>{t("Open it with the COROS app, or any app that takes GPX.")}</li>
+            </ol>
+            <input className="field mp-share-url" readOnly value={phoneShare.url} aria-label={t("Share to phone")} onFocus={(e) => e.target.select()} />
+            <small>{t("Works on this network only, and stops in about {n} minutes.", { n: Math.max(1, Math.round((phoneShare.expiresAt - Date.now()) / 60000)) })}</small>
+          </div>
         </div>
       )}
 

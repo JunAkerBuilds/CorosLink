@@ -685,5 +685,7 @@
   "Add your CARTO key first.": "Adiciona primeiro a tua chave da CARTO.",
   "CARTO doesn't accept the saved key any more. Paste a new one, or remove it.": "A CARTO já não aceita a chave guardada. Cola uma nova ou remove-a.",
   "Saved. CARTO couldn't be reached to check the key.": "Guardada. Não foi possível contactar a CARTO para verificar a chave.",
-  "CARTO accepted the key. CARTO Light and CARTO Dark are in Route Studio's base maps.": "A CARTO aceitou a chave. CARTO claro e CARTO escuro estão nos mapas base do Route Studio."
+  "CARTO accepted the key. CARTO Light and CARTO Dark are in Route Studio's base maps.": "A CARTO aceitou a chave. CARTO claro e CARTO escuro estão nos mapas base do Route Studio.",
+  "3D terrain": "Relevo 3D",
+  "3D terrain · right-drag to turn the map": "Relevo 3D · arraste com o botão direito para rodar o mapa"
 }

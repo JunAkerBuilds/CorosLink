@@ -1,7 +1,8 @@
-// Back and forward at the top of the sidebar, as in a browser: through the screens opened in this window, so a link
+// The side panel's fold button, then back and forward, in one row at the top of the sidebar, as in Claude. Back and
+// forward work as in a browser: through the screens opened in this window, so a link
 // that jumps into Settings, a sport or an activity can be undone without finding the way back in the menu. The mouse's
 // back and forward buttons and the keyboard (⌘[ ⌘] on a Mac, Alt+← Alt+→ elsewhere) do the same.
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { t } from "@/lib/i18n";
 import { historyKey } from "../historyKeys";
 import { back, forward, useHistoryPlace } from "../router";
@@ -10,7 +11,7 @@ import "./historyArrows.css";
 
 const MAC = navigator.userAgent.includes("Macintosh");
 
-export function HistoryArrows() {
+export function HistoryArrows({ toggle }: { toggle: ReactNode }) {
   const place = useHistoryPlace();
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export function HistoryArrows() {
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
       )}
+      {toggle}
       <button type="button" aria-label={t("Back")} data-tip={backTip} disabled={!place.back} onClick={back}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M15 6l-6 6l6 6" /></svg>
       </button>

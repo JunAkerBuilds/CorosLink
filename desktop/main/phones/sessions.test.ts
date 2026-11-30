@@ -16,6 +16,25 @@ describe("PhoneSessions", () => {
     expect(sessions.list().map((p) => p.jkt)).toEqual(["key-a", "key-b"]);
   });
 
+  it("says a phone was added when a code is spent or a relay request allowed, and not otherwise", () => {
+    const sessions = fresh();
+    let paired = 0;
+    sessions.onPaired = () => { paired++; };
+    sessions.pair("wrong", "key-a", "iPhone");
+    expect(paired).toBe(0);
+    sessions.pair(sessions.startPairing().secret, "key-a", "iPhone");
+    expect(paired).toBe(1);
+    const now = 1_000_000;
+    expect(sessions.mintCredential("key-b", now)).toBe("pending");
+    const [denied] = sessions.pendingRequests(now);
+    sessions.answerRequest(denied.id, false, now);
+    expect(paired).toBe(1);
+    expect(sessions.mintCredential("key-c", now)).toBe("pending");
+    const [asked] = sessions.pendingRequests(now);
+    sessions.answerRequest(asked.id, true, now);
+    expect(paired).toBe(2);
+  });
+
   it("writes spaces in the computer's name as %20 in the pairing code", () => {
     const server = new PhoneServer({ sessions: fresh(), store: { token: "t", handle: async () => new Response() }, name: "Addys MacBook Pro", appVersion: "0", platform: "darwin" });
     expect(server.pairingLink("S")).toContain("n=Addys%20MacBook%20Pro");

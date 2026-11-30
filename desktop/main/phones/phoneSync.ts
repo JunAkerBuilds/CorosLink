@@ -88,6 +88,9 @@ export class PhoneSync {
     return this.firewall.state;
   }
 
+  /** Called when the athlete adds a phone here (main.ts leaves sample view, so the phone's data is what shows). */
+  onPaired(notify: () => void): void { this.sessions.onPaired = notify; }
+
   /** Called when a phone not known here asks to connect through the relay (main.ts shows a notification). */
   onRequest(notify: (request: PhoneRequest) => void): void { this.sessions.onRequest = notify; }
 

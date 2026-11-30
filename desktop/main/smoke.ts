@@ -12,6 +12,7 @@ import { smokeStudioWatchmaker } from "./smokeStudioWatchmaker";
 import { smokeActivityScreens } from "./smokeActivityScreens";
 import { smokeStudioSlot } from "./smokeStudioSlot";
 import { smokeStudioCompare } from "./smokeStudioCompare";
+import { smokeStudioPlacement } from "./smokeStudioPlacement";
 
 const SCREENS = ["/", "/calendar", "/calendar?view=list", "/activities", "/health", "/health/sleep", "/fuel", "/body", "/strength", "/coach", "/watch", "/media", "/connect", "/calendar/new", "/calendar/plans", "/studio", "/setup"];
 
@@ -484,6 +485,8 @@ export async function runSmoke(window: BrowserWindow, origin: string, folder: st
   if (process.env.CLINK_SMOKE_STUDIO_SLOT) await smokeStudioSlot(window, origin, folder, log);
   // Every layer's inspector on one saved face, to compare with CorosLink (smokeStudioCompare.ts).
   if (process.env.CLINK_SMOKE_STUDIO_COMPARE) await smokeStudioCompare(window, origin, folder, log);
+  // Every layer where the preview shows it in the export, after a move and in its drag picture (smokeStudioPlacement.ts).
+  if (process.env.CLINK_SMOKE_STUDIO_PLACEMENT) await smokeStudioPlacement(window, origin, folder, log);
   // The watch-face MCP server against the open editor (smokeStudioAutomation.ts).
   if (process.env.CLINK_SMOKE_STUDIO_AUTOMATION) await smokeStudioAutomation(window, origin, folder, log);
   // Watchmaker in the editor, with a scripted model (smokeStudioWatchmaker.ts).

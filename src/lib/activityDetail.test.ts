@@ -4,7 +4,7 @@ import { SAMPLE_ACTIVITIES, SAMPLE_THRESHOLDS, sampleActivityDetail } from "@/da
 import {
   decoupling, decouplingTitle, effortFromAverage, effortIndex, exerciseOneRepMax, fastestIndex, findClimbs, flatMetres, gradeFactor, groupRows, harderThan,
   hrZoneOf, hrZoneRange, hrZonesFromThreshold, lapsAreAutomatic, muscleLevel, muscleWork, normalizedPower, oneRepMax, pacingFinding, paceZoneOf, paceZoneRange,
-  powerNumbers, powerZoneOf, powerZoneRange, relativeEffort, rowsFromLaps, sessionNumbers, showsGap, splitsFromTrack, swimNumbers, swimSets, swimSetText,
+  effortFromSamples, powerNumbers, powerZoneOf, powerZoneRange, relativeEffort, rowsFromLaps, sessionNumbers, showsGap, splitsFromTrack, swimNumbers, swimSets, swimSetText,
   thresholdPaceSentence, thresholdPercent, timedSets, timeInZones, topSetIndex, totalRow, trackOf, valueAt, weekShare, workoutKind, zoneShares,
   rowPace,
 } from "./activityDetail";
@@ -69,6 +69,17 @@ describe("track and splits", () => {
     expect(t.time[t.n - 1]).toBeCloseTo(1503.5, 6);
     expect(t.dt.reduce((s, v) => s + v, 0)).toBeCloseTo(1503.5, 6);
     expect(valueAt(t.dist as number[], t.time, 2500)).toBeCloseTo(751.75, 6);
+  });
+
+  it("leaves pauses in a time recording out of each sample's seconds", () => {
+    // Every 5 s, with a 150 s stop at a light after the 10th sample.
+    const x = Array.from({ length: 20 }, (_, i) => i * 5 + (i >= 10 ? 145 : 0));
+    const streams = { axis: "time", x, hr: x.map(() => 170) } as unknown as Streams;
+    const track = trackOf(streams, "Run", 100);
+    expect(track.time[track.n - 1]).toBe(240);
+    expect(track.dt.reduce((s, v) => s + v, 0)).toBeCloseTo(95, 6);
+    // Relative Effort from these samples counts the 95 s moving, not the 240 s on the clock.
+    expect(effortFromSamples(streams.hr!, track.dt, 200)).toBeCloseTo((95 / 60) * 4, 6);
   });
 
   it("cuts splits whose times and distances add up to the whole", () => {

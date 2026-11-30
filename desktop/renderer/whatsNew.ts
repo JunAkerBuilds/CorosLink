@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.8";
+export const RELEASE = "0.2.0-clink.9";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -61,9 +61,13 @@ export const FEATURES: Feature[] = [];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Coach on an Android phone opens your conversations and shows answers as Coach writes them"),
-  msg("OpenRouteService works again at its new address, and a spent quota no longer reads as a refused key"),
-  msg("The calendar keeps the day names at the top while you scroll"),
+  msg("The Mac icon follows light and dark mode, with the phone app's C"),
+  msg("Maps show the ground in 3D when you tilt them, with hill shading and a sky"),
+  msg("Setup can start from your COROS account"),
+  msg("Leave sample view from any screen, or by pairing a phone"),
+  msg("Studio lines up and spaces layers by what they draw, not the space around them"),
+  msg("The side panel's fold button sits beside back and forward"),
+  msg("The Strength pages have a new look"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

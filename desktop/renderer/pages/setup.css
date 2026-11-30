@@ -61,6 +61,9 @@
 .ob-restore { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
 .ob-restore .ob-pass { width: 200px; }
 
+/* Sign in to COROS: Connections' own cards, side by side once there are two. */
+.ob-coros { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; align-items: start; }
+
 /* Pair with your phone */
 .ob-pair { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 28px; align-items: start; }
 .ob-pair-side { display: flex; flex-direction: column; gap: 16px; }

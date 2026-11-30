@@ -5,6 +5,7 @@ import { Select } from "@/components/ui";
 import { loadMapToken, type RoutePoint } from "@/data/activities";
 import { isPlaced, pointsPath, routePositionAt, routeSlice, type Span } from "@/lib/activities";
 import { t } from "@/lib/i18n";
+import { platformSlots } from "@/lib/platform";
 import { lightAt, ROUTE_MAP_TYPES, takesLighting, type RouteMapType } from "@/lib/routeMap";
 
 // Mapbox is large and draws with WebGL: fetched only when a route can go on a real map, never on the server.
@@ -18,8 +19,8 @@ const TICK_MS = 60;
 /**
  * The route with start and finish pins and the marker the charts share, over a play button, a slider and the
  * readout at the marker. A recorded route is drawn on a Mapbox map with the phone app's map types and
- * time-of-day lighting; one without coordinates (the sample athlete), or a site with no map token, gets the
- * sketch in a 760 × 420 box.
+ * time-of-day lighting. With no map token the host app's own map draws it (`platformSlots.activityMap`); one without
+ * coordinates (the sample athlete), or with neither, gets the sketch in a 760 × 420 box.
  */
 export function ActivityRoutePlayback({ route, distanceM, startedAt, at, span, label, hue, n, index, onIndex, readout, sample }: {
   route: readonly RoutePoint[];
@@ -58,6 +59,9 @@ export function ActivityRoutePlayback({ route, distanceM, startedAt, at, span, l
     return () => { current = false; };
   }, [hasPlace]);
   const mapped = placed && token && !failed ? { placed, token } : null;
+  // No Mapbox token: the host app's own map over open tiles, when it has one (the desktop's MapLibre).
+  const OpenMap = platformSlots.activityMap;
+  const open = placed && token === null && OpenMap && !failed ? placed : null;
   const waiting = hasPlace && token === undefined && !failed;
   const live = useRef({ index, n, onIndex });
   useEffect(() => { live.current = { index, n, onIndex }; });
@@ -98,6 +102,10 @@ export function ActivityRoutePlayback({ route, distanceM, startedAt, at, span, l
               timeOfDay={lit ? lightAt(startedAt, mapped.placed[0].lat, mapped.placed[0].lon) : null}
             />
           </div>
+        ) : open && OpenMap ? (
+          <div role="img" aria-label={label} className="ad-map-live">
+            <OpenMap route={open} distanceM={distanceM} at={at} span={span} hue={hue} follow={follow} fit={fit} onFail={fail} />
+          </div>
         ) : waiting ? null : (
           <>
             <svg role="img" aria-label={label} width="100%" height="100%" viewBox={`${cx - 380 / z} ${cy - 210 / z} ${760 / z} ${420 / z}`} preserveAspectRatio="xMidYMid meet">
@@ -127,16 +135,16 @@ export function ActivityRoutePlayback({ route, distanceM, startedAt, at, span, l
             <span className="ad-map-note" role="status">{failed ? t("The map didn't load. This is the route as a sketch.") : t("Route sketch, map tiles not shown")}</span>
           </>
         )}
-        {mapped ? (
+        {mapped || open ? (
           <>
-            <div className="ad-map-top">
+            {mapped ? <div className="ad-map-top">
               <Select aria-label={t("Map type")} value={type} onChange={(e) => setType(e.target.value as RouteMapType)}>
                 {ROUTE_MAP_TYPES.map((mt) => <option key={mt.value} value={mt.value}>{t(mt.label)}</option>)}
               </Select>
               {takesLighting(type) ? (
                 <label className="ad-map-pill"><input type="checkbox" checked={lit} onChange={(e) => setLit(e.target.checked)} />{t("Time-of-day lighting")}</label>
               ) : null}
-            </div>
+            </div> : null}
             <div className="ad-map-bottom">
               <button type="button" className="ad-map-pill" aria-pressed={follow} onClick={() => setFollow((v) => !v)}>{t("Follow the marker")}</button>
               <button type="button" className="ad-map-pill" onClick={() => { setFollow(false); setFit((v) => v + 1); }}>{t("Show the whole route")}</button>

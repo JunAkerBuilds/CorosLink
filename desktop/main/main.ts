@@ -6,6 +6,7 @@ import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, Notification, protocol, safeStorage, session, shell, type MenuItemConstructorOptions } from "electron";
 import { readAccount, setLocalAccountServer, signInLocally } from "@/server/local/http";
+import { sampleServer } from "./sampleExit";
 import { hostAI } from "@/server/ai/host";
 import { ChatGPTAccount } from "./ai/chatgpt";
 import { AntigravityAccount } from "./ai/antigravity";
@@ -45,6 +46,7 @@ import { CATALOG_ORIGIN } from "./watchface/community";
 import { release } from "node:os";
 import { USAGE_PATH, UsageCheckIn } from "./usage";
 import { ReportSender } from "./reports";
+import { goneNote, gpuSummary } from "./gpuInfo";
 import { applyLanguage } from "./language";
 import { t } from "@/lib/i18n";
 import { FirstRun } from "./setup";
@@ -124,10 +126,13 @@ process.on("uncaughtExceptionMonitor", (error) => {
   errors.add("app", error.stack ?? String(error));
   reporter?.crashed(`App: ${error.message || String(error)}`.slice(0, 300));
 });
+// The graphics, read once ready (gpuInfo.ts): a GPU crash report says which card, driver and display server it was.
+let gpu: string | null = null;
 app.on("child-process-gone", (_event, details) => {
   if (details.reason === "clean-exit" || details.reason === "killed") return;
-  errors.add("app", `A ${details.type} process stopped: ${details.reason}`);
-  reporter?.crashed(`${details.type} process: ${details.reason}`);
+  const note = goneNote(details, gpu);
+  errors.add("app", `A ${note.replace(" process: ", " process stopped: ")}`);
+  reporter?.crashed(note);
 });
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -144,10 +149,10 @@ const CSP = [
   "form-action 'self'",
   "script-src 'self'" + (DEV_SERVER ? " 'unsafe-inline' http://localhost:5174" : ""),
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://api.mapbox.com https://tile.waymarkedtrails.org https://*.tile.opentopomap.org https://tiles.openfreemap.org https://server.arcgisonline.com",
+  "img-src 'self' data: blob: https://api.mapbox.com https://tile.waymarkedtrails.org https://*.tile.opentopomap.org https://tiles.openfreemap.org https://server.arcgisonline.com https://elevation-tiles-prod.s3.amazonaws.com",
   "font-src 'self' data:",
   "worker-src 'self' blob:",
-  "connect-src 'self' https://api.mapbox.com https://events.mapbox.com https://api.open-meteo.com https://archive-api.open-meteo.com https://tile.waymarkedtrails.org https://*.tile.opentopomap.org https://tiles.openfreemap.org https://server.arcgisonline.com" + (DEV_SERVER ? " ws://localhost:5174 http://localhost:5174" : ""),
+  "connect-src 'self' https://api.mapbox.com https://events.mapbox.com https://api.open-meteo.com https://archive-api.open-meteo.com https://tile.waymarkedtrails.org https://*.tile.opentopomap.org https://tiles.openfreemap.org https://server.arcgisonline.com https://elevation-tiles-prod.s3.amazonaws.com" + (DEV_SERVER ? " ws://localhost:5174 http://localhost:5174" : ""),
 ].join("; ");
 
 /** A file of the built screens, or index.html for any path that isn't a file (the router takes it from there). */
@@ -285,6 +290,9 @@ app.on("second-instance", (_event, argv) => {
 });
 
 void app.whenReady().then(async () => {
+  void app.getGPUInfo("basic")
+    .then((info) => { gpu = gpuSummary(info, app.getGPUFeatureStatus() as unknown as Record<string, string>, process.env, process.platform); })
+    .catch(() => { /* the report goes without it */ });
   // The keychain's name is fixed by now; menus and dialogs say C-LINK.
   if (KEYCHAIN) app.setName(SHOWN_NAME);
   const data = app.getPath("userData");
@@ -309,7 +317,8 @@ void app.whenReady().then(async () => {
   // Signed in to whichever store the app reads now (the real one, or the sample athlete's).
   const ensureSignedIn = () => runInRequest({ jar, path: "/", headers: new Headers() }, async () => {
     const { store: current, viewer } = dev.current;
-    setLocalAccountServer(current);
+    // On the sample athlete, signing in to COROS is the athlete's own: saved with their data, and sample view goes.
+    setLocalAccountServer(current === store ? current : sampleServer(current, store, () => setImmediate(() => void changeDev({ sample: false }, true))));
     if ((await readAccount())?.viewer.id !== viewer.id) await signInLocally(current.token, viewer);
   });
   await ensureSignedIn();
@@ -376,6 +385,9 @@ void app.whenReady().then(async () => {
   // Phones sync straight to this store and use Coach, on the local network (pairing by QR code, on the Connections
   // page).
   const phones = new PhoneSync(path.join(data, "phones.db"), store, app.getVersion(), { coach: { hub: coachHub, models: coachModels(ai) } });
+  // Pairing a phone means the athlete wants their own data: the sample athlete ("Just look around") goes, and the
+  // window starts over on the store the phone syncs to.
+  phones.onPaired(() => { if (dev.state.sample) setImmediate(() => void changeDev({ sample: false }, true)); });
   // Reach from anywhere (remote/): off until the athlete turns it on, on the Connections page.
   const environmentKey = await EnvironmentKey.load(path.join(data, "remote"), keychain).catch((error: unknown) => { errors.add("app", `Reach from anywhere: this computer's key couldn't be read (${error instanceof Error ? error.message : "unknown"})`); return null; });
   if (environmentKey) {

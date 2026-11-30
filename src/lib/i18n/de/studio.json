@@ -1069,5 +1069,7 @@
   "Codex didn't start a conversation. Update the Codex CLI and try again.": "Codex hat kein Gespräch gestartet. Aktualisiere die Codex CLI und versuch es noch einmal.",
   "Taking the generated images": "Übernimmt die generierten Bilder",
   "Importing an image": "Importiert ein Bild",
-  "Codex works in a temporary folder with its own shell, web access and image generation. Its shell work isn't part of Undo.": "Codex arbeitet in einem temporären Ordner mit eigener Shell, Webzugriff und Bildgenerierung. Seine Shell-Arbeit ist nicht Teil von Rückgängig."
+  "Codex works in a temporary folder with its own shell, web access and image generation. Its shell work isn't part of Undo.": "Codex arbeitet in einem temporären Ordner mit eigener Shell, Webzugriff und Bildgenerierung. Seine Shell-Arbeit ist nicht Teil von Rückgängig.",
+  "Baseline": "Grundlinie",
+  "Sit the glyphs on one line; colons centre beside them": "Zeichen auf eine Linie setzen; Doppelpunkte daneben zentrieren"
 }

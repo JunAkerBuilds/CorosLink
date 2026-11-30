@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8ff0cb"/><stop offset="1" stop-color="#22b07f"/></linearGradient>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ee0bd"/><stop offset="1" stop-color="#4fc49a"/></linearGradient>
 <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
 <rect x="24" y="24" width="976" height="976" rx="224" fill="url(#g)"/>
 <rect x="25.5" y="25.5" width="973" height="973" rx="222.5" fill="none" stroke="url(#hl)" stroke-width="3"/>
-<path d="M724.9 292.4 A286.7 286.7 0 1 0 724.9 731.6" fill="none" stroke="#0c1512" stroke-width="125.4" stroke-linecap="round" gradientUnits="userSpaceOnUse"/>
-<circle cx="752.2" cy="512" r="80.6" fill="#0c1512"/></svg>
+<g transform="translate(24 24) scale(0.953125)"><path fill="#0c1512" d="M701.2 273.2 A311.5 311.5 0 1 0 701.2 750.8 A51.25 51.25 0 0 0 635.4 672.2 A209 209 0 1 1 635.4 351.8 A51.25 51.25 0 0 0 701.2 273.2Z"/>
+<circle fill="#0c1512" cx="691.2" cy="512" r="69"/></g></svg>

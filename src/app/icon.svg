@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<style>
+.tile{fill:url(#tl)} .c{fill:#0c1512} .dot{fill:#0c1512} .cd{display:none}
+@media (prefers-color-scheme: dark){.tile{fill:url(#td)} .c{display:none} .cd{display:inline;fill:url(#arc)} .dot{fill:#53cba1}}
+</style>
+<defs>
+<linearGradient id="tl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ee0bd"/><stop offset="1" stop-color="#4fc49a"/></linearGradient>
+<linearGradient id="td" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a2421"/><stop offset="1" stop-color="#0c1513"/></linearGradient>
+<linearGradient id="arc" gradientUnits="userSpaceOnUse" x1="189.7" y1="200.5" x2="701.2" y2="823.5"><stop offset="0" stop-color="#8ff0cb"/><stop offset="1" stop-color="#1fa577"/></linearGradient>
+</defs>
+<rect class="tile" width="1024" height="1024" rx="230"/>
+<path class="c" d="M701.2 273.2 A311.5 311.5 0 1 0 701.2 750.8 A51.25 51.25 0 0 0 635.4 672.2 A209 209 0 1 1 635.4 351.8 A51.25 51.25 0 0 0 701.2 273.2Z"/>
+<path class="cd" d="M701.2 273.2 A311.5 311.5 0 1 0 701.2 750.8 A55.5 55.5 0 0 0 630.0 665.7 A200.5 200.5 0 1 1 630.0 358.3 A55.5 55.5 0 0 0 701.2 273.2Z"/>
+<circle class="dot" cx="691.2" cy="512" r="70"/>
+</svg>

@@ -50,7 +50,7 @@ export default function Maps() {
   const tab = params.tab === "coros" || params.tab === "routes" ? params.tab : "";
   const [watch, readWatch] = useMapsWatch();
   return (
-    <main className={`page mp-page${tab === "routes" ? " mp-page-wide" : ""}`}>
+    <main className={`page mp-page${tab === "routes" ? " mp-page-wide mp-page-immersive" : ""}`}>
       <div className="mp-title-row">
         <h1>{t("Maps")}</h1>
         <nav className="seg mp-tabs" aria-label={t("Maps sections")}>

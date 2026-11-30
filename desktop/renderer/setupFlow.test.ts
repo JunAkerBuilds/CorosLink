@@ -20,6 +20,21 @@ describe("setup steps", () => {
     expect(nextStep("done", "phone")).toBe("done");
   });
 
+  it("signs in to COROS instead of pairing when the data comes from the COROS account", () => {
+    expect(readPlace("?step=coros&from=coros")).toEqual({ step: "coros", source: "coros" });
+    expect(nextStep("source", "coros")).toBe("coros");
+    expect(nextStep("coros", "coros")).toBe("sports");
+    expect(backStep("sports", "coros")).toBe("coros");
+    expect(backStep("coros", "coros")).toBe("source");
+    expect(listIndex("coros")).toBe(1);
+    const notes = { phone: null, sports: 0, coach: null };
+    expect(stepNote("source", "coros", notes)).toBe("COROS account");
+    expect(stepNote("connect", "coros", { ...notes, coros: "a@b.c" })).toBe("COROS");
+    expect(stepNote("connect", "coros", notes)).toBe("Later");
+    expect(coachSays("coros", { paired: false, hasData: false }).pose).toBe("listen");
+    expect(coachSays("coros", { paired: true, hasData: false }).pose).toBe("cheer");
+  });
+
   it("goes back the way it came", () => {
     expect(backStep("sports", "phone")).toBe("phone");
     expect(backStep("sports", "look")).toBe("source");
@@ -44,12 +59,7 @@ describe("setup steps", () => {
     expect(coachSays("phone", { paired: false, hasData: false }).pose).toBe("listen");
     expect(coachSays("phone", { paired: true, hasData: false }).pose).toBe("cheer");
     expect(coachSays("sports", { paired: false, hasData: true }).line).toMatch(/found in your workouts/);
-    for (const step of ["source", "phone", "sports", "coach", "mac", "done"] as const) expect(coachSays(step, { paired: false, hasData: false }).line).not.toBe("");
-  });
-
-
-  it("reads an old COROS-account address as the phone", () => {
-    expect(readPlace("?step=phone&from=coros")).toEqual({ step: "phone", source: "phone" });
+    for (const step of ["source", "phone", "coros", "sports", "coach", "mac", "done"] as const) expect(coachSays(step, { paired: false, hasData: false }).line).not.toBe("");
   });
 
   it("counts the code down", () => {

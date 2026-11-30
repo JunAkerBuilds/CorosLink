@@ -105,7 +105,7 @@
       ],
       "artifactName": "CorosLink-${version}-${arch}.${ext}",
       "category": "public.app-category.healthcare-fitness",
-      "icon": "build/icon-mac.png",
+      "icon": "build/icon-mac.icon",
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",

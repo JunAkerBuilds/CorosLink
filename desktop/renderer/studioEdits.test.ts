@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeDefaultDesign } from "../watchface/engine/watchfaceBackground";
 import type { EditorLayer } from "../watchface/engine/watchfaceEditorModel";
 import {
-  addShadow, addStroke, align, assetKey, canMove, distribute, nudge, panelOf, replaceAsset, restoreAsset, setLocked, isLocked, setStrokes,
+  addShadow, addStroke, align, assetKey, baseline, canMove, distribute, nudge, panelOf, replaceAsset, restoreAsset, setLocked, isLocked, setStrokes,
   setTypo, shadowsOf, strokesOf, typoOf, isPercentLayer, percentOf, setPercent, resizeBy, canResize, moveNativeIcon, nativeIconBox,
 } from "./studioEdits";
 
@@ -77,6 +77,40 @@ describe("studio inspector edits", () => {
     const at = (id: string, x0: number) => layer({ id, layoutGroupId: id, bounds: { id, label: id, x0, y0: 0, x1: x0 + 20, y1: 20 } });
     const d = distribute(base(), [at("a", 0), at("b", 30), at("c", 100)], "x");
     expect(d.layoutOffsets.b).toEqual({ dx: 20, dy: 0 });
+  });
+
+  // Must not regress (CorosLink's applyInkLayout): Align and Distribute line up what the layers draw, not their slots.
+  it("aligns and spaces the visible ink, and a layer without ink by its box", () => {
+    const a = layer({ id: "a", layoutGroupId: "a", bounds: { id: "a", label: "a", x0: 100, y0: 100, x1: 200, y1: 160 } });
+    const b = layer({ id: "b", layoutGroupId: "b", bounds: { id: "b", label: "b", x0: 300, y0: 400, x1: 340, y1: 420 } });
+    const ink = new Map([["a", { x0: 120, y0: 110, x1: 180, y1: 150 }], ["b", { x0: 305, y0: 402, x1: 330, y1: 418 }]]);
+    expect(align(base(), [a, b], "left", 800, ink).layoutOffsets.b).toEqual({ dx: -185, dy: 0 });
+    expect(align(base(), [a], "centerX", 800, ink).layoutOffsets.a).toEqual({ dx: 250, dy: 0 });
+    expect(align(base(), [a], "left", 800, ink).layoutOffsets.a).toEqual({ dx: -120, dy: 0 });
+    expect(align(base(), [a], "left", 800, new Map()).layoutOffsets.a).toEqual({ dx: -100, dy: 0 });
+    const at = (id: string, x0: number, w: number) => layer({ id, layoutGroupId: id, bounds: { id, label: id, x0, y0: 0, x1: x0 + w, y1: 20 } });
+    // By centres: "b" starts before "c" but its centre is after, so "b" is last and "c" goes in the middle.
+    const d = distribute(base(), [at("a", 0, 20), at("b", 10, 200), at("c", 40, 20)], "x");
+    expect(d.layoutOffsets.a).toBeUndefined();
+    expect(d.layoutOffsets.b).toBeUndefined();
+    expect(d.layoutOffsets.c).toEqual({ dx: -35, dy: 0 });
+  });
+
+  // Must not regress (CorosLink's glyphBaselineMovements): digits sit on the tallest one's line, colons centre on it.
+  it("sits glyphs on one baseline and centres a colon beside them", () => {
+    const hours = layer({ id: "hours", layoutGroupId: "hours" });
+    const minutes = layer({ id: "minutes", layoutGroupId: "minutes" });
+    const colon = layer({ id: "colon", label: "Colon", staticSeparatorId: "colon", layoutGroupId: undefined });
+    const ink = new Map([
+      ["hours", { x0: 0, y0: 100, x1: 50, y1: 200 }],
+      ["minutes", { x0: 60, y0: 120, x1: 110, y1: 190 }],
+      ["colon", { x0: 52, y0: 100, x1: 58, y1: 140 }],
+    ]);
+    const d = baseline(base(), [hours, minutes, colon], ink);
+    expect(d.layoutOffsets.hours).toBeUndefined();
+    expect(d.layoutOffsets.minutes).toEqual({ dx: 0, dy: 10 });
+    expect(d.staticSeparators.colon.y).toBe(300 + 30);
+    expect(baseline(base(), [colon], ink)).toEqual(base());
   });
 
   it("writes typography where CorosLink keeps it", () => {

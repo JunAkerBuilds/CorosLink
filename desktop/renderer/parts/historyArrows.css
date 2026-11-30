@@ -1,17 +1,30 @@
-/* Back and forward at the top of the sidebar (HistoryArrows.tsx): a row above the brand, or folded, under it. */
-.rail-history { display: flex; justify-content: flex-end; gap: 2px; margin-bottom: 2px; }
-.rail[data-collapsed="true"] .rail-history { justify-content: center; flex-wrap: wrap; }
-/* The app menu (Windows, Linux): first in the row, apart from the arrows; folded, on a line of its own. */
+/* The fold button, back and forward (HistoryArrows.tsx): one row at the top of the sidebar. With the panel wide it
+   sits in the strip along the window's top edge, open or folded, so folding never stacks it into a column. */
+.rail-history { display: flex; justify-content: flex-end; align-items: center; gap: 2px; margin-bottom: 2px; }
+/* The app menu (Windows, Linux): first in the row, apart from the rest. */
 .rail-history .rail-menu { margin-right: auto; }
-.rail[data-collapsed="true"] .rail-history .rail-menu { margin: 0 calc(50% - 14px) 2px; }
 .rail-history button {
-  position: relative; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
+  position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer;
 }
 .rail-history button:hover:not(:disabled), .rail-history button:focus-visible { background: var(--hover); color: var(--fg); }
 .rail-history button:disabled { opacity: 0.35; cursor: default; }
 .rail-history svg { stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
-/* Mac, panel open: beside the window buttons, in the strip they leave free, like Teams. */
+.rail-history .rail-toggle svg { stroke-width: 1.9; }
 @media (min-width: 861px) {
-  [data-titlebar="inset"] .rail:not([data-collapsed="true"]) .rail-history { position: absolute; top: 5px; right: 10px; margin: 0; }
+  /* Placed from the panel's corner (it sits 14px in from the window's, plus its 1px border). */
+  .rail-history { position: absolute; z-index: 1001; margin: 0; }
+  /* Mac: right of the window buttons, on their line. */
+  [data-titlebar="inset"] .rail-history { top: 4px; left: 85px; gap: 6px; }
+  /* Folded, the row reaches past the panel, so the screen starts below it. */
+  [data-titlebar="inset"] .rail[data-collapsed="true"] ~ .shell-main { padding-top: 40px; }
+  /* Windows and Linux: the left end of the top strip; the window buttons hold the right. */
+  [data-titlebar="overlay"] .rail-history { top: -9px; left: -1px; }
+  [data-titlebar="overlay"] .rail { padding-top: 46px; }
+  /* Names show under the buttons, not over the next one. */
+  .rail .rail-history [data-tip]:hover::after, .rail .rail-history [data-tip]:focus-visible::after {
+    left: 50%; top: calc(100% + 8px); transform: translateX(-50%);
+  }
 }
+/* A narrow window has no side panel to fold. */
+@media (max-width: 860px) { .rail-history .rail-toggle { display: none; } }

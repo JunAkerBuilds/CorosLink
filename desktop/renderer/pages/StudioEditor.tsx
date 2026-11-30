@@ -22,7 +22,8 @@ import {
   type Design, type EditorLayer, type FaceSource, type Mode, type SpotChoice,
 } from "../studioFace";
 import { currentGesture } from "../studioGesture";
-import { canMove, canResize, isLocked, moveNativeIcon, setLocked, nativeIconBox, nudge, readFrames, readPicture, resizeBy } from "../studioEdits";
+import { canMove, canResize, isLocked, moveNativeIcon, setLocked, nativeIconBox, nudge, readFrames, readPicture, resizeBy, type Ink } from "../studioEdits";
+import { measureInk } from "../studioInk";
 import { CHART_GRAPH_ICON, CHART_GRAPH_SHORT, canPreviewPage, chartPageChange, chartPageRows, chartReadoutName, chartReadoutToEdit, chartStartOptions, nextChartPage, showTemplateChartPage, type ChartPageRow, type ChartStartOption } from "../studioCharts";
 import { chartReadoutBounds, chartSourceOf } from "../../watchface/engine/chartReadouts";
 import {
@@ -328,6 +329,29 @@ export default function StudioEditor() {
   const framesNow = useRef(frames);
   const latest = useRef({ design, shot });
   useEffect(() => { scenarioNow.current = scenario; choiceNow.current = choice; framesNow.current = frames; latest.current = { design, shot }; });
+  // `?check=placement` (the placement smoke run, smokeStudioPlacement.ts): once the face is open, checks that every
+  // layer sits in the export where the preview shows it, after a move too, and in its drag picture. Loaded only then.
+  const placementRun = useRef(false);
+  useEffect(() => {
+    if (placementRun.current || !source || !design || new URLSearchParams(location.search).get("check") !== "placement") return;
+    placementRun.current = true;
+    const host = window as unknown as { clinkPlacement?: unknown; clinkPlacementLog?: string[] };
+    host.clinkPlacementLog = [];
+    void import("../studioPlacement").then((m) => m.checkPlacement(id, source, design, source.watch, (line) => host.clinkPlacementLog!.push(line)))
+      .then((report) => { host.clinkPlacement = report; }, (e: unknown) => { host.clinkPlacement = { error: String(e) }; });
+  }, [id, source, design]);
+  // Align, Distribute and Baseline line up what the layers draw, as CorosLink's editor did: each is measured alone
+  // first (studioInk.ts), and the edit is dropped if the design changed meanwhile.
+  const [aligning, setAligning] = useState(false);
+  const inkEdit = useCallback(async (targets: EditorLayer[], strokes: boolean, fn: (design: Design, ink: Ink) => Design) => {
+    const root = latest.current.design;
+    if (!source || !root || aligning) return;
+    setAligning(true);
+    try {
+      const ink = await measureInk(source, root, mode, targets, { scenario, choice, strokes, live: () => latest.current.design === root });
+      if (ink && latest.current.design === root) edit((x) => fn(x, ink));
+    } catch (e) { setProblem(said(e)); } finally { setAligning(false); }
+  }, [source, mode, scenario, choice, edit, aligning]);
   // After a drop the drag frames stay until the face drawn from the moved design is on screen; the picture's own
   // "shown" event lets them go.
   // Only while the drop is the latest change: any later edit or undo ends it.
@@ -1146,10 +1170,10 @@ export default function StudioEditor() {
             <Suspense fallback={null}><Watchmaker projectId={id} /></Suspense>
           ) : insp === "layer" ? (
             selected.length > 1 ? (
-              <MultiInspector layers={selected} design={active} edit={edit} master={master} onClear={() => setSel(null)} />
+              <MultiInspector layers={selected} design={active} edit={edit} inkEdit={inkEdit} aligning={aligning} master={master} onClear={() => setSel(null)} />
             ) : layer ? (
               <LayerInspector key={`${mode}:${layer.spot?.id ?? layer.id}`} allLayers={library?.ctx.layers} choice={choice} onState={(spot, key) => setChoice((c) => ({ ...c, [spot]: key }))} onAddState={(key) => void addState(key)}
-                onStateVisible={(l, v) => edit((x) => setVisible(x, l, v, source, mode))} layer={layer} design={active} edit={edit} details={library?.ctx.details ?? detailsOf(source, design, mode)} resolution={resolution}
+                onStateVisible={(l, v) => edit((x) => setVisible(x, l, v, source, mode))} layer={layer} design={active} edit={edit} inkEdit={inkEdit} aligning={aligning} details={library?.ctx.details ?? detailsOf(source, design, mode)} resolution={resolution}
                 master={master} icon={(layer.spot && SPOT_ICON[layer.spot.id]) || (ICON[layer.kind] ?? "rect")} aodNote={mode === "aod"} say={say} loadAssets={source.loadAssets} watch={watch.model}
                 watchLabel={watch.label} playback={playback} onPlayback={setPlayback} animationOutcome={animationOutcome}
                 onRemove={library && canRemove(active, layer, library.ctx) ? () => remove([layer]) : null}

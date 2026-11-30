@@ -88,6 +88,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const watchName = sync.viewer ? watchState?.model ?? watchState?.name ?? t("Watch") : "PACE Pro";
   const initial = (sync.viewer?.displayName || sync.viewer?.handle || "A").slice(0, 1).toUpperCase();
 
+  // Folds the side panel to its icons. The host app may show it beside its own controls (railTop).
+  const toggle = (
+    <button type="button" className="rail-toggle" aria-label={collapsed ? t("Expand the side panel") : t("Collapse the side panel")} aria-expanded={!collapsed}
+      data-tip={platformSlots.railTop ? (collapsed ? t("Expand") : t("Collapse")) : collapsed ? t("Expand") : undefined} onClick={() => collapsedStore.set(!collapsed)}>
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 5h16v14H4zM9.500 5v14" /></svg>
+    </button>
+  );
+
   const closeAll = () => { setMenu(false); setAccount(false); setAppearance(false); };
 
   useEffect(() => {
@@ -108,13 +116,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <a href="#main" className="sr-only">{t("Skip to content")}</a>
       <div className="shell">
         <aside className="rail" aria-label={t("Sidebar")} data-collapsed={collapsed}>
-          {platformSlots.railTop ? <platformSlots.railTop /> : null}
+          {platformSlots.railTop ? <platformSlots.railTop toggle={toggle} /> : null}
           <div className="rail-top">
             <Link href="/" className="rail-brand" aria-label="C-LINK" onClick={closeAll}><BrandMark /><span className="rail-label">C-LINK</span></Link>
-            <button type="button" className="rail-toggle" aria-label={collapsed ? t("Expand the side panel") : t("Collapse the side panel")} aria-expanded={!collapsed}
-              data-tip={collapsed ? t("Expand") : undefined} onClick={() => collapsedStore.set(!collapsed)}>
-              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 5h16v14H4zM9.500 5v14" /></svg>
-            </button>
+            {platformSlots.railTop ? null : toggle}
           </div>
           <button type="button" className="rail-search" aria-label={t("Search")} data-tip={collapsed ? `${t("Search")}  ⌘K` : undefined} onClick={() => setPalette(true)}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>

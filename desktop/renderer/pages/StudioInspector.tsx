@@ -31,11 +31,11 @@ import { googleWeights } from "../studioGoogleFonts";
 import { WEATHER_ASSET_COUNTS, weatherAssetUrl } from "../../watchface/engine/weatherAssets";
 import { FontPicker, LayerFontPicker, loadImage, type LoadAssets } from "./StudioFontPicker";
 import {
-  addShadow, addStroke, align, assetOf, canMove, distribute, elementOf, familyOf, fontSizeOf, isLocked, nativeOf, panelOf, partsOf,
+  addShadow, addStroke, align, assetOf, baseline, canMove, distribute, elementOf, familyOf, fontSizeOf, isLocked, nativeOf, panelOf, partsOf,
   progressBarOn, progressColour, progressKind, progressOf, readArtwork, replaceAsset, restoreAsset, scaleOf, setAsset, setBatteryStates, setDate, setSpotScale,
   setDelays, setElement, setFontSize, setLocked, setNative, setPart, setPercent, setProgress, setScale, setShadows, setSprite, setStrokes, setTypo,
   isPercentLayer, percentOf,
-  shadowsOf, spriteOf, strokesOf, typoOf, typographyOf, nudge, positionOf, type PanelKind,
+  shadowsOf, spriteOf, strokesOf, typoOf, typographyOf, nudge, positionOf, type Ink, type PanelKind,
 } from "../studioEdits";
 import { measureChartReadoutArt } from "../studioChartArt";
 import { colour, colourChanged, colourOf, hasLayerOpacity, resetColour, opacityOf, setOpacity, spotPicked, type Design, type EditorLayer, type SpotChoice } from "../studioFace";
@@ -102,11 +102,16 @@ function AboutLayer({ kind, spot }: { kind: PanelKind; spot: boolean }) {
 }
 
 type Edit = (fn: (d: Design) => Design) => void;
+/** An edit made from what the layers draw (studioInk.ts): measured first, with or without their strokes. */
+type InkEdit = (layers: EditorLayer[], strokes: boolean, fn: (d: Design, ink: Ink) => Design) => void;
 
 export interface LayerInspectorProps {
   layer: EditorLayer;
   design: Design;
   edit: Edit;
+  inkEdit: InkEdit;
+  /** While Align measures the layers; its buttons wait. */
+  aligning: boolean;
   details: CorosWatchfaceTemplateDetails;
   resolution: CorosWatchfaceResolutionDetails | null;
   master: number;
@@ -252,7 +257,7 @@ export function LayerInspector(p: LayerInspectorProps) {
               <NumberField label="X" value={Math.round(at.x)} onChange={(v) => edit((x) => nudge(x, layer, v - at.x, 0))} />
               <NumberField label="Y" value={Math.round(at.y)} onChange={(v) => edit((x) => nudge(x, layer, 0, v - at.y))} />
             </div>
-            {layer.bounds ? <AlignRow onAlign={(e) => edit((x) => align(x, [layer], e, p.master))} /> : null}
+            {layer.bounds ? <AlignRow disabled={p.aligning} onAlign={(e) => p.inkEdit([layer], true, (x, ink) => align(x, [layer], e, p.master, ink))} /> : null}
           </> : null}
           {layer.spot && layer.capabilities.scale && layer.bounds ? <SpotHeight layer={layer} scale={scaleOf(design, layer) ?? 1} set={(v) => edit((x) => setSpotScale(x, layer, v))} /> : null}
           {kind === "time" || kind === "metric" || kind === "date" || kind === "selectable" ? (
@@ -1032,7 +1037,7 @@ function ChartTop(p: LayerInspectorProps) {
 
 /* ───────────── Several layers ───────────── */
 
-export function MultiInspector({ layers, design, edit, master, onClear }: { layers: EditorLayer[]; design: Design; edit: Edit; master: number; onClear: () => void }) {
+export function MultiInspector({ layers, design, edit, inkEdit, aligning, master, onClear }: { layers: EditorLayer[]; design: Design; edit: Edit; inkEdit: InkEdit; aligning: boolean; master: number; onClear: () => void }) {
   const colourable = layers.filter((l) => l.capabilities.color);
   const shared = colourable.length && colourable.every((l) => colourOf(design, l) === colourOf(design, colourable[0])) ? colourOf(design, colourable[0]) : "mixed";
   return (
@@ -1043,11 +1048,13 @@ export function MultiInspector({ layers, design, edit, master, onClear }: { laye
         <button type="button" className="st-icon-btn" aria-label={t("Clear the selection")} title={t("Clear the selection")} onClick={onClear}><Icon name="close" /></button>
       </div>
       <section className="st-insp-body">
-        <div className="st-row-col"><span className="st-label">{t("Align")}</span><AlignRow onAlign={(e) => edit((x) => align(x, layers, e, master))} /></div>
+        <div className="st-row-col"><span className="st-label">{t("Align")}</span><AlignRow disabled={aligning} onAlign={(e) => inkEdit(layers, true, (x, ink) => align(x, layers, e, master, ink))} />
+          <button type="button" className="chip st-chip-btn" disabled={aligning} title={t("Sit the glyphs on one line; colons centre beside them")}
+            onClick={() => inkEdit(layers, false, (x, ink) => baseline(x, layers, ink))}>{t("Baseline")}</button></div>
         <div className="st-row-col"><span className="st-label">{t("Distribute")}</span>
           <div className="st-nums">
-            <button type="button" className="chip st-chip-btn" disabled={layers.length < 3} onClick={() => edit((x) => distribute(x, layers, "x"))}><Icon name="alignV" size={15} />{t("Across")}</button>
-            <button type="button" className="chip st-chip-btn" disabled={layers.length < 3} onClick={() => edit((x) => distribute(x, layers, "y"))}><Icon name="alignH" size={15} />{t("Down")}</button>
+            <button type="button" className="chip st-chip-btn" disabled={aligning || layers.length < 3} onClick={() => inkEdit(layers, true, (x, ink) => distribute(x, layers, "x", ink))}><Icon name="alignV" size={15} />{t("Across")}</button>
+            <button type="button" className="chip st-chip-btn" disabled={aligning || layers.length < 3} onClick={() => inkEdit(layers, true, (x, ink) => distribute(x, layers, "y", ink))}><Icon name="alignH" size={15} />{t("Down")}</button>
           </div></div>
         {colourable.length ? <ColourRow label={t("Color")} value={shared} onPick={(c) => edit((x) => colourable.reduce((d, l) => colour(d, l, c), x))} /> : null}
         <span className="st-note">{t("Shift-click layers to add or remove them.")}</span>
@@ -1229,12 +1236,12 @@ async function readPicture(file: File): Promise<CorosWatchfaceArtwork> {
   } finally { URL.revokeObjectURL(url); }
 }
 
-function AlignRow({ onAlign }: { onAlign: (edge: "left" | "centerX" | "right" | "top" | "centerY" | "bottom") => void }) {
+function AlignRow({ onAlign, disabled }: { onAlign: (edge: "left" | "centerX" | "right" | "top" | "centerY" | "bottom") => void; disabled?: boolean }) {
   const items = [["left", t("Align left"), "alignL"], ["centerX", t("Centre across"), "alignH"], ["right", t("Align right"), "alignL"], ["top", t("Align top"), "alignL"], ["centerY", t("Centre down"), "alignV"], ["bottom", t("Align bottom"), "alignL"]] as const;
   return (
     <div className="st-align" role="group" aria-label={t("Align")}>
       {items.map(([edge, label, icon]) => (
-        <button key={edge} type="button" className="st-icon-btn" aria-label={label} title={label} onClick={() => onAlign(edge)}>
+        <button key={edge} type="button" className="st-icon-btn" aria-label={label} title={label} disabled={disabled} onClick={() => onAlign(edge)}>
           <span className={`st-al st-al-${edge}`}><Icon name={icon} size={17} /></span>
         </button>
       ))}

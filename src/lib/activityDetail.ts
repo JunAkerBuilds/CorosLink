@@ -7,6 +7,11 @@ import { msg, t } from "@/lib/i18n";
 import { distanceStep, imperial, paceIn, paceUnitLabel, speedIn, swimIn, swimPaceIn, swimPaceUnitLabel, swimUnit } from "@/lib/units";
 
 const sum = (v: readonly number[]) => v.reduce((s, x) => s + x, 0);
+const median = (v: readonly number[]): number => {
+  if (v.length === 0) return 0;
+  const s = [...v].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+};
 
 // ------------------------------------------------------------------ effort
 
@@ -151,7 +156,13 @@ export function trackOf(streams: Streams, sport: Sport, durationS: number): Trac
     if (!(end > 0)) time = dist.map((d) => (dist![n - 1] > 0 ? (d / dist![n - 1]) * durationS : 0));
     else if (durationS > 0) time = time.map((tm) => (tm * durationS) / end);
   }
-  const dt = time.map((_, i) => ((time[Math.min(n - 1, i + 1)] - time[Math.max(0, i - 1)]) / 2));
+  // Each sample stands for half the gap on either side. A gap far longer than the watch's usual step is a pause
+  // (stopped at a light, auto-pause): it counts as one ordinary step, so stopped time is not weighed as effort.
+  // A distance recording's clock is already moving time, and a slow stretch there is no pause.
+  const gaps = time.slice(1).map((tm, i) => tm - time[i]);
+  const step = streams.axis === "time" ? median(gaps.filter((g) => g > 0)) : 0;
+  const span = (g: number) => (step > 0 && g > 3 * step ? step : g);
+  const dt = time.map((_, i) => ((i > 0 ? span(gaps[i - 1]) : 0) + (i < n - 1 ? span(gaps[i]) : 0)) / 2);
   return { n, time, dist, dt, speed };
 }
 

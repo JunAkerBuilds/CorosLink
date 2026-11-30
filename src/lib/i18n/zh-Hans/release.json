@@ -142,5 +142,12 @@
   "Windows: Coach's Antigravity and Claude Code stop cleanly and are found where npm installs them": "Windows：Coach 的 Antigravity 和 Claude Code 能干净地停止，并能在 npm 安装的位置被找到",
   "Coach on an Android phone opens your conversations and shows answers as Coach writes them": "安卓手机上的 Coach 能打开你的对话，并在 Coach 撰写时实时显示回答",
   "OpenRouteService works again at its new address, and a spent quota no longer reads as a refused key": "OpenRouteService 在新地址上恢复可用，额度用完也不再显示为密钥被拒",
-  "The calendar keeps the day names at the top while you scroll": "滚动时，日历顶部始终显示星期名称"
+  "The calendar keeps the day names at the top while you scroll": "滚动时，日历顶部始终显示星期名称",
+  "Leave sample view from any screen, or by pairing a phone": "可在任何页面退出示例视图，配对手机时也会自动退出",
+  "Maps show the ground in 3D when you tilt them, with hill shading and a sky": "倾斜地图时以 3D 显示地形，带地形阴影和天空",
+  "Setup can start from your COROS account": "设置可以从你的 COROS 账户开始",
+  "Studio lines up and spaces layers by what they draw, not the space around them": "Studio 按图层实际绘制的内容对齐和分布，而不是按周围的留白",
+  "The Mac icon follows light and dark mode, with the phone app's C": "Mac 图标随浅色和深色模式变化，并使用手机 App 的 C",
+  "The Strength pages have a new look": "力量页面换上了新外观",
+  "The side panel's fold button sits beside back and forward": "侧边栏的折叠按钮现在位于后退和前进旁边"
 }

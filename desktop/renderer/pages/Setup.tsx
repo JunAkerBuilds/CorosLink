@@ -1,12 +1,16 @@
-// First-run setup: Coach walks you through where your data comes from, pairing the phone, your sports, Coach's AI
-// and this computer. The step lives in the address (setupFlow.ts). Everything here uses the app's own calls: the phone
-// pairing of Connections, the sample store of Developer, the backup restore of Settings and the AI of Coach settings.
+// First-run setup: Coach walks you through where your data comes from, pairing the phone or signing in to COROS, your
+// sports, Coach's AI and this computer. The step lives in the address (setupFlow.ts). Everything here uses the app's own
+// calls: the phone pairing and COROS cards of Connections, the sample store of Developer, the backup restore of
+// Settings and the AI of Coach settings.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Field, Select, Switch } from "@/components/ui";
 import { AIProblem, connectAI, detectLocalAI, openSignInPageAI, pickAI, readAI, signInAndWait, type AIStatus, type ProviderView } from "../ai";
 import { readDeveloper } from "../developer";
 import { language, locale, msg, t, tx } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
+import { hubSession, useHubSession } from "@/data/hub";
+import { HubCard } from "@/app/(app)/connect/page";
+import { CorosHealthCard } from "../parts/CorosHealth";
 import { computerWord } from "../computer";
 import { navigate, useLocation } from "../router";
 import { changeSetup, readSetup, type SetupState, type SportTile } from "../setup";
@@ -31,18 +35,21 @@ export default function Setup() {
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [ai, setAI] = useState<AIStatus | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
+  const hub = useHubSession();
+  const coros = hub?.state === "signedIn" ? hub.email ?? "" : null;
   useEffect(() => {
+    if (source === "coros") void hubSession().catch(() => undefined);
     void readSetup().then(setSetup);
     readAI().then(setAI, () => setAI(null));
     // The phone paired here, for the note beside Connect (the phone step keeps it current while open).
     ask<PhoneStatus>("/api/desktop/phones").then((s) => setPhone(s.phones.slice().sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))[0]?.label ?? null), () => {});
-  }, [step]);
+  }, [step, source]);
 
   const hasData = !!setup && Object.keys(setup.found).length > 0;
-  const coach = coachSays(step, { paired: !!phone, hasData });
+  const coach = coachSays(step, { paired: step === "coros" ? coros !== null : !!phone, hasData });
   const coachName = ai?.providers.find((p) => p.id === ai.picked && p.ready)?.name ?? null;
   const at = listIndex(step);
-  const notes = { phone, sports: setup?.sports?.length ?? 0, coach: coachName };
+  const notes = { phone, coros, sports: setup?.sports?.length ?? 0, coach: coachName };
 
   return (
     <div className="ob">
@@ -69,10 +76,11 @@ export default function Setup() {
         <section className="card ob-panel" aria-labelledby="ob-title">
           {step === "source" ? <SourceStep source={source} onNext={(s) => go({ step: nextStep("source", s), source: s })} /> : null}
           {step === "phone" ? <PhoneStep onPaired={setPhone} onBack={() => go({ step: "source" })} onNext={() => go({ step: "sports" })} /> : null}
+          {step === "coros" ? <CorosStep signedIn={coros !== null} onBack={() => go({ step: "source" })} onNext={() => go({ step: "sports" })} /> : null}
           {step === "sports" ? <SportsStep setup={setup} hasData={hasData} onSaved={setSetup} onBack={() => go({ step: backStep("sports", source) })} onNext={() => go({ step: "coach" })} /> : null}
           {step === "coach" ? <CoachStep ai={ai} onChange={setAI} onBack={() => go({ step: "sports" })} onNext={() => go({ step: "mac" })} /> : null}
           {step === "mac" ? <MacStep setup={setup} onSaved={setSetup} onBack={() => go({ step: "coach" })} onNext={() => go({ step: "done" })} /> : null}
-          {step === "done" ? <DoneStep setup={setup} source={source} coach={coachName} onStartOver={() => go({ step: "source" })} /> : null}
+          {step === "done" ? <DoneStep setup={setup} source={source} coach={coachName} coros={coros} onStartOver={() => go({ step: "source" })} /> : null}
         </section>
       </div>
     </div>
@@ -82,7 +90,7 @@ export default function Setup() {
 /* ───────────── Your data ───────────── */
 
 function SourceStep({ source, onNext }: { source: Source; onNext: (s: Source) => void }) {
-  const [picked, setPicked] = useState<"phone" | "look">(source === "look" ? source : "phone");
+  const [picked, setPicked] = useState<"phone" | "coros" | "look">(source === "look" || source === "coros" ? source : "phone");
   const [sample, setSampleOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -128,6 +136,11 @@ function SourceStep({ source, onNext }: { source: Source; onNext: (s: Source) =>
         <button type="button" role="radio" className="ob-source" aria-checked={picked === "phone"} onClick={() => setPicked("phone")}>
           <span className="ob-art" aria-hidden="true"><Glyph d={WATCH} size={22} /><Dots /><Glyph d={PHONE} size={22} /><Dots /><Glyph d={MAC} size={22} /></span>
           <span className="ob-src-text"><strong>{t("C-LINK on my phone")} <span className="ob-tag">{t("Recommended")}</span></strong><span>{t("Your phone keeps syncing the watch and copies everything here. Works with the COROS app too.")}</span></span>
+          <span className="ob-radio" aria-hidden="true" />
+        </button>
+        <button type="button" role="radio" className="ob-source" aria-checked={picked === "coros"} onClick={() => setPicked("coros")}>
+          <span className="ob-art" aria-hidden="true"><Glyph d={WATCH} size={22} /><Dots /><Glyph d={CLOUD} size={22} /><Dots /><Glyph d={MAC} size={22} /></span>
+          <span className="ob-src-text"><strong>{t("My COROS account")}</strong><span>{t("For the COROS app on your phone. Your activities, and sleep and health through COROS MCP, come here from your COROS account.")}</span></span>
           <span className="ob-radio" aria-hidden="true" />
         </button>
         <button type="button" role="radio" className="ob-source" aria-checked={picked === "look"} disabled={sample === null} onClick={() => setPicked("look")}>
@@ -272,6 +285,28 @@ function PhoneStep({ onPaired, onBack, onNext }: { onPaired: (label: string | nu
       <Foot onBack={onBack}>
         {!newest ? <button type="button" className="ob-link" onClick={onNext}>{t("Do this later")}</button> : null}
         <Button variant="primary" disabled={!newest} onClick={onNext}>{t("Continue")}</Button>
+      </Foot>
+    </>
+  );
+}
+
+/* ───────────── Sign in to COROS ───────────── */
+
+// The COROS account card of Connections, then COROS MCP for sleep and health. The sign-in lands in this computer's
+// own data (main: sampleExit.ts takes it there from the sample athlete too), and activities start coming in.
+function CorosStep({ signedIn, onBack, onNext }: { signedIn: boolean; onBack: () => void; onNext: () => void }) {
+  const session = useHubSession();
+  return (
+    <>
+      <h1 id="ob-title">{signedIn ? t("Signed in to COROS") : t("Sign in to your COROS account")}</h1>
+      <p>{t("The account the COROS app uses. Your last 30 days of activities come first, then each new one.")}</p>
+      <div className="ob-coros">
+        <HubCard session={session} />
+        {signedIn ? <CorosHealthCard /> : null}
+      </div>
+      <Foot onBack={onBack}>
+        {!signedIn ? <button type="button" className="ob-link" onClick={onNext}>{t("Do this later")}</button> : null}
+        <Button variant="primary" disabled={!signedIn} onClick={onNext}>{t("Continue")}</Button>
       </Foot>
     </>
   );
@@ -473,7 +508,7 @@ function MacStep({ setup, onSaved, onBack, onNext }: { setup: SetupState | null;
 
 /* ───────────── All set ───────────── */
 
-function DoneStep({ setup, source, coach, onStartOver }: { setup: SetupState | null; source: Source; coach: string | null; onStartOver: () => void }) {
+function DoneStep({ setup, source, coach, coros, onStartOver }: { setup: SetupState | null; source: Source; coach: string | null; coros: string | null; onStartOver: () => void }) {
   const [busy, setBusy] = useState(false);
   const [phones, setPhones] = useState<Phone[] | null>(null);
   useEffect(() => { ask<PhoneStatus>("/api/desktop/phones").then((s) => setPhones(s.phones), () => setPhones([])); }, []);
@@ -481,6 +516,7 @@ function DoneStep({ setup, source, coach, onStartOver }: { setup: SetupState | n
   const counts = setup?.data ? t("{activities} activities, {days} days of health", { activities: setup.data.activities.toLocaleString(locale("en-GB")), days: setup.data.healthDays.toLocaleString(locale("en-GB")) }) : "";
   const data = source === "look" ? { title: t("Sample data"), detail: t("Pair your phone on Connections when you're ready") }
     : source === "backup" ? { title: t("Restored from a backup"), detail: counts }
+    : source === "coros" ? (coros ? { title: t("Signed in to COROS as {email}", { email: coros }), detail: t("New activities come in as your watch syncs to the COROS app") } : { title: t("Not signed in to COROS yet"), detail: t("Sign in any time on Connections") })
     : phone ? { title: t("Syncing with {phone}", { phone: phone.label }), detail: counts }
     : { title: t("No phone paired yet"), detail: t("Pair it any time on Connections") };
   const sports = setup?.sports ?? [];
@@ -533,6 +569,7 @@ const WATCH = "M12 7a5 5 0 1 0 0 10a5 5 0 0 0 0-10zM9.4 7.7l.8-4.2h3.6l.8 4.2M9.
 const PHONE = "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2";
 const MAC = "M3 5h18v11H3zM8 20h8M12 16v4";
 const EYE = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z";
+const CLOUD = "M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6A3.7 3.7 0 0 1 17.5 18z";
 const FOLDER = "M3 6h6l2 2h10v11H3z";
 const WIFI = "M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01";
 const KEY = "M15 7a4 4 0 1 1-3.9 4.9L4 19v-3h3v-3h3l1.1-1.1A4 4 0 0 1 15 7z";

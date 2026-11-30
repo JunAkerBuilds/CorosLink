@@ -1069,5 +1069,7 @@
   "Codex didn't start a conversation. Update the Codex CLI and try again.": "Codex 未能开始对话。请更新 Codex CLI 后再试一次。",
   "Taking the generated images": "正在获取生成的图片",
   "Importing an image": "正在导入图片",
-  "Codex works in a temporary folder with its own shell, web access and image generation. Its shell work isn't part of Undo.": "Codex 在一个临时文件夹中工作，拥有自己的命令行、网络访问和图片生成。它在命令行中所做的操作无法撤销。"
+  "Codex works in a temporary folder with its own shell, web access and image generation. Its shell work isn't part of Undo.": "Codex 在一个临时文件夹中工作，拥有自己的命令行、网络访问和图片生成。它在命令行中所做的操作无法撤销。",
+  "Baseline": "基线",
+  "Sit the glyphs on one line; colons centre beside them": "让字形落在同一基线上；冒号在旁边居中"
 }

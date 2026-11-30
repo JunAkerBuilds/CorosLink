@@ -2,13 +2,17 @@
 // WatchfaceExportPreview), what the checks say, the languages line and Convert / All watches through scratch
 // projects. Builds and files are the main process's (desktop/main/watchface/send.ts).
 import { t } from "@/lib/i18n";
-import { renderCompiledWatchfacePreview, type CompiledWatchfaceCheck } from "../watchface/engine/compiledWatchfacePixels";
+import { renderCompiledWatchfacePreview, type CompiledWatchfaceCheck, type CompiledWatchfacePreview } from "../watchface/engine/compiledWatchfacePixels";
 import { WATCH_LANGUAGE_NAMES } from "../watchface/engine/watchfaceLanguages";
 import type { CorosWatchfaceDesignState, CorosWatchfaceTemplateDetails } from "../watchface/types";
 import { watchfaceBinTarget, type WatchfaceTarget } from "../watchface/watchfaceTargets";
 import { preparedAssets, type ConversionResult, type PreparedFace } from "./studio";
 
-export interface CompiledLook { dataUrl: string; width: number; height: number; checks: Array<CompiledWatchfaceCheck & { mode: "current" | "aod" }> }
+export interface CompiledLook {
+  dataUrl: string; width: number; height: number; checks: Array<CompiledWatchfaceCheck & { mode: "current" | "aod" }>;
+  /** Where each layer paints on the current display, in the watch's pixels. */
+  ink: CompiledWatchfacePreview["ink"];
+}
 
 /**
  * The face as the watch will draw it: the prepared final archive's own layout for the watch, at its real size, with
@@ -30,7 +34,7 @@ export async function compiledLook(face: PreparedFace, watch: WatchfaceTarget): 
     const aod = await renderCompiledWatchfacePreview(face.details, resolution, "aod", load).catch(() => null);
     for (const c of aod?.checks ?? []) checks.push({ ...c, mode: "aod" });
   }
-  return { dataUrl: current.dataUrl, width: current.width, height: current.height, checks };
+  return { dataUrl: current.dataUrl, width: current.width, height: current.height, checks, ink: current.ink };
 }
 
 /** A check in words: what it is, where, and the layer Show should pick. */

@@ -685,5 +685,7 @@
   "Add your CARTO key first.": "请先添加你的 CARTO 密钥。",
   "CARTO doesn't accept the saved key any more. Paste a new one, or remove it.": "CARTO 不再接受已保存的密钥。请粘贴新的密钥，或将其移除。",
   "Saved. CARTO couldn't be reached to check the key.": "已保存。暂时无法连接 CARTO 验证密钥。",
-  "CARTO accepted the key. CARTO Light and CARTO Dark are in Route Studio's base maps.": "CARTO 已接受该密钥。CARTO 浅色和 CARTO 深色已加入 Route Studio 的底图。"
+  "CARTO accepted the key. CARTO Light and CARTO Dark are in Route Studio's base maps.": "CARTO 已接受该密钥。CARTO 浅色和 CARTO 深色已加入 Route Studio 的底图。",
+  "3D terrain": "3D 地形",
+  "3D terrain · right-drag to turn the map": "3D 地形 · 按住右键拖动可旋转地图"
 }

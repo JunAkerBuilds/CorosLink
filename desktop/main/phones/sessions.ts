@@ -115,7 +115,9 @@ export class PhoneSessions {
     this.pairing = null;
     // Scanning a code here is the athlete's say-so: a phone removed earlier may use the relay again.
     this.db.prepare("DELETE FROM removed WHERE jkt = ?").run(jkt);
-    return this.issue(jkt, label, now);
+    const grant = this.issue(jkt, label, now);
+    this.onPaired();
+    return grant;
   }
 
   /** Whether the athlete removed the phone with key `jkt` here: it comes back only by scanning a new code. */
@@ -127,6 +129,9 @@ export class PhoneSessions {
   isAllowed(jkt: string): boolean {
     return !this.isRemoved(jkt) && !!this.db.prepare("SELECT 1 FROM allowed WHERE jkt = ?").get(jkt);
   }
+
+  /** Called when the athlete adds a phone here: it scanned a code, or they allowed its request from the relay. */
+  onPaired: () => void = () => {};
 
   /** Called when a phone not known here asks to connect through the relay: the computer should ask the athlete. */
   onRequest: (request: PhoneRequest) => void = () => {};
@@ -146,6 +151,7 @@ export class PhoneSessions {
     const at = new Date(now).toISOString();
     if (allow) this.db.prepare("INSERT INTO allowed (jkt, allowed_at) VALUES (?, ?) ON CONFLICT(jkt) DO UPDATE SET allowed_at = excluded.allowed_at").run(found.jkt, at);
     else this.db.prepare("INSERT INTO removed (jkt, removed_at) VALUES (?, ?) ON CONFLICT(jkt) DO UPDATE SET removed_at = excluded.removed_at").run(found.jkt, at);
+    if (allow) this.onPaired();
     return true;
   }
 

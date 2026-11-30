@@ -19,12 +19,16 @@
 [data-titlebar="overlay"] .page { padding-top: 44px; }
 @media (max-width: 860px) { [data-titlebar="overlay"] .rail { margin-top: 44px; } }
 
-/* Sample data on (developer mode): a pill in the corner, on every screen, that opens the Developer page. */
+/* Sample data on: a bright button at the top right, on every screen, that leaves sample view. It sits in the top
+   strip, left of the window buttons on Windows and Linux (titlebar-area-* is the strip they leave free). */
 .dev-sample-pill {
-  position: fixed; right: 92px; bottom: 30px; z-index: 900; padding: 7px 14px; border-radius: 999px;
-  background: var(--h-gold, #e0a526); color: #1b1404; font-size: 12px; font-weight: 700; text-decoration: none;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  position: fixed; top: 6px; z-index: 1001; height: 28px; padding: 0 14px; border: 0; border-radius: 999px;
+  right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
+  background: var(--h-coral, #f4622d); color: #fff; font: inherit; font-size: 12px; font-weight: 750; cursor: pointer;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--h-coral, #f4622d) 28%, transparent), 0 6px 18px -4px rgb(244 98 45 / 0.6);
 }
+.dev-sample-pill:hover, .dev-sample-pill:focus-visible { background: color-mix(in srgb, var(--h-coral, #f4622d) 88%, #fff); }
+.dev-sample-pill:disabled { opacity: 0.7; cursor: default; }
 
 /* Local-Only Mode on: a chip at the foot of the sidebar that opens Settings → Privacy & local data. */
 .lo-chip {

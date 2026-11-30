@@ -6,7 +6,7 @@ import { LoadingPage } from "@/components/training/LoadStates";
 import { t } from "@/lib/i18n";
 import { findRoute, pageTitle } from "./routes";
 import { navigate, ParamsContext, useLocation } from "./router";
-import { readDeveloper } from "./developer";
+import { changeDeveloper, readDeveloper } from "./developer";
 import { setCoffeeHidden } from "./coffeeChip";
 import { INTRO_SEEN, PRIVACY_PATH, PRIVACY_SEEN, readIntro } from "./welcome";
 import { markWhatsNew, SHOW_WHATS_NEW, whatsNewDue } from "./whatsNew";
@@ -98,7 +98,20 @@ export function App() {
       </AppShell>
       {/* Never mistaken for the real thing: sample data says so on every screen. */}
       {whatsNew ? <Suspense fallback={null}><WhatsNew onClose={() => setWhatsNew(false)} /></Suspense> : null}
-      {sample ? <a className="dev-sample-pill" href="/developer" onClick={(e) => { e.preventDefault(); navigate("/developer"); }}>{t("Sample data")}</a> : null}
+      {/* The way out of the sample athlete is right here: no trip to the Developer page, which is for developers. */}
+      {sample ? <SampleExit /> : null}
     </Suspense>
+  );
+}
+
+/** Sample data on: a bright button at the top right, on every screen, that goes back to the athlete's own data
+ * on the same screen. */
+function SampleExit() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button type="button" className="dev-sample-pill" disabled={busy}
+      onClick={() => { setBusy(true); void changeDeveloper({ sample: false }, location.pathname + location.search).catch(() => setBusy(false)); }}>
+      {t("Leave sample view")}
+    </button>
   );
 }

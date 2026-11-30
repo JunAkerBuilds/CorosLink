@@ -3,6 +3,24 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.9] - 2026-11-29
+
+### New
+- The Mac icon follows light and dark mode, with the phone app's C; Windows and Linux get the same C on a mint tile.
+- Maps show the ground in 3D when you tilt them, with hill shading and a sky.
+- Setup can start from your COROS account.
+- Leave sample view from any screen, or by pairing a phone.
+- Studio lines up and spaces layers by what they draw, not the space around them.
+- The side panel's fold button sits beside back and forward.
+- The Strength pages have a new look.
+
+### Fixes
+- A face sent from Studio matches its preview: in other watch languages the date sits where English's does, and digits
+  on smaller watches step where the preview shows them.
+- Relative Effort leaves out stops.
+- Activity maps show on open map tiles without a Mapbox token.
+- The window's top edge no longer has a frosted strip.
+
 ## [0.2.0-clink.8] - 2026-11-29
 
 ### Connections on one page

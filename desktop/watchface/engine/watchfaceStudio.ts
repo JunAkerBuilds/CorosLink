@@ -7472,14 +7472,25 @@ export function fixedMetricDigitCanvas(
       height: Math.max(1, Math.round(file.height * scale))
     };
   }
-  const size = fontSize * (nativeScale > 0 ? nativeScale : 1);
+  const k = nativeScale > 0 ? nativeScale : 1;
+  const size = fontSize * k;
   const ink = fontFamily ? measureDigitInkBox(fontFamily, size, typography) : null;
   if (ink) {
     // Antialiased overshoot on round digits lands about a pixel outside the
     // measured box, so keep one spare pixel on every side.
+    const cell = (box: { width: number; height: number }) => ({
+      width: Math.max(1, Math.ceil(box.width / 0.96) + 2),
+      height: Math.max(1, Math.ceil(box.height / 0.96) + 2)
+    });
+    const master = k === 1 ? null : measureDigitInkBox(fontFamily, fontSize, typography);
+    if (!master) return { ...cell(ink), fontSize: size };
+    // The watch steps each digit by its PNG's width, and Studio draws the master cell scaled down. A cell measured
+    // afresh at the watch's size keeps a whole spare pixel and rounds up there, so every digit would step 1–2 px
+    // wider than the preview. The master cell scaled instead, never narrower than the glyph itself.
+    const own = cell(master);
     return {
-      width: Math.max(1, Math.ceil(ink.width / 0.96) + 2),
-      height: Math.max(1, Math.ceil(ink.height / 0.96) + 2),
+      width: Math.max(Math.ceil(ink.width), Math.round(own.width * k), 1),
+      height: Math.max(Math.ceil(ink.height), Math.round(own.height * k), 1),
       fontSize: size
     };
   }
@@ -9467,13 +9478,25 @@ export function layoutGroupKeys(
 const layoutGroupKeysCache = new WeakMap<Record<string, string>, Map<WatchfaceLayoutGroup, string[]>>();
 
 /**
+ * Another language's month or day box that is English's in the template. The exporter copies English's final box onto
+ * it (mirrorEnglishDateOverrides in archive/config.ts), size and alignment included; moving it here as well would
+ * stop that, and a watch in that language would draw the moved but unstyled box.
+ */
+function followsEnglishDateBox(config: Record<string, string>, key: string): boolean {
+  const m = /^((?!control_)[a-z_]+)_date_(month|day)_rect$/.exec(key);
+  return !!m && m[1] !== "english" && config[key] === config[`english_date_${m[2]}_rect`];
+}
+
+/**
  * Turns per-group pixel offsets (in the largest resolution's coordinates)
  * into config.txt overrides for every resolution, scaled proportionally.
  * The AOD layout is intentionally left untouched.
  */
 export function buildLayoutOverrides(
   details: CorosWatchfaceTemplateDetails,
-  offsets: Record<string, WatchfaceLayoutOffset>
+  offsets: Record<string, WatchfaceLayoutOffset>,
+  /** The template before Studio's styling: which language date boxes are English's (followsEnglishDateBox). */
+  template: CorosWatchfaceTemplateDetails = details
 ): CorosWatchfaceConfigOverride[] {
   const base = pickPreviewResolution(details);
   if (!base) {
@@ -9494,6 +9517,8 @@ export function buildLayoutOverrides(
         continue;
       }
       for (const key of layoutGroupKeys(resolution, group)) {
+        const own = template.resolutions.find((r) => r.directory === resolution.directory)?.config ?? resolution.config;
+        if (followsEnglishDateBox(own, key)) continue;
         const shifted = offsetConfigValue(resolution.config[key]!, dx, dy);
         if (shifted !== null) {
           values[key] = shifted;

@@ -27,8 +27,8 @@ export default function StrengthPage() {
   const hevy = useHevy();
   useEffect(() => { void openHevy(); }, []);
   const loaded = useLoaded(loadStrength, String(hevy.revision));
-  if (loaded.status === "loading") return <main className="page st-page"><div className="skeleton" style={{ minHeight: 520 }} /></main>;
-  if (loaded.status === "error") return <main className="page st-page"><p className="notice" role="alert">{loaded.error.message}</p></main>;
+  if (loaded.status === "loading") return <main className="page sg-page"><div className="skeleton" style={{ minHeight: 520 }} /></main>;
+  if (loaded.status === "error") return <main className="page sg-page"><p className="notice" role="alert">{loaded.error.message}</p></main>;
   return <StrengthScreen data={loaded.data} origin={loaded.origin} />;
 }
 
@@ -53,39 +53,39 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
     : (last > first ? t("Weight lifted each week for {n} weeks, rising from {first} to {last} thousand {unit}", barsVars) : t("Weight lifted each week for {n} weeks, from {first} to {last} thousand {unit}", barsVars));
 
   return (
-    <main className="page st-page">
-      <div className="st-pair">
-        <section aria-label={t("Suggested workout")} className="st-hero">
+    <main className="page sg-page">
+      <div className="sg-pair">
+        <section aria-label={t("Suggested workout")} className="sg-hero">
           {/* eslint-disable @next/next/no-img-element */}
-          <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="st-hero-fig" data-look="light" data-glow />
-          <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="st-hero-fig" data-look="dark" data-glow />
-          <img alt={data.suggestion.figureAlt} src="/img/figure-push-light.webp" className="st-hero-fig" data-look="light" />
-          <img alt={data.suggestion.figureAlt} src="/img/figure-push-dark.webp" className="st-hero-fig" data-look="dark" />
+          <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" data-glow />
+          <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" data-glow />
+          <img alt={data.suggestion.figureAlt} src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" />
+          <img alt={data.suggestion.figureAlt} src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" />
           {/* eslint-enable @next/next/no-img-element */}
-          <OriginBadge origin={origin} className="st-origin" />
-          <div className="st-hero-text">
+          <OriginBadge origin={origin} className="sg-origin" />
+          <div className="sg-hero-text">
             <span>{t("Suggested next")}</span>
             <h1>{data.suggestion.title}</h1>
             <p>{data.suggestion.text}</p>
           </div>
-          <div className="st-hero-actions">
-            <Button variant="ink" className="st-big" onClick={act("hero", "calendar")}>{t("Add to calendar")}</Button>
-            <Button className="st-big-glass" onClick={act("hero", "edit")}>{t("Edit exercises")}</Button>
-            <Button className="st-big-glass" onClick={act("hero", "hevy")}>{t("Send to Hevy")}</Button>
+          <div className="sg-hero-actions">
+            <Button variant="ink" className="sg-big" onClick={act("hero", "calendar")}>{t("Add to calendar")}</Button>
+            <Button className="sg-big-glass" onClick={act("hero", "edit")}>{t("Edit exercises")}</Button>
+            <Button className="sg-big-glass" onClick={act("hero", "hevy")}>{t("Send to Hevy")}</Button>
           </div>
-          {notes.hero ? <p className="notice st-hero-note" role="status">{notes.hero}</p> : null}
-          <div className="st-counts">
+          {notes.hero ? <p className="notice sg-hero-note" role="status">{notes.hero}</p> : null}
+          <div className="sg-counts">
             {STATES.map((s, i) => (
               <span key={s} style={{ display: "contents" }}>
-                {i ? <span aria-hidden="true" className="st-hair" /> : null}
-                <span className="st-stat"><b className="num" style={{ color: STATE_INK[s] }}><CountUp text={String(count(s))} /></b><span>{t(STATE_NAME[s])}</span></span>
+                {i ? <span aria-hidden="true" className="sg-hair" /> : null}
+                <span className="sg-stat"><b className="num" style={{ color: STATE_INK[s] }}><CountUp text={String(count(s))} /></b><span>{t(STATE_NAME[s])}</span></span>
               </span>
             ))}
           </div>
         </section>
 
-        <section aria-label={t("Muscles right now")} className="st-card st-muscles">
-          <div className="st-turn">
+        <section aria-label={t("Muscles right now")} className="sg-card sg-muscles">
+          <div className="sg-turn">
             <TurntableFigure
               light="/img/figure-turn-light.webp"
               dark="/img/figure-turn-dark.webp"
@@ -93,65 +93,65 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
             />
             <span>{t("Move across to turn")}</span>
           </div>
-          <div className="st-list">
-            <div className="st-list-head">
+          <div className="sg-list">
+            <div className="sg-list-head">
               <span>{t("Right now")}</span>
               <h2>{t("{n} of {total} ready", { n: count("ready"), total: data.muscles.length })}</h2>
               {most ? <span>{t("Most fatigue: {muscle}", { muscle: most.name })}</span> : null}
             </div>
-            <ul className="st-muscle-rows">
+            <ul className="sg-muscle-rows">
               {data.muscles.map((m) => (
-                <li key={m.name} className="st-muscle" title={m.note}>
+                <li key={m.name} className="sg-muscle" title={m.note}>
                   <span>{m.name}</span>
-                  <span className="st-track" data-state={m.state} aria-hidden="true"><i style={{ width: `${Math.max(m.fatigue, 2)}%` }} /></span>
+                  <span className="sg-track" data-state={m.state} aria-hidden="true"><i style={{ width: `${Math.max(m.fatigue, 2)}%` }} /></span>
                   <span className="num">{m.fatigue}%<span className="sr-only"> {t("fatigue, {note}", { note: m.note })}</span></span>
                 </li>
               ))}
             </ul>
-            <div className="st-legend">
+            <div className="sg-legend">
               {STATES.map((s) => <span key={s}><i aria-hidden="true" data-state={s} />{t(STATE_NAME[s])}</span>)}
             </div>
           </div>
         </section>
       </div>
 
-      <h2 className="st-h2">{t("Progress")}</h2>
+      <h2 className="sg-h2">{t("Progress")}</h2>
 
-      <div className="st-pair">
-        <section aria-label={t("Weight lifted")} className="st-card st-lifted">
-          <div className="st-lifted-head">
+      <div className="sg-pair">
+        <section aria-label={t("Weight lifted")} className="sg-card sg-lifted">
+          <div className="sg-lifted-head">
             <span>{t("Weight lifted")}</span>
             <Segmented
-              label={t("Range")} className="st-seg" value={rangeKey} onChange={setRangeKey}
+              label={t("Range")} className="sg-seg" value={rangeKey} onChange={setRangeKey}
               options={data.ranges.map((r) => ({ value: r.key, label: t(r.label) }))}
             />
           </div>
-          <div className="st-total">
+          <div className="sg-total">
             <span className="num"><CountUp text={`${total.toFixed(1)}k`} /> <small>{unit}</small></span>
             <span>{range.change}</span>
           </div>
-          <svg role="img" aria-label={barsLabel} className="st-bars" width="100%" height={BARS_H} viewBox={`0 0 ${BARS_W} ${BARS_H}`} preserveAspectRatio="none">
+          <svg role="img" aria-label={barsLabel} className="sg-bars" width="100%" height={BARS_H} viewBox={`0 0 ${BARS_W} ${BARS_H}`} preserveAspectRatio="none">
             {bars.map((d, k) => (
               <path key={k} d={d} data-last={k === bars.length - 1 ? "" : undefined}>
                 <title>{`${totals[k].toFixed(1)}k ${unit}`}</title>
               </path>
             ))}
           </svg>
-          <div className="st-three">
-            <div className="st-stat"><b className="num"><CountUp text={thousands(range.workouts)} /></b><span>{t("Workouts")}</span></div>
-            <div className="st-stat"><b className="num"><CountUp text={thousands(range.sets)} /></b><span>{t("Sets")}</span></div>
-            <div className="st-stat"><b className="num"><CountUp text={range.hours.toFixed(1)} /></b><span>{t("Hours")}</span></div>
+          <div className="sg-three">
+            <div className="sg-stat"><b className="num"><CountUp text={thousands(range.workouts)} /></b><span>{t("Workouts")}</span></div>
+            <div className="sg-stat"><b className="num"><CountUp text={thousands(range.sets)} /></b><span>{t("Sets")}</span></div>
+            <div className="sg-stat"><b className="num"><CountUp text={range.hours.toFixed(1)} /></b><span>{t("Hours")}</span></div>
           </div>
         </section>
 
-        <section aria-label={t("Your main lifts")} className="st-lifts">
+        <section aria-label={t("Your main lifts")} className="sg-lifts">
           {data.lifts.map((l) => {
             const c = liftCurve(l.history);
             return (
-              <article key={l.name} className="st-card st-lift">
+              <article key={l.name} className="sg-card sg-lift">
                 <h3>{l.name}</h3>
-                <span className="num st-lift-best"><CountUp text={liftNumber(l.bestKg)} /> <small>{unit}</small></span>
-                <span className="st-lift-note">{l.note}</span>
+                <span className="num sg-lift-best"><CountUp text={liftNumber(l.bestKg)} /> <small>{unit}</small></span>
+                <span className="sg-lift-note">{l.note}</span>
                 <svg aria-hidden="true" height="84" viewBox="0 0 250 84" preserveAspectRatio="none">
                   <path d={c.area} style={{ fill: "rgba(239, 145, 80, 0.2)" }} />
                   <path d={c.line} fill="none" style={{ stroke: "var(--h-ember)", strokeWidth: 2.5, strokeLinejoin: "round", vectorEffect: "non-scaling-stroke" }} />
@@ -162,34 +162,34 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
         </section>
       </div>
 
-      <section aria-label={t("Workouts")} className="st-card scroll-x">
-        <div className="st-table">
-          <div className="st-table-head">
+      <section aria-label={t("Workouts")} className="sg-card scroll-x">
+        <div className="sg-table">
+          <div className="sg-table-head">
             <h2>{t("Workouts")}</h2>
             <div className="actions">
               <Button onClick={act("table", "routines")}>{t("Routines")}</Button>
               <Button onClick={act("table", "log")}>{t("Log a past workout")}</Button>
             </div>
           </div>
-          {notes.table ? <p className="notice st-table-note" role="status">{notes.table}</p> : null}
+          {notes.table ? <p className="notice sg-table-note" role="status">{notes.table}</p> : null}
           {hevy.syncProblem ? (
-            <p className="notice st-table-note" role="alert">
+            <p className="notice sg-table-note" role="alert">
               <span>{t("Hevy couldn't be read.")} {hevy.syncProblem}</span>
               <span className="actions"><LinkButton href="/connect">{t("Connections")}</LinkButton></span>
             </p>
-          ) : hevy.syncing && hevy.workouts === null ? <p className="notice st-table-note" role="status">{t("Reading your Hevy workouts…")}</p> : null}
+          ) : hevy.syncing && hevy.workouts === null ? <p className="notice sg-table-note" role="status">{t("Reading your Hevy workouts…")}</p> : null}
           <div role="table" aria-label={t("Gym workouts")}>
-            <div role="row" className="st-cols st-thead">
+            <div role="row" className="sg-cols sg-thead">
               <span role="columnheader">{t("Date")}</span><span role="columnheader">{t("Workout")}</span><span role="columnheader">{t("Top sets")}</span>
-              <span role="columnheader" className="st-right">{t("Sets")}</span><span role="columnheader" className="st-right">{t("Weight lifted")}</span><span role="columnheader" className="st-right">{t("Time")}</span>
+              <span role="columnheader" className="sg-right">{t("Sets")}</span><span role="columnheader" className="sg-right">{t("Weight lifted")}</span><span role="columnheader" className="sg-right">{t("Time")}</span>
             </div>
             {data.workouts.map((w) => <WorkoutRow key={w.id ?? w.date} workout={w} />)}
           </div>
-          {data.workouts.length ? null : <p className="notice st-table-note">{t("Nothing from your phone yet")}</p>}
+          {data.workouts.length ? null : <p className="notice sg-table-note">{t("Nothing from your phone yet")}</p>}
         </div>
       </section>
 
-      <p className="st-credit">
+      <p className="sg-credit">
         {t("Muscle figure adapted from Z-Anatomy and BodyParts3D, CC BY-SA 4.0.")} <a href="/img/MuscleFigure-LICENSE.txt">{t("Credit and licence")}</a>
       </p>
     </main>
@@ -199,15 +199,15 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
 /** A row of the workouts table. One with sets (from Hevy or the phone) opens the workout's own page. */
 function WorkoutRow({ workout: w }: { workout: GymWorkout }) {
   const href = w.id && w.exercises?.length ? `/strength/${encodeURIComponent(w.id)}` : null;
-  const name = <><b>{w.name}</b>{w.source === "hevy" ? <span className="st-src">Hevy</span> : null}</>;
+  const name = <><b>{w.name}</b>{w.source === "hevy" ? <span className="sg-src">Hevy</span> : null}</>;
   return (
-    <div role="row" className="st-cols st-row" data-opens={href ? "" : undefined}>
+    <div role="row" className="sg-cols sg-row" data-opens={href ? "" : undefined}>
       <span role="cell" className="muted">{w.date}</span>
-      <span role="cell" className="st-name">{href ? <Link href={href} className="st-open">{name}</Link> : name}</span>
-      <span role="cell" className="soft st-clip" title={w.top}>{w.top}</span>
-      <span role="cell" className="st-right">{w.sets}</span>
-      <span role="cell" className="st-right" style={{ fontWeight: 700 }}>{weightTotal(w.liftedKg)}</span>
-      <span role="cell" className="st-right soft">{clock(w.seconds)}</span>
+      <span role="cell" className="sg-name">{href ? <Link href={href} className="sg-open">{name}</Link> : name}</span>
+      <span role="cell" className="soft sg-clip" title={w.top}>{w.top}</span>
+      <span role="cell" className="sg-right">{w.sets}</span>
+      <span role="cell" className="sg-right" style={{ fontWeight: 700 }}>{weightTotal(w.liftedKg)}</span>
+      <span role="cell" className="sg-right soft">{clock(w.seconds)}</span>
     </div>
   );
 }

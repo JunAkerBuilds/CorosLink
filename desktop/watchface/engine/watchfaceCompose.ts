@@ -935,7 +935,7 @@ export async function composeWatchfaceReplacements(
     layoutConfigAssetOverrides
   );
   const layoutOverrides = layoutIsActive(design)
-    ? buildLayoutOverrides(layoutDetails, design.layoutOffsets ?? {})
+    ? buildLayoutOverrides(layoutDetails, design.layoutOffsets ?? {}, details)
     : [];
   // Config-asset overrides are resolved against the positioned layout so any
   // direct firmware coordinates remain exactly those shown in Studio.

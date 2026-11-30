@@ -22,6 +22,7 @@ import { CoachAI } from "./parts/CoachAI";
 import { startCorosImportChecks } from "./corosImport";
 import { CorosImportRow } from "./parts/CorosImport";
 import { ActivitiesExportMenu, ActivityExportMenu } from "./parts/ActivityExport";
+import { ActivityOpenMap } from "./parts/ActivityOpenMap";
 import { CoachRows, ConnectMore } from "./parts/ConnectAreas";
 import { CorosHealthEmpty, CorosHealthRow } from "./parts/CorosHealth";
 import { ThisComputer } from "./parts/ThisComputer";
@@ -51,6 +52,8 @@ platformSlots.hubSignedIn = CorosImportRow;
 // Activities as FIT, GPX, TCX, KML or CSV, one or many (main: activities/exporter.ts).
 platformSlots.activityExport = ActivityExportMenu;
 platformSlots.activitiesExport = ActivitiesExportMenu;
+// Activity routes on MapLibre over open tiles: no Mapbox token here (parts/ActivityOpenMap.tsx).
+platformSlots.activityMap = ActivityOpenMap;
 // New activities from COROS when the window comes to the front and when a screen that shows them opens.
 startCorosImportChecks();
 platformSlots.connectHealth = CorosHealthRow;

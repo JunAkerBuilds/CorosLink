@@ -25,12 +25,12 @@ export default function GymWorkoutPage() {
   // A Hevy sync that lands while the page is open (an edit, a warm-up switch) is shown.
   const hevy = useHevy();
   const loaded = useLoaded(() => loadGymWorkout(key), `${key}:${hevy.revision}`);
-  if (loaded.status === "loading") return <main className="page st-page"><div className="skeleton" style={{ minHeight: 420 }} /></main>;
-  if (loaded.status === "error") return <main className="page st-page"><p className="notice" role="alert">{loaded.error.message}</p></main>;
+  if (loaded.status === "loading") return <main className="page sg-page"><div className="skeleton" style={{ minHeight: 420 }} /></main>;
+  if (loaded.status === "error") return <main className="page sg-page"><p className="notice" role="alert">{loaded.error.message}</p></main>;
   if (!loaded.data) {
     return (
-      <main className="page st-page">
-        <Link href="/strength" className="st-back">← {t("Strength")}</Link>
+      <main className="page sg-page">
+        <Link href="/strength" className="sg-back">← {t("Strength")}</Link>
         <p className="notice" role="status">{t("This workout isn't here any more.")}</p>
       </main>
     );
@@ -42,44 +42,44 @@ function WorkoutScreen({ workout: w }: { workout: GymWorkoutDetail }) {
   const unit = weightUnit();
   const lifted = weightIn(w.liftedKg);
   return (
-    <main className="page st-page st-wo">
-      <section aria-label={w.name} className="st-wo-hero">
+    <main className="page sg-page sg-wo">
+      <section aria-label={w.name} className="sg-wo-hero">
         {/* eslint-disable @next/next/no-img-element */}
-        <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="st-hero-fig" data-look="light" data-glow />
-        <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="st-hero-fig" data-look="dark" data-glow />
-        <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="st-hero-fig" data-look="light" />
-        <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="st-hero-fig" data-look="dark" />
+        <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" data-glow />
+        <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" data-glow />
+        <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" />
+        <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" />
         {/* eslint-enable @next/next/no-img-element */}
-        <div className="st-wo-top">
-          <Link href="/strength" className="st-back">← {t("Strength")}</Link>
-          <span className="st-wo-when">
+        <div className="sg-wo-top">
+          <Link href="/strength" className="sg-back">← {t("Strength")}</Link>
+          <span className="sg-wo-when">
             {w.date} · {w.startTime}
-            {w.source === "hevy" ? <span className="st-src">Hevy</span> : null}
+            {w.source === "hevy" ? <span className="sg-src">Hevy</span> : null}
           </span>
           <h1>{w.name}</h1>
-          {w.records ? <span className="st-wo-records">{w.records === 1 ? t("1 new best") : t("{n} new bests", { n: w.records })}</span> : null}
+          {w.records ? <span className="sg-wo-records">{w.records === 1 ? t("1 new best") : t("{n} new bests", { n: w.records })}</span> : null}
         </div>
-        <div className="st-wo-figures">
-          <div className="st-wo-lifted">
+        <div className="sg-wo-figures">
+          <div className="sg-wo-lifted">
             <span className="num"><CountUp text={thousands(Math.round(lifted))} /> <small>{unit}</small></span>
             <span>{t("Weight lifted")}</span>
           </div>
-          <div className="st-wo-stats">
-            <div className="st-stat"><b className="num">{clock(w.seconds)}</b><span>{t("Time")}</span></div>
-            <span aria-hidden="true" className="st-hair" />
-            <div className="st-stat"><b className="num">{thousands(w.sets)}</b><span>{t("Sets")}</span></div>
-            <span aria-hidden="true" className="st-hair" />
-            <div className="st-stat"><b className="num">{thousands(w.reps)}</b><span>{t("Reps")}</span></div>
-            <span aria-hidden="true" className="st-hair" />
-            <div className="st-stat"><b className="num">{thousands(w.exercises.length)}</b><span>{t("Exercises")}</span></div>
+          <div className="sg-wo-stats">
+            <div className="sg-stat"><b className="num">{clock(w.seconds)}</b><span>{t("Time")}</span></div>
+            <span aria-hidden="true" className="sg-hair" />
+            <div className="sg-stat"><b className="num">{thousands(w.sets)}</b><span>{t("Sets")}</span></div>
+            <span aria-hidden="true" className="sg-hair" />
+            <div className="sg-stat"><b className="num">{thousands(w.reps)}</b><span>{t("Reps")}</span></div>
+            <span aria-hidden="true" className="sg-hair" />
+            <div className="sg-stat"><b className="num">{thousands(w.exercises.length)}</b><span>{t("Exercises")}</span></div>
           </div>
         </div>
       </section>
 
       {w.liftedKg > 0 ? <VolumeSplit workout={w} /> : null}
 
-      <h2 className="st-h2">{t("Exercises")}</h2>
-      <div className="st-wo-list">
+      <h2 className="sg-h2">{t("Exercises")}</h2>
+      <div className="sg-wo-list">
         {w.exercises.map((x, i) => <ExerciseCard key={i} n={i + 1} exercise={x} />)}
       </div>
     </main>
@@ -91,13 +91,13 @@ function VolumeSplit({ workout: w }: { workout: GymWorkoutDetail }) {
   const rows = w.exercises.filter((x) => x.volumeKg > 0).sort((a, b) => b.volumeKg - a.volumeKg);
   const top = rows[0]?.volumeKg ?? 1;
   return (
-    <section aria-label={t("Where the weight went")} className="st-card st-wo-split">
+    <section aria-label={t("Where the weight went")} className="sg-card sg-wo-split">
       <h2>{t("Where the weight went")}</h2>
       <ul>
         {rows.map((x, i) => (
           <li key={i}>
-            <span className="st-clip" title={x.name}>{x.name}</span>
-            <span className="st-wo-bar" aria-hidden="true"><i style={{ width: `${(x.volumeKg / top) * 100}%` }} data-first={i === 0 ? "" : undefined} /></span>
+            <span className="sg-clip" title={x.name}>{x.name}</span>
+            <span className="sg-wo-bar" aria-hidden="true"><i style={{ width: `${(x.volumeKg / top) * 100}%` }} data-first={i === 0 ? "" : undefined} /></span>
             <span className="num">{weightTotal(Math.round(x.volumeKg))}</span>
             <span className="num muted">{Math.round((x.volumeKg / w.liftedKg) * 100)}%</span>
           </li>
@@ -112,38 +112,38 @@ function ExerciseCard({ n, exercise: x }: { n: number; exercise: GymExerciseDeta
   const moreReps = x.best?.reps != null && x.previous?.reps != null ? x.best.reps - x.previous.reps : 0;
   const rpe = x.sets.some((s) => s.rpe != null);
   return (
-    <section aria-label={x.name} className="st-card st-ex">
+    <section aria-label={x.name} className="sg-card sg-ex">
       <header>
-        <span className="st-ex-n num" aria-hidden="true">{n}</span>
-        <div className="st-ex-title">
+        <span className="sg-ex-n num" aria-hidden="true">{n}</span>
+        <div className="sg-ex-title">
           <h3>{x.name}</h3>
           <span>
             {x.best ? <>{t("Best")} <b className="num">{bestText(x.best)}</b></> : null}
-            {x.superset != null ? <span className="st-ex-tag">{t("Superset")}</span> : null}
-            {x.record ? <span className="st-ex-tag" data-record="">{t("New best")}</span> : null}
+            {x.superset != null ? <span className="sg-ex-tag">{t("Superset")}</span> : null}
+            {x.record ? <span className="sg-ex-tag" data-record="">{t("New best")}</span> : null}
           </span>
         </div>
-        {x.volumeKg > 0 ? <span className="st-ex-vol num">{weightTotal(Math.round(x.volumeKg))}</span> : null}
+        {x.volumeKg > 0 ? <span className="sg-ex-vol num">{weightTotal(Math.round(x.volumeKg))}</span> : null}
       </header>
 
-      <div role="table" aria-label={t("Sets in {name}", { name: x.name })} className="st-sets" data-rpe={rpe ? "" : undefined}>
-        <div role="row" className="st-set st-set-head">
+      <div role="table" aria-label={t("Sets in {name}", { name: x.name })} className="sg-sets" data-rpe={rpe ? "" : undefined}>
+        <div role="row" className="sg-set sg-set-head">
           <span role="columnheader">{t("Set")}</span>
           <span role="columnheader">{t("Weight")}</span>
           <span role="columnheader">{t("Reps")}</span>
-          <span role="columnheader" className="st-right">{t("Volume")}</span>
-          {rpe ? <span role="columnheader" className="st-right">{t("RPE")}</span> : null}
+          <span role="columnheader" className="sg-right">{t("Volume")}</span>
+          {rpe ? <span role="columnheader" className="sg-right">{t("RPE")}</span> : null}
         </div>
         {numbered(x.sets).map(({ set, label }, k) => (
-          <div role="row" key={k} className="st-set" data-kind={set.kind} data-best={set.best ? "" : undefined}>
+          <div role="row" key={k} className="sg-set" data-kind={set.kind} data-best={set.best ? "" : undefined}>
             <span role="cell" className="num" title={SET_KIND[set.kind] ? t(SET_KIND[set.kind]!) : undefined}>
-              <span className="st-set-n">{label}</span>
+              <span className="sg-set-n">{label}</span>
               {SET_KIND[set.kind] ? <span className="sr-only"> {t(SET_KIND[set.kind]!)}</span> : null}
             </span>
             <span role="cell" className="num">{(set.weightKg ?? 0) > 0 ? <>{liftNumber(set.weightKg!)} <small>{weightUnit()}</small></> : set.seconds ? clock(set.seconds) : "—"}</span>
             <span role="cell" className="num">{set.reps ?? "—"}</span>
-            <span role="cell" className="num st-right soft">{set.volumeKg > 0 ? weightTotal(Math.round(set.volumeKg)) : ""}</span>
-            {rpe ? <span role="cell" className="num st-right soft">{set.rpe ?? ""}</span> : null}
+            <span role="cell" className="num sg-right soft">{set.volumeKg > 0 ? weightTotal(Math.round(set.volumeKg)) : ""}</span>
+            {rpe ? <span role="cell" className="num sg-right soft">{set.rpe ?? ""}</span> : null}
           </div>
         ))}
       </div>

@@ -17,6 +17,8 @@ export interface CompiledWatchfaceCheck {
 export interface CompiledWatchfacePreview {
   dataUrl: string;
   checks: CompiledWatchfaceCheck[];
+  /** Where each layer's sprites paint (alpha 8 or more), in the resolution's pixels: what the watch shows of it. */
+  ink: Record<string, { x0: number; y0: number; x1: number; y1: number }>;
   width: number;
   height: number;
 }
@@ -27,6 +29,7 @@ export function createCompiledPixelChecks(width: number, height: number) {
   const owners = new Int32Array(width * height);
   const labels: string[] = [""];
   const found = new Map<string, CompiledWatchfaceCheck>();
+  const ink: CompiledWatchfacePreview["ink"] = {};
   const add = (check: CompiledWatchfaceCheck) => {
     const key = JSON.stringify(check);
     if (!found.has(key)) found.set(key, check);
@@ -34,6 +37,7 @@ export function createCompiledPixelChecks(width: number, height: number) {
   return {
     add,
     list: () => [...found.values()],
+    ink: () => ink,
     sprite(label: string, image: CanvasImageSource, x: number, y: number, w: number, h: number) {
       const source = document.createElement("canvas");
       source.width = Math.max(1, Math.round(w)); source.height = Math.max(1, Math.round(h));
@@ -44,6 +48,9 @@ export function createCompiledPixelChecks(width: number, height: number) {
       for (let sy = 0; sy < source.height; sy++) for (let sx = 0; sx < source.width; sx++) {
         if (pixels[(sy * source.width + sx) * 4 + 3]! < 8) continue;
         const px = Math.round(x) + sx, py = Math.round(y) + sy;
+        const b = ink[label];
+        if (!b) ink[label] = { x0: px, y0: py, x1: px + 1, y1: py + 1 };
+        else { b.x0 = Math.min(b.x0, px); b.y0 = Math.min(b.y0, py); b.x1 = Math.max(b.x1, px + 1); b.y1 = Math.max(b.y1, py + 1); }
         if (px < 0 || py < 0 || px >= width || py >= height ||
             ((px + 0.5 - width / 2) / (width / 2)) ** 2 + ((py + 0.5 - height / 2) / (height / 2)) ** 2 > 1) {
           add({ kind: "edge", layers: [label] });
@@ -146,5 +153,5 @@ export async function renderCompiledWatchfacePreview(
   const context = canvas.getContext("2d")!;
   context.globalCompositeOperation = "destination-in";
   context.beginPath(); context.ellipse(canvas.width / 2, canvas.height / 2, canvas.width / 2, canvas.height / 2, 0, 0, Math.PI * 2); context.fill();
-  return { dataUrl: canvas.toDataURL("image/png"), checks: checks.list(), width: canvas.width, height: canvas.height };
+  return { dataUrl: canvas.toDataURL("image/png"), checks: checks.list(), ink: checks.ink(), width: canvas.width, height: canvas.height };
 }
