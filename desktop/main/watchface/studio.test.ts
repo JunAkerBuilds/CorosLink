@@ -103,6 +103,32 @@ describe("template archives", () => {
   });
 });
 
+describe("template asset paths", () => {
+  it("writes a template's forward-slash asset paths with backslashes, so the watch keeps its background and battery ring", () => {
+    // IKON's Tachymeter Chronograph names chrono/bg.png and chrono/battery; COROS reads only "\" paths, so the face
+    // reached the watch with no background or battery ring.
+    const slashed = readZip(template()).filter((e) => !e.directory).map((e) => {
+      if (!/\/config\.txt$/.test(e.path)) return { name: e.path, data: e.read() };
+      const text = e.read().toString().replace("[background_icon]=background.png", "[background_icon]=chrono/bg.png")
+        .replace("[time_hour_high_font]=01", "[time_hour_high_font]=chrono/clock/") + "[weather_unit]=a/b\r\n";
+      return { name: e.path, data: Buffer.from(text) };
+    });
+    for (const size of [416, 800]) {
+      slashed.push({ name: `watchface_${size}x${size}/chrono/bg.png`, data: png(size / 8, size / 8, [0, 0, 0, 255]) });
+      for (let d = 0; d < 10; d++) slashed.push({ name: `watchface_${size}x${size}/chrono/clock/0${d}.png`, data: png(Math.round(20 * size / 416), Math.round(30 * size / 416)) });
+    }
+    const out = buildWatchfaceArchive(createStoreZip(slashed), { backgroundDataUrl: dataUrl(png(800, 800)) });
+    for (const size of [416, 800]) {
+      const config = readZip(out).find((e) => e.path === `watchface_${size}x${size}/config.txt`)!.read().toString();
+      expect(config).toContain("[background_icon]=chrono\\bg.png\r\n");
+      expect(config).toContain("[time_hour_high_font]=chrono\\clock\r\n");
+      expect(config).toContain("[time_hour_low_font]=01\r\n");
+      // Not a file or folder of the template: left alone.
+      expect(config).toContain("[weather_unit]=a/b");
+    }
+  });
+});
+
 describe("Studio projects", () => {
   it("lists the bundled templates for a watch without signing in", async () => {
     const { s } = studio();

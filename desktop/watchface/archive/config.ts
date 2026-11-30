@@ -305,6 +305,20 @@ export function stripBlankCorosWatchfaceConfigKeys(text: string): string {
     .join(newline);
 }
 
+/**
+ * COROS resolves only backslash-separated asset paths: a value such as `chrono/bg.png` (as some IKON templates
+ * ship) leaves that image out of the BIN, so the watch shows no background. Rewrites each value that names a file
+ * or folder of this resolution (`exists` gets `chrono/bg.png`, `chrono/battery`) with backslashes; every other
+ * byte stays as it was.
+ */
+export function backslashCorosWatchfaceAssetPaths(text: string, exists: (relative: string) => boolean): string {
+  return text.replace(/^(\s*\[[^\]]+\]\s*=\s*)([^\r\n]*?)(\s*)$/gm, (line, head: string, value: string, tail: string) => {
+    const relative = value.replace(/\/+$/, "");
+    if (!relative.includes("/") || relative.startsWith("/") || !/^[\w./\\ -]+$/.test(relative) || !exists(relative.replace(/\\/g, "/"))) return line;
+    return `${head}${relative.replace(/\//g, "\\")}${tail}`;
+  });
+}
+
 const BAROMETER_DIRECTIONAL_REQUIRED_KEYS = [
   "control_barometer_icon_pos",
   "control_barometer_down_icon",

@@ -14,7 +14,7 @@ import { getWatchfaceTarget, type WatchfaceTarget } from "../watchfaceTargets";
 import type { CorosWatchfaceAssetReplacement, CorosWatchfaceConfigOverride } from "../types";
 import type { WatchModelId } from "../watchModels";
 import {
-  applyCorosWatchfaceConfigOverrides, COROS_CONFIG_DELETE_VALUE, CONFIG_TEXT_PATH_PATTERN, finalizeCorosWatchfaceBarometerConfig,
+  applyCorosWatchfaceConfigOverrides, backslashCorosWatchfaceAssetPaths, COROS_CONFIG_DELETE_VALUE, CONFIG_TEXT_PATH_PATTERN, finalizeCorosWatchfaceBarometerConfig,
   normalizeWatchfaceIdOverride, parseCorosWatchfaceConfig, raiseWatchFaceVersion, repairStandaloneBatteryConfigOverrides,
   setWatchFaceVersion, setWatchfaceTemplateId, setWatchfaceTemplateName, stripBlankCorosWatchfaceConfigKeys,
   synthesizeScaledCorosAodConfig, validateConfigOverrides, validateConfigTextReplacements, type ConfigTextFile,
@@ -205,6 +205,9 @@ function rewriteTemplateArchive(
 ): Buffer {
   const { files: originalSourceFiles } = openTemplate(source);
   const sourcePaths = new Set(originalSourceFiles.map((e) => e.path));
+  // Files and the folders that hold them, for asset paths in the configs (a frame folder such as chrono/battery).
+  const sourceEntries = new Set(sourcePaths);
+  for (const file of sourcePaths) for (let i = file.indexOf("/"); i > 0; i = file.indexOf("/", i + 1)) sourceEntries.add(file.slice(0, i));
   for (const configPath of configTextReplacements.keys()) {
     if (!sourcePaths.has(configPath)) throw new Error("A config text replacement targets a file the template does not have.");
   }
@@ -296,9 +299,11 @@ function rewriteTemplateArchive(
         ? repairStandaloneBatteryConfigOverrides(rawConfig, withWatchfaceId, studioBatteryResolutions.has(entry.path.split("/", 1)[0]))
         : withWatchfaceId;
       // Barometer checks and blank-key stripping run after the overrides, so old static projects are normalised first.
+      const resolution = entry.path.slice(0, entry.path.lastIndexOf("/") + 1);
       const finalize = (text: string) => {
-        const safe = isConfigFile ? finalizeCorosWatchfaceBarometerConfig(text) : text;
-        return isConfigFile && stripBlankConfigKeys ? stripBlankCorosWatchfaceConfigKeys(safe) : safe;
+        if (!isConfigFile) return text;
+        const safe = backslashCorosWatchfaceAssetPaths(finalizeCorosWatchfaceBarometerConfig(text), (relative) => sourceEntries.has(resolution + relative));
+        return stripBlankConfigKeys ? stripBlankCorosWatchfaceConfigKeys(safe) : safe;
       };
       const text = Object.keys(effective).length ? applyCorosWatchfaceConfigOverrides(rawConfig, effective) : rawConfig;
       return { name: entry.path, data: Buffer.from(finalize(text), "utf8") };
