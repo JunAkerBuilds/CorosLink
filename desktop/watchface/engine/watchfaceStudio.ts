@@ -3119,9 +3119,20 @@ export async function renderWatchfaceTextSprite(
   color: string,
   typography: WatchfaceTypography = {},
   /** Desktop fonts only; PNG fonts always fill the canvas height. */
-  exactFontSize?: number
+  exactFontSize?: number,
+  /**
+   * PNG fonts on a watch smaller than the master: the master's cell for this glyph. The glyph is drawn there and
+   * scaled down, so it keeps the place the master gives it. Drawn afresh in the smaller cell, a set of 86 px digit
+   * PNGs copied whole on the master was fitted to a baseline instead, and sat about 10 px low on a 416 px watch.
+   */
+  masterCell?: { width: number; height: number }
 ): Promise<string> {
   if (!fontFamily && typography.rasterFont && rasterFontSupportsText(typography.rasterFont, text)) {
+    if (masterCell && (masterCell.width !== width || masterCell.height !== height)) {
+      return resizeAndTintSprite(
+        await renderRasterFontSprite(text, masterCell.width, masterCell.height, typography.rasterFont, color, typography),
+        width, height);
+    }
     return renderRasterFontSprite(text, width, height, typography.rasterFont, color, typography);
   }
   return renderDigitSprite(text, width, height, fontFamily, color, typography, exactFontSize);
@@ -8183,6 +8194,8 @@ export async function buildMetricSpriteReplacements(
     allowDimensionOverride?: boolean;
     /** The "%": gap and height it sits at inside a digit-tall canvas. */
     percentPlace?: { cellHeight: number; gap: number; align?: WatchfacePercentAlign };
+    /** PNG digits on a smaller watch: the master's cell (renderWatchfaceTextSprite). */
+    masterCell?: { width: number; height: number };
   }[] = [];
   const masterWidth = pickPreviewResolution(details)?.width;
   for (const resolution of details.resolutions) {
@@ -8220,6 +8233,9 @@ export async function buildMetricSpriteReplacements(
           metricTypography,
           nativeScale
         );
+        const masterCell = rasterized && !metricFontFamily && fontSize !== undefined && nativeScale !== 1
+          ? fixedMetricDigitCanvas(file, style, fontSize, "", metricTypography, 1)
+          : undefined;
         jobs.push({
           source: file,
           path,
@@ -8232,7 +8248,8 @@ export async function buildMetricSpriteReplacements(
           fontSize: canvas.fontSize,
           typography: metricTypography,
           rasterized,
-          create: !existsInTemplate
+          create: !existsInTemplate,
+          ...(masterCell ? { masterCell } : {})
         });
       });
       // The battery's "%" is its own template image: redraw it in the digits'
@@ -8303,7 +8320,8 @@ export async function buildMetricSpriteReplacements(
               ? typography.digitColor
               : "#ffffff"),
           job.typography,
-          job.fontSize
+          job.fontSize,
+          job.masterCell
         )
       : await resizeAndTintSprite(
           assetsByPath.get(job.source.path)?.dataUrl ?? "",
@@ -12195,6 +12213,11 @@ export async function drawStudioPreview(
             options.nativeSpriteResolutionScale ?? 1
           )
         : null;
+      // PNG digits on a smaller tree are the master's cell scaled, as the export draws them.
+      const metricMasterCell = metricFontSize !== undefined && (options.nativeSpriteResolutionScale ?? 1) !== 1 &&
+        !glyphFontFamily && !!glyphTypography.rasterFont
+        ? fixedMetricDigitCanvas(file, metricStyle, metricFontSize, "", glyphTypography, 1)
+        : undefined;
       let styledFile = {
         ...file,
         width:
@@ -12276,7 +12299,8 @@ export async function drawStudioPreview(
             glyphFontFamily,
             glyphColor,
             glyphTypography,
-            metricCanvas?.fontSize ?? timeCanvas?.fontSize
+            metricCanvas?.fontSize ?? timeCanvas?.fontSize,
+            metricMasterCell
           );
           image = await loadStudioImage(
             dateStyle && !dateCanvas?.native

@@ -1071,5 +1071,7 @@
   "Importing an image": "Importando uma imagem",
   "Codex works in a temporary folder with its own shell, web access and image generation. Its shell work isn't part of Undo.": "O Codex trabalha em uma pasta temporária com seu próprio terminal, acesso à web e geração de imagens. O que ele faz no terminal não entra no Desfazer.",
   "Baseline": "Linha de base",
-  "Sit the glyphs on one line; colons centre beside them": "Coloca os glifos numa linha; os dois-pontos centralizam ao lado"
+  "Sit the glyphs on one line; colons centre beside them": "Coloca os glifos numa linha; os dois-pontos centralizam ao lado",
+  "Preview size": "Tamanho da prévia",
+  "Master · {w} × {h}": "Mestre · {w} × {h}"
 }

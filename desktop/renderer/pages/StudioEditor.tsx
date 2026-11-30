@@ -8,7 +8,7 @@
 // (parts/StudioSend.tsx).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CorosWatchfaceNativeDataStyle, CorosWatchfaceTemplateDetails } from "../../watchface/types";
-import { Button, Segmented } from "@/components/ui";
+import { Button, Dropdown, Segmented } from "@/components/ui";
 import { t, tx } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
 import { getWatchfaceTarget } from "../../watchface/watchfaceTargets";
@@ -18,7 +18,7 @@ import {
 } from "../../watchface/engine/watchfaceSimulation";
 import {
   allLayersOf, buildInput, clickOrder, colour, colourOf, detailsOf, editMode, grouped, initialDesign, isChartPart, LAYER_GROUPS, layersOf, masterSize, moveTo,
-  openFaceSource, renderFace, renderWebsitePreviewAnimation, resolutionOf, rowOf, rowsOf, separateTime, setVisible, sourceDetailsOf, spotActive, spotKeyOf, spotsOf, supportsAlwaysOn,
+  openFaceSource, previewTreesOf, renderFace, renderWebsitePreviewAnimation, resolutionOf, rowOf, rowsOf, separateTime, setVisible, sourceDetailsOf, spotActive, spotKeyOf, spotsOf, supportsAlwaysOn,
   type Design, type EditorLayer, type FaceSource, type Mode, type SpotChoice,
 } from "../studioFace";
 import { currentGesture } from "../studioGesture";
@@ -108,6 +108,8 @@ export default function StudioEditor() {
   const [picking, setPicking] = useState(false); // Add → Chart: choosing the page a new chart starts with
   const [insp, setInsp] = useState<"layer" | "face" | "ai">("layer");
   const [mode, setMode] = useState<Mode>("current");
+  // The layout tree the preview draws: "" is the 800 master (where edits are made), or a watch's own size.
+  const [tree, setTree] = useState("");
   const [zoom, setZoom] = useState(1);
   const [snap, setSnap] = useState(true);
   const [guides, setGuides] = useState(true);
@@ -247,9 +249,9 @@ export default function StudioEditor() {
     // background and under the time and data).
     const animated = mode === "current" && !!resolveWatchfaceModeDesign(design, mode).animation?.enabled;
     q.next = async () => {
-      const [src, under, over] = await Promise.all([renderFace(source, design, mode, pixels, scenario, true, choice),
-        animated ? renderFace(source, design, mode, pixels, scenario, true, choice, "under") : undefined,
-        animated ? renderFace(source, design, mode, pixels, scenario, true, choice, "over") : undefined]);
+      const [src, under, over] = await Promise.all([renderFace(source, design, mode, pixels, scenario, true, choice, undefined, tree || undefined),
+        animated ? renderFace(source, design, mode, pixels, scenario, true, choice, "under", tree || undefined) : undefined,
+        animated ? renderFace(source, design, mode, pixels, scenario, true, choice, "over", tree || undefined) : undefined]);
       return { src, design, parts: under && over ? { under, over } : undefined };
     };
     if (q.running) return;
@@ -262,7 +264,7 @@ export default function StudioEditor() {
       }
       q.running = false;
     })();
-  }, [source, design, mode, pixels, scenario, choice]);
+  }, [source, design, mode, pixels, scenario, choice, tree]);
 
   // The layers as listed: images that share a place on the watch are one row (studioFace.ts, "Spots").
   const spots = useMemo(() => (source && design ? spotsOf(allLayersOf(source, design, mode)) : []), [source, design, mode]);
@@ -480,6 +482,7 @@ export default function StudioEditor() {
   if (!doc.now || !design || !active || !source || !project) return <main className="page"><div className="st-loading">{t("Opening the face…")}</div></main>;
 
   const watch = getWatchfaceTarget(project.firmwareType) ?? source.watch;
+  const trees = previewTreesOf(source);
   const hasChart = layers.some((l) => l.nativeDataId === "chart");
   // The chart's template pictures are picked through the Chart layer, not one by one.
   const shown = layers.filter((l) => l.visible && l.bounds && l.kind !== "background" && !(hasChart && isChartPart(l)));
@@ -886,7 +889,14 @@ export default function StudioEditor() {
           onChange={(e) => { const value = e.target.value; dirty.current = true; setDoc((d) => (d.now ? { ...d, now: { ...d.now, name: value } } : d)); }}
           onBlur={(e) => { if (!e.target.value.trim()) setDoc((d) => (d.now ? { ...d, now: { ...d.now, name: "Untitled face" } } : d)); }} />
         <span className="st-saved" data-state={saving}><i aria-hidden="true" />{savedText}</span>
-        <span className="st-watch-chip"><Icon name="watch" size={15} />{watch.label} <span className="muted">{watch.previewSize} × {watch.previewSize}</span></span>
+        {trees.length > 1 ? (
+          <span className="st-watch-chip st-tree-pick"><Icon name="watch" size={15} />
+            <Dropdown small label={t("Preview size")} value={trees.some((r) => r.directory === tree) ? tree : ""} onChange={setTree}
+              options={trees.map((r, i) => ({ value: i === 0 ? "" : r.directory,
+                label: i === 0 ? t("Master · {w} × {h}", { w: r.width, h: r.height })
+                  : r.width === watch.previewSize ? `${watch.label} · ${r.width} × ${r.height}` : `${r.width} × ${r.height}` }))} />
+          </span>
+        ) : <span className="st-watch-chip"><Icon name="watch" size={15} />{watch.label} <span className="muted">{watch.previewSize} × {watch.previewSize}</span></span>}
         <span className="st-grow" />
         <button type="button" className="st-icon-btn" aria-label={t("Undo")} title={t("Undo ⌘Z")} disabled={!doc.past.length} onClick={undo}><Icon name="undo" /></button>
         <button type="button" className="st-icon-btn" aria-label={t("Redo")} title={t("Redo ⇧⌘Z")} disabled={!doc.future.length} onClick={redo}><Icon name="redo" /></button>

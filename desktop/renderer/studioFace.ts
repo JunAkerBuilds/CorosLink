@@ -17,7 +17,7 @@ import {
   corosConfigColorToCss, detailsForCompositionMode, detailsForPreviewMode, detailsForPreviewResolution, drawStudioPreview, getAmPmCapability,
   getFixedMetricCapabilities, getTemplateBackgroundAssetPaths, hasWatchfaceAod, inferExerciseSeparatorStyle,
   inferStaticSeparators, loadStudioImage, mergeAssetReplacements, mergeConfigOverrides, pickPreviewResolution,
-  pickWatchPreviewResolution, retargetWatchfaceCompositionToAod, retargetWatchfaceCompositionToCurrent,
+  pickWatchPreviewResolution, retargetWatchfaceCompositionToAod, scaleAmPmStyleForResolution, retargetWatchfaceCompositionToCurrent,
   type WatchfacePreviewMode,
 } from "../watchface/engine/watchfaceStudio";
 import { buildAodBackgroundComposition, buildAodSafeSpriteReplacements, composeWatchfaceReplacements, deriveDesignDetails, toStudioOptions } from "../watchface/engine/watchfaceCompose";
@@ -545,12 +545,22 @@ function chartCompanions(source: FaceSource, root: Design): Promise<ChartPageCom
  * The face drawn at `size`. `part` splits it around the animation, so the editor can play the frames between the two
  * as the watch layers them: "under" is the background and its artwork, "over" everything the watch draws on top.
  */
-export async function renderFace(source: FaceSource, root: Design, mode: Mode, size: number, scenario?: WatchfacePreviewScenario, round = true, choice?: SpotChoice, part?: "under" | "over"): Promise<string> {
-  return (await renderFaceCanvas(source, root, mode, size, scenario, round, choice, part)).toDataURL("image/png");
+export async function renderFace(source: FaceSource, root: Design, mode: Mode, size: number, scenario?: WatchfacePreviewScenario, round = true, choice?: SpotChoice, part?: "under" | "over", tree?: string): Promise<string> {
+  return (await renderFaceCanvas(source, root, mode, size, scenario, round, choice, part, tree)).toDataURL("image/png");
 }
 
-/** The face drawn as `renderFace` draws it, left on its canvas (for reading its pixels without a PNG in between). */
-export async function renderFaceCanvas(source: FaceSource, root: Design, mode: Mode, size: number, scenario?: WatchfacePreviewScenario, round = true, choice?: SpotChoice, part?: "under" | "over"): Promise<HTMLCanvasElement> {
+/** The template's layout trees, largest first: the 800 master, then each watch size (Studio's preview picker). */
+export function previewTreesOf(source: FaceSource): { directory: string; width: number; height: number }[] {
+  return [...source.details.resolutions].sort((a, b) => b.width - a.width)
+    .map(({ directory, width, height }) => ({ directory, width, height }));
+}
+
+/**
+ * The face drawn as `renderFace` draws it, left on its canvas (for reading its pixels without a PNG in between).
+ * `tree` draws it from that layout tree (a watch's own 416 px config and sizes) instead of the master, as the watch
+ * lays it out; the canvas is the same size either way.
+ */
+export async function renderFaceCanvas(source: FaceSource, root: Design, mode: Mode, size: number, scenario?: WatchfacePreviewScenario, round = true, choice?: SpotChoice, part?: "under" | "over", tree?: string): Promise<HTMLCanvasElement> {
   const design = resolveWatchfaceModeDesign(root, mode);
   const sourceDetails = modeDetails(source, root, mode);
   // One state of each shared spot, as the watch shows it (Bluetooth's on, off and airplane images are one place).
@@ -558,7 +568,16 @@ export async function renderFaceCanvas(source: FaceSource, root: Design, mode: M
   const previewDetails = deriveDesignDetails(sourceDetails, design).previewDetails;
   const master = pickPreviewResolution(previewDetails);
   const width = master?.width ?? MASTER;
-  const details = master ? detailsForPreviewResolution(previewDetails, master.directory) : previewDetails;
+  // A tree this display lacks (always-on kept only at the watch's size, say) shows the master.
+  const shown = (tree && previewDetails.resolutions.find((r) => r.directory === tree)) || master;
+  const details = shown ? detailsForPreviewResolution(previewDetails, shown.directory) : previewDetails;
+  const options = toStudioOptions(design);
+  // Sizes authored on the master (battery icon, effects, generated digit cells, AM/PM) follow the tree as export does.
+  const k = shown && master ? shown.width / master.width : 1;
+  const treeOptions = k === 1 ? {} : {
+    batteryIconResolutionScale: k, effectResolutionScale: k, nativeSpriteResolutionScale: k,
+    ...(options.ampmStyle && shown && master ? { ampmStyle: scaleAmPmStyleForResolution(options.ampmStyle, master, shown) } : {}),
+  };
   const background = await renderDesignBackgroundCanvas(design, width);
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -569,7 +588,8 @@ export async function renderFaceCanvas(source: FaceSource, root: Design, mode: M
     return canvas;
   }
   await drawStudioPreview(canvas, background, details, {
-    ...toStudioOptions(design),
+    ...options,
+    ...treeOptions,
     ...(part === "over" ? { transparentBackground: true, animationStill: null } : {}),
     previewMode: hasWatchfaceAod(source.details) ? mode : "current",
     ...simulationStudioOptions(scenario),
