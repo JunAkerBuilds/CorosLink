@@ -204,8 +204,9 @@ const OWNED_STUDIO_SPRITE_PATTERN =
   /^watchface_(\d{3,4})x\1\/(?:studio\/[a-z0-9_-]{1,64}|cl_[a-z0-9_]{1,32})\/\d{2}\.png$/i;
 const CREATOR_ARTWORK_ENTRY_PATTERN =
   /^(?:watchface_customize\.png|watchface_\d{3,4}x\d{3,4}\/(?:background|watchface_customize|thmb)\.png)$/i;
-// Values stay on one printable-ASCII line, matching the firmware's own syntax.
-const CONFIG_VALUE_PATTERN = /^[\x20-\x7e]{0,160}$/;
+// Values stay on one printable-ASCII line, matching the firmware's own syntax. Long enough for the longest
+// `cl_animation_delays_ms`: 44 frames of up to 65535 ms, comma-separated (263 characters).
+const CONFIG_VALUE_PATTERN = /^[\x20-\x7e]{0,320}$/;
 
 // A small country → mobile-country-code map keeps the Android DomainRegion
 // shape sensible outside the default US locale. The API accepts the region
@@ -3535,7 +3536,7 @@ export function repairStandaloneBatteryConfigOverrides(
     : overrides;
 }
 
-function validateConfigOverrides(
+export function validateConfigOverrides(
   overrides: CorosWatchfaceConfigOverride[] | undefined
 ): Map<string, Record<string, string>> {
   const validated = new Map<string, Record<string, string>>();
