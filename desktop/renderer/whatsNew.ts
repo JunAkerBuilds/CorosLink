@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.10";
+export const RELEASE = "0.2.0-clink.11";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -53,29 +53,39 @@ export const ICON = {
   download: "M12 3v12M7 10l5 5 5-5M4 21h16",
   window: "M3 5h18v14H3zM3 9h18M16 7h.01M19 7h.01",
   usb: "M12 2v14M9 5l3-3 3 3M8 10v2l4 2M16 9v3l-4 2M10 18h4v4h-4z",
+  calendar: "M4 5h16v15H4zM4 9h16M8 3v4M16 3v4",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
 };
 
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
 export const FEATURES: Feature[] = [
   {
-    id: "plan-editor", icon: ICON.chart, tint: "violet", open: "/calendar/plans",
-    title: msg("Plans show each week's volume"),
-    detail: msg("Every week shows its time and distance, and the chart above switches between load, time and distance."),
+    id: "today-planned", icon: ICON.calendar, tint: "mint", open: "/",
+    title: msg("Today shows what's planned"),
+    detail: msg("The Dashboard's Today reads your COROS calendar, your plans and your library, not only gym routines."),
     points: [
-      { icon: ICON.tick, text: msg("Click a workout to see its figures and steps, and change its name and notes") },
-      { icon: ICON.wrench, text: msg("Edit steps in the workout builder, and undo it in one go") },
-      { icon: ICON.chat, text: msg("Ask Coach about that one workout") },
+      { icon: ICON.route, text: msg("Coming up names the next session, its day and distance") },
+      { icon: ICON.ruler, text: msg("The week strip shows each day's distance, and its name on hover") },
+      { icon: ICON.tick, text: msg("The board opens at once, and COROS's workouts join when they arrive") },
+    ],
+  },
+  {
+    id: "map-areas", icon: ICON.mountain, tint: "blue", open: "/maps",
+    title: msg("Map areas on more watches"),
+    detail: msg("Every watch COROS's Map Manager gives offline maps can take map areas, not only PACE 4, PACE Pro and APEX 4."),
+    points: [
+      { icon: ICON.watch, text: msg("A watch that can't take them says why") },
+      { icon: ICON.tick, text: msg("Watches not tried here yet say so") },
     ],
   },
 ];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Analog hands turn on VERTIX 2 and 2S, APEX 2, PACE 3 and other older watches"),
-  msg("Month words over a template with only digits draw in the system font, so January no longer reads 0"),
-  msg("Month words keep one letter size, whether NOV, Nov or November"),
-  msg("Month pictures numbered 01 to 12 show the right month"),
+  msg("Windows: C-LINK can update itself again"),
+  msg("Studio: Send to COROS works with Animation on"),
+  msg("Studio: one watch-languages choice per face, and English is always on"),
+  msg("Studio: editable exports of faces made for one screen size are no longer refused"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

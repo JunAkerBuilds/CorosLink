@@ -1,4 +1,4 @@
-import type { CorosWatchfaceDesignState } from "../types";
+import type { CorosWatchfaceDesignState, CorosWatchfaceTemplateDetails } from "../types";
 
 /**
  * Which watch system languages show the weekday as designed. The watch reads
@@ -59,11 +59,21 @@ export function effectiveWatchLanguages(
   design: CorosWatchfaceDesignState,
   preference: WatchfaceWatchLanguages
 ): WatchfaceWatchLanguages {
-  if (isWatchLanguages(design.watchLanguages)) return design.watchLanguages;
+  // Studio's Pick once started from a stray "en" (English is "english", and always on).
+  if (isWatchLanguages(design.watchLanguages)) return Array.isArray(design.watchLanguages)
+    ? design.watchLanguages.filter((code) => code !== "en" && code !== "english") : design.watchLanguages;
   const weekday = design.dateStyles?.weekday;
   if (weekday?.overwriteAllLanguages) return "all";
   if (weekday?.overwriteLanguages) return weekday.overwriteLanguages;
   return weekday ? preference : "english";
+}
+
+/** The languages, besides English, the template has a weekday table for: the ones a pick can reach. */
+export function templateWatchLanguages(details: Pick<CorosWatchfaceTemplateDetails, "resolutions">): string[] {
+  return [...new Set(details.resolutions.flatMap((resolution) => Object.keys(resolution.config)
+    .filter((key) => key.endsWith("_date_week_font") && !key.startsWith("control_"))
+    .map((key) => key.replace(/_date_week_font$/, ""))))]
+    .filter((language) => language !== "english");
 }
 
 /** Applies the language choice to the weekday style the compiler reads. */

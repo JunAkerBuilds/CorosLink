@@ -27,7 +27,15 @@ export interface DashboardItems {
   feel?: FeelCheckBody;
   /** Workouts from the phone's gym logger: they count toward the streak like the watch's activities. */
   gym?: readonly NativeGymWorkout[];
+  /** The calendar's other planned workouts: the COROS calendar's, and those planned on this computer (plans, the library). */
+  scheduled?: readonly ScheduledWorkout[];
 }
+
+/** A planned workout on the calendar that isn't a phone gym routine. `detail` is the calendar's second line. */
+/** A distance short enough for the week strip: one decimal, none when it is whole (7.5 km, 12 km). */
+export const stripDistance = (metres: number): string => distance(metres, 1).replace(/\.0 /, " ");
+
+export interface ScheduledWorkout { date: string; name: string; detail: string; metres?: number; seconds?: number; load?: number }
 
 /* ───────────── Activities ───────────── */
 
@@ -385,6 +393,18 @@ export function buildDashboard(items: DashboardItems, now: Date): Dashboard {
   const routineName = new Map(items.routines.map((r) => [r.id, r]));
   const plannedOn = new Map<string, NativeGymPlanned>();
   for (const p of items.planned) if (p.day) plannedOn.set(calendarDayKey(p.day), p);
+  const scheduledOn = new Map<string, ScheduledWorkout>();
+  for (const w of items.scheduled ?? []) if (!scheduledOn.has(w.date)) scheduledOn.set(w.date, w);
+  const plannedDayKeys = [...new Set([...plannedOn.keys(), ...scheduledOn.keys()])];
+  /** The first session after today, two weeks ahead at most: a gym routine first on its day, as on the strip. */
+  const nextAfterToday = (): Dashboard["todayWorkout"]["next"] => {
+    const day = plannedDayKeys.filter((k) => k > today && k <= addDays(today, 14)).sort()[0];
+    if (!day) return null;
+    const when = day === addDays(today, 1) ? t("Tomorrow") : shortDay(day);
+    const gym = plannedOn.get(day), other = scheduledOn.get(day);
+    if (gym) return { name: routineName.get(gym.routineID)?.name || t("Gym workout"), when, detail: "" };
+    return { name: other!.name, when, detail: other!.metres ? distance(other!.metres) : "" };
+  };
 
   /* This morning. */
   const ratio = tb?.load?.ratio ?? (tb?.load?.acute != null && tb.load.chronic ? tb.load.acute / tb.load.chronic : undefined);
@@ -415,17 +435,21 @@ export function buildDashboard(items: DashboardItems, now: Date): Dashboard {
   const monday = mondayOf(today);
   const week: Dashboard["todayWorkout"]["week"] = DAY_LETTERS.map((_, k) => {
     const day = addDays(monday, k), done = totals.get(day), plan = day >= today ? plannedOn.get(day) : undefined;
+    const other = day >= today && !plan ? scheduledOn.get(day) : undefined;
     const current = day === today ? { current: true } : {};
     if (done) return { day: dayLetter(k), what: sportTitle(done.sports[done.sports.length - 1]), state: day === today ? "today" : "done", ...current };
     if (plan) return { day: dayLetter(k), what: routineName.get(plan.routineID)?.name || t("Gym"), state: "planned", ...current };
+    // A workout's name is too long for the strip: its distance stands in, the name goes in the hover.
+    if (other) return { day: dayLetter(k), what: other.metres ? stripDistance(other.metres) : other.name, title: other.name, state: "planned", ...current };
     return { day: dayLetter(k), what: "", state: "none", ...current };
   });
   const doneToday = placed.find((p) => p.day === today)?.a;
   const planToday = plannedOn.get(today);
   const doneTodayAt = placed.find((p) => p.day === today)?.at;
-  let todayWorkout: Dashboard["todayWorkout"] = { status: "", name: null, detail: "", stats: [], next: null, week };
+  const next = nextAfterToday();
+  let todayWorkout: Dashboard["todayWorkout"] = { status: "", name: null, detail: "", stats: [], next, week };
   if (doneToday) {
-    todayWorkout = { status: msg("Done"), name: doneToday.name || sportTitle(doneToday.sport), detail: doneTodayAt ? whenText(doneTodayAt, now) : "", stats: todayStats(doneToday), next: null, week };
+    todayWorkout = { status: msg("Done"), name: doneToday.name || sportTitle(doneToday.sport), detail: doneTodayAt ? whenText(doneTodayAt, now) : "", stats: todayStats(doneToday), next, week };
   } else if (planToday) {
     const routine = routineName.get(planToday.routineID);
     const entries = routine?.entries ?? [];
@@ -437,13 +461,15 @@ export function buildDashboard(items: DashboardItems, now: Date): Dashboard {
       ...(sets ? [{ label: t("Sets"), value: String(sets) }] : []),
       ...(last?.start != null ? [{ label: t("Last done"), value: shortDay(dayKey(refToDate(last.start))) }] : []),
     ];
-    todayWorkout = { status: msg("Planned"), name: routine?.name || t("Gym workout"), detail: routine?.folder ?? "", stats, next: null, week };
-  } else {
-    const ahead = [...plannedOn.keys()].filter((k) => k > today && k <= addDays(today, 14)).sort()[0];
-    if (ahead) {
-      const routine = routineName.get(plannedOn.get(ahead)!.routineID);
-      todayWorkout = { ...todayWorkout, next: { name: routine?.name || t("Gym workout"), when: ahead === addDays(today, 1) ? t("Tomorrow") : shortDay(ahead) } };
-    }
+    todayWorkout = { status: msg("Planned"), name: routine?.name || t("Gym workout"), detail: routine?.folder ?? "", stats, next, week };
+  } else if (scheduledOn.has(today)) {
+    const w = scheduledOn.get(today)!;
+    const stats = [
+      ...(w.metres ? [{ label: t("Distance"), value: distance(w.metres) }] : []),
+      ...(w.seconds ? [{ label: t("Time"), value: clock(w.seconds) }] : []),
+      ...(w.load ? [{ label: t("Load"), value: String(Math.round(w.load)) }] : []),
+    ];
+    todayWorkout = { status: msg("Planned"), name: w.name, detail: stats.length ? "" : w.detail, stats, next, week };
   }
 
   /* Latest activity. */
@@ -504,7 +530,7 @@ export function buildDashboard(items: DashboardItems, now: Date): Dashboard {
   /* This month. */
   const month = today.slice(0, 7);
   const doneDays = [...new Set(placed.filter((p) => p.day.startsWith(month)).map((p) => Number(p.day.slice(8))))].sort((a, b) => a - b);
-  const plannedDays = [...plannedOn.keys()].filter((k) => k.startsWith(month) && k >= today).map((k) => Number(k.slice(8)))
+  const plannedDays = plannedDayKeys.filter((k) => k.startsWith(month) && k >= today).map((k) => Number(k.slice(8)))
     .filter((d) => !doneDays.includes(d)).sort((a, b) => a - b);
 
   const nights = slept.map((x) => x.value / 60);

@@ -26,6 +26,26 @@ describe("Coach conversations from the account", () => {
     expect(list[0].suggestions).toEqual(["Next?"]);
     expect(list[1].messages).toHaveLength(1);
   });
+  it("shows a conversation from Coach on a phone as the phone sends it", () => {
+    // What C-LINK's phones send for their own Coach chats (CorosKit SyncCoach, contract §5.14).
+    const id = "phone-6F1C2B9A-0000-4000-8000-000000000001";
+    const list = conversationsFrom(
+      [{ id, body: { title: "Plan my week", startedAt: ref(20, 9), updatedAt: ref(20, 9) } }],
+      [
+        { id: messageItemId(id, 0), body: { conversationId: id, n: 0, at: ref(20, 9), message: { id: `${id}.0000`, from: "you", text: "Plan my week", files: ["plan.pdf"] } } },
+        { id: messageItemId(id, 1), body: { conversationId: id, n: 1, at: ref(20, 9), message: { id: `${id}.0001`, from: "coach", blocks: [
+          { kind: "note", id: `${id}.0001.0`, note: "read", text: "Read your calendar" },
+          { kind: "text", text: "Here it is.\n\n**Tempo Tuesday**\n\n6 × 1 km" },
+          { kind: "question", id: "p1", title: "Long run day?", options: [{ id: "sat", title: "Saturday", detail: "" }], answered: { text: "Saturday", at: 0 } },
+        ] } } },
+      ],
+      NOW,
+    );
+    expect(list.map((c) => c.id)).toEqual([id]);
+    expect(list[0].messages.map((m) => m.from)).toEqual(["you", "coach"]);
+    const answer = list[0].messages[1];
+    expect(answer.from === "coach" && answer.blocks.map((b) => b.kind)).toEqual(["note", "text", "question"]);
+  });
   it("groups by how many days ago and writes item ids that sort", () => {
     expect(groupOf(new Date(2026, 10, 17, 23).getTime(), NOW)).toBe("This week");
     expect(stampOf(new Date(2026, 10, 20, 7, 3).getTime(), NOW)).toBe("07:03");

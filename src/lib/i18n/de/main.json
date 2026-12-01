@@ -191,7 +191,6 @@
   "A map file downloaded incompletely. Try again.": "Eine Kartendatei wurde unvollständig geladen. Versuch es noch einmal.",
   "These map areas need more space than the watch has free.": "Diese Kartenbereiche brauchen mehr Platz, als auf der Uhr frei ist.",
   "Routes go to the watch over Bluetooth, not its USB cable.": "Routen kommen per Bluetooth auf die Uhr, nicht über das USB-Kabel.",
-  "Map areas work on PACE 4, PACE 4 Pro, PACE Pro and APEX 4.": "Kartenbereiche funktionieren auf PACE 4, PACE 4 Pro, PACE Pro und APEX 4.",
   "A route is already being sent to the watch.": "Es wird schon eine Route an die Uhr gesendet.",
   "That route isn't saved any more.": "Diese Route ist nicht mehr gespeichert.",
   "A route must contain between 2 and 40,000 GPS points to sync.": "Eine Route braucht zwischen 2 und 40.000 GPS-Punkte, um sie zu synchronisieren.",

@@ -3,7 +3,7 @@
 // projects. Builds and files are the main process's (desktop/main/watchface/send.ts).
 import { t } from "@/lib/i18n";
 import { renderCompiledWatchfacePreview, type CompiledWatchfaceCheck, type CompiledWatchfacePreview } from "../watchface/engine/compiledWatchfacePixels";
-import { WATCH_LANGUAGE_NAMES } from "../watchface/engine/watchfaceLanguages";
+import { WATCH_LANGUAGE_NAMES, effectiveWatchLanguages, loadWatchLanguagesPreference } from "../watchface/engine/watchfaceLanguages";
 import type { CorosWatchfaceDesignState, CorosWatchfaceTemplateDetails } from "../watchface/types";
 import { watchfaceBinTarget, type WatchfaceTarget } from "../watchface/watchfaceTargets";
 import { preparedAssets, type ConversionResult, type PreparedFace } from "./studio";
@@ -53,10 +53,10 @@ export function describeCheck(check: CompiledLook["checks"][number], label: (id:
 
 /** "English, 简体中文" for the languages the weekday is designed for. */
 export function languagesLine(design: CorosWatchfaceDesignState): string {
-  const langs = design.watchLanguages ?? "all";
+  const langs = effectiveWatchLanguages(design, loadWatchLanguagesPreference());
   if (langs === "all") return t("All languages");
-  if (langs === "english" || !Array.isArray(langs) || !langs.length) return t("English");
-  return [t("English"), ...langs.filter((c) => c !== "en").map((c) => WATCH_LANGUAGE_NAMES[c] ?? c)].join(", ");
+  if (langs === "english" || !langs.length) return t("English");
+  return [t("English"), ...langs.map((c) => WATCH_LANGUAGE_NAMES[c] ?? c)].join(", ");
 }
 
 /** "Face (APEX 4)" → "Face": a converted face is named after its watch, and All watches shouldn't stack names. */

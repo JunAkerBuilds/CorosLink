@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import {
-  mapVersionFor, takesMapAreas,
+  mapVersionFor, mapAreasRefusal, mapAreasTested,
   type AreaPreview, type AreasStatus, type CopyProgress, type MapsWatch, type RouteSync, type WatchRoute, type WifiReadiness, type WifiTask,
 } from "../../maps/types";
 import { HelperProblem } from "../watch/helper";
@@ -56,7 +56,8 @@ export function trackIdFor(routeId: string): string {
 }
 
 const NOT_OVER_USB = msg("Routes go to the watch over Bluetooth, not its USB cable.");
-const AREAS_ONLY = msg("Map areas work on PACE 4, PACE 4 Pro, PACE Pro and APEX 4.");
+const NO_MAPS = msg("{watch} doesn't show offline maps, so map areas can't go on it.");
+const REGIONS_ONLY = msg("{watch} takes whole map regions, not map areas. Use COROS Maps instead.");
 
 export class AreasService {
   private readonly history: AreasHistory;
@@ -93,10 +94,11 @@ export class AreasService {
     if (!link?.name && !status) return null;
     const label = link?.model ?? status?.model ?? link?.display ?? "COROS watch";
     const model = modelCode(link?.model) ?? modelCode(status?.model);
+    const refusal = mapAreasRefusal(label);
     const out: MapsWatch = {
       name: label, ...(model ? { model } : {}), linked: !!link?.usable, connected: !!link?.connected, usb: !!status,
       ...(link && !link.usable && link.reason ? { linkNote: link.reason } : {}),
-      mapVersion: mapVersionFor(label), areas: takesMapAreas(label),
+      mapVersion: mapVersionFor(label), areasTested: mapAreasTested(label), areas: !refusal, ...(refusal ? { areasWhyNot: refusal } : {}),
       ...(link?.battery !== undefined ? { battery: link.battery } : {}),
     };
     if (status && status.totalBytes !== undefined && status.freeBytes !== undefined) {
@@ -201,7 +203,7 @@ export class AreasService {
   private async areaModel(): Promise<{ watch: MapsWatch; model: string }> {
     const watch = await this.watchInfo();
     if (!watch) throw new AreasProblem(t("Connect your watch: Local mode over Bluetooth, or its USB cable."), "noWatch");
-    if (!watch.areas) throw new AreasProblem(t(AREAS_ONLY), "unsupported");
+    if (!watch.areas) throw new AreasProblem(t(watch.areasWhyNot === "corosMaps" ? REGIONS_ONLY : NO_MAPS, { watch: watch.name }), "unsupported");
     if (!watch.model) throw new AreasProblem(t("C-LINK can't tell which watch this is. Pair it in Local mode so its model is known."), "noModel");
     return { watch, model: watch.model };
   }

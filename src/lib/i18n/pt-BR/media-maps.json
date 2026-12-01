@@ -374,8 +374,7 @@
   "Zoom in": "Aproximar",
   "Zoom out": "Afastar",
   "Click squares to add or remove them. Each square is one COROS map tile.": "Clique nos quadrados para adicioná-los ou removê-los. Cada quadrado é um bloco de mapa COROS.",
-  "{watch} doesn't take map areas. Use COROS Maps instead.": "O {watch} não aceita áreas de mapa. Use Mapas COROS.",
-  "This watch doesn't take map areas. Use COROS Maps instead.": "Este relógio não aceita áreas de mapa. Use Mapas COROS.",
+  "Map areas haven't been tried on {watch} yet. If it refuses them or doesn't show them, use COROS Maps.": "As áreas de mapa ainda não foram testadas no {watch}. Se ele recusar ou não mostrar, use os Mapas COROS.",
   "Chosen": "Escolhidos",
   "1 square = 1 COROS map tile": "1 quadrado = 1 bloco de mapa COROS",
   "Checked {time}": "Verificado às {time}",
@@ -397,7 +396,6 @@
   "Map plan": "Plano de mapas",
   "Turn on Local mode or plug the watch in": "Ative o Modo local ou conecte o relógio",
   "charging": "carregando",
-  "Maps v{version}": "Mapas v{version}",
   "Plan": "Plano",
   "How the maps get to the watch": "Como os mapas chegam ao relógio",
   "The watch downloads the maps itself from COROS on its saved Wi-Fi. Nothing big goes through this computer.": "O próprio relógio baixa os mapas da COROS pelo Wi-Fi salvo. Nada pesado passa por este computador.",
@@ -708,5 +706,7 @@
   "That doesn't look like a Mapbox token. A public one starts with pk.": "Isso não parece um token do Mapbox. Um público começa com pk.",
   "Mapbox didn't accept that token. Check you copied all of it from your Mapbox account.": "O Mapbox não aceitou esse token. Confira se você copiou ele inteiro da sua conta do Mapbox.",
   "Add your Mapbox token first.": "Adicione primeiro seu token do Mapbox.",
-  "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "O Mapbox não aceita mais o token salvo. Cole um novo ou remova-o."
+  "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "O Mapbox não aceita mais o token salvo. Cole um novo ou remova-o.",
+  "{watch} doesn't show offline maps, so map areas can't go on it.": "O {watch} não mostra mapas offline, então não aceita áreas de mapa.",
+  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "O {watch} aceita regiões de mapa inteiras, não áreas de mapa. Use os Mapas COROS."
 }

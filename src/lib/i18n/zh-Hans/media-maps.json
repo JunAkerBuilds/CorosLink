@@ -374,8 +374,7 @@
   "Zoom in": "放大",
   "Zoom out": "缩小",
   "Click squares to add or remove them. Each square is one COROS map tile.": "点击方格即可添加或移除。每个方格是一块 COROS 地图瓦片。",
-  "{watch} doesn't take map areas. Use COROS Maps instead.": "{watch} 不支持地图区域。请改用 COROS 地图。",
-  "This watch doesn't take map areas. Use COROS Maps instead.": "这款手表不支持地图区域。请改用 COROS 地图。",
+  "Map areas haven't been tried on {watch} yet. If it refuses them or doesn't show them, use COROS Maps.": "地图区域尚未在 {watch} 上试过。如果手表拒收或不显示，请改用 COROS 地图。",
   "Chosen": "已选",
   "1 square = 1 COROS map tile": "1 个方格 = 1 块 COROS 地图瓦片",
   "Checked {time}": "检查于 {time}",
@@ -397,7 +396,6 @@
   "Map plan": "地图规划",
   "Turn on Local mode or plug the watch in": "开启本地模式或插入手表",
   "charging": "充电中",
-  "Maps v{version}": "地图 v{version}",
   "Plan": "计划",
   "How the maps get to the watch": "地图如何传到手表",
   "The watch downloads the maps itself from COROS on its saved Wi-Fi. Nothing big goes through this computer.": "手表会通过已保存的 Wi-Fi 直接从 COROS 下载地图，大文件不经过这台电脑。",
@@ -708,5 +706,7 @@
   "That doesn't look like a Mapbox token. A public one starts with pk.": "这看起来不像 Mapbox 令牌。公开令牌以 pk. 开头。",
   "Mapbox didn't accept that token. Check you copied all of it from your Mapbox account.": "Mapbox 不接受该令牌。请确认已从你的 Mapbox 账户完整复制。",
   "Add your Mapbox token first.": "请先添加你的 Mapbox 令牌。",
-  "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "Mapbox 已不再接受保存的令牌。请粘贴新令牌，或将其移除。"
+  "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "Mapbox 已不再接受保存的令牌。请粘贴新令牌，或将其移除。",
+  "{watch} doesn't show offline maps, so map areas can't go on it.": "{watch} 不显示离线地图，因此无法添加地图区域。",
+  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} 只支持整片地图区域包，不支持地图区域。请改用 COROS 地图。"
 }

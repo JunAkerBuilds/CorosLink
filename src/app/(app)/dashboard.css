@@ -197,6 +197,12 @@
 .db-today-status[data-status="Planned"] { color: var(--h-blue-ink); }
 .db-today-status[data-status="Next"] { color: var(--muted); }
 .db-today-name { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; overflow-wrap: anywhere; }
+/* After today's session: what is next, its day and size on the right. */
+.db-next { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; min-width: 0; }
+.db-next-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.db-next-what > span:first-child { font-size: 12px; color: var(--muted); }
+.db-next-what > span:last-child { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-next-when { flex: none; font-size: 13px; font-weight: 600; color: var(--soft); }
 
 .db-scale { display: flex; flex-direction: column; gap: 6px; }
 .db-scale > div { position: relative; padding: 5px 0; }
@@ -234,7 +240,11 @@
 .db-feel-tag[aria-pressed="true"] { border-style: solid; border-color: transparent; background: rgba(var(--fg-rgb), 0.1); color: var(--fg); }
 
 .db-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.db-week > div { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--muted); }
+/* Today's week sits at the card's foot, so a short day doesn't leave the card's lower half empty. */
+.db-week.db-foot { margin-top: auto; }
+.db-week > div { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; font-size: 11px; font-weight: 600; color: var(--muted); }
+/* One line under each day: a long name is cut short, and the whole of it is in the day's hover. */
+.db-week > div > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .db-week i { width: 14px; height: 14px; border-radius: 999px; }
 .db-week [data-state="done"] i { background: var(--h-mint); }
 .db-week [data-state="today"] i { background: var(--h-mint); box-shadow: 0 0 0 3px var(--db-today-ring); }

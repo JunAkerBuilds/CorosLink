@@ -8,8 +8,9 @@ import type { CorosWatchfaceConfigOverride } from "../types";
 export const COROS_CONFIG_DELETE_VALUE = "__COROSLINK_DELETE_CONFIG_KEY__";
 export const CONFIG_TEXT_PATH_PATTERN = /^watchface_\d{3,4}x\d{3,4}\/(?:AOD)?config\.txt$/i;
 const CONFIG_KEY_PATTERN = /^[a-z0-9_]{1,64}$/i;
-// Values stay on one printable-ASCII line, matching the firmware's own syntax.
-const CONFIG_VALUE_PATTERN = /^[\x20-\x7e]{0,160}$/;
+// Values stay on one printable-ASCII line, matching the firmware's own syntax. Long enough for the longest
+// `cl_animation_delays_ms`: 44 frames of up to 65535 ms, comma-separated (263 characters).
+const CONFIG_VALUE_PATTERN = /^[\x20-\x7e]{0,320}$/;
 const MAX_CONFIG_OVERRIDE_FILES = 8;
 const MAX_CONFIG_OVERRIDE_KEYS = 512;
 const MAX_CONFIG_TEXT_REPLACEMENTS = 8;

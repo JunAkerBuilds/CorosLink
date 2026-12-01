@@ -142,8 +142,12 @@ export interface MapsWatch {
   usb: boolean;
   /** COROS map version this model reads (v4/v5/v6). */
   mapVersion: number;
-  /** Map areas (zoom-7 squares) work only on PACE 4, PACE 4 Pro, PACE Pro, APEX 4. */
+  /** Map areas (zoom-7 squares) were tried on this model (PACE 4, PACE 4 Pro, PACE Pro, APEX 4). Others may still take them. */
+  areasTested: boolean;
+  /** Map areas can go on this watch: every watch COROS's Map Manager serves, and any C-LINK doesn't know. */
   areas: boolean;
+  /** Why not, when `areas` is false: no offline maps at all, or maps only as whole regions (COROS Maps). */
+  areasWhyNot?: "noMaps" | "corosMaps";
   storage?: { totalBytes: number; freeBytes: number; mapBytes: number; mapFiles: number };
   battery?: number;
   charging?: boolean;
@@ -255,8 +259,20 @@ export function mapVersionFor(watchName: string | undefined): number {
   return 5;
 }
 
-/** Only these take map areas. */
-export function takesMapAreas(watchName: string | undefined): boolean {
+/**
+ * Why map areas can't go on this watch, or null when they can. As COROS's Map Manager page lists it: PACE, PACE 2,
+ * PACE 3 and APEX 42/46 have no maps; APEX Pro and the first VERTIX take whole regions installed by hand (COROS Maps).
+ * COROS packs the same area files for every model code, so nothing else stops them landing where they're never read.
+ */
+export function mapAreasRefusal(watchName: string | undefined): "noMaps" | "corosMaps" | null {
+  const n = (watchName ?? "").toUpperCase().replace(/^COROS\s+/, "").replace(/\s+\d{2}\s?MM\b/, "").replace(/\s+/g, " ").trim();
+  if (/^(PACE( 2| 3)?|APEX)$/.test(n)) return "noMaps";
+  if (/^(APEX PRO|VERTIX)$/.test(n)) return "corosMaps";
+  return null;
+}
+
+/** The watches map areas were tried on. Any other watch may still take them: COROS packs them per model and the watch says no itself. */
+export function mapAreasTested(watchName: string | undefined): boolean {
   return /PACE 4|PACE PRO|APEX 4/i.test(watchName ?? "");
 }
 

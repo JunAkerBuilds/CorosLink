@@ -374,8 +374,7 @@
   "Zoom in": "Vergrößern",
   "Zoom out": "Verkleinern",
   "Click squares to add or remove them. Each square is one COROS map tile.": "Klick auf Quadrate, um sie hinzuzufügen oder zu entfernen. Jedes Quadrat ist eine COROS-Kartenkachel.",
-  "{watch} doesn't take map areas. Use COROS Maps instead.": "{watch} unterstützt keine Kartenbereiche. Nutz stattdessen COROS-Karten.",
-  "This watch doesn't take map areas. Use COROS Maps instead.": "Diese Uhr unterstützt keine Kartenbereiche. Nutz stattdessen COROS-Karten.",
+  "Map areas haven't been tried on {watch} yet. If it refuses them or doesn't show them, use COROS Maps.": "Kartenbereiche wurden auf {watch} noch nicht ausprobiert. Wenn die Uhr sie ablehnt oder nicht anzeigt, nutze COROS Maps.",
   "Chosen": "Gewählt",
   "1 square = 1 COROS map tile": "1 Quadrat = 1 COROS-Kartenkachel",
   "Checked {time}": "Geprüft um {time}",
@@ -397,7 +396,6 @@
   "Map plan": "Kartenplan",
   "Turn on Local mode or plug the watch in": "Schalte den lokalen Modus ein oder schließ die Uhr an",
   "charging": "lädt",
-  "Maps v{version}": "Karten v{version}",
   "Plan": "Plan",
   "How the maps get to the watch": "So kommen die Karten auf die Uhr",
   "The watch downloads the maps itself from COROS on its saved Wi-Fi. Nothing big goes through this computer.": "Die Uhr lädt die Karten selbst über ihr gespeichertes WLAN von COROS. Nichts Großes läuft über diesen Computer.",
@@ -708,5 +706,7 @@
   "That doesn't look like a Mapbox token. A public one starts with pk.": "Das sieht nicht nach einem Mapbox-Token aus. Ein öffentliches beginnt mit pk.",
   "Mapbox didn't accept that token. Check you copied all of it from your Mapbox account.": "Mapbox hat dieses Token nicht akzeptiert. Prüf, ob du es vollständig aus deinem Mapbox-Konto kopiert hast.",
   "Add your Mapbox token first.": "Füg zuerst dein Mapbox-Token hinzu.",
-  "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "Mapbox akzeptiert das gespeicherte Token nicht mehr. Füg ein neues ein oder entferne es."
+  "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "Mapbox akzeptiert das gespeicherte Token nicht mehr. Füg ein neues ein oder entferne es.",
+  "{watch} doesn't show offline maps, so map areas can't go on it.": "{watch} zeigt keine Offline-Karten, daher können keine Kartenbereiche darauf.",
+  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} nimmt ganze Kartenregionen, keine Kartenbereiche. Nutze stattdessen COROS Maps."
 }

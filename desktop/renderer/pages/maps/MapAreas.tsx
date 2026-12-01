@@ -49,6 +49,7 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
   const onWatch = useMemo(() => new Set(status?.history.flatMap((h) => h.tiles.map(key)) ?? []), [status]);
   const pickedKeys = useMemo(() => new Set(picked.map(key)), [picked]);
   const supports = watch ? watch.areas : true;
+  const untested = watch ? !watch.areasTested : false;
 
   const toggle = (tile: Tile) => {
     setProblem(null); setDoneNote(null);
@@ -188,7 +189,7 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
             <span aria-hidden="true" />
             <button type="button" className="mp-ib" aria-label={t("Zoom out")} onClick={() => map?.zoomOut()}><MapsIcon name="minus" size={17} /></button>
           </div>
-          <div className="mp-glass mp-areas-hint"><MapsIcon name="info" size={15} /><span>{problem ?? (supports ? t("Click squares to add or remove them. Each square is one COROS map tile.") : watch?.name ? t("{watch} doesn't take map areas. Use COROS Maps instead.", { watch: watch.name }) : t("This watch doesn't take map areas. Use COROS Maps instead."))}</span></div>
+          <div className="mp-glass mp-areas-hint"><MapsIcon name="info" size={15} /><span>{problem ?? (!supports ? (watch?.areasWhyNot === "corosMaps" ? t("{watch} takes whole map regions, not map areas. Use COROS Maps instead.", { watch: watch.name }) : t("{watch} doesn't show offline maps, so map areas can't go on it.", { watch: watch?.name ?? "This watch" })) : untested ? t("Map areas haven't been tried on {watch} yet. If it refuses them or doesn't show them, use COROS Maps.", { watch: watch?.name ?? "this watch" }) : t("Click squares to add or remove them. Each square is one COROS map tile."))}</span></div>
           <div className="mp-glass mp-legend" aria-hidden="true">
             <span><i className="mp-legend-on" />{t("Chosen")}</span>
             <span><i className="mp-legend-have" />{t("On watch")}</span>
@@ -239,7 +240,6 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
           <div className="mp-watch-row">
             <span className="mp-watch-icon"><MapsIcon name="watch" size={22} /></span>
             <span><b>{watch?.name ?? t("No watch")}<i data-on={watch && (watch.linked || watch.usb) ? "" : undefined} aria-hidden="true" /></b><small>{!watch ? t("Turn on Local mode or plug the watch in") : [watchLine(watch), watch.battery != null && `${watch.battery}%${watch.charging ? ` · ${t("charging")}` : ""}`].filter(Boolean).join(" · ")}</small></span>
-            {watch && <span className="mp-tag">{t("Maps v{version}", { version: watch.mapVersion })}</span>}
           </div>
           {watch?.storage && <StorageBar storage={watch.storage} />}
         </section>

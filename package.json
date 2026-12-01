@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:sample": "CLINK_SAMPLE=1 node scripts/dev.mjs",
+    "dev:mine": "node scripts/dev/mine.mjs",
     "build": "node scripts/prepare-binaries.mjs && vite build && node scripts/build-main.mjs",
     "start": "electron .",
     "typecheck": "node scripts/build-main.mjs --routes && tsc --noEmit",

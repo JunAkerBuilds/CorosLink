@@ -142,7 +142,7 @@ export const sampleDashboard: Dashboard = {
       { label: "Pace", value: "4:46 /km" },
       { label: "Load", value: "96" },
     ],
-    next: null,
+    next: { name: "Easy run", when: "Tomorrow", detail: "6.0 km" },
     week: [
       { day: "M", what: "Ride", state: "done" },
       { day: "T", what: "Gym", state: "done" },
@@ -347,6 +347,7 @@ export function sampleDashboardNow(): Dashboard {
     },
     todayWorkout: {
       ...d.todayWorkout, detail: today("06:42"),
+      next: d.todayWorkout.next && { name: t("Easy run"), when: t("Tomorrow"), detail: sampleUnits(d.todayWorkout.next.detail) },
       stats: d.todayWorkout.stats.map((s) => ({ ...s, label: t(s.label), value: sampleUnits(s.value) })),
       week: d.todayWorkout.week.map((w, k) => ({ ...w, day: dayLetter(k), what: what[w.what] ?? w.what })),
     },

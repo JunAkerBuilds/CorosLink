@@ -91,6 +91,7 @@ describe("Updates", () => {
     expect(state).toMatchObject({ phase: "failed", problem: "Couldn't reach the update server. Check the connection and try again." });
     expect(problemText(new Error("Cannot find latest-mac.yml in the latest release artifacts (HttpError: 404)"))).toBe("No update is available for this computer yet.");
     expect(problemText(new Error("Code signature at URL file:///… did not pass validation"))).toMatch(/couldn't be verified/);
+    expect(problemText(new Error("ENOENT: no such file or directory, open 'C:\\Program Files\\C-LINK\\resources\\app-update.yml'"))).toMatch(/can't update itself/);
   });
 
   it("does nothing in a development build", async () => {

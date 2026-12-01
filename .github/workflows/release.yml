@@ -137,6 +137,10 @@ jobs:
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
+      # Release gate: each zip (what an update installs) carries app-update.yml, and the feed matches the files.
+      - name: Check the app can update itself
+        run: node scripts/check-update-files.mjs mac release
+
       - name: Upload macOS artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -200,6 +204,10 @@ jobs:
       # Two stages so SignPath can sign the programs inside the installer, then the installer itself.
       - name: Build the app
         run: npm run build && npx electron-builder --win --x64 --dir --publish never
+
+      # `--dir` and `--prepackaged` never write the updater's app-update.yml; without it every update check fails.
+      - name: Add the update feed config
+        run: node scripts/win-app-update-yml.mjs release/win-unpacked
 
       # Artifact names stay off the clink-* pattern the draft job downloads.
       - name: Upload the unsigned app for signing
@@ -295,6 +303,9 @@ jobs:
           ls -la release
           ls release/*.exe
           test -f release/win-unpacked/resources/clink-ble.exe
+          test -f release/win-unpacked/resources/app-update.yml
+          # Release gate: the finished installer carries app-update.yml, and the feed matches the signed installer.
+          node scripts/check-update-files.mjs win release
           if ls release/latest.yml 2>/dev/null; then
             case "$GITHUB_REF_NAME" in *-clink.*) echo "A beta must not make latest.yml"; exit 1 ;; esac
           fi
@@ -363,6 +374,8 @@ jobs:
             case "$GITHUB_REF_NAME" in *-clink.*) echo "A beta must not make latest-linux.yml"; exit 1 ;; esac
           fi
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then test -f release/clink-linux.yml; cat release/clink-linux.yml; fi
+          # Release gate: the AppImage carries app-update.yml, and the feed matches it.
+          node scripts/check-update-files.mjs linux release
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

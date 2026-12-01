@@ -368,6 +368,56 @@ describe("Studio projects", () => {
     expect(again.result.rebuilt).toBe(false);
   });
 
+  it("exports a face with no 800 master built for its watch, so the website takes its starter", async () => {
+    const { s } = studio();
+    const made = (await jsonOf<{ project: ProjectSummary }>(await call(s, "POST", "/projects/import?name=Recovered", new Uint8Array(compiledFixture())))).project;
+    const build = { backgroundDataUrl: dataUrl(png(800, 800, [0, 40, 80, 255])) };
+    const preview = dataUrl(png(80, 80));
+    const partsOf = (zip: Buffer) => {
+      const entries = readZip(zip);
+      const manifest = JSON.parse(entries.find((e) => e.path === "coroslink-project.json")!.read().toString("utf8"));
+      const starter = entries.find((e) => e.path === "starter.dat")!.read();
+      return { manifest, starter, roots: inspectTemplate(starter).resolutionDirectories.sort() };
+    };
+
+    // Without the composition (the iPhone's copy) the starter goes as it is.
+    const plain = partsOf(Buffer.from(await (await call(s, "POST", `/projects/${made.projectId}/export/project`, { design: design(), previewDataUrl: preview })).arrayBuffer()));
+    expect(plain.roots).toEqual(["watchface_416x416"]);
+    expect(plain.manifest.openAsTemplate).toBeUndefined();
+
+    // With it: built for PACE Pro, so the starter has the 800 px master (COROS_DAT_MASTER_REQUIRED) and the edits are in it.
+    const answer = await call(s, "POST", `/projects/${made.projectId}/export/project`, { design: design({ accentColor: "#ff0000" }), previewDataUrl: preview, build });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    const zip = Buffer.from(await answer.arrayBuffer());
+    const built = partsOf(zip);
+    expect(built.roots).toEqual(["watchface_416x416", "watchface_800x800"]);
+    expect(built.manifest).toMatchObject({ format: "coroslink-watchface-project", firmwareType: "COROS W332", design: { version: 1 }, openAsTemplate: true });
+    expect(built.manifest.sourceTemplateId).toBe(inspectTemplate(built.starter).sourceTemplateId);
+    // Only the website's entries: info.json, the face picker picture, and each layout's json/png/txt.
+    expect(readZip(built.starter).filter((e) => !e.directory).map((e) => e.path)
+      .filter((p) => p !== "info.json" && p !== "watchface_customize.png" && !/^watchface_\d+x\d+\/.+\.(?:json|png|txt)$/.test(p))).toEqual([]);
+
+    // It opens again as a face with a master, started from its template.
+    const reopened = (await jsonOf<{ project: ProjectSummary }>(await call(s, "POST", "/projects/import", new Uint8Array(zip)))).project;
+    expect(reopened).toMatchObject({ firmwareType: "COROS W332", startedFrom: "template" });
+    const opened = await jsonOf<{ project: StoredProject; template: { resolutionDirectories: string[] } }>(await call(s, "GET", `/projects/${reopened.projectId}`));
+    expect(opened.template.resolutionDirectories.sort()).toEqual(["watchface_416x416", "watchface_800x800"]);
+    expect(opened.project.design).toEqual({ version: 1 });
+  });
+
+  it("exports a face that has an 800 master with its template and design as they are, composition or not", async () => {
+    const { s, starter } = studio();
+    const made = (await jsonOf<{ project: ProjectSummary }>(await call(s, "POST", "/projects", { watch: "pace-pro", templateId: TEMPLATE_ID, design: design() }))).project;
+    const zip = Buffer.from(await (await call(s, "POST", `/projects/${made.projectId}/export/project`,
+      { design: design({ accentColor: "#ff0000" }), previewDataUrl: dataUrl(png(80, 80)), build: { backgroundDataUrl: dataUrl(png(800, 800)) } })).arrayBuffer());
+    const entries = readZip(zip);
+    const manifest = JSON.parse(entries.find((e) => e.path === "coroslink-project.json")!.read().toString("utf8"));
+    expect(manifest.design).toMatchObject({ accentColor: "#ff0000" });
+    expect(manifest.openAsTemplate).toBeUndefined();
+    expect(inspectTemplate(entries.find((e) => e.path === "starter.dat")!.read()).resolutionDirectories.sort())
+      .toEqual(inspectTemplate(starter).resolutionDirectories.sort());
+  });
+
   it("builds a face with an 800 master only for its own watch", async () => {
     const { s } = studio();
     const made = (await jsonOf<{ project: ProjectSummary }>(await call(s, "POST", "/projects", { watch: "pace-pro", templateId: TEMPLATE_ID, design: design() }))).project;

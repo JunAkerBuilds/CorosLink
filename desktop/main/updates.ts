@@ -81,6 +81,8 @@ export function notPublishedYet(error: unknown): boolean {
 /** What the person reads when a check or download fails: never a raw stack or URL with tokens. */
 export function problemText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
+  // The install has no feed config (Windows 0.2.0-clink.10 shipped without one): it can never update itself.
+  if (/app-update\.yml/i.test(text)) return "This copy of C-LINK can't update itself. Download the newest one from the CorosLink releases page.";
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ECONNRESET|net::ERR_|getaddrinfo|network/i.test(text)) return "Couldn't reach the update server. Check the connection and try again.";
   if (/code signature|signature|codesign/i.test(text)) return "The update couldn't be verified, so it wasn't installed. Download it from the CorosLink releases page.";
   if (/404|latest-mac\.yml|latest\.yml|latest-linux\.yml|Cannot find/i.test(text)) return "No update is available for this computer yet.";

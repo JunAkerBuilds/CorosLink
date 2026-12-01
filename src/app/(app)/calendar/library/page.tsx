@@ -60,7 +60,7 @@ function Library({ data, origin, reload }: { data: AddData; origin: Origin; relo
     <main className="page" style={{ gap: 20, paddingTop: 24 }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 16 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 360px", minWidth: 0 }}>
-          <OriginBadge origin={origin} />
+          {origin === "sample" ? <OriginBadge origin={origin} /> : null}
           <h1 className="pl-h1">{t("Workout Library")}</h1>
           <LibraryTabs current="workouts" />
         </div>

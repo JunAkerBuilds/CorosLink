@@ -7,7 +7,9 @@ import { msg, t } from "@/lib/i18n";
 import { corosWorkoutId } from "@/lib/hubWorkout";
 import { sampleCalendar, sampleDashboardNow } from "@/data/sample/training";
 import { syncedEntries, syncedWeeks } from "@/data/sync/calendar";
-import { buildDashboard, latestActivity } from "@/data/sync/dashboard";
+import { buildDashboard, latestActivity, type ScheduledWorkout } from "@/data/sync/dashboard";
+import { cleanWorkouts } from "@/data/local/workouts";
+import { occurrences } from "@/lib/calendar";
 import { syncView } from "@/data/sync";
 import { trainingOf } from "@/data/sync/trainingLocal";
 import type { Sport } from "@/lib/workout";
@@ -102,13 +104,14 @@ export interface Dashboard {
     detail: string;
     /** The numbers under it: what was recorded when done, the session's size when planned. */
     stats: { label: string; value: string }[];
-    /** With nothing done or planned today: the next session on the calendar this week or next, if any. */
-    next: { name: string; when: string } | null;
+    /** The next session after today on the calendar, two weeks ahead at most: the card's headline when today is empty. */
+    next: { name: string; when: string; detail: string } | null;
     /**
      * Monday to Sunday of this week. "today" is today with something done; "none" is a day with nothing on it.
      * `current` marks today whatever its state (left out on the sample, where today is always "today").
      */
-    week: { day: string; what: string; state: "done" | "today" | "planned" | "none"; current?: boolean }[];
+    /** `title` is the full name when `what` stands in for it (a planned workout's distance). */
+    week: { day: string; what: string; title?: string; state: "done" | "today" | "planned" | "none"; current?: boolean }[];
   };
   latest: {
     activityId: string; name: string; when: string;
@@ -164,7 +167,11 @@ export function sliceSeries(series: FitnessSeries, weeks: number): FitnessSeries
  * The dashboard. Built from the items in the store on this computer (what the phone or the watch synced), and only
  * those; with no phone paired, fitness, load and readiness are worked out here (`trainingOf`). Otherwise the sample athlete.
  */
-export async function loadDashboard(): Promise<Loaded<Dashboard>> {
+/**
+ * The board, from the store on this computer: it never waits for COROS. `coros` is the COROS calendar's workouts from
+ * `loadCorosAhead` once they have come; until then, the last ones seen in this session.
+ */
+export async function loadDashboard(coros: readonly ScheduledWorkout[] = lastCoros): Promise<Loaded<Dashboard>> {
   const view = await syncView();
   if (!view) return fromSample(sampleDashboardNow());
   const now = new Date();
@@ -181,8 +188,38 @@ export async function loadDashboard(): Promise<Loaded<Dashboard>> {
     routines: view.all("gym.routine").map((i) => i.body),
     feel: view.get("feel.check", dayKey(now)),
     gym: view.all("gym.workout").map((i) => i.body),
+    scheduled: [...coros, ...savedAhead(view.all("training.workout").map((i) => i.body), now)],
   }, now) });
 }
+
+/** The Today card looks two weeks ahead for the next session. */
+const AHEAD_DAYS = 14;
+const dayAfter = (now: Date, offset: number) => dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
+
+let lastCoros: readonly ScheduledWorkout[] = [];
+
+/**
+ * The COROS calendar's workouts for the next two weeks, when signed in to Training Hub; loaded apart from the board so
+ * a slow Hub never holds it up. A Hub failure keeps the last ones seen: the board still shows.
+ */
+export async function loadCorosAhead(now = new Date()): Promise<Loaded<readonly ScheduledWorkout[]>> {
+  try {
+    lastCoros = (await hubSession()).state === "signedIn"
+      ? hubEntries((await hubCalendar(dayAfter(now, 0), dayAfter(now, AHEAD_DAYS))).data).map(scheduledOf)
+      : [];
+  } catch { /* the last ones seen */ }
+  return fromCoros(lastCoros);
+}
+
+/** Workouts planned on this computer (from a plan or the library), each week they repeat, from today on. */
+function savedAhead(list: readonly unknown[], now: Date): ScheduledWorkout[] {
+  const from = dayAfter(now, 0), to = dayAfter(now, AHEAD_DAYS);
+  return cleanWorkouts(list).flatMap((w) => occurrences(w.date, w.repeatWeeks)
+    .filter((date) => date >= from && date <= to)
+    .map((date) => ({ date, name: w.name, detail: w.summary?.detail ?? "", metres: w.summary?.metres || undefined, load: w.summary?.load || undefined })));
+}
+
+const scheduledOf = (e: CalendarEntry): ScheduledWorkout => ({ date: e.date, name: e.name, detail: e.detail, metres: e.metres, seconds: e.seconds, load: e.load });
 
 /* ───────────── Calendar ───────────── */
 

@@ -23,6 +23,7 @@ import {
 import { buildAodBackgroundComposition, buildAodSafeSpriteReplacements, composeWatchfaceReplacements, deriveDesignDetails, toStudioOptions } from "../watchface/engine/watchfaceCompose";
 import { isTemplateBackgroundUntouched, makeDefaultDesign, renderDesignBackground, renderDesignBackgroundCanvas } from "../watchface/engine/watchfaceBackground";
 import { dimExerciseSeparator, materializeLegacyAodDesign, resolveWatchfaceModeDesign, writeWatchfaceModeDesign } from "../watchface/engine/watchfaceDisplayModes";
+import { loadWatchLanguagesPreference, withWatchLanguages } from "../watchface/engine/watchfaceLanguages";
 import { maskCanvasToCircle, drawWeatherPreviewLayer, normalizeEditorDesign } from "../watchface/engine/watchfaceExportPipeline";
 import { blankWatchfaceDesign } from "../watchface/engine/watchfaceBlankStart";
 import { recoverChartPageCompanions, recoverGraphlessChart, recoverWatchfaceDesign, type ChartPageCompanions } from "../watchface/engine/recoveredWatchfaceDesign";
@@ -780,7 +781,9 @@ export async function buildInput(source: FaceSource, root: Design): Promise<Watc
   const configTextReplacements = Object.entries(root.configTextEdits ?? {})
     .filter(([p, text]) => Object.prototype.hasOwnProperty.call(source.baselines, p) && source.baselines[p] !== text)
     .map(([p, text]) => ({ path: p, text }));
-  const current = resolveWatchfaceModeDesign(root, "current");
+  // The face's one language choice reaches a custom weekday's style here, as CorosLink's createArchive does.
+  const languages = loadWatchLanguagesPreference();
+  const current = withWatchLanguages(resolveWatchfaceModeDesign(root, "current"), languages);
   const currentDetails = detailsForCompositionMode(sourceDetails, "current");
   const [rawCurrent, background] = await Promise.all([
     composeWatchfaceReplacements(currentDetails, current, source.loadAssets),
@@ -790,7 +793,7 @@ export async function buildInput(source: FaceSource, root: Design): Promise<Watc
   let aod: { assetReplacements: CorosWatchfaceAssetReplacement[]; configOverrides: CorosWatchfaceConfigOverride[]; minWatchFaceVersion?: number } | undefined;
   if (hasWatchfaceAod(sourceDetails) && root.modeDesigns?.aod) {
     const aodDetails = detailsForCompositionMode(sourceDetails, "aod");
-    const aodDesign = resolveWatchfaceModeDesign(root, "aod");
+    const aodDesign = withWatchLanguages(resolveWatchfaceModeDesign(root, "aod"), languages);
     const retargeted = retargetWatchfaceCompositionToAod(aodDetails, await composeWatchfaceReplacements(aodDetails, aodDesign, source.loadAssets));
     aod = { ...retargeted, assetReplacements: await buildAodSafeSpriteReplacements(retargeted.assetReplacements) };
     const visibleDivider = Boolean(aodDesign.exerciseSeparator?.enabled && aodDesign.metricChanges?.exercise !== false && aodDesign.layerVisibility?.exercise !== false);

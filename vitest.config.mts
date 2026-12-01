@@ -14,7 +14,7 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ["src/**/*.test.ts", "desktop/**/*.test.ts"], environment: "node",
+    include: ["src/**/*.test.ts", "desktop/**/*.test.ts", "scripts/**/*.test.ts"], environment: "node",
     // Face conversion and map-area tests do real work; on a busy machine or a small CI runner they pass 5 s.
     testTimeout: 30_000, hookTimeout: 30_000,
   },

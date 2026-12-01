@@ -3,6 +3,29 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.11] - 2026-12-01
+
+> **On Windows with 0.2.0-clink.10?** That build can't update itself: it says "The update didn't work" every time.
+> Download `CorosLink-Setup-0.2.0-clink.11.exe` below and run it over the top. Your data, sign-ins and paired watch
+> stay as they are. From this build on, Windows updates itself again.
+
+### New
+- The Dashboard's Today reads your COROS calendar, your plans and your library, not only gym routines. A "Coming up"
+  row names the next session, its day and distance, and the week strip shows each day's distance, with its name on
+  hover.
+- The Dashboard opens at once; COROS's workouts for the next two weeks join it when they arrive.
+- Map areas on every watch COROS's Map Manager gives offline maps, not only PACE 4, PACE Pro and APEX 4. A watch that
+  can't take them says why, and watches not tried here yet say so.
+
+### Fixes
+- Windows: C-LINK can update itself again (0.2.0-clink.10's installer was missing the updater's settings). Every
+  release is now checked before it ships: each installer is opened to make sure it can update itself.
+- Studio: Send to COROS works with Animation on.
+- Studio: one watch-languages choice per face, as in CorosLink, and English is always on.
+- Studio: editable exports of faces made for one screen size (Quartz, or a face recovered from a BIN) are no longer
+  refused on upload.
+- Workout Library: the "From COROS" bar above the title is gone.
+
 ## [0.2.0-clink.10] - 2026-11-30
 
 ### New

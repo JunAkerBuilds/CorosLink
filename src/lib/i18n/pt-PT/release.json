@@ -163,5 +163,18 @@
   "Analog hands turn on VERTIX 2 and 2S, APEX 2, PACE 3 and other older watches": "Os ponteiros analógicos rodam no VERTIX 2 e 2S, APEX 2, PACE 3 e outros relógios mais antigos",
   "Month words over a template with only digits draw in the system font, so January no longer reads 0": "Os nomes dos meses sobre um modelo só com algarismos usam o tipo de letra do sistema, por isso janeiro já não aparece como 0",
   "Month words keep one letter size, whether NOV, Nov or November": "Os nomes dos meses mantêm um só tamanho de letra, seja NOV, Nov ou November",
-  "Month pictures numbered 01 to 12 show the right month": "Imagens de mês numeradas de 01 a 12 mostram o mês certo"
+  "Month pictures numbered 01 to 12 show the right month": "Imagens de mês numeradas de 01 a 12 mostram o mês certo",
+  "Today shows what's planned": "Hoje mostra o que está planeado",
+  "The Dashboard's Today reads your COROS calendar, your plans and your library, not only gym routines.": "Hoje, no Painel, lê o teu calendário do COROS, os teus planos e a tua biblioteca, não só as rotinas de ginásio.",
+  "Coming up names the next session, its day and distance": "A seguir indica a próxima sessão, o dia e a distância",
+  "The week strip shows each day's distance, and its name on hover": "A faixa da semana mostra a distância de cada dia, e o nome ao passar o rato",
+  "The board opens at once, and COROS's workouts join when they arrive": "O painel abre de imediato, e os treinos do COROS juntam-se quando chegam",
+  "Map areas on more watches": "Zonas de mapa em mais relógios",
+  "Every watch COROS's Map Manager gives offline maps can take map areas, not only PACE 4, PACE Pro and APEX 4.": "Qualquer relógio para o qual o Map Manager do COROS disponibiliza mapas offline pode receber zonas de mapa, não só PACE 4, PACE Pro e APEX 4.",
+  "A watch that can't take them says why": "Um relógio que não as pode receber diz porquê",
+  "Watches not tried here yet say so": "Os relógios ainda não experimentados aqui indicam-no",
+  "Windows: C-LINK can update itself again": "Windows: o C-LINK volta a atualizar-se sozinho",
+  "Studio: Send to COROS works with Animation on": "Studio: Enviar para o COROS funciona com a animação ligada",
+  "Studio: one watch-languages choice per face, and English is always on": "Studio: uma só escolha de idiomas do relógio por mostrador, e o inglês está sempre incluído",
+  "Studio: editable exports of faces made for one screen size are no longer refused": "Studio: as exportações editáveis de mostradores feitos para um só tamanho de ecrã já não são recusadas"
 }

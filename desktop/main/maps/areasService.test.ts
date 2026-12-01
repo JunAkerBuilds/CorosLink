@@ -47,7 +47,6 @@ const sealer: Sealer = {
 };
 
 const info = { name: "COROS PACE Pro 2F1A6C", display: "PACE Pro 2F1A6C", model: "PACE Pro", battery: 54 };
-const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const route = (n: number): RouteForSync => ({
   id: "r1", name: "Seawall loop", distanceM: 5000, ascentM: 20, descentM: 20, createdAt: "2026-11-24T10:00:00Z",
   points: Array.from({ length: n }, (_, i) => [49.28 + i * 1e-5, -123.12, 10 + i] as [number, number, number]),
@@ -101,7 +100,7 @@ describe("Maps: the watch, routes and map areas", () => {
     const { ask } = make({});
     const watch = (await ask<MapsWatch>("GET", "/watch")).body;
     // Paired in Local mode is enough: the link connects when a send needs it.
-    expect(watch).toMatchObject({ name: "PACE Pro", model: "W332", linked: true, connected: false, usb: false, mapVersion: 5, areas: true });
+    expect(watch).toMatchObject({ name: "PACE Pro", model: "W332", linked: true, connected: false, usb: false, mapVersion: 5, areasTested: true, areas: true });
   });
 
   it("sends a route with every point, skips one the watch has, and knows it's on the watch", async () => {
@@ -145,8 +144,7 @@ describe("Maps: the watch, routes and map areas", () => {
   it("says plainly when the route library is full", async () => {
     const { ask } = make({ syncRoute: () => { throw new Error("The watch's route library is full (30 routes). Remove a route on your watch, then send this one again."); } });
     await ask("POST", "/routes/r1/sync");
-    await settle();
-    expect((await ask<RouteSync>("GET", "/sync")).body).toMatchObject({ state: "failed", message: expect.stringMatching(/library is full/) });
+    await vi.waitFor(async () => expect((await ask<RouteSync>("GET", "/sync")).body).toMatchObject({ state: "failed", message: expect.stringMatching(/library is full/) }), { timeout: 3000 });
   });
 
   it("cancels a route transfer", async () => {
@@ -156,11 +154,10 @@ describe("Maps: the watch, routes and map areas", () => {
       cancel: () => { finish?.(); return { cancelled: true }; },
     });
     await ask("POST", "/routes/r1/sync");
-    await settle();
+    await vi.waitFor(() => expect(finish).not.toBeNull(), { timeout: 3000 });
     await ask("POST", "/sync/cancel");
-    await settle();
     expect(sent.some((r) => r.cmd === "cancel")).toBe(true);
-    expect((await ask<RouteSync>("GET", "/sync")).body.state).toBe("cancelled");
+    await vi.waitFor(async () => expect((await ask<RouteSync>("GET", "/sync")).body.state).toBe("cancelled"), { timeout: 3000 });
   });
 
   it("doesn't send routes over USB", async () => {
@@ -214,7 +211,7 @@ describe("Maps: the watch, routes and map areas", () => {
     const preview = (await ask<{ id: string; neededBytes: number }>("POST", "/areas/preview", { tiles: [{ x: 20, y: 43 }] })).body;
     expect(preview.neededBytes).toBe(1500);
     await ask("POST", "/areas/start", { previewId: preview.id, label: "Home", via: "usb" });
-    await settle(100);
+    await vi.waitFor(async () => expect((await ask<AreasStatus>("GET", "/areas")).body.copy?.state).not.toBe("copying"), { timeout: 10_000 });
     const status = (await ask<AreasStatus>("GET", "/areas")).body;
     expect(status.copy).toMatchObject({ state: "done", copiedBytes: 1500, filesDone: 2 });
     expect(status.history[0]).toMatchObject({ label: "Home", via: "usb" });
@@ -225,11 +222,20 @@ describe("Maps: the watch, routes and map areas", () => {
     expect((await ask<AreasStatus>("GET", "/areas")).body.history).toEqual([]);
   });
 
-  it("refuses map areas on watches that don't take them", async () => {
+  it("lets a watch map areas weren't tried on ask COROS for them, packed for its own model", async () => {
     writeFileSync(path.join(dir, "watch", "pairing.json"), JSON.stringify({ paired: { name: "COROS VERTIX 2 1234", display: "VERTIX 2", model: "VERTIX 2", pairedAt: "x" }, autoSyncHours: 0 }));
     const { ask } = make({});
-    expect((await ask<MapsWatch>("GET", "/watch")).body).toMatchObject({ mapVersion: 4, areas: false, model: "B19" });
+    expect((await ask<MapsWatch>("GET", "/watch")).body).toMatchObject({ mapVersion: 4, areasTested: false, areas: true, model: "B19" });
+    const answer = await ask<{ error?: unknown; fileCount?: number }>("POST", "/areas/preview", { tiles: [{ x: 1, y: 1 }] });
+    expect(answer.body.error).toBeUndefined();
+    expect(answer.status).toBe(200);
+  });
+
+  it("refuses map areas on a watch with no offline maps", async () => {
+    writeFileSync(path.join(dir, "watch", "pairing.json"), JSON.stringify({ paired: { name: "COROS PACE 3 1234", display: "PACE 3", model: "PACE 3", pairedAt: "x" }, autoSyncHours: 0 }));
+    const { ask } = make({});
+    expect((await ask<MapsWatch>("GET", "/watch")).body).toMatchObject({ areas: false });
     const answer = await ask<{ error: { message: string } }>("POST", "/areas/preview", { tiles: [{ x: 1, y: 1 }] });
-    expect(answer.body.error.message).toMatch(/PACE 4, PACE 4 Pro, PACE Pro and APEX 4/);
+    expect(answer.body.error.message).toMatch(/PACE 3 doesn't show offline maps/);
   });
 });

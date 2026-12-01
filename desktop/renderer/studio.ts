@@ -78,7 +78,7 @@ async function download(route: string, body: unknown, fallbackName: string): Pro
 }
 
 /** CorosLink's portable project ZIP: opens in Studio here and in CorosLink; the website plays `previewAnimation`. */
-export const downloadEditable = (id: string, body: { name: string; design: CorosWatchfaceDesignState; previewDataUrl?: string; previewAnimation?: CorosWatchfacePreviewAnimation }) =>
+export const downloadEditable = (id: string, body: { name: string; design: CorosWatchfaceDesignState; previewDataUrl?: string; previewAnimation?: CorosWatchfacePreviewAnimation; build?: WatchfaceBuildInput }) =>
   download(`${project(id)}/export/project`, body, "watch face (editable).zip");
 /** The final archive the watch and the COROS app take. */
 export const downloadFinal = (id: string, input: WatchfaceBuildInput) => download(`${project(id)}/export/final`, input, "watch face.zip");

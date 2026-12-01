@@ -123,8 +123,9 @@ export class CloudLink {
       // Cloudflare pushed a configuration to a tunnel whose ingress is this computer's: someone re-pointed it.
       onRemoteConfig: () => void this.serial(async () => {
         await this.connector.stop();
-        await this.setFlag(false);
+        // The reason goes up before the switch flips, so no status ever shows it off without saying why.
         this.error = t("Reach from anywhere was turned off: the tunnel was told from outside to point somewhere else. Turn it on again to set it back up.");
+        await this.setFlag(false);
         this.changed();
       }).catch(() => {}),
       onEdgeUnreachable: () => this.probeEdge(),

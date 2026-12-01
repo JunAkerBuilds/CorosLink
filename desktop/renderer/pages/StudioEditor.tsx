@@ -827,9 +827,12 @@ export default function StudioEditor() {
       renderFace(source, design, "current", 800),
       renderWebsitePreviewAnimation(source, design, watch),
     ]);
+    // No 800 px master (studioSend's nativeLayout): the face goes built, since the website takes only a starter with one.
+    const masterless = !source.details.resolutions.some((r) => r.directory === "watchface_800x800");
     await downloadEditable(id, {
       name: name.trim() || "Untitled face", design: await attachWatchfaceFontSnapshots(design).catch(() => design), previewDataUrl,
       ...(previewAnimation ? { previewAnimation } : {}),
+      ...(masterless ? { build: await buildInput(source, design) } : {}),
     });
   };
   const downloads = {

@@ -339,7 +339,7 @@ export interface BodyIllnessBody { spells: { start: RefDate; end?: RefDate }[]; 
 
 /* ───────────── Coach on the web ───────────── */
 
-/** A Coach conversation held on the web. Phones ignore the `coach.*` collections. */
+/** A Coach conversation: the web's, this computer's, or Coach on a phone's (contract §5.14). Phones read and write conversations and messages. */
 export interface CoachConversationBody {
   title: string;
   startedAt: RefDate;

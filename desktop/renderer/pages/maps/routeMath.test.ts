@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useUnitsNow } from "@/lib/units";
-import { quadkey, takesMapAreas, tileAt, tileBounds } from "../../../maps/types";
+import { quadkey, mapAreasRefusal, mapAreasTested, tileAt, tileBounds } from "../../../maps/types";
 import { estimate, joinLegs, pointAt, profile, shares, terrain } from "./routeMath";
 import { haversine, lengthM, place, shapeOutline, textOutline } from "./sketchShapes";
 
@@ -68,9 +68,15 @@ describe("sketch outlines", () => {
 });
 
 describe("maps rules", () => {
-  it("takes map areas only on PACE 4, PACE 4 Pro, PACE Pro and APEX 4", () => {
-    for (const w of ["PACE 4", "PACE 4 Pro", "PACE Pro", "APEX 4"]) expect(takesMapAreas(w)).toBe(true);
-    for (const w of ["VERTIX 2", "APEX 2 Pro", "NOMAD", "PACE 3"]) expect(takesMapAreas(w)).toBe(false);
+  it("tried map areas on PACE 4, PACE 4 Pro, PACE Pro and APEX 4", () => {
+    for (const w of ["PACE 4", "PACE 4 Pro", "PACE Pro", "APEX 4"]) expect(mapAreasTested(w)).toBe(true);
+    for (const w of ["VERTIX 2", "APEX 2 Pro", "NOMAD", "PACE 3"]) expect(mapAreasTested(w)).toBe(false);
+  });
+
+  it("offers map areas on the watches COROS's Map Manager serves", () => {
+    for (const w of ["NOMAD", "COROS NOMAD", "VERTIX 4", "VERTIX 2", "VERTIX 2S", "APEX 2", "APEX 2 Pro", "APEX 4 46mm", "PACE 4", "PACE 4 Pro", "PACE Pro", "COROS watch", undefined]) expect(mapAreasRefusal(w)).toBeNull();
+    for (const w of ["PACE", "PACE 2", "PACE 3", "COROS PACE 3", "APEX", "APEX 42mm", "APEX 46mm"]) expect(mapAreasRefusal(w)).toBe("noMaps");
+    for (const w of ["APEX Pro", "VERTIX", "COROS VERTIX"]) expect(mapAreasRefusal(w)).toBe("corosMaps");
   });
 
   it("finds the zoom-7 square of a place and its quadkey", () => {

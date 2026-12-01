@@ -163,5 +163,18 @@
   "Analog hands turn on VERTIX 2 and 2S, APEX 2, PACE 3 and other older watches": "指针在 VERTIX 2 和 2S、APEX 2、PACE 3 及其他较早的手表上正常转动",
   "Month words over a template with only digits draw in the system font, so January no longer reads 0": "在只有数字的模板上，月份文字改用系统字体，一月不再显示为 0",
   "Month words keep one letter size, whether NOV, Nov or November": "月份文字无论是 NOV、Nov 还是 November，字号都保持一致",
-  "Month pictures numbered 01 to 12 show the right month": "编号为 01 到 12 的月份图片显示正确的月份"
+  "Month pictures numbered 01 to 12 show the right month": "编号为 01 到 12 的月份图片显示正确的月份",
+  "Today shows what's planned": "“今天”显示你的训练计划",
+  "The Dashboard's Today reads your COROS calendar, your plans and your library, not only gym routines.": "概览里的“今天”会读取你的 COROS 日历、训练计划和训练库，而不只是健身房训练。",
+  "Coming up names the next session, its day and distance": "“即将到来”列出下一次训练、日期和距离",
+  "The week strip shows each day's distance, and its name on hover": "周视图显示每天的距离，悬停可看名称",
+  "The board opens at once, and COROS's workouts join when they arrive": "概览立即打开，COROS 的训练到达后再加入",
+  "Map areas on more watches": "更多手表支持地图区域",
+  "Every watch COROS's Map Manager gives offline maps can take map areas, not only PACE 4, PACE Pro and APEX 4.": "凡是 COROS 地图管理器提供离线地图的手表都能使用地图区域，不再只限 PACE 4、PACE Pro 和 APEX 4。",
+  "A watch that can't take them says why": "无法使用的手表会说明原因",
+  "Watches not tried here yet say so": "尚未在这里测试过的手表会注明",
+  "Windows: C-LINK can update itself again": "Windows：C-LINK 又能自行更新了",
+  "Studio: Send to COROS works with Animation on": "Studio：开启动画时也能发送到 COROS",
+  "Studio: one watch-languages choice per face, and English is always on": "Studio：每个表盘只需选择一次手表语言，且始终包含英语",
+  "Studio: editable exports of faces made for one screen size are no longer refused": "Studio：只为一种屏幕尺寸制作的表盘，其可编辑导出不再被拒绝"
 }

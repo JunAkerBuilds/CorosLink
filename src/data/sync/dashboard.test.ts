@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useUnitsNow } from "@/lib/units";
 import { seedItems } from "@/data/sampleSeed";
+import { addDays, shortDay } from "@/lib/calendar";
 import {
   buildDashboard, dayTotals, fitnessSeries, formScale, heatOf, hrvOf, latestActivity, latestStats, placeActivities, routeInBox, sportMix,
   streakOf, weeklyHours, weekMinutes, whenText, yearToDate, type DashboardItems,
@@ -278,7 +279,7 @@ describe("the board", () => {
     expect(d.todayWorkout.name).toBe("Strength");
     expect(d.todayWorkout.detail).toBe("Today, 12:15");
     expect(d.todayWorkout.stats.map((s) => s.label)).toEqual(["Time", "Heart rate", "Load"]);
-    expect(d.todayWorkout.next).toBeNull();
+    expect(d.todayWorkout.next).toEqual({ name: "Upper body", when: "Tomorrow", detail: "" });
     expect(d.todayWorkout.week.map((w) => [w.what, w.state])).toEqual([
       ["Run", "done"], ["Strength", "done"], ["Run", "done"], ["Ride", "done"], ["Strength", "today"], ["Upper body", "planned"], ["", "none"],
     ]);
@@ -345,7 +346,32 @@ describe("the board", () => {
 
     const rest = buildDashboard({ ...items, activities: before }, NOW).todayWorkout;
     expect(rest.name).toBeNull();
-    expect(rest.next).toEqual({ name: "Upper body", when: "Tomorrow" });
+    expect(rest.next).toEqual({ name: "Upper body", when: "Tomorrow", detail: "" });
+  });
+
+  it("shows calendar workouts that aren't gym routines: the COROS calendar's and this computer's", () => {
+    const items = seeded();
+    const before = items.activities.filter((a) => a.start! < dateToRef(new Date(2026, 10, 20)));
+    const run = { date: TODAY, name: "7.5km Easy Run", detail: "7.50 km · 45:00", metres: 7500, seconds: 2700, load: 72 };
+    const p = buildDashboard({ ...items, activities: before, planned: [], scheduled: [run] }, NOW).todayWorkout;
+    expect([p.status, p.name, p.detail]).toEqual(["Planned", "7.5km Easy Run", ""]);
+    expect(p.stats.map((s) => s.label)).toEqual(["Distance", "Time", "Load"]);
+    // The strip has room for the distance; the name is its hover.
+    expect(p.week.find((w) => w.current)).toMatchObject({ what: "7.5 km", title: "7.5km Easy Run", state: "planned" });
+
+    // A gym routine on the same day still comes first.
+    const upper = items.routines.find((r) => r.name === "Upper body")!;
+    const gymToo = buildDashboard({ ...items, activities: before, planned: [{ id: "P", routineID: upper.id, day: calendarDayOf(TODAY) }], scheduled: [run] }, NOW).todayWorkout;
+    expect(gymToo.name).toBe("Upper body");
+
+    // Nothing today: the next one, whichever kind it is.
+    const later = { ...run, date: addDays(TODAY, 2), name: "Intervals", metres: 12000 };
+    const rest = buildDashboard({ ...items, activities: before, planned: [], scheduled: [later] }, NOW);
+    expect(rest.todayWorkout.next).toEqual({ name: "Intervals", when: shortDay(addDays(TODAY, 2)), detail: "12.00 km" });
+    expect(rest.todayWorkout.week.find((w) => w.title === "Intervals")?.what).toBe("12 km");
+    // With a session today, the next one is still there, for the card's "Coming up" row.
+    expect(buildDashboard({ ...items, activities: before, planned: [], scheduled: [run, later] }, NOW).todayWorkout.next?.name).toBe("Intervals");
+    expect(rest.month.planned).toContain(Number(addDays(TODAY, 2).slice(8)));
   });
 });
 

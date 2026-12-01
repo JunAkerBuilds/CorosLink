@@ -191,7 +191,6 @@
   "A map file downloaded incompletely. Try again.": "地图文件下载不完整。请重试。",
   "These map areas need more space than the watch has free.": "这些地图区域所需空间超过手表的可用空间。",
   "Routes go to the watch over Bluetooth, not its USB cable.": "路线通过 Bluetooth 发送到手表，而不是 USB 线。",
-  "Map areas work on PACE 4, PACE 4 Pro, PACE Pro and APEX 4.": "地图区域适用于 PACE 4、PACE 4 Pro、PACE Pro 和 APEX 4。",
   "A route is already being sent to the watch.": "已有路线正在发送到手表。",
   "That route isn't saved any more.": "该路线已不再保存。",
   "A route must contain between 2 and 40,000 GPS points to sync.": "路线须包含 2 到 40,000 个 GPS 点才能同步。",

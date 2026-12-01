@@ -668,16 +668,29 @@ export class WatchfaceStudio {
     };
   }
 
-  /** CorosLink's portable project: coroslink-project.json, the starter reduced to the website's DAT standard, preview.png. */
-  async exportProject(id: string, input: { name?: unknown; design?: unknown; previewDataUrl?: unknown; previewAnimation?: unknown }): Promise<{ zip: Buffer; name: string }> {
+  /**
+   * CorosLink's portable project: coroslink-project.json, the starter reduced to the website's DAT standard, preview.png.
+   * The website takes only a starter with the 800 px master (COROS_DAT_MASTER_REQUIRED). A face without one (recovered
+   * from a BIN, or a COROS template made for one screen) is built for its own watch as Send builds it, with `build`, the
+   * page's composition; that archive, which has the master, is the starter and its design is empty, as after Convert.
+   */
+  async exportProject(id: string, input: { name?: unknown; design?: unknown; previewDataUrl?: unknown; previewAnimation?: unknown; build?: unknown }): Promise<{ zip: Buffer; name: string }> {
     const stored = await this.readStored(id);
     const name = sanitizeProjectName(input.name ?? stored.name);
-    const design = checkDesign(input.design ?? stored.design);
+    let design = checkDesign(input.design ?? stored.design);
     const preview = pngFromDataUrl(input.previewDataUrl) ?? await this.preview(id).catch(() => undefined);
     if (!preview) throw new StudioProblem(t("The editable project needs a preview picture."), "badPreview");
     // The website plays this over preview.png; the watch's own animation is compiled from `design`.
     const previewAnimation = portablePreviewAnimation(input.previewAnimation, preview);
-    const starterBytes = await this.starter(id);
+    let starterBytes = await this.starter(id);
+    let sourceTemplateId = stored.sourceTemplateId;
+    let openAsTemplate = false;
+    if (!inspectTemplate(starterBytes).resolutionDirectories.includes("watchface_800x800") && input.build && typeof input.build === "object") {
+      starterBytes = (await this.buildFinal(id, input.build as WatchfaceBuildInput)).archive;
+      sourceTemplateId = inspectTemplate(starterBytes).sourceTemplateId;
+      design = { version: 1 } as CorosWatchfaceDesignState;
+      openAsTemplate = true;
+    }
     const all = readZip(starterBytes);
     const standard = standardizeWatchfacePackage(
       all.filter((e) => !e.directory).map((e) => ({ name: e.path, data: e.read() })), all.filter((e) => e.directory).map((e) => e.path), name);
@@ -687,7 +700,7 @@ export class WatchfaceStudio {
     ];
     const exportedBy = exportStamp(files, this.appVersion);
     const zip = createStoreZip([
-      { name: "coroslink-project.json", data: Buffer.from(JSON.stringify({ format: "coroslink-watchface-project", version: 1, name, sourceTemplateId: stored.sourceTemplateId, ...(stored.firmwareType ? { firmwareType: stored.firmwareType } : {}), design, ...(previewAnimation ? { previewAnimation } : {}), exportedBy })) },
+      { name: "coroslink-project.json", data: Buffer.from(JSON.stringify({ format: "coroslink-watchface-project", version: 1, name, sourceTemplateId, ...(stored.firmwareType ? { firmwareType: stored.firmwareType } : {}), design, ...(openAsTemplate ? { openAsTemplate } : {}), ...(previewAnimation ? { previewAnimation } : {}), exportedBy })) },
       ...files,
     ]);
     if (zip.length > MAX_PROJECT_ZIP) throw new StudioProblem(t("The editable watch-face package is too large to export."), "tooBig", 413);

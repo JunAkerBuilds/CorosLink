@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { contentRange, download, partPath, PARTIAL_MAX_AGE_MS, prunePartials } from "./download";
 import { fakeServer } from "./testServer";
 
@@ -76,7 +76,8 @@ describe("resumable map download", () => {
     server.hold = new Promise((r) => { release = r; });
     const controller = new AbortController();
     const running = download({ url: URL_A, target, fetch: server.fetch, signal: controller.signal });
-    await new Promise((r) => setTimeout(r, 10));
+    // Cancelled once the download is under way: the server answered and the partial's note is written.
+    await vi.waitFor(() => expect(existsSync(`${partPath(target)}.json`)).toBe(true));
     controller.abort();
     release();
     await expect(running).rejects.toThrow(/cancelled/);

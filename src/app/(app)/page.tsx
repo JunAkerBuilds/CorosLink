@@ -8,7 +8,7 @@ import { Button, Card, CountUp, LinkButton, OriginBadge } from "@/components/ui"
 import { useLoaded } from "@/data/core";
 import { setFeel } from "@/data/feel";
 import { createStore, useStore } from "@/data/local/store";
-import { loadDashboard, PHONE_ONLY, sliceSeries, WIDGETS, type Dashboard, type HueName, type Scale, type TimeShare, type WidgetKey } from "@/data/training";
+import { loadCorosAhead, loadDashboard, PHONE_ONLY, sliceSeries, WIDGETS, type Dashboard, type HueName, type Scale, type TimeShare, type WidgetKey } from "@/data/training";
 import { addDays, dayMonth, longDay, shortDay } from "@/lib/calendar";
 import { linePath, sparkPath } from "@/lib/chart";
 import { boardOrder, columnBars, dayTime, HEAT_STEP, heatCell, heatIndexAt, heatPaths, hMin, hoursClock, monthCells, openingLine, placeShown } from "@/lib/dashboard";
@@ -72,7 +72,10 @@ const dateWords = (day: string) => `${dayMonth(day)} ${day.slice(0, 4)}`;
 const monthName = (k: number, month: "long" | "short") => new Date(Date.UTC(2000, k, 1)).toLocaleDateString(locale("en-GB"), { month, timeZone: "UTC" });
 
 export default function DashboardPage() {
-  const state = useLoaded(loadDashboard);
+  // The board shows from this computer at once; the COROS calendar's workouts join it when they come.
+  const coros = useLoaded(loadCorosAhead);
+  const corosNow = coros.status === "ready" ? coros.data : undefined;
+  const state = useLoaded(() => loadDashboard(corosNow), corosNow ? JSON.stringify(corosNow) : "");
   const hidden = useStore(hiddenStore, NONE);
   const savedOrder = useStore(orderStore, NO_ORDER);
   const [editing, setEditing] = useState(false);
@@ -329,7 +332,9 @@ function FeelCheck({ today, feel }: { today: string; feel: { level: number; tags
 function Today({ t: tw }: { t: Dashboard["todayWorkout"] }) {
   // Nothing today but something coming: the next session, so the card says what is next rather than nothing.
   const shown = tw.name != null ? { status: tw.status, name: tw.name, detail: tw.detail, stats: tw.stats }
-    : tw.next ? { status: msg("Next"), name: tw.next.name, detail: tw.next.when, stats: [] } : null;
+    : tw.next ? { status: msg("Next"), name: tw.next.name, detail: [tw.next.when, tw.next.detail].filter(Boolean).join(" · "), stats: [] } : null;
+  // Below today's session, what comes after it; when today is empty the next session is the headline already.
+  const after = tw.name != null ? tw.next : null;
   return (
     <Card aria-label={t("Today")} className="db-card db-w4">
       <Head title={t("Today")}><Link href="/calendar">{t("Open calendar")}</Link></Head>
@@ -345,9 +350,15 @@ function Today({ t: tw }: { t: Dashboard["todayWorkout"] }) {
           {shown.stats.map((s) => <div key={s.label} className="db-stat"><span>{t(s.label)}</span><span>{s.value}</span></div>)}
         </div>
       ) : null}
+      {after ? (
+        <div className="db-next db-split">
+          <div className="db-next-what"><span>{t("Coming up")}</span><span>{after.name}</span></div>
+          <span className="db-next-when">{[after.when, after.detail].filter(Boolean).join(" · ")}</span>
+        </div>
+      ) : null}
       <div className="db-week db-foot db-split">
         {tw.week.map((w, k) => (
-          <div key={k} data-state={w.state} data-current={w.current ? "" : undefined}>
+          <div key={k} data-state={w.state} data-current={w.current ? "" : undefined} title={w.title ?? (w.what || undefined)}>
             <span>{w.day}</span><i aria-hidden="true" /><span>{w.what}</span>
           </div>
         ))}

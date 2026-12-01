@@ -7,7 +7,7 @@ import { Segmented, Select, Switch } from "@/components/ui";
 import { language, locale, msg, t, tx } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
 import type { CorosWatchfaceArtwork, CorosWatchfaceNativePart, CorosWatchfaceResolutionDetails } from "../../watchface/types";
-import { WATCH_LANGUAGE_NAMES } from "../../watchface/engine/watchfaceLanguages";
+import { WATCH_LANGUAGE_NAMES, effectiveWatchLanguages, loadWatchLanguagesPreference, saveWatchLanguagesPreference, templateWatchLanguages, type WatchfaceWatchLanguages } from "../../watchface/engine/watchfaceLanguages";
 import { watchThemeSupport, watchThemeSwatch } from "../../watchface/engine/watchfaceThemeColor";
 import { defaultNativeDataStyle, nativeComponentFontSize, nativeFontSizePart, nativePart, nativePartForFontSize, nativePartRole, nativeParts, nativeRoleIndices } from "../../watchface/engine/nativeDataParts";
 import { nativeDataAsset } from "../../watchface/engine/nativeData";
@@ -373,27 +373,15 @@ function DateTop({ layer, design, edit, resolution }: LayerInspectorProps) {
   </>;
 }
 
+/** Words in the watch's language. Which languages is the face's one choice (Face › Languages), as in CorosLink. */
 function LanguagesFold({ layer, design, edit, resolution }: LayerInspectorProps) {
   const style = design.dateStyles?.[layer.id];
   const words = layer.id === "weekday" || (layer.id === "dateMonth" && style?.monthFormat === "labels");
   if (!words) return null;
-  const all = style?.overwriteAllLanguages ?? false;
-  const picked = new Set(style?.overwriteLanguages ?? []);
-  const languages = Object.entries(WATCH_LANGUAGE_NAMES).filter(([code]) => code !== "en");
+  const on = style?.translateLabels === true;
   return (
-    <Fold title={t("Languages")} note={style?.translateLabels === false ? t("Off") : all ? t("All") : picked.size ? String(picked.size) : undefined}>
-      <div className="st-row"><span>{t("Translate for watch languages")}</span><Switch label={t("Translate for watch languages")} checked={style?.translateLabels !== false} onChange={(v) => edit((x) => setDate(x, layer, { translateLabels: v }, resolution))} /></div>
-      <div className="st-row"><span>{t("Use this look in every language")}</span><Switch label={t("Use this look in every language")} checked={all} onChange={(v) => edit((x) => setDate(x, layer, { overwriteAllLanguages: v }, resolution))} /></div>
-      {!all ? (
-        <div className="st-chips">
-          {languages.map(([code, name]) => (
-            <button key={code} type="button" className="chip" aria-pressed={picked.has(code)} onClick={() => {
-              const next = new Set(picked); if (next.has(code)) next.delete(code); else next.add(code);
-              edit((x) => setDate(x, layer, { overwriteLanguages: [...next] }, resolution));
-            }}>{name}</button>
-          ))}
-        </div>
-      ) : null}
+    <Fold title={t("Languages")} note={on ? undefined : t("Off")}>
+      <div className="st-row"><span>{t("Translate for watch languages")}</span><Switch label={t("Translate for watch languages")} checked={on} onChange={(v) => edit((x) => setDate(x, layer, { translateLabels: v || undefined }, resolution))} /></div>
     </Fold>
   );
 }
@@ -1067,7 +1055,10 @@ export function MultiInspector({ layers, design, edit, inkEdit, aligning, master
 
 export function FaceInspector({ design, edit, details, watchRow, fail, resolution, loadAssets }: { design: Design; edit: Edit; details: CorosWatchfaceTemplateDetails; watchRow: ReactNode; fail: (e: unknown) => void; resolution: CorosWatchfaceResolutionDetails | null; loadAssets?: LoadAssets }) {
   const theme = watchThemeSupport(details);
-  const langs = design.watchLanguages ?? "all";
+  const langs = effectiveWatchLanguages(design, loadWatchLanguagesPreference());
+  const languageName = (code: string) => WATCH_LANGUAGE_NAMES[code] ?? code;
+  const reachable = templateWatchLanguages(details).sort((a, b) => languageName(a).localeCompare(languageName(b)));
+  const setLangs = (next: WatchfaceWatchLanguages) => { saveWatchLanguagesPreference(next); edit((x) => ({ ...x, watchLanguages: next })); };
   return (
     <div className="st-insp">
       <section className="st-insp-sec"><h3>{t("Watch")}</h3>{watchRow}</section>
@@ -1096,16 +1087,15 @@ export function FaceInspector({ design, edit, details, watchRow, fail, resolutio
           </div>
         </Fold>
       ) : null}
-      <Fold title={t("Languages")} note={langs === "all" ? t("All") : langs === "english" ? t("English") : String(langs.length)}>
-        <Segmented small label={t("Watch languages")} value={langs === "all" || langs === "english" ? langs : "pick"} onChange={(v) => edit((x) => ({ ...x, watchLanguages: v === "pick" ? ["en"] : v }))}
+      <Fold title={t("Languages")} note={langs === "all" ? t("All") : langs === "english" ? t("English") : String(langs.length + 1)}>
+        <Segmented small label={t("Watch languages")} value={Array.isArray(langs) ? "pick" : langs} onChange={(v) => setLangs(v === "pick" ? (Array.isArray(langs) ? langs : []) : v)}
           options={[{ value: "all", label: t("All") }, { value: "english", label: t("English") }, { value: "pick", label: t("Pick") }]} />
         {Array.isArray(langs) ? (
           <div className="st-chips">
-            {Object.entries(WATCH_LANGUAGE_NAMES).map(([code, name]) => (
-              <button key={code} type="button" className="chip" aria-pressed={langs.includes(code)} onClick={() => edit((x) => {
-                const list = Array.isArray(x.watchLanguages) ? x.watchLanguages : [];
-                return { ...x, watchLanguages: list.includes(code) ? list.filter((c) => c !== code) : [...list, code] };
-              })}>{name}</button>
+            <button type="button" className="chip" aria-pressed disabled>{t("English")}</button>
+            {reachable.map((code) => (
+              <button key={code} type="button" className="chip" aria-pressed={langs.includes(code)}
+                onClick={() => setLangs(langs.includes(code) ? langs.filter((c) => c !== code) : [...langs, code])}>{languageName(code)}</button>
             ))}
           </div>
         ) : null}

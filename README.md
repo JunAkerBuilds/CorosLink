@@ -31,6 +31,7 @@ item by item from `CorosLink/docs/replacement-checklist.md` without its bloat.
 |---|---|
 | `npm run dev` | The app with hot reload of the screens. Development builds keep their own data folder, `C-LINK Dev`; set `CLINK_USER_DATA` to use another. |
 | `npm run dev:sample` | The same, with the sample athlete loaded into an empty store to look around. |
+| `npm run dev:mine` | The same, on a copy of the installed app's data folder (`C-LINK Dev (mine)`): your own data and connections (COROS, AI keys, map keys, the watch). macOS asks once to let it open the installed app's keychain item. Paired phones, Reach from anywhere and the weekly backup stay with the installed app. The copy is made once; `npm run dev:mine -- --refresh` makes it again. |
 | `npm run build` then `npm start` | The built app. The build first puts the pinned yt-dlp and ffmpeg in `bin/<platform>-<arch>` (see `bin/README.md`). |
 | `npm run binaries:prepare` / `binaries:pin` | Fetch the SHA-256-checked yt-dlp and ffmpeg for Media's downloads / re-pin them from GitHub's release digests. |
 | `npm run check` | Type check, lint and all tests. |
