@@ -10,7 +10,9 @@ import type { AppUpdateSnapshot, AppUpdateTrack } from "./types";
 const AUTO_CHECK_KEY = "updater.autoCheck";
 const AUTO_DOWNLOAD_KEY = "updater.autoDownload";
 const TRACK_KEY = "updater.track";
-const CLINK_OFFER_ANSWERED_KEY = "updater.clinkOfferAnswered";
+// Since 0.1.86 every install moves to C-LINK; this remembers that its notice was seen. A new key, so people
+// who answered 0.1.84's offer with "Not now" see the notice once too.
+const CLINK_NOTICE_SEEN_KEY = "updater.clinkMoveNoticeSeen";
 // C-LINK betas are GitHub prereleases tagged v0.2.0-clink.N with clink-mac.yml.
 const CLINK_CHANNEL = "clink";
 const STARTUP_CHECK_DELAY_MS = 5000;
@@ -67,15 +69,22 @@ function isClinkTrackSupported(): boolean {
   return process.platform === "darwin" || process.platform === "win32" || process.platform === "linux";
 }
 
+/** CorosLink 0.1.86 moves every install to C-LINK: wherever C-LINK ships, the track is "clink", whatever was saved. */
 function readTrack(): AppUpdateTrack {
   if (!isClinkTrackSupported()) {
     return "legacy";
   }
   try {
-    return getSetting(TRACK_KEY) === "clink" ? "clink" : "legacy";
+    if (getSetting(TRACK_KEY) !== "clink") setSetting(TRACK_KEY, "clink");
   } catch {
-    return "legacy";
+    // The saved choice is only a record; the move does not depend on it.
   }
+  return "clink";
+}
+
+/** On the C-LINK track the update is fetched whatever the update switches say: it is the move itself. */
+function isMovingToClink(): boolean {
+  return snapshot.track === "clink";
 }
 
 /**
@@ -360,7 +369,7 @@ function registerAutoUpdaterListeners(): void {
       error: undefined
     });
 
-    if (snapshot.autoDownload) {
+    if (snapshot.autoDownload || isMovingToClink()) {
       void downloadAppUpdate();
     }
   });
@@ -420,7 +429,7 @@ export function initializeAppUpdater(window: BrowserWindow): void {
   const autoCheck = readBooleanSetting(AUTO_CHECK_KEY, true);
   const autoDownload = readBooleanSetting(AUTO_DOWNLOAD_KEY, true);
   const track = readTrack();
-  const clinkOfferAnswered = readBooleanSetting(CLINK_OFFER_ANSWERED_KEY, false);
+  const clinkOfferAnswered = readBooleanSetting(CLINK_NOTICE_SEEN_KEY, false);
 
   if (!isUpdaterEnabled()) {
     snapshot = {
@@ -458,7 +467,7 @@ export function initializeAppUpdater(window: BrowserWindow): void {
     void cleanupInstalledUpdateCache();
   }
 
-  if (autoCheck) {
+  if (autoCheck || track === "clink") {
     startupCheckTimer = setTimeout(() => {
       startupCheckTimer = undefined;
       void runAutomaticCheck();
@@ -485,7 +494,7 @@ async function runAutomaticCheck(retriesUsed = 0): Promise<void> {
     failure &&
     isTransientUpdaterError(failure.error) &&
     retryDelay !== undefined &&
-    snapshot.autoCheck &&
+    (snapshot.autoCheck || isMovingToClink()) &&
     startupCheckTimer === undefined
   ) {
     startupCheckTimer = setTimeout(() => {
@@ -605,26 +614,20 @@ export function setUpdaterPreferences(prefs: {
 }
 
 /**
- * Moves this install to the C-LINK beta ("clink") or back to
- * normal CorosLink releases ("legacy"), then checks the new track at once.
- * The check reuses the normal flow: an update found there is downloaded when
- * "Download automatically" is on and offered with "Restart to update".
+ * Moves this install to the C-LINK beta, then checks it at once. Since 0.1.86 there is no way back:
+ * "legacy" is kept only where C-LINK doesn't ship.
+ * The check reuses the normal flow: the C-LINK update found there is downloaded
+ * and offered with "Restart to update".
  */
 export async function setUpdateTrack(
   requested: AppUpdateTrack
 ): Promise<AppUpdateSnapshot> {
-  const track: AppUpdateTrack =
-    requested === "clink" && isClinkTrackSupported() ? "clink" : "legacy";
+  void requested;
+  const track: AppUpdateTrack = isClinkTrackSupported() ? "clink" : "legacy";
   setSetting(TRACK_KEY, track);
-  if (track === "clink") {
-    setSetting(CLINK_OFFER_ANSWERED_KEY, "true");
-  }
 
   const changed = track !== snapshot.track;
-  setSnapshot({
-    track,
-    clinkOfferAnswered: snapshot.clinkOfferAnswered || track === "clink"
-  });
+  setSnapshot({ track });
 
   if (!isUpdaterEnabled() || !changed) {
     return getAppUpdateSnapshot();
@@ -655,9 +658,9 @@ export async function setUpdateTrack(
   return getAppUpdateSnapshot();
 }
 
-/** Remembers that the one-time C-LINK offer was answered with "Not now". */
+/** Remembers that the one-time "CorosLink is now C-LINK" notice was seen. */
 export function dismissClinkOffer(): AppUpdateSnapshot {
-  setSetting(CLINK_OFFER_ANSWERED_KEY, "true");
+  setSetting(CLINK_NOTICE_SEEN_KEY, "true");
   setSnapshot({ clinkOfferAnswered: true });
   return getAppUpdateSnapshot();
 }

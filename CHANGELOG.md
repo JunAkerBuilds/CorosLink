@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.86] - 2026-12-01
+
+### Changed
+
+- **CorosLink is now C-LINK.** On macOS, Windows and Linux this update moves CorosLink to the new C-LINK desktop app (beta). C-LINK downloads like an update and installs when you restart, replacing CorosLink and bringing over your watch, plans, Coach chats and settings (CorosLink's data is kept as a copy). It comes even with automatic checks or downloads switched off, and also to computers that chose **Not now** or **Stay on CorosLink** before. A one-time notice says so at launch.
+
+### Fixed
+
+- **Send to COROS with Animation on.** A face with an animation no longer fails with "A layout override key or value is not valid config syntax": the list of frame delays may now be as long as 44 frames need.
+
 ## [0.1.85] - 2026-11-26
 
 ### Added

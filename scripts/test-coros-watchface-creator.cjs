@@ -1166,6 +1166,16 @@ async function main() {
     /not valid config syntax/,
     "multi-line values must be rejected"
   );
+  // Send to COROS with Animation on: 44 frames of the longest delay must pass as one value.
+  const longestDelays = Array.from({ length: 44 }, () => "65535").join(",");
+  assert.equal(
+    watchfaces.validateConfigOverrides([{
+      path: "watchface_800x800/config.txt",
+      values: { cl_animation_delays_ms: longestDelays }
+    }]).get("watchface_800x800/config.txt").cl_animation_delays_ms,
+    longestDelays,
+    "the longest animation delay list must be accepted"
+  );
 
   // Removing Battery from the selectable control must not delete a state
   // folder still referenced by the fixed battery icon.

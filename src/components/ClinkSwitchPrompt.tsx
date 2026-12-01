@@ -1,13 +1,11 @@
 import { t, useLanguage } from "../i18n";
 import { useEffect, useId } from "react";
-import { ArrowRightLeft, Check, Command, MessageCircle, Palette, Sparkles } from "lucide-react";
+import { Check, Command, MessageCircle, Palette, Sparkles } from "lucide-react";
 import "./clinkSwitchPrompt.css";
 
 interface ClinkSwitchPromptProps {
-  /** Moves this computer to the C-LINK beta; it arrives through the normal update flow. */
-  onSwitch: () => void;
-  /** "Not now": remembered, so the offer never opens by itself again. */
-  onDecline: () => void;
+  /** "Got it": remembered, so the notice never opens by itself again. C-LINK arrives through the update flow. */
+  onClose: () => void;
 }
 
 /** C-LINK's mark (its app icon's "C" and dot), drawn here so CorosLink needs no image of it. */
@@ -35,24 +33,24 @@ const FEATURES = [
 ] as const;
 
 /**
- * The one-time offer to move from CorosLink to the C-LINK desktop beta, in C-LINK's own look: its dark green, its
- * mark and its mint, so it reads as something new rather than another CorosLink notice.
+ * The one-time notice that CorosLink is moving to the C-LINK desktop beta (every install, since 0.1.86), in C-LINK's
+ * own look: its dark green, its mark and its mint, so it reads as something new rather than another CorosLink notice.
  */
-export function ClinkSwitchPrompt({ onSwitch, onDecline }: ClinkSwitchPromptProps) {
+export function ClinkSwitchPrompt({ onClose }: ClinkSwitchPromptProps) {
   useLanguage();
 
-  // Keys stay in the dialog, as in the restart prompt: Escape means Not now.
+  // Keys stay in the dialog, as in the restart prompt: Escape means Got it.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       event.stopPropagation();
       if (event.key === "Escape") {
         event.preventDefault();
-        onDecline();
+        onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [onDecline]);
+  }, [onClose]);
 
   return (
     <div className="update-prompt-backdrop" role="presentation">
@@ -70,9 +68,9 @@ export function ClinkSwitchPrompt({ onSwitch, onDecline }: ClinkSwitchPromptProp
             <span className="clink-switch-badge">{t("New")}</span>
             <span className="clink-switch-badge is-quiet">{t("Beta")}</span>
           </div>
-          <h2 id="clink-switch-title">{t("Meet the new C-LINK")}</h2>
+          <h2 id="clink-switch-title">{t("CorosLink is now C-LINK")}</h2>
           <p id="clink-switch-description">
-            {t("C-LINK is the rebuilt CorosLink. It replaces CorosLink on this computer and brings over your watch, plans, Coach chats and settings.")}
+            {t("C-LINK is the rebuilt CorosLink. It's replacing CorosLink on this computer and brings over your watch, plans, Coach chats and settings.")}
           </p>
         </header>
 
@@ -96,12 +94,8 @@ export function ClinkSwitchPrompt({ onSwitch, onDecline }: ClinkSwitchPromptProp
 
         <footer className="update-prompt-footer clink-switch-footer">
           <div className="update-prompt-actions">
-            <button className="secondary-button clink-switch-later" type="button" onClick={onDecline}>
-              {t("Not now")}
-            </button>
-            <button className="primary-button clink-switch-go" type="button" autoFocus onClick={onSwitch}>
-              <ArrowRightLeft size={16} aria-hidden="true" />
-              {t("Switch to C-LINK")}
+            <button className="primary-button clink-switch-go" type="button" autoFocus onClick={onClose}>
+              {t("Got it")}
             </button>
           </div>
         </footer>
