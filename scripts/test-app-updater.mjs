@@ -31,8 +31,9 @@ function createUpdaterMock() {
 
 function loadUpdater({
   autoCheck = false,
-  setTimeout: scheduleTimer = setTimeout,
-  clearTimeout: cancelTimer = clearTimeout,
+  // Every install schedules its C-LINK check at startup; a test that doesn't pass a clock never runs it.
+  setTimeout: scheduleTimer = () => 0,
+  clearTimeout: cancelTimer = () => {},
   platform = "darwin",
   isPackaged = true,
   extraSettings = []
@@ -242,127 +243,97 @@ function loadFailingChecks(clock, responses) {
 }
 
 {
-  // Legacy (the default) leaves electron-updater exactly as it starts:
-  // no channel, no prereleases, so /releases/latest and latest-mac.yml.
+  // 0.1.86 moves every install to C-LINK: a saved "legacy" track, or none, follows the C-LINK beta
+  // prereleases from startup on every platform C-LINK ships for.
   for (const platform of ["darwin", "win32", "linux"]) {
-    const { api, updater } = loadUpdater({ platform });
-    assert.equal(updater.channel, null, `${platform}: legacy sets no channel`);
-    assert.deepEqual(updater.channelWrites, []);
-    assert.equal(updater.allowPrerelease, false);
-    assert.equal(updater.allowDowngrade, false);
-    assert.equal(api.getAppUpdateSnapshot().track, "legacy");
-    assert.equal(api.getAppUpdateSnapshot().clinkOfferAnswered, false);
+    for (const extraSettings of [[], [["updater.track", "legacy"]], [["updater.track", "clink"]]]) {
+      const { api, updater, settings } = loadUpdater({ platform, extraSettings });
+      assert.equal(updater.channel, "clink", `${platform}: clink channel`);
+      assert.equal(updater.allowPrerelease, true);
+      assert.equal(updater.allowDowngrade, false, "set after channel, which turns it on");
+      assert.equal(api.getAppUpdateSnapshot().track, "clink");
+      assert.equal(settings.get("updater.track"), "clink", "the move is saved");
+    }
   }
+  // Where C-LINK doesn't ship, CorosLink stays as it was.
+  const { api, updater } = loadUpdater({ platform: "freebsd" });
+  assert.equal(updater.channel, null);
+  assert.equal(api.getAppUpdateSnapshot().track, "legacy");
 }
 
 {
-  // A saved "clink" track follows the C-LINK beta prereleases from startup, on every platform.
-  for (const platform of ["darwin", "win32", "linux"]) {
-    const { api, updater } = loadUpdater({ platform, extraSettings: [["updater.track", "clink"]] });
-    assert.equal(updater.channel, "clink", `${platform}: clink channel`);
-    assert.equal(updater.allowPrerelease, true);
-    assert.equal(updater.allowDowngrade, false, "set after channel, which turns it on");
-    assert.equal(api.getAppUpdateSnapshot().track, "clink");
-  }
-}
-
-{
-  // Windows and Linux can switch to C-LINK too (C-LINK betas ship clink.yml and clink-linux.yml).
-  for (const platform of ["win32", "linux"]) {
-    const { api, updater, settings } = loadUpdater({ platform });
-    let checked = false;
-    updater.checkForUpdates = async () => { checked = true; return null; };
-    const snapshot = await api.setUpdateTrack("clink");
-    assert.equal(snapshot.track, "clink", `${platform}: switched`);
-    assert.equal(settings.get("updater.track"), "clink");
-    assert.equal(updater.channel, "clink");
-    assert.ok(checked, `${platform}: checks the beta at once`);
-  }
-}
-
-{
-  // Switching to C-LINK saves the track, answers the offer and checks the beta at once;
-  // a beta found there downloads through the usual flow.
-  const { api, updater, requests, settings } = loadUpdater();
+  // The C-LINK check runs at startup and the update downloads even with both update switches off.
+  const clock = createFakeClock();
+  const { api, updater, requests } = loadUpdater({
+    autoCheck: false,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    extraSettings: [["updater.autoDownload", "false"]]
+  });
   let checks = 0;
-  let channelAtCheck;
   updater.checkForUpdates = async () => {
     checks += 1;
-    channelAtCheck = [updater.channel, updater.allowPrerelease, updater.allowDowngrade];
-    updater.emit("update-available", { version: "0.2.0-clink.1", releaseNotes: "" });
+    updater.emit("update-available", { version: "0.2.0-clink.11", releaseNotes: "" });
     return null;
   };
-  const snapshot = await api.setUpdateTrack("clink");
+  await clock.fireNext(5000);
   assert.equal(checks, 1);
-  assert.deepEqual(channelAtCheck, ["clink", true, false]);
-  assert.equal(settings.get("updater.track"), "clink");
-  assert.equal(settings.get("updater.clinkOfferAnswered"), "true");
-  assert.equal(snapshot.track, "clink");
-  assert.equal(snapshot.clinkOfferAnswered, true);
-  assert.equal(snapshot.availableVersion, "0.2.0-clink.1");
-  assert.equal(requests.length, 1, "auto-download fetches the beta");
-  updater.emit("update-downloaded", { version: "0.2.0-clink.1" });
+  assert.equal(api.getAppUpdateSnapshot().availableVersion, "0.2.0-clink.11");
+  assert.equal(requests.length, 1, "C-LINK downloads without Download automatically");
+  updater.emit("update-downloaded", { version: "0.2.0-clink.11" });
   requests[0].resolve([]);
   await flush();
   assert.equal(api.getAppUpdateSnapshot().status, "downloaded");
-
-  // Stay on CorosLink before it installs: back to /releases/latest and latest-mac.yml.
-  updater.checkForUpdates = async () => {
-    checks += 1;
-    updater.emit("update-not-available", { version: "0.1.49" });
-    return null;
-  };
-  const back = await api.setUpdateTrack("legacy");
-  assert.equal(checks, 2);
-  assert.equal(updater.channel, "latest", "electron-updater's default channel name");
-  assert.equal(updater.allowPrerelease, false);
-  assert.equal(updater.allowDowngrade, false);
-  assert.equal(settings.get("updater.track"), "legacy");
-  assert.equal(back.track, "legacy");
-  assert.equal(back.status, "not-available", "the downloaded beta is no longer offered");
 }
 
 {
-  // Switching cancels a CorosLink download still under way.
-  const { api, updater, requests } = createUpdater();
-  updater.checkForUpdates = async () => null;
-  const switching = api.setUpdateTrack("clink");
-  assert.equal(requests[0].token.cancelled, true);
-  requests[0].reject(new CancellationError());
-  await switching;
-  assert.equal(api.getAppUpdateSnapshot().availableVersion, undefined);
+  // A failed C-LINK check is retried even with automatic checks off.
+  const clock = createFakeClock();
+  const { state } = loadFailingChecks(clock, [httpError(503), undefined]);
+  await clock.fireNext(5000);
+  await clock.fireNext(60_000);
+  assert.equal(state.checks, 2);
+}
+
+{
+  // There is no way back: asking for CorosLink releases keeps C-LINK.
+  const { api, updater, settings } = loadUpdater();
+  updater.checkForUpdates = async () => assert.fail("nothing changed, so no new check");
+  const snapshot = await api.setUpdateTrack("legacy");
+  assert.equal(snapshot.track, "clink");
+  assert.equal(settings.get("updater.track"), "clink");
+  assert.equal(updater.channel, "clink");
 }
 
 {
   // No C-LINK beta published yet: a plain message instead of electron-updater's.
-  const { api, updater } = loadUpdater();
-  updater.checkForUpdates = async () => {
-    throw Object.assign(new Error("No published versions on GitHub"), { code: "ERR_UPDATER_NO_PUBLISHED_VERSIONS" });
-  };
-  const snapshot = await api.setUpdateTrack("clink");
-  assert.equal(snapshot.status, "error");
-  assert.match(snapshot.error, /C-LINK beta isn't out yet/);
+  const clock = createFakeClock();
+  const { api } = loadFailingChecks(clock, [
+    Object.assign(new Error("No published versions on GitHub"), { code: "ERR_UPDATER_NO_PUBLISHED_VERSIONS" })
+  ]);
+  await clock.fireNext(5000);
+  assert.equal(api.getAppUpdateSnapshot().status, "error");
+  assert.match(api.getAppUpdateSnapshot().error, /C-LINK beta isn't out yet/);
 }
 
 {
-  // "Not now" is remembered.
+  // The notice is shown once, also to people who answered 0.1.84's offer with "Not now".
+  const declined = loadUpdater({ extraSettings: [["updater.clinkOfferAnswered", "true"]] });
+  assert.equal(declined.api.getAppUpdateSnapshot().clinkOfferAnswered, false);
   const { api, settings } = loadUpdater();
   assert.equal(api.dismissClinkOffer().clinkOfferAnswered, true);
-  assert.equal(settings.get("updater.clinkOfferAnswered"), "true");
-  assert.equal(settings.get("updater.track"), undefined, "the track stays legacy");
-  const reloaded = loadUpdater({ extraSettings: [["updater.clinkOfferAnswered", "true"]] });
+  assert.equal(settings.get("updater.clinkMoveNoticeSeen"), "true");
+  const reloaded = loadUpdater({ extraSettings: [["updater.clinkMoveNoticeSeen", "true"]] });
   assert.equal(reloaded.api.getAppUpdateSnapshot().clinkOfferAnswered, true);
 }
 
 {
-  // Development builds remember the choice but never touch electron-updater.
+  // Development builds save the move but never touch electron-updater.
   const { api, updater, settings } = loadUpdater({ isPackaged: false });
-  updater.checkForUpdates = async () => assert.fail("no check in development");
-  const snapshot = await api.setUpdateTrack("clink");
-  assert.equal(snapshot.track, "clink");
+  assert.equal(api.getAppUpdateSnapshot().track, "clink");
   assert.equal(settings.get("updater.track"), "clink");
   assert.equal(updater.channel, null);
 }
 
-console.log("App updater track (legacy/C-LINK beta) passed.");
+console.log("App updater: every install moves to C-LINK passed.");
 console.log("App updater cancellation, queued requests, manual downloads and feed failures passed.");

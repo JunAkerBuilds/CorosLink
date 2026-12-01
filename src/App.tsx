@@ -583,9 +583,8 @@ export default function App() {
   );
   const installAcceptedVersionRef = useRef<string | null>(null);
   const [restartUnsavedOpen, setRestartUnsavedOpen] = useState(false);
-  // The C-LINK beta offer: "auto" is the one-time launch pop-up, "manual" was
-  // opened from the updates popover, "preview" is the development toggle.
-  const [clinkPrompt, setClinkPrompt] = useState<"auto" | "manual" | "preview" | null>(null);
+  // The "CorosLink is now C-LINK" notice: "auto" is the one-time launch pop-up, "preview" is the development toggle.
+  const [clinkPrompt, setClinkPrompt] = useState<"auto" | "preview" | null>(null);
   const clinkPromptShownRef = useRef(false);
   const clinkTrackAvailable = api?.platform === "darwin" || api?.platform === "win32" || api?.platform === "linux";
 
@@ -606,29 +605,18 @@ export default function App() {
     return api.onAppUpdateStatus(setAppUpdateSnapshot);
   }, [api]);
 
-  // Offer C-LINK once on launch to installed copies still on CorosLink
-  // releases. Wait for the startup check, and let a CorosLink update that was
-  // found go first: its own prompt is already on screen.
+  // Since 0.1.86 every installed copy moves to C-LINK: say so once on launch, before the C-LINK update's own
+  // prompt (held back while this is open).
   useEffect(() => {
     if (clinkPromptShownRef.current || !clinkTrackAvailable) return;
     const snapshot = appUpdateSnapshot;
-    if (!snapshot.supported || snapshot.track !== "legacy" || snapshot.clinkOfferAnswered) {
+    if (!snapshot.supported || snapshot.track !== "clink" || snapshot.clinkOfferAnswered) {
       return;
     }
-    const checkSettled =
-      !snapshot.autoCheck ||
-      (snapshot.status !== "idle" && snapshot.status !== "checking");
-    const updatePending =
-      snapshot.status === "available" ||
-      snapshot.status === "downloading" ||
-      snapshot.status === "downloaded";
-    if (!checkSettled || updatePending) return;
     clinkPromptShownRef.current = true;
     setClinkPrompt("auto");
   }, [
-    appUpdateSnapshot.autoCheck,
     appUpdateSnapshot.clinkOfferAnswered,
-    appUpdateSnapshot.status,
     appUpdateSnapshot.supported,
     appUpdateSnapshot.track,
     clinkTrackAvailable,
@@ -1613,55 +1601,13 @@ export default function App() {
     }
   }
 
-  async function handleSwitchToClink() {
-    const mode = clinkPrompt;
-    setClinkPrompt(null);
-    if (!api || mode === "preview") {
-      return;
-    }
-
-    setError(null);
-    try {
-      const snapshot = await api.setAppUpdateTrack("clink");
-      setAppUpdateSnapshot(snapshot);
-      if (snapshot.status === "error") {
-        setError(localizedText(() => snapshot.error ?? t("Could not check for updates.")));
-      } else if (!snapshot.supported) {
-        setMessage(localizedText(() => t("C-LINK will arrive as an update in the installed app.")));
-      }
-    } catch (caught) {
-      setError(localizedText(() => toErrorMessage(caught)));
-    }
-  }
-
-  function handleDeclineClink() {
+  function handleClinkNoticeClose() {
     const mode = clinkPrompt;
     setClinkPrompt(null);
     if (!api || mode === "preview" || appUpdateSnapshot.clinkOfferAnswered) {
       return;
     }
     void api.dismissClinkOffer().then(setAppUpdateSnapshot).catch(() => undefined);
-  }
-
-  async function handleStayOnCorosLink() {
-    if (!api) {
-      return;
-    }
-
-    // An accepted C-LINK download must not restart the app once it lands.
-    installAcceptedVersionRef.current = null;
-    setError(null);
-    try {
-      const snapshot = await api.setAppUpdateTrack("legacy");
-      setAppUpdateSnapshot(snapshot);
-      if (snapshot.status === "error") {
-        setError(localizedText(() => snapshot.error ?? t("Could not check for updates.")));
-      } else {
-        setMessage(localizedText(() => t("You'll keep getting CorosLink updates.")));
-      }
-    } catch (caught) {
-      setError(localizedText(() => toErrorMessage(caught)));
-    }
   }
 
   async function loadSpotifyPlaylist(playlistId: string) {
@@ -2905,8 +2851,6 @@ export default function App() {
               onInstall={handleInstallUpdate}
               onPreferencesChange={handleUpdatePreferencesChange}
               clinkTrackAvailable={clinkTrackAvailable}
-              onTryClink={() => setClinkPrompt("manual")}
-              onStayOnCorosLink={() => void handleStayOnCorosLink()}
             />
           }
         />
@@ -3307,7 +3251,7 @@ export default function App() {
             onClose={closeOnboarding}
           />
         </Suspense>
-      ) : (
+      ) : clinkPrompt ? null : (
         <UpdateAvailablePrompt
           snapshot={appUpdateSnapshot}
           onAccept={handleAcceptAvailableUpdate}
@@ -3320,10 +3264,7 @@ export default function App() {
         />
       )}
       {clinkPrompt ? (
-        <ClinkSwitchPrompt
-          onSwitch={() => void handleSwitchToClink()}
-          onDecline={handleDeclineClink}
-        />
+        <ClinkSwitchPrompt onClose={handleClinkNoticeClose} />
       ) : null}
       {restartUnsavedOpen ? (
         <RestartUnsavedPrompt
