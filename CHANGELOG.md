@@ -3,6 +3,31 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.12] - 2026-12-02
+
+### New
+- Strength workouts show the sets your watch logged (reps, weight and the rests between them), even when you didn't
+  log the session on your phone. Workouts already here get their sets at the next launch; your phone's gym log still
+  wins when there is one.
+- COROS stays signed in. With "Save this COROS account" on Connections (on by default), C-LINK signs in to Training
+  Hub again on its own when COROS ends the session. CorosLink's saved login comes over in the move. When it can't
+  sign in again, Connections and Error logs say why.
+- Beta: in Local mode, each watch sync tops up the watch's GPS satellite data, as CorosLink did (PACE 4, PACE 4 Pro,
+  PACE Pro, APEX 4 and PACE 3). The files come from COROS's public server and nothing about you is sent. It hasn't
+  been tried on every watch yet; a problem shows under the sync.
+- Once C-LINK has your data, CorosLink's folder, app and update cache can go to the Trash: on its own after the move
+  in the intro when everything was brought over, and by asking first if you already use C-LINK. Nothing is touched
+  while CorosLink is open.
+
+### Fixes
+- Coach: replacing a workout on the COROS calendar no longer freezes the app.
+- Coach's tools connect again on their own after an MCP server restarts or forgets its session.
+- MCP sign-ins no longer drop when two token refreshes happen at once.
+- A COROS sign-in no longer disappears without a word: it comes back from the copy on this computer, and a session
+  COROS ended still says so after a restart.
+- A freeze of the app or its window is written to Error logs with what was running.
+- Sign-in files that won't open are kept aside, not written over.
+
 ## [0.2.0-clink.11] - 2026-12-01
 
 > **On Windows with 0.2.0-clink.10?** That build can't update itself: it says "The update didn't work" every time.
