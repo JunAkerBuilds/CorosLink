@@ -168,7 +168,8 @@
   },
   "overrides": {
     "minimatch@^9.0.0": "^11.0.9",
-    "minimatch@^10.0.0": "^11.0.9"
+    "minimatch@^10.0.0": "^11.0.9",
+    "tar": "^8.0.2"
   },
   "author": {
     "name": "C-LINK",
