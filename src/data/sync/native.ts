@@ -169,6 +169,8 @@ export interface ActivityDetailBody {
   /** `[latitude, longitude]` pairs. */
   route?: [number, number][];
   zones?: { zone: number; fromBpm: number | null; toBpm: number | null; seconds: number }[];
+  /** The working sets a strength workout's watch logged, read from its FIT file on this computer. `category` is FIT's exercise_category. */
+  sets?: { startS: number; durationS: number; reps?: number; weightKg?: number; category?: number }[];
 }
 
 /** `TrainingInsights.DayVitals`, without values that came from Apple Health / Health Connect. */

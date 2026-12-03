@@ -49,6 +49,8 @@ const entries = [
   { entryPoints: [path.join(root, "desktop/main/activities/fitWorker.ts")], outfile: path.join(root, "dist/main/activityFit.cjs") },
   // Activity files for export: FIT, GPX, TCX, KML, CSV (desktop/main/activities/exporter.ts).
   { entryPoints: [path.join(root, "desktop/main/activities/exportWorker.ts")], outfile: path.join(root, "dist/main/activityExport.cjs") },
+  // Watching the main thread for hangs and reading its stack when it stops (desktop/main/hangWatch.ts).
+  { entryPoints: [path.join(root, "desktop/main/hangWorker.ts")], outfile: path.join(root, "dist/main/hangWatch.cjs") },
   // Reading COROS MCP's health answers (desktop/main/activities/corosHealth.ts).
   { entryPoints: [path.join(root, "desktop/main/activities/corosHealthWorker.ts")], outfile: path.join(root, "dist/main/corosHealth.cjs") },
 ];

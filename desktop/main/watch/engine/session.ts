@@ -12,6 +12,10 @@ export class WatchSession {
   authenticatedAt: Date | null = null;
   /** What the watch answered in the last bind, for reports: statuses and checksums only. */
   lastBind: string[] = [];
+  /** The watch's reply to the accepted bind: bytes 11–14 say what satellite data it holds (gpsAssist.ts). */
+  bindReply: Buffer | null = null;
+  /** Satellite files sent on this connection, by format: the hour each one's data starts at. */
+  readonly satelliteSent = new Map<string, number>();
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(readonly link: BleLink, private readonly note: (line: string) => void = () => {}) {}
@@ -38,6 +42,7 @@ export class WatchSession {
     if (!SystemBind.isBound(reply) || !this.link.isConnected) {
       throw new CorosError("The watch rejected the COROS account. Pair with the CorosLink account this watch uses, then reconnect.");
     }
+    this.bindReply = Buffer.from(reply);
     this.authenticatedAt = new Date();
   }
 

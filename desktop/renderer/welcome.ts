@@ -7,7 +7,15 @@ export type TileId = "acts" | "health" | "plans" | "lift" | "coach" | "watch" | 
 export interface Tile { id: TileId; label: string; detail: string; figure: string; ready: boolean; on: boolean; instead?: "again" | "later" | "coros" }
 export type TileState = "wait" | "going" | "done" | "attn" | "left" | "failed";
 export interface TileProgress { state: TileState; pct: number; done: number; total: number; note?: string }
-export interface MoveJob { stage: "moving" | "done"; pct: number; startedAt: string; finishedAt: string | null; tiles: Partial<Record<TileId, TileProgress>>; bytes: number }
+export type CleanupPart = "data" | "app" | "cache";
+/** What cleaning CorosLink up did (main/coroslink/cleanup.ts). "running": CorosLink was open, so nothing was touched. */
+export interface CleanupResult { removed: CleanupPart[]; failed: CleanupPart[]; blocked?: "running" }
+export interface MoveJob {
+  stage: "moving" | "done"; pct: number; startedAt: string; finishedAt: string | null; tiles: Partial<Record<TileId, TileProgress>>; bytes: number;
+  cleanUpAfter?: boolean; cleanup?: CleanupResult | "skipped";
+}
+/** Whether the app should ask about cleaning CorosLink up, and what's there to clean. */
+export interface CleanupOffer { ask: boolean; data: boolean; app: boolean; cache: boolean; moved: boolean }
 export interface MoveSurvey {
   found: { version: string | null; lastOpened: string | null; sameFolder: boolean; free: number | null } | null;
   counts?: { activities: number; healthDays: number; chats: number; faces: number };
@@ -75,8 +83,9 @@ export async function readMove(): Promise<MoveSurvey | null> {
   }
 }
 
+/** Starts the move from the intro; CorosLink is cleaned up once every tile has copied. */
 export async function startMove(tiles: TileId[]): Promise<MoveJob | null> {
-  const answer = await post(`${BASE}/start`, { tiles });
+  const answer = await post(`${BASE}/start`, { tiles, cleanUp: true });
   return answer.ok ? ((await answer.json()) as { job: MoveJob }).job : null;
 }
 
@@ -87,6 +96,26 @@ export async function moveProgress(): Promise<MoveJob | null> {
   } catch {
     return null;
   }
+}
+
+export async function readCleanup(): Promise<CleanupOffer | null> {
+  try {
+    const answer = await fetch(`${BASE}/cleanup`, { cache: "no-store" });
+    return answer.ok ? ((await answer.json()) as CleanupOffer) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sends CorosLink's folder, app and update cache to the Trash. */
+export async function cleanUpCorosLink(): Promise<CleanupResult | null> {
+  const answer = await post(`${BASE}/cleanup`, {}).catch(() => null);
+  return answer?.ok ? ((await answer.json()) as CleanupResult) : null;
+}
+
+/** Keeps CorosLink: the app doesn't ask again. */
+export async function keepCorosLink(): Promise<void> {
+  await post(`${BASE}/cleanup/keep`, {}).catch(() => undefined);
 }
 
 export const formatBytes = (bytes: number): string =>

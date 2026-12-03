@@ -14,7 +14,7 @@ import type { ExtraTools } from "@/lib/coach/loop";
 import type { ToolDef, ToolResult } from "@/lib/coach/tools";
 import { findProgram, searchPath } from "./cli";
 import { toolName } from "./mcpNames";
-import { openCallback, VaultOAuth } from "./mcpOAuth";
+import { openCallback, sharingRefreshes, VaultOAuth } from "./mcpOAuth";
 import { checkInput, McpInputError, type McpServerConfig, type McpStore } from "./mcpStore";
 import { t } from "@/lib/i18n";
 
@@ -87,6 +87,18 @@ export function resultText(result: { content?: unknown; structuredContent?: unkn
   return text;
 }
 
+/**
+ * Whether a call failed because the connection is gone, so one fresh connection is worth a try: the program quit,
+ * the socket dropped, or the server forgot its MCP session (after it restarted, or the session ran out while idle)
+ * and answers 404 as the spec has it, or 400 "no valid session" as some servers do. The SDK keeps sending the dead
+ * session's id, so without a new connection every call fails until C-LINK restarts.
+ */
+export function connectionGone(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = (error as { code?: unknown } | null)?.code;
+  return /closed|not connected|EPIPE|ECONNRESET/i.test(message) || code === 404 || (code === 400 && /session/i.test(message));
+}
+
 /** Why connecting failed, in words for the settings page. */
 function why(error: unknown, server: McpServerConfig, stderr: string): string {
   const code = (error as { code?: unknown })?.code;
@@ -128,7 +140,7 @@ export class McpHub {
     const headers: Record<string, string> = { ...secrets.headers };
     if (server.auth === "bearer" && secrets.bearer) headers.Authorization = `Bearer ${secrets.bearer}`;
     const oauth = server.auth === "oauth" ? new VaultOAuth(this.store, server.id, secrets.oauth?.redirect ?? "http://127.0.0.1/callback", undefined, server.scope) : undefined;
-    const transport = new StreamableHTTPClientTransport(new URL(server.url!), { requestInit: { headers }, authProvider: oauth });
+    const transport = new StreamableHTTPClientTransport(new URL(server.url!), { requestInit: { headers }, authProvider: oauth, ...(oauth ? { fetch: sharingRefreshes() } : {}) });
     return { transport, stderr: () => "", oauth };
   }
 
@@ -171,6 +183,24 @@ export class McpHub {
       this.hooks.log?.(`MCP ${server.name}: ${error.message}`);
     }).finally(() => { c.pending = undefined; });
     return attempt;
+  }
+
+  /**
+   * A call that found the server wants a sign-in again (its tokens were refused and couldn't be refreshed): the
+   * connection goes, settings says "Sign in", and the log says so. False for any other failure.
+   */
+  private async signInLost(id: string, error: unknown): Promise<boolean> {
+    const server = this.store.get(id);
+    if (!server || server.auth !== "oauth") return false;
+    // Only the connection's own refusal (HTTP 401): a tool's error that merely mentions 401 or "unauthorized" (its own
+    // upstream refused something) leaves the sign-in alone.
+    if (!(error instanceof UnauthorizedError) && (error as { code?: unknown } | null)?.code !== 401) return false;
+    await this.disconnect(id);
+    const c = this.conn(id);
+    c.state = "signin";
+    c.error = t("Sign in to use it.");
+    this.hooks.log?.(`MCP ${server.name}: ${c.error}`);
+    return true;
   }
 
   private async listTools(client: Client): Promise<Tool[]> {
@@ -277,7 +307,8 @@ export class McpHub {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         // The connection dropped under us: once more on a fresh one.
-        if (attempt === 0 && !signal?.aborted && /closed|not connected|EPIPE|ECONNRESET/i.test(message)) { await this.disconnect(server.id); continue; }
+        if (attempt === 0 && !signal?.aborted && connectionGone(error)) { await this.disconnect(server.id); continue; }
+        if (await this.signInLost(server.id, error)) return { text: `Error: ${server.name} wants the athlete to sign in again (Coach settings → Tools) before ${route.tool} can run.`, isError: true, source };
         return { text: `Error: ${server.name} couldn't run ${route.tool}: ${message.slice(0, 300)}`, isError: true, source };
       }
     }
@@ -300,9 +331,9 @@ export class McpHub {
         const result = await live.client.callTool({ name: tool, arguments: args }, undefined, { timeout: CALL_MS, resetTimeoutOnProgress: true, maxTotalTimeout: CALL_MAX_MS });
         return { text: resultText(result as { content?: unknown; structuredContent?: unknown; isError?: boolean }, max), isError: result.isError === true };
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
         // The connection dropped under us: once more on a fresh one.
-        if (attempt === 0 && /closed|not connected|EPIPE|ECONNRESET/i.test(message)) { await this.disconnect(id); continue; }
+        if (attempt === 0 && connectionGone(error)) { await this.disconnect(id); continue; }
+        if (await this.signInLost(id, error)) throw Object.assign(new Error(t("Sign in to use it.")), { signin: true });
         throw error;
       }
     }
@@ -316,10 +347,11 @@ export class McpHub {
     const callback = await openCallback();
     try {
       const oauth = new VaultOAuth(this.store, id, callback.redirect, (url) => this.hooks.openExternal(url), server.scope);
-      const first = await auth(oauth, { serverUrl: server.url! });
+      const fetchFn = sharingRefreshes();
+      const first = await auth(oauth, { serverUrl: server.url!, fetchFn });
       if (first === "REDIRECT") {
         const code = await callback.code(() => oauth.sentState);
-        await auth(oauth, { serverUrl: server.url!, authorizationCode: code });
+        await auth(oauth, { serverUrl: server.url!, authorizationCode: code, fetchFn });
       }
     } finally {
       callback.close();

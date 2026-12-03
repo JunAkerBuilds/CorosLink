@@ -265,6 +265,36 @@ export function strengthFromGym(workout: NativeGymWorkout, start: RefDate, names
   return session;
 }
 
+/** FIT's exercise_category names, as a watch's strength sets carry them. */
+const EXERCISE_CATEGORY: Record<number, string> = {
+  0: msg("Bench press"), 1: msg("Calf raise"), 2: msg("Cardio"), 3: msg("Carry"), 4: msg("Chop"), 5: msg("Core"), 6: msg("Crunch"),
+  7: msg("Curl"), 8: msg("Deadlift"), 9: msg("Flye"), 10: msg("Hip raise"), 11: msg("Hip stability"), 12: msg("Hip swing"),
+  13: msg("Hyperextension"), 14: msg("Lateral raise"), 15: msg("Leg curl"), 16: msg("Leg raise"), 17: msg("Lunge"), 18: msg("Olympic lift"),
+  19: msg("Plank"), 20: msg("Plyo"), 21: msg("Pull-up"), 22: msg("Push-up"), 23: msg("Row"), 24: msg("Shoulder press"),
+  25: msg("Shoulder stability"), 26: msg("Shrug"), 27: msg("Sit-up"), 28: msg("Squat"), 29: msg("Whole body"), 30: msg("Triceps extension"),
+  31: msg("Warm-up"), 32: msg("Run"),
+};
+const FIT_WARM_UP = 31;
+
+/**
+ * The sets the watch logged for a strength workout (`sets` of its detail, read from the FIT file), as the strength
+ * page's exercises: a run of sets of one exercise is one exercise. Null when there are none.
+ */
+export function strengthFromWatch(sets: ActivityDetailBody["sets"]): StrengthSession | null {
+  const exercises: StrengthExercise[] = [];
+  let last: number | undefined | null = null;
+  for (const set of [...(sets ?? [])].filter((s) => s != null && finite(s.startS) && positive(s.durationS) != null).sort((a, b) => a.startS - b.startS)) {
+    const name = set.category != null && EXERCISE_CATEGORY[set.category] ? t(EXERCISE_CATEGORY[set.category]) : t("Exercise");
+    if (!exercises.length || set.category !== last) exercises.push({ name, sets: [] });
+    last = set.category;
+    exercises[exercises.length - 1].sets.push({
+      weightKg: positive(set.weightKg), reps: positive(set.reps), seconds: set.durationS, endS: set.startS + set.durationS,
+      ...(set.category === FIT_WARM_UP ? { warmUp: true } : {}),
+    });
+  }
+  return exercises.length ? { exercises } : null;
+}
+
 /**
  * The activity page for a row and its `activity.detail` body. Without a body (the phone has not read the
  * recording yet) there are no laps, charts, route or zones: only the row and what the other items say about it.
@@ -279,7 +309,8 @@ export function detailFromBody(activity: Activity, body: ActivityDetailBody | un
   const efforts = effortsFor(activity, body, detail.streams, context.training);
   const records = efforts.length > 0 ? efforts : recordsFor(activity.id, context.training);
   if (records.length > 0) extras.records = records;
-  const strength = context.gym ? strengthFromGym(context.gym.workout, context.gym.start, context.gym.names) : null;
+  // The phone's gym log names the exercises; without one, the sets the watch logged.
+  const strength = (context.gym ? strengthFromGym(context.gym.workout, context.gym.start, context.gym.names) : null) ?? strengthFromWatch(body?.sets);
   if (strength) extras.strength = strength;
   if (context.all) {
     const maxHr = maxHrFor(thresholds.maxHr, thresholds.hr, context.all);

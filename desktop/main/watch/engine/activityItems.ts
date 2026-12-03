@@ -74,6 +74,12 @@ export function activityDetailBody(recording: ActivityRecording, sport: Sport, t
     members.route = thinned<RoutePoint>(route, ROUTE_POINTS).map((p) => [rounded(p.latitude, 1_000_000), rounded(p.longitude, 1_000_000)]);
   }
 
+  if (recording.sets?.length) {
+    members.sets = recording.sets.map((s) => object({
+      startS: rounded(s.start, 10), durationS: rounded(s.seconds, 10), reps: s.reps, weightKg: s.weightKg === undefined ? undefined : rounded(s.weightKg, 1000), category: s.category,
+    }));
+  }
+
   if (thresholdHR !== undefined && thresholdHR > 0) {
     const z = zones(recording.samples, thresholdHR);
     if (z) members.zones = z;

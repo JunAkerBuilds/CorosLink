@@ -61,7 +61,7 @@ describe("sync", () => {
     expect(kept.details()).toEqual(new Set(["coros-1767247200-0"]));
     expect(decodeHealth(kept.read(kept.healthFile)!.toString()).insights.days.length).toBe(result.healthDays);
     expect(events.filter((e) => e.event === "progress" && e.percent === undefined).map((e) => e.step))
-      .toEqual(["steps", "health", "settings", "profile", "goals", "alarms", "storage", "workouts"]);
+      .toEqual(["steps", "health", "settings", "profile", "goals", "alarms", "storage", "workouts", "satellite"]);
   });
 
   it("reads only what's new and sends each detail once", async () => {

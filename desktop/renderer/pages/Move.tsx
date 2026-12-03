@@ -1,14 +1,15 @@
 // "Bring everything with you": CorosLink's data, picked tile by tile and copied into C-LINK (main/coroslink/move.ts).
 // Three stages on one screen: pick, copying (Coach runs along the track), done (with what needs the athlete and
-// where CorosLink's pages went). Full window, after the intro.
+// where CorosLink's pages went). Full window, after the intro. Once every tile has copied, CorosLink goes to the Trash
+// (main/coroslink/cleanup.ts); the done stage says so, or why it stayed.
 import { useEffect, useMemo, useState } from "react";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { Button, Switch } from "@/components/ui";
 import { language, locale, msg, t, tx } from "@/lib/i18n";
-import { computerWord } from "../computer";
+import { COMPUTER, computerWord } from "../computer";
 import { navigate } from "../router";
 import { changeSetup } from "../setup";
-import { formatBytes, leaveIntro, moveProgress, readMove, startMove, type MoveJob, type MoveSurvey, type Tile, type TileId } from "../welcome";
+import { cleanUpCorosLink, formatBytes, leaveIntro, moveProgress, readMove, startMove, type CleanupResult, type MoveJob, type MoveSurvey, type Tile, type TileId } from "../welcome";
 import "../parts/localMode.css";
 import "./move.css";
 
@@ -70,6 +71,19 @@ function tileView(tile: Tile, job: MoveJob | null, stage: "pick" | "moving" | "d
 }
 
 
+/** "Trash" on a Mac, "Recycle Bin" on a PC. */
+const trashWord = () => (COMPUTER === "PC" ? t("Recycle Bin") : t("Trash"));
+
+/** What happened to CorosLink once the move was done, for the line under the count. */
+function cleanupLine(cleanup: CleanupResult | "skipped" | undefined): string {
+  if (!cleanup) return t("CorosLink is untouched if you ever need it");
+  if (cleanup === "skipped") return t("CorosLink is kept, as something didn't copy");
+  if (cleanup.blocked === "running") return t("Quit CorosLink, then clean it up");
+  if (cleanup.failed.length) return t("CorosLink couldn't be cleaned up. It's still there");
+  if (!cleanup.removed.length) return t("CorosLink is untouched if you ever need it");
+  return t("CorosLink is cleaned up. It's in the {bin} if you ever need it", { bin: trashWord() });
+}
+
 /** After a move from CorosLink the app is already full of the athlete's data, so setup is not shown on top of it. */
 async function movedIn(): Promise<void> {
   await changeSetup({ setupDone: true }).catch(() => undefined);
@@ -81,12 +95,15 @@ export default function Move() {
   const [on, setOn] = useState<Partial<Record<TileId, boolean>>>({});
   const [job, setJob] = useState<MoveJob | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cleaning, setCleaning] = useState(false);
   /** When progress was last read, for the time left. */
   const [readAt, setReadAt] = useState(0);
 
   useEffect(() => {
     document.title = `${t("Bring your data")} · C-LINK`;
     void readMove().then((s) => {
+      // Moved and cleaned up, then the app quit before the athlete went on: nothing left to show here.
+      if (!s?.found && s?.job?.stage === "done") { void movedIn(); return; }
       if (!s?.found) { setSurvey("missing"); return; }
       setSurvey(s);
       setOn(Object.fromEntries((s.tiles ?? []).map((tile) => [tile.id, tile.on])));
@@ -118,6 +135,13 @@ export default function Move() {
     const spent = readAt - Date.parse(job.startedAt);
     return Math.max(1, Math.round((spent * (100 - pct)) / pct / 60_000));
   })();
+
+  const cleanAgain = async () => {
+    setCleaning(true);
+    const result = await cleanUpCorosLink();
+    setCleaning(false);
+    if (result && job) setJob({ ...job, cleanup: result });
+  };
 
   const start = async () => {
     setError(null);
@@ -196,8 +220,8 @@ export default function Move() {
                 {survey.found?.free != null ? <div className="mx-fig"><span>{t("Free on this {computer}", { computer: computerWord() })}</span><strong>{formatBytes(survey.found.free)}</strong></div> : null}
               </div>
               <div className="card mx-box">
-                <span className="lm-done" style={{ alignSelf: "flex-start" }}><Icon d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z" size={14} />{t("A copy, not a move")}</span>
-                <p>{t("CorosLink's folder isn't changed. If anything looks wrong, you can still open it.")}</p>
+                <span className="lm-done" style={{ alignSelf: "flex-start" }}><Icon d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z" size={14} />{t("Then CorosLink is cleaned up")}</span>
+                <p>{t("Once everything is here, CorosLink, its data and its updates go to the {bin}. You can put them back from there.", { bin: trashWord() })}</p>
               </div>
             </>) : stage === "moving" ? (
               <div className="card mx-box">
@@ -225,7 +249,7 @@ export default function Move() {
               <span>{t("You can keep using C-LINK while it works")}</span>
             </>) : (<>
               <strong>{!needs ? t("{n} brought over.", { n: brought }) : needs === 1 ? t("{n} brought over, 1 needs you.", { n: brought }) : t("{n} brought over, {needs} need you.", { n: brought, needs })}</strong>
-              <span>{t("CorosLink is untouched if you ever need it")}</span>
+              <span>{cleanupLine(job?.cleanup)}</span>
             </>)}
           </div>
           <span className="mx-grow" />
@@ -235,7 +259,11 @@ export default function Move() {
           </>) : stage === "moving" ? (
             <Button className="mx-btn" onClick={() => void movedIn()}>{t("Run in the background")}</Button>
           ) : (
-            <Button variant="primary" className="mx-btn" onClick={() => void movedIn()}>{t("Open Dashboard")}<Icon d="M5 12h14M13 6l6 6-6 6" /></Button>
+            <>
+              {job?.cleanup && job.cleanup !== "skipped" && job.cleanup.blocked === "running"
+                ? <Button className="mx-btn" disabled={cleaning} onClick={() => void cleanAgain()}>{t("Clean up CorosLink")}</Button> : null}
+              <Button variant="primary" className="mx-btn" onClick={() => void movedIn()}>{t("Open Dashboard")}<Icon d="M5 12h14M13 6l6 6-6 6" /></Button>
+            </>
           )}
         </div>
       </div>

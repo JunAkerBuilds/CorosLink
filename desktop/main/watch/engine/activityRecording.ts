@@ -1,12 +1,12 @@
 // Everything the watch recorded through one activity, from its FIT file: a sample about every second, the laps and
 // the GPS route. A port of what `activity.detail` needs of CorosKit's ActivityRecording (Training/ActivityRoute.swift),
-// with the minimal FIT decoder it reads through (Training/FITFile.swift). Strength sets and swim lengths are left out:
-// the detail body doesn't carry them.
+// with the minimal FIT decoder it reads through (Training/FITFile.swift), and the strength sets the watch logged.
+// Swim lengths are left out: the detail body doesn't carry them.
 
 // MARK: FIT decoding
 
 /** FIT's message numbers read here. */
-export const FIT_RECORD = 20, FIT_LAP = 19, FIT_LENGTH = 101;
+export const FIT_RECORD = 20, FIT_LAP = 19, FIT_LENGTH = 101, FIT_SET = 225;
 
 export interface FitMessage {
   global: number;
@@ -183,9 +183,22 @@ export interface RecordingLap {
 
 export interface RoutePoint { latitude: number; longitude: number; elapsed?: number; heartRate?: number; altitude?: number; distance?: number }
 
+/** One working set the watch logged (FIT's `set` message, set_type active); rests are the gaps between them. */
+export interface RecordingSet {
+  /** Seconds from the first sample to the set's start. */
+  start: number;
+  seconds: number;
+  reps?: number;
+  weightKg?: number;
+  /** FIT's exercise_category (29 is total body). */
+  category?: number;
+}
+
 export interface ActivityRecording {
   samples: RecordingSample[];
   laps: RecordingLap[];
+  /** Strength sets, when the watch logged any. */
+  sets?: RecordingSet[];
   /** The GPS track, when the activity has one. */
   route?: { points: RoutePoint[] };
 }
@@ -242,7 +255,7 @@ function firstLengthStart(messages: FitMessage[]): number | undefined {
 
 /** From a FIT activity file; null when it holds no samples. */
 export function recordingFromFit(data: Uint8Array): ActivityRecording | null {
-  const messages = fitMessages(data, new Set([FIT_RECORD, FIT_LAP, FIT_LENGTH]));
+  const messages = fitMessages(data, new Set([FIT_RECORD, FIT_LAP, FIT_LENGTH, FIT_SET]));
   const records = messages.filter((m) => m.global === FIT_RECORD && m.timestamp !== undefined);
   const first = records[0]?.timestamp ?? firstLengthStart(messages);
   if (first === undefined) return null;
@@ -282,5 +295,29 @@ export function recordingFromFit(data: Uint8Array): ActivityRecording | null {
       verticalOscillation: double(f(77), 10), groundContact: double(f(79), 10), stepLength: double(f(120), 10),
     }];
   });
-  return makeRecording(samples, laps);
+  const recording = makeRecording(samples, laps);
+  const sets = setsFrom(messages, first);
+  if (sets.length) recording.sets = sets;
+  return recording;
+}
+
+/**
+ * The working sets of FIT `set` messages: duration (0, ms), repetitions (3), weight (4, 1/16 kg), set_type (5, 1 is
+ * active), start_time (6) and exercise_category (7). A set's timestamp is its field 254, not 253.
+ */
+export function setsFrom(messages: FitMessage[], first: number): RecordingSet[] {
+  return messages.filter((m) => m.global === FIT_SET && m.fields.get(5) === 1).flatMap((set): RecordingSet[] => {
+    const f = (n: number) => set.fields.get(n);
+    const seconds = f(0) === undefined ? undefined : f(0)! / 1000;
+    const end = f(254);
+    const at = f(6) ?? (end !== undefined && seconds !== undefined ? end - seconds : undefined);
+    if (at === undefined || seconds === undefined || !(seconds > 0)) return [];
+    const reps = f(3), weight = f(4), category = f(7);
+    return [{
+      start: Math.max(0, at - first), seconds,
+      ...(reps !== undefined && reps > 0 ? { reps } : {}),
+      ...(weight !== undefined && weight > 0 ? { weightKg: weight / 16 } : {}),
+      ...(category !== undefined && category < 0xfff0 ? { category } : {}),
+    }];
+  });
 }

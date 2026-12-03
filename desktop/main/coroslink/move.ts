@@ -10,6 +10,10 @@
 // gives back once signed in isn't copied. What is CorosLink's alone but has no place in C-LINK yet is kept as it is
 // in <data>/coroslink (kept.json and copies of its folders), so it isn't lost when CorosLink goes.
 // Anything already here is kept as it is, so running the move twice adds nothing.
+//
+// Once it's here, CorosLink itself is cleaned up (cleanup.ts: its folder, app and update cache go to the Trash): on
+// its own after a move from the intro where every tile copied, and for anyone else when they say yes to the app's
+// question (`/cleanup`, parts/CorosLinkCleanup.tsx).
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { constants, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -26,6 +30,7 @@ import {
 import { corosLinkKeychain, type OldKeychain } from "./oldKeychain";
 import { localWorkouts, planDocs, type PlanRow } from "./plans";
 import { Snapshot } from "./snapshot";
+import { cleanUp, cleanupPlan, hasAnything, type CleanupHost, type CleanupResult } from "./cleanup";
 import { locale, t } from "@/lib/i18n";
 
 export type TileId = "acts" | "health" | "plans" | "lift" | "coach" | "watch" | "phones" | "faces" | "routes" | "links" | "cals" | "media" | "prefs";
@@ -47,7 +52,13 @@ export interface Tile {
 
 export type TileState = "wait" | "going" | "done" | "attn" | "left" | "failed";
 export interface TileProgress { state: TileState; pct: number; done: number; total: number; note?: string }
-export interface MoveJob { stage: "moving" | "done"; pct: number; startedAt: string; finishedAt: string | null; tiles: Partial<Record<TileId, TileProgress>>; bytes: number }
+export interface MoveJob {
+  stage: "moving" | "done"; pct: number; startedAt: string; finishedAt: string | null; tiles: Partial<Record<TileId, TileProgress>>; bytes: number;
+  /** Clean CorosLink up once every tile copied (a move from the intro). */
+  cleanUpAfter?: boolean;
+  /** What that clean-up did; a tile that didn't copy leaves CorosLink as it is. */
+  cleanup?: CleanupResult | "skipped";
+}
 
 export interface MoveHost extends Omit<DetectOptions, "ownData"> {
   /** C-LINK's data folder. */
@@ -70,6 +81,8 @@ export interface MoveHost extends Omit<DetectOptions, "ownData"> {
   localMode?: { on: () => boolean; enter: () => Promise<void> };
   /** Studio's COROS account (watchface/corosAccount.ts adopt). */
   studioAccount?: { adopt: (input: { session?: { accessToken: string; userId?: string; region?: unknown; email: string }; saved?: { account: string; pwdHash: string } }) => Promise<boolean> };
+  /** The login Training Hub signs in again with (corosLogin.ts): CorosLink's saved one, when none is kept here yet. */
+  corosLogin?: { adopt: (account: string, pwdHash: string) => Promise<boolean> };
   /** Route Studio's OpenRouteService key (maps/routesService.ts adoptOrsKey). */
   adoptOrsKey?: (key: string) => Promise<boolean>;
   /** The CARTO Basemaps key (maps/carto.ts adoptKey). */
@@ -78,6 +91,8 @@ export interface MoveHost extends Omit<DetectOptions, "ownData"> {
   mcp?: { urls: () => string[]; add: (input: McpServerInput) => Promise<string>; setOAuth: (id: string, oauth: { tokens?: unknown; client?: unknown; redirect?: string }) => Promise<void> };
   /** Media's library (media/library.ts add moves the file in) and its service settings (media/vault.ts). */
   media?: { addTrack: (file: string, name: string, origin: string) => Promise<boolean>; setting: (key: string) => string | null; setSetting: (key: string, value: string) => void };
+  /** Cleaning CorosLink up (cleanup.ts); without it, nothing is offered. */
+  cleanup?: CleanupHost;
   /** Pause between batches, so the copy can be watched (CLINK_MOVE_PACE_MS, development only). */
   paceMs?: number;
   log: (line: string) => void;
@@ -166,11 +181,17 @@ export class CorosLinkMove {
   /** Where what has no place in C-LINK yet is kept as CorosLink had it. */
   private readonly keptFolder: string;
   private keychain: OldKeychain | null = null;
+  /** The athlete's answer to the clean-up question: "kept" isn't asked again. */
+  private cleanupAnswer: "kept" | "done" | null = null;
 
   constructor(private readonly host: MoveHost) {
     this.ledgerFile = path.join(host.data, "coroslink-move.json");
     this.keptFolder = path.join(host.data, "coroslink");
-    try { this.job = (JSON.parse(readFileSync(this.ledgerFile, "utf8")) as { job?: MoveJob }).job ?? null; } catch { this.job = null; }
+    try {
+      const saved = JSON.parse(readFileSync(this.ledgerFile, "utf8")) as { job?: MoveJob; cleanup?: "kept" | "done" };
+      this.job = saved.job ?? null;
+      this.cleanupAnswer = saved.cleanup === "kept" || saved.cleanup === "done" ? saved.cleanup : null;
+    } catch { this.job = null; }
     // A copy that was cut off (the app quit) shows as unfinished; starting again picks up what's missing.
     if (this.job?.stage === "moving") this.job = null;
   }
@@ -267,7 +288,7 @@ export class CorosLinkMove {
   private save(): void {
     this.saving = this.saving.then(async () => {
       const temp = `${this.ledgerFile}.tmp`;
-      await writeFile(temp, JSON.stringify({ job: this.job }, null, 2));
+      await writeFile(temp, JSON.stringify({ job: this.job, cleanup: this.cleanupAnswer }, null, 2));
       await rename(temp, this.ledgerFile);
     }).catch((e: unknown) => this.host.log(`Move: ledger not saved (${e instanceof Error ? e.name : "error"})`));
   }
@@ -304,13 +325,16 @@ export class CorosLinkMove {
   }
 
   /** Starts copying the picked tiles. Only ready tiles are copied, whatever is asked. */
-  async start(picked: TileId[]): Promise<{ job: MoveJob }> {
+  async start(picked: TileId[], cleanUpAfter = false): Promise<{ job: MoveJob }> {
     if (this.job?.stage === "moving") return { job: this.job };
     const survey = await this.look(true);
     if (!survey) throw new Error(t("CorosLink's data wasn't found."));
     const tiles = survey.tiles.filter((t) => t.ready && picked.includes(t.id));
     const bytes = tiles.reduce((sum, t) => sum + (survey.bytes[t.id] ?? 0), 0);
-    this.job = { stage: "moving", pct: 0, startedAt: new Date().toISOString(), finishedAt: null, bytes, tiles: Object.fromEntries(tiles.map((t) => [t.id, { state: "wait", pct: 0, done: 0, total: 0 }])) };
+    // CorosLink is cleaned up only when everything it holds that C-LINK can take was picked (`on`: ready, with
+    // something in it): a tile the athlete turned off stays in CorosLink.
+    const cleanUp = cleanUpAfter && survey.tiles.every((t) => !t.on || picked.includes(t.id));
+    this.job = { stage: "moving", pct: 0, startedAt: new Date().toISOString(), finishedAt: null, bytes, tiles: Object.fromEntries(tiles.map((t) => [t.id, { state: "wait", pct: 0, done: 0, total: 0 }])), ...(cleanUp ? { cleanUpAfter: true } : {}) };
     this.save();
     void this.run(survey.found, tiles.map((t) => t.id)).catch((e: unknown) => this.host.log(`Move failed: ${String(e)}`));
     return { job: this.job };
@@ -351,6 +375,11 @@ export class CorosLinkMove {
     } finally {
       db.close();
       this.keychain = null;
+      // Shown as done only once CorosLink is cleaned up too, so the screen says what happened to it.
+      if (job.cleanUpAfter && this.host.cleanup) {
+        const copied = Object.values(job.tiles).every((tile) => tile?.state === "done" || tile?.state === "attn");
+        job.cleanup = copied ? await this.cleanUp().catch(() => "skipped" as const) : "skipped";
+      }
       job.stage = "done";
       job.pct = 100;
       job.finishedAt = new Date().toISOString();
@@ -569,6 +598,8 @@ export class CorosLinkMove {
           store.write([{ collection: "hub.session", id: "me", body: { accessToken: token, userId, regionId: db.setting("trainingHub.regionId") ?? "", baseURL, ...(email ? { email } : {}) } }]);
           came.push("COROS");
         }
+        // The saved login Training Hub signs in again with when COROS ends the session, as CorosLink did.
+        if (this.host.corosLogin && email && typeof credentials?.pwdHash === "string" && await this.host.corosLogin.adopt(email, credentials.pwdHash) && !came.includes("COROS")) came.push("COROS");
         tick(1, 4);
         // Studio's COROS account (faces): the mobile session, and the remembered login it signs in again with.
         const mobile = parse<{ accessToken?: unknown; userId?: unknown; region?: unknown }>(await open("watchfaces.mobileSession"));
@@ -676,6 +707,27 @@ export class CorosLinkMove {
     }
   }
 
+  /** Where CorosLink's open-app lock would be when its folder is already gone. */
+  private get lockFolder(): string { return path.join(this.host.appData, "CorosLink"); }
+
+  /** Whether to ask about cleaning CorosLink up, and what it would remove. */
+  cleanupOffer(): { ask: boolean; data: boolean; app: boolean; cache: boolean; moved: boolean } {
+    const plan = this.host.cleanup ? cleanupPlan(this.find(), this.host.cleanup) : { data: null, app: null, cache: null };
+    const ask = !!this.host.cleanup && this.cleanupAnswer !== "kept" && this.job?.stage !== "moving" && hasAnything(plan);
+    return { ask, data: !!plan.data, app: !!plan.app, cache: !!plan.cache, moved: this.job?.stage === "done" };
+  }
+
+  /** Sends CorosLink's folder, app and update cache to the Trash. */
+  async cleanUp(): Promise<CleanupResult> {
+    if (!this.host.cleanup) return { removed: [], failed: [] };
+    const result = await cleanUp(this.find(), this.lockFolder, this.host.cleanup);
+    if (!result.blocked && !result.failed.length) this.cleanupAnswer = "done";
+    this.survey = null;
+    this.host.log(`Move: CorosLink cleaned up (${result.blocked ?? (result.removed.join(", ") || "nothing")}${result.failed.length ? `; failed ${result.failed.join(", ")}` : ""})`);
+    this.save();
+    return result;
+  }
+
   private view(survey: Survey | null) {
     if (!survey) return { found: null, job: this.job };
     const { found, free, counts, tiles, bytes } = survey;
@@ -691,11 +743,15 @@ export class CorosLinkMove {
       switch (`${request.method} ${route}`) {
         case "GET /": return json(this.view(await this.look()));
         case "GET /progress": return json({ job: this.job });
+        case "GET /cleanup": return json(this.cleanupOffer());
+        case "POST /cleanup": return json(await this.cleanUp());
+        // "Keep it": not asked again.
+        case "POST /cleanup/keep": this.cleanupAnswer = "kept"; this.save(); return json(this.cleanupOffer());
         case "POST /start": {
-          const body = (await request.json().catch(() => ({}))) as { tiles?: unknown };
+          const body = (await request.json().catch(() => ({}))) as { tiles?: unknown; cleanUp?: unknown };
           const picked = Array.isArray(body.tiles) ? body.tiles.filter((t): t is TileId => typeof t === "string") as TileId[] : [];
           if (!this.find()) return problem(t("CorosLink's data isn't on this computer."), "missing", 404);
-          return json(await this.start(picked));
+          return json(await this.start(picked, body.cleanUp === true));
         }
         default: return problem(t("Not part of the move."), "notFound", 404);
       }

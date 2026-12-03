@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CookieJar } from "./cookieJar";
 import type { Sealer } from "./secrets";
 
@@ -30,5 +30,24 @@ describe("cookie jar", () => {
   it("starts empty when the file can't be read", async () => {
     const broken: Sealer = { ...plain, decrypt: async () => { throw new Error("other computer"); } };
     expect((await CookieJar.open(file(), broken)).all("/")).toEqual([]);
+  });
+
+  it("keeps a jar it can't open aside and says so, rather than writing over it", async () => {
+    const where = file();
+    writeFileSync(where, "sealed-elsewhere");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken: Sealer = { ...plain, decrypt: async () => { throw new Error("keychain refused"); } };
+    const jar = await CookieJar.open(where, broken);
+    jar.set("clink_account", "token", { path: "/" });
+    await jar.save();
+    expect(readFileSync(`${where}.unreadable`, "utf8")).toBe("sealed-elsewhere");
+    expect(String(logged.mock.calls[0]?.[0])).toMatch(/cookies\.bin\) couldn't be opened \(keychain refused\)/);
+    // No file at all is only a first run: nothing kept, nothing said.
+    logged.mockClear();
+    const none = file();
+    await CookieJar.open(none, broken);
+    expect(logged).not.toHaveBeenCalled();
+    expect(existsSync(`${none}.unreadable`)).toBe(false);
+    logged.mockRestore();
   });
 });

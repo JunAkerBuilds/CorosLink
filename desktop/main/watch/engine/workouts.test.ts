@@ -259,6 +259,25 @@ group("FIT read back (ActivityRecordingTests)", () => {
     expect(lap.stepLength).toBeCloseTo(1120, 9);
   });
 
+  it("keeps the strength sets the watch logged, not its rests", () => {
+    const start = 1_100_000_000;
+    let body = [0x40, 0, 0, ...le(20, 2), 2, 253, 4, 0x86, 3, 1, 0x02, 0x00, ...le(start, 4), 90];
+    // A set as a COROS watch writes one: timestamp 254, duration in ms, reps, weight in 1/16 kg, type, start, category.
+    body = [...body, 0x41, 0, 0, ...le(225, 2), 7, 254, 4, 0x86, 0, 4, 0x86, 3, 2, 0x84, 4, 2, 0x84, 5, 1, 0x00, 6, 4, 0x86, 7, 2, 0x84];
+    const set = (at: number, ms: number, reps: number, weight: number, type: number, category: number) =>
+      [0x01, ...le(at + ms / 1000, 4), ...le(ms, 4), ...le(reps, 2), ...le(weight, 2), type, ...le(at, 4), ...le(category, 2)];
+    body = [...body, ...set(start + 10, 211_000, 26, 0, 1, 29), ...set(start + 221, 64_000, 0xffff, 0xffff, 0, 0xffff), ...set(start + 285, 135_000, 58, 80, 1, 28)];
+    const recording = recordingFromFit(fit(body))!;
+    expect(recording.sets).toEqual([
+      { start: 10, seconds: 211, reps: 26, category: 29 },
+      { start: 285, seconds: 135, reps: 58, weightKg: 5, category: 28 },
+    ]);
+    expect(activityDetailBody(recording, "strength").sets).toEqual([
+      { startS: 10, durationS: 211, reps: 26, category: 29 },
+      { startS: 285, durationS: 135, reps: 58, weightKg: 5, category: 28 },
+    ]);
+  });
+
   it("reads nothing from what isn't FIT", () => {
     expect(recordingFromFit(Buffer.from("PK\u0003\u0004 not a fit file"))).toBeNull();
     expect(recordingFromFit(fit([]))).toBeNull();

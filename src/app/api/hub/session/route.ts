@@ -1,27 +1,24 @@
 // The COROS Training Hub sign-in for this browser.
-import { HubExpired } from "@/server/hub/errors";
-import { clearSession, hub, hubRoute, readBody, readPending, readSession, sessionInfo, shareSession, writePending, writeSession } from "@/server/hub/http";
+import { checkSession, clearSession, endedEmail, endSession, hub, hubRoute, readBody, readPending, readSession, sessionInfo, shareSession, writePending, writeSession } from "@/server/hub/http";
+import { hubLogin } from "@/server/hub/login";
 import { account, passwordHash } from "@/server/hub/validate";
 import type { HubSessionInfo } from "@/data/hub";
 
-/** Who is signed in. With `?verify=1` COROS is asked whether it still takes the session. Never the token. */
+/**
+ * Who is signed in. Never the token. COROS is asked whether it still takes the session at most once a minute, and
+ * always with `?verify=1` (checkSession): one it ended is renewed with the saved login, or ends. A session COROS ended
+ * stays `ended`, with its email, until the athlete signs in again or signs out.
+ */
 export const GET = hubRoute({}, async (request): Promise<HubSessionInfo> => {
   const stored = await readSession();
   if (stored) {
-    if (request.nextUrl.searchParams.get("verify") === "1") {
-      try {
-        await hub.check(stored.session);
-      } catch (error) {
-        if (!(error instanceof HubExpired)) throw error;
-        await clearSession();
-        return { state: "ended", email: stored.email };
-      }
-    }
-    return sessionInfo(stored);
+    const checked = await checkSession(stored, request.nextUrl.pathname, request.nextUrl.searchParams.get("verify") === "1");
+    return checked ? sessionInfo(checked) : { state: "ended", email: stored.email };
   }
   const pending = await readPending();
   if (pending) return { state: "needsCode", email: pending.email, codeSentTo: pending.challenge.account };
-  return { state: "signedOut" };
+  const ended = await endedEmail();
+  return ended !== null ? { state: "ended", ...(ended ? { email: ended } : {}) } : { state: "signedOut" };
 });
 
 /**
@@ -34,6 +31,10 @@ export const POST = hubRoute({ write: true, signingIn: true }, async (request): 
   const hash = passwordHash(body.passwordHash);
   await clearSession();
   const result = await hub.signIn(email, hash);
+  // COROS took the password (a code challenge comes only after it does): kept to sign in again with, unless
+  // "Remember this account" was turned off.
+  const login = hubLogin();
+  if (login) await (body.remember === false ? login.forget() : login.remember(email, hash));
   if (result.kind === "signedIn") {
     const stored = { session: result.session, email };
     await writeSession(stored);
@@ -49,7 +50,10 @@ export const POST = hubRoute({ write: true, signingIn: true }, async (request): 
  * (COROS has no sign-out request in the phone app either.)
  */
 export const DELETE = hubRoute({ write: true }, async (): Promise<HubSessionInfo> => {
-  await clearSession();
+  // Remembered by its token, so the store's copy of it isn't taken up again if sharing the sign-out fails. The saved
+  // login goes too, as in CorosLink.
+  await endSession("signedOut");
+  await hubLogin()?.forget();
   await shareSession(null);
   return { state: "signedOut" };
 });

@@ -7,6 +7,9 @@ export const WEATHER_FILE = 80;
 export const BLOCK_BYTES = 4096;
 /** Largest file C-LINK pushes, as CorosLink's helper limits it. */
 const MAXIMUM_BYTES = 65_536;
+/** GPS assistance (gpsAssistFiles.ts): 13 (ELPO, LTO), 68 (the second ELPO file), 70 (RTO). Up to 256 KB each. */
+export const SATELLITE_FILES: ReadonlySet<number> = new Set([13, 68, 70]);
+export const SATELLITE_FILE_LIMIT = 262_144;
 
 /** The 16-byte "HF" header (file type, creation time in seconds since 2014, body length, CRCs), then the body. */
 export function encodeDataFile(body: Uint8Array, fileId: number, created?: Date): Buffer {
@@ -20,9 +23,15 @@ export function encodeDataFile(body: Uint8Array, fileId: number, created?: Date)
   return file;
 }
 
-/** SendFile block header: [0x78 0][file][offset u32][len u16][remaining u32][crc16][sum][extra 0 0][3][sum]. */
-export function blockHeader(fileId: number, block: Uint8Array, offset: number, total: number, extra = 0): Buffer {
-  if (block.length === 0 || block.length > BLOCK_BYTES || offset < 0 || offset + block.length > total || total > MAXIMUM_BYTES || extra >= 255) {
+/**
+ * SendFile block header: [0x78 0][file][offset u32][len u16][remaining u32][crc16][sum][extra ×3][3][sum]. `extra` is a
+ * slot or flag byte, or, for a satellite file, the 24-bit hour its data starts at.
+ */
+export function blockHeader(fileId: number, block: Uint8Array, offset: number, total: number, extra: number | readonly [number, number, number] = 0): Buffer {
+  const satellite = SATELLITE_FILES.has(fileId);
+  const bytes = typeof extra === "number" ? [extra, 0, 0] : extra;
+  if (block.length === 0 || block.length > BLOCK_BYTES || offset < 0 || offset + block.length > total || total > (satellite ? SATELLITE_FILE_LIMIT : MAXIMUM_BYTES) ||
+      (typeof extra !== "number" && !satellite) || (!satellite && bytes[0] >= 255) || !bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)) {
     throw new CorosError("The watch file is invalid.");
   }
   const header = Buffer.alloc(21);
@@ -32,7 +41,7 @@ export function blockHeader(fileId: number, block: Uint8Array, offset: number, t
   put32(header, total - offset, 9);
   put16(header, crc16Ccitt(block), 13);
   header[15] = sum8(block);
-  header[16] = extra;
+  header.set(bytes, 16);
   header[19] = 3;
   header[20] = sum8(header.subarray(2, 20));
   return header;

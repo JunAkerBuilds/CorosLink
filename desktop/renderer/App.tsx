@@ -1,6 +1,6 @@
 // The app: the first-run intro and setup, the shell, and the screen for the current path. It is always signed in to
 // the store on this computer (desktop/main/main.ts), so there is no sign-in screen.
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { LoadingPage } from "@/components/training/LoadStates";
 import { t } from "@/lib/i18n";
@@ -8,7 +8,7 @@ import { findRoute, pageTitle } from "./routes";
 import { navigate, ParamsContext, useLocation } from "./router";
 import { changeDeveloper, readDeveloper } from "./developer";
 import { setCoffeeHidden } from "./coffeeChip";
-import { INTRO_SEEN, PRIVACY_PATH, PRIVACY_SEEN, readIntro } from "./welcome";
+import { INTRO_SEEN, PRIVACY_PATH, PRIVACY_SEEN, readCleanup, readIntro, type CleanupOffer } from "./welcome";
 import { markWhatsNew, SHOW_WHATS_NEW, whatsNewDue } from "./whatsNew";
 
 // The first-run intro and the move from CorosLink: full window, before the shell, loaded only when shown.
@@ -21,6 +21,8 @@ import { SETUP_PATH } from "./setupFlow";
 const Setup = lazy(() => import("./pages/Setup"));
 // What's new, over the app once a release after an update (whatsNew.ts).
 const WhatsNew = lazy(() => import("./parts/WhatsNew"));
+// "CorosLink is still on this Mac", once the app is up and CorosLink's files are found (parts/CorosLinkCleanup.tsx).
+const CorosLinkCleanup = lazy(() => import("./parts/CorosLinkCleanup"));
 
 export function App() {
   const { pathname, key } = useLocation();
@@ -76,6 +78,15 @@ export function App() {
     return () => removeEventListener(SHOW_WHATS_NEW, show);
   }, []);
 
+  // Asked once a launch, after What's new, and never over the sample athlete.
+  const [cleanup, setCleanup] = useState<CleanupOffer | null>(null);
+  const cleanupAsked = useRef(false);
+  useEffect(() => {
+    if (!inApp || whatsNew || sample || cleanupAsked.current) return;
+    cleanupAsked.current = true;
+    void readCleanup().then((offer) => { if (offer?.ask) setCleanup(offer); });
+  }, [inApp, whatsNew, sample]);
+
   useEffect(() => { document.title = found ? pageTitle(found.route) : "C-LINK"; }, [found]);
 
   if (onWelcome) return <Suspense fallback={<LoadingPage label="C-LINK" />}>{pathname === "/welcome/move" ? <Move /> : <Intro />}</Suspense>;
@@ -98,6 +109,7 @@ export function App() {
       </AppShell>
       {/* Never mistaken for the real thing: sample data says so on every screen. */}
       {whatsNew ? <Suspense fallback={null}><WhatsNew onClose={() => setWhatsNew(false)} /></Suspense> : null}
+      {cleanup && !whatsNew ? <Suspense fallback={null}><CorosLinkCleanup offer={cleanup} onClose={() => setCleanup(null)} /></Suspense> : null}
       {/* The way out of the sample athlete is right here: no trip to the Developer page, which is for developers. */}
       {sample ? <SampleExit /> : null}
     </Suspense>

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LocalStore } from "../localStore";
 import { decodeSportRecord } from "../watch/engine/sportRecord";
 import { workoutItems } from "../watch/engine/workouts";
@@ -109,6 +109,33 @@ describe("one workout, one activity", () => {
     store.write([{ collection: "activity", id: activity.id, body: activity.body as object }]);
     expect(store.get("activity.detail", activity.id)).toEqual(JSON.parse(JSON.stringify(fromSync)));
     expect(detailFromFit(new Uint8Array([1, 2, 3]), "run")).toBeNull();
+  });
+
+  it("gives a strength workout the sets the watch logged in its FIT file, once", async () => {
+    const { store, fitFolder, rules } = setup();
+    const le = (value: number, n: number) => Array.from({ length: n }, (_, i) => (value >> (8 * i)) & 0xff);
+    const at = 1_100_000_000;
+    // One record and one active set (254 timestamp, 0 duration ms, 3 reps, 5 type, 6 start, 7 category).
+    const body = [0x40, 0, 0, ...le(20, 2), 2, 253, 4, 0x86, 3, 1, 0x02, 0x00, ...le(at, 4), 90,
+      0x41, 0, 0, ...le(225, 2), 6, 254, 4, 0x86, 0, 4, 0x86, 3, 2, 0x84, 5, 1, 0x00, 6, 4, 0x86, 7, 2, 0x84,
+      0x01, ...le(at + 61, 4), ...le(60_000, 4), ...le(26, 2), 1, ...le(at + 1, 4), ...le(29, 2)];
+    const gym = { id: "482000000000000001", name: "Strength", sport: "strength", sportCode: 402, start: START, durationSeconds: 1261 };
+    // The phone sent the workout and a detail without sets; the FIT file is here.
+    writeFileSync(path.join(fitFolder, `${gym.id}.fit`), Uint8Array.from([14, 0x20, 0, 0, ...le(body.length, 4), ...Buffer.from(".FIT"), 0, 0, ...body, 0, 0]));
+    store.attachRules(null);
+    store.seed([{ collection: "activity", id: gym.id, body: gym }, { collection: "activity.detail", id: gym.id, body: phoneDetail }]);
+    store.attachRules(rules);
+    // The launch's own pass leaves the FIT file alone: it is parsed off the main thread (fillSets).
+    rules.cleanup();
+    expect(store.get("activity.detail", gym.id)).toEqual(phoneDetail);
+    const parse = vi.fn(async (request: { fit: Uint8Array; sport: string }) => detailFromFit(request.fit, request.sport));
+    expect(await rules.fillSets(parse)).toBe(1);
+    expect(store.get("activity.detail", gym.id)).toEqual({ ...phoneDetail, sets: [{ startS: 1, durationS: 60, reps: 26, category: 29 }] });
+    const cursor = store.cursor;
+    rules.cleanup();
+    expect(await rules.fillSets(parse)).toBe(0);
+    expect(store.cursor).toBe(cursor);
+    expect(parse).toHaveBeenCalledTimes(1);
   });
 
   it("cleans up what's already here once, and finds nothing the second time", () => {

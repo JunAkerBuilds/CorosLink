@@ -11,6 +11,7 @@
 // - Merged ids are remembered, so a later watch sync writing the old id again goes straight to the kept one.
 // A watch workout with a FIT file and no detail gets its detail from the FIT, as the watch sync makes it.
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { LocalStore } from "../localStore";
 import { activityDetailBody } from "../watch/engine/activityItems";
@@ -133,9 +134,54 @@ export interface RulesHost {
 export class ActivityRules {
   private aliases: Record<string, string>;
   private busy = false;
+  /** Strength workouts whose FIT file holds no sets: never read again (kept beside the ledger). */
+  private readonly noSets = new Set<string>();
+  private readonly noSetsFile: string;
 
   constructor(private readonly store: LocalStore, private readonly host: RulesHost) {
     try { this.aliases = JSON.parse(readFileSync(host.ledger, "utf8")) as Record<string, string>; } catch { this.aliases = {}; }
+    this.noSetsFile = path.join(path.dirname(host.ledger), "activity-no-sets.json");
+    try {
+      const ids = JSON.parse(readFileSync(this.noSetsFile, "utf8")) as unknown;
+      if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") this.noSets.add(id);
+    } catch { /* none yet */ }
+  }
+
+  private saveNoSets(): void {
+    const temp = `${this.noSetsFile}.tmp`;
+    try { writeFileSync(temp, JSON.stringify([...this.noSets])); renameSync(temp, this.noSetsFile); } catch { /* read once more after a restart */ }
+  }
+
+  /** Whether a strength workout's detail still waits for the watch's sets from its FIT file; the file, if so. */
+  private setsFile(a: { id: string; body: Body }): string | null {
+    if (a.body.sport !== "strength" || this.noSets.has(a.id)) return null;
+    const had = this.store.get("activity.detail", a.id);
+    if (!had || filled(had.sets)) return null;
+    const file = this.fit(a.id);
+    return file && existsSync(file) ? file : null;
+  }
+
+  /**
+   * Every strength workout whose detail came without the watch's sets (a phone's, or read before C-LINK kept them),
+   * once at launch: each FIT file is read and parsed off the main thread (`parse`: the FIT worker), one at a time.
+   * The number of workouts that got their sets.
+   */
+  async fillSets(parse: (request: { fit: Uint8Array; sport: string }) => Promise<Body | null>): Promise<number> {
+    let got = 0, none = false;
+    for (const a of this.store.list("activity")) {
+      const file = this.setsFile(a);
+      if (!file) continue;
+      try {
+        const sets = (await parse({ fit: await readFile(file), sport: "strength" }))?.sets;
+        const had = this.store.get("activity.detail", a.id);
+        if (!filled(sets)) { this.noSets.add(a.id); none = true; }
+        else if (had && !filled(had.sets)) { this.store.write([{ collection: "activity.detail", id: a.id, body: { ...had, sets } }]); got++; }
+      } catch (e) {
+        this.host.log?.(`Strength sets weren't read from a FIT file (${e instanceof Error ? e.name : "error"})`);
+      }
+    }
+    if (none) this.saveNoSets();
+    return got;
   }
 
   private items(): Items {
@@ -250,6 +296,18 @@ export class ActivityRules {
         const detail = detailFromFit(readFileSync(file), String(a.body.sport ?? "other"), threshold);
         if (detail && Object.values(detail).some(filled)) { made.push({ collection: "activity.detail", id: a.id, body: detail }); details++; }
       }
+      // The strength workouts just written whose detail came without the watch's sets (a phone's). Every other one is
+      // `fillSets`'s, at launch and off the main thread.
+      let none = false;
+      for (const id of only ?? []) {
+        const body = this.store.get("activity", id);
+        const file = body && !made.some((c) => c.id === id) ? this.setsFile({ id, body }) : null;
+        if (!file) continue;
+        const sets = detailFromFit(readFileSync(file), "strength")?.sets;
+        if (filled(sets)) made.push({ collection: "activity.detail", id, body: { ...this.store.get("activity.detail", id)!, sets } });
+        else { this.noSets.add(id); none = true; }
+      }
+      if (none) this.saveNoSets();
       if (made.length) this.store.write(made);
     } catch (e) {
       this.host.log?.(`Merging workouts stopped (${e instanceof Error ? e.name : "error"})`);

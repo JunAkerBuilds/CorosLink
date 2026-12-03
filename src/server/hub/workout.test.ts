@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { HubWorkout } from "@/data/hub";
 import { HubProblem } from "./errors";
-import type { JsonObject } from "./json";
+import type { Json, JsonObject } from "./json";
 import { hubTotals, hubWorkoutProblem } from "./rules";
 import { attachSources, buildProgram, readCatalog, readProgram, toWeb } from "./workout";
 
@@ -130,6 +130,39 @@ describe("writing a COROS program", () => {
     expect(swapped[1]).toMatchObject({ originId: "77", name: "Deadlift", overview: "" });
     step.exercise = { id: "78", name: "Goblet Squat", code: "T1301", overview: "sid_strength_goblet_squat" };
     expect(rows(buildProgram(attachSources(read, stored), stored))[1]).toMatchObject({ originId: "78", name: "T1301", overview: "sid_strength_goblet_squat" });
+  });
+
+  it("counts on from COROS's 18-digit row IDs exactly, instead of hanging the app", () => {
+    // Past 2^53 a JS number's `+ 1` is itself, so a new row's ID was looked for forever (C-LINK froze on a Coach
+    // card replacing a COROS strength workout). Each row's ID goes back exactly as COROS sent it.
+    const big = (row: Json | undefined) => String(476283920376283136n + BigInt(row as number));
+    const reID = (program: JsonObject): JsonObject => ({
+      ...program, exercises: rows(program).map((row) => ({ ...row, id: big(row.id), groupId: row.groupId === "0" ? "0" : big(Number(row.groupId)) })),
+    });
+    const lift = (id: string, name: string): HubWorkout["blocks"][number] =>
+      ({ repeats: null, steps: [{ kind: "training", target: "reps", count: 10, sets: 3, intensity: { kind: "bodyweight" }, exercise: { id, name } }] });
+    const planned = reID(buildProgram({ name: "Styrka 2", sport: "strength", description: "", blocks: [lift("426109589008859999", "Push Up"), lift("426109589008859998", "Dip")] }));
+    expect(rows(planned).map((row) => row.id)).toEqual(["476283920376283137", "476283920376283138"]);
+
+    // Coach's card: a whole new workout in its place, none of its steps a row COROS has.
+    const card: HubWorkout = { name: "Styrka 2 – Pull", sport: "strength", description: "", blocks: [
+      lift("426109589008859997", "Pull Up"), lift("426109589008859996", "Face Pull"), lift("426109589008859995", "Copenhagen Plank")] };
+    const replaced = rows(buildProgram(attachSources(card, planned), planned));
+    expect(replaced.map((row) => row.id)).toEqual(["476283920376283139", "476283920376283140", "476283920376283141"]);
+
+    // An edit that keeps COROS's rows (a repeat and its steps among them) and adds one.
+    const source = reID(buildProgram(intervals));
+    const edited = roundTrip(source);
+    expect(edited.blocks[1].id).toBe("476283920376283138");
+    edited.blocks.push({ repeats: null, steps: [{ kind: "training", target: "distance", meters: 2000, intensity: { kind: "none" } }] });
+    const out = rows(buildProgram(attachSources(edited, source), source));
+    expect(out.map((row) => row.id)).toEqual(["476283920376283137", "476283920376283138", "476283920376283139", "476283920376283140", "476283920376283141", "476283920376283142"]);
+    expect(out.filter((row) => row.groupId !== "0").map((row) => row.groupId)).toEqual(["476283920376283138", "476283920376283138"]);
+    // IDs a number holds exactly still go out as numbers, as COROS has always had them.
+    const small = buildProgram(intervals);
+    const kept = roundTrip(small);
+    kept.blocks.push(edited.blocks[3]);
+    expect(rows(buildProgram(attachSources(kept, small), small)).map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   it("needs an exercise for a new strength step", () => {

@@ -19,7 +19,7 @@ const listed = (over: Record<string, unknown> = {}) => ({
   distance: 8012, avgHr: 151, maxHr: 175, calorie: 612000, trainingLoad: 88, ascent: 23, ...over,
 });
 
-function setup(options: { list?: unknown[]; localMode?: boolean; signedIn?: boolean; fit?: "ok" | "fail"; expired?: boolean } = {}) {
+function setup(options: { list?: unknown[]; localMode?: boolean; signedIn?: boolean; fit?: "ok" | "fail"; expired?: boolean; detail?: () => Promise<Record<string, unknown> | null>; log?: (line: string) => void; renew?: (deadToken: string) => Promise<unknown> } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), "clink-import-"));
   const fitFolder = path.join(folder, "watch", "fit");
   mkdirSync(fitFolder, { recursive: true });
@@ -28,18 +28,18 @@ function setup(options: { list?: unknown[]; localMode?: boolean; signedIn?: bool
   if (options.signedIn !== false) store.write([{ collection: "hub.session", id: "me", body: SESSION }]);
   const calls: string[] = [];
   const state = { list: options.list ?? [listed()], fit: options.fit ?? "ok", localMode: options.localMode ?? false, nowMs: (UNIX + 86_400) * 1000 };
-  const fetchImpl = (async (input: URL | RequestInfo) => {
+  const fetchImpl = (async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = new URL(String(input));
     calls.push(url.pathname);
     if (url.hostname === "oss.coros.com") return state.fit === "ok" ? new Response(FIT) : new Response("gone", { status: 404 });
-    if (options.expired) return Response.json({ result: "0101", message: "token expired" });
+    if (options.expired && init?.headers && new Headers(init.headers).get("accesstoken") !== "token-2") return Response.json({ result: "0101", message: "token expired" });
     if (url.pathname === "/activity/query") return Response.json({ result: "0000", data: { dataList: state.list } });
     if (url.pathname === "/activity/detail/download") return Response.json({ result: "0000", data: { fileUrl: "https://oss.coros.com/a.fit" } });
     return Response.json({ result: "9999" });
   }) as typeof fetch;
   const importer = new CorosImport({
     store: () => store, localMode: () => state.localMode, fitFolder, stateFile: path.join(folder, "coros-import.json"),
-    hub: new TrainingHub(fetchImpl), fetch: fetchImpl, now: () => new Date(state.nowMs),
+    hub: new TrainingHub(fetchImpl), fetch: fetchImpl, now: () => new Date(state.nowMs), ...(options.detail ? { detail: options.detail } : {}), ...(options.log ? { log: options.log } : {}), ...(options.renew ? { renew: options.renew } : {}),
   });
   return { store, importer, calls, fitFolder, state };
 }
@@ -83,18 +83,32 @@ describe("activities from the COROS account", () => {
   });
 
   it("doesn't send an ended session's token again, until the athlete signs in anew", async () => {
-    const { importer, store, calls } = setup({ expired: true });
+    const lines: string[] = [];
+    const { importer, store, calls } = setup({ expired: true, log: (line) => lines.push(line) });
     await importer.run();
+    // Said once in Error logs, with what COROS answered.
+    expect(lines).toEqual(["COROS import: COROS ended the Training Hub session (COROS 0101). Sign in again on Connections."]);
     const asked = calls.length;
     // The page reading the status, and the next tick, ask COROS nothing.
     expect(importer.current()).toMatchObject({ state: "signedOut" });
     expect(await importer.run()).toMatchObject({ state: "signedOut" });
     expect(calls.length).toBe(asked);
+    expect(lines).toHaveLength(1);
     // A new sign-in is a new token: that one is tried.
     store.write([{ collection: "hub.session", id: "me", body: { ...SESSION, accessToken: "token-2" } }]);
     expect(importer.current().state).toBe("running");
     await importer.run();
     expect(calls.length).toBeGreaterThan(asked);
+  });
+
+  it("signs in again with the saved login when COROS ends the session, and lists again with the new one", async () => {
+    const renewed: string[] = [];
+    const { importer, store } = setup({ expired: true, renew: async (dead) => {
+      renewed.push(dead);
+      store.write([{ collection: "hub.session", id: "me", body: { ...SESSION, accessToken: "token-2" } }]);
+    } });
+    expect(await importer.run()).toMatchObject({ state: "idle", added: 1 });
+    expect(renewed).toEqual([SESSION.accessToken]);
   });
 
   it("leaves a phone's copy alone, and a phone pushing the same id later updates the one activity", async () => {
@@ -126,6 +140,28 @@ describe("activities from the COROS account", () => {
     store.write([{ collection: "activity", id: "481944391810842725", deleted: true } as never]);
     expect(await importer.run()).toMatchObject({ added: 0 });
     expect(store.list("activity")).toEqual([]);
+  });
+
+  it("gets the FIT of a strength workout the phone sent without sets once, for the watch's sets", async () => {
+    const sets = [{ startS: 0, durationS: 211, reps: 26, category: 29 }];
+    const { store, importer, calls, fitFolder } = setup({ list: [listed({ sportType: 402, name: "Strength", distance: 0 })], detail: async () => ({ laps: [], sets }) });
+    const id = "481944391810842725", phoneDetail = { laps: [{ n: 1, durationS: 1261 }] };
+    store.write([{ collection: "activity", id, body: { id, name: "Strength", sport: "strength", sportCode: 402, start: UNIX - REFERENCE_EPOCH } }, { collection: "activity.detail", id, body: phoneDetail }]);
+    await importer.run();
+    expect(store.get("activity.detail", id)).toEqual({ ...phoneDetail, sets });
+    expect(existsSync(path.join(fitFolder, `${id}.fit`))).toBe(true);
+    const asked = calls.filter((c) => c === "/activity/detail/download").length;
+    expect(asked).toBe(1);
+    await importer.run();
+    expect(calls.filter((c) => c === "/activity/detail/download").length).toBe(asked);
+  });
+
+  it("leaves a phone's run detail alone", async () => {
+    const { store, importer, calls } = setup();
+    const id = "481944391810842725";
+    store.write([{ collection: "activity", id, body: { id, sport: "run", start: UNIX - REFERENCE_EPOCH } }, { collection: "activity.detail", id, body: { laps: [] } }]);
+    await importer.run();
+    expect(calls).not.toContain("/activity/detail/download");
   });
 
   it("brings the activity in without its FIT file, and fills the detail in on a later run", async () => {

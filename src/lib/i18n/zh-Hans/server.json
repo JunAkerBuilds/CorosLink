@@ -166,5 +166,6 @@
   "Say which workout to move.": "请说明要移动哪个训练。",
   "That sign-in ran out. Enter your email and password again.": "本次登录已过期，请重新输入邮箱和密码。",
   "Sign in to see the map.": "登录后即可查看地图。",
-  "That item isn't the browser's to change.": "浏览器无权更改该项。"
+  "That item isn't the browser's to change.": "浏览器无权更改该项。",
+  "COROS signed you in again. Try that again.": "COROS 已重新为你登录，请再试一次。"
 }

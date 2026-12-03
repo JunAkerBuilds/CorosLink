@@ -71,7 +71,7 @@ export function dataOf(payload: Json, signedIn: boolean): Json | undefined {
   const raw = at(payload, "message");
   const message = typeof raw === "string" && raw !== "" ? raw : undefined;
   if (signedIn && (SESSION_CODES.has(result) || (message !== undefined && message.toLowerCase().includes("token") && result !== "0000"))) {
-    throw new HubExpired();
+    throw new HubExpired(result || "token");
   }
   if (result !== "0000") {
     const code = result === "" ? "unknown" : result;
@@ -93,8 +93,11 @@ export class TrainingHub {
    * Tries each region until one knows the account. `passwordHash` is the password's MD5 in hex, worked out in
    * the browser; COROS's web sign-in takes bcrypt(md5) and its salt. When COROS wants an emailed code, it is
    * sent and the challenge comes back. Nothing here is kept: not the hash, not the bcrypt.
+   *
+   * `quiet` is signing in again with a saved login, in the background: a code challenge comes back without COROS
+   * emailing one, since nobody is there to type it (CorosLink's non-interactive re-login).
    */
-  async signIn(account: string, passwordHash: string): Promise<HubSignIn> {
+  async signIn(account: string, passwordHash: string, options: { quiet?: boolean } = {}): Promise<HubSignIn> {
     let refusal: HubRefused | undefined;
     let lastError: unknown;
     for (const base of HUB_REGIONS) {
@@ -105,7 +108,7 @@ export class TrainingHub {
       try {
         const data = await this.exchange(new URL(base + "/account/login"), "POST", body, null, null, false);
         if (data === undefined) throw new HubProblem(t("COROS's sign-in answer was incomplete."));
-        return await this.finish(account, data, base);
+        return await this.finish(account, data, base, !options.quiet);
       } catch (error) {
         if (error instanceof HubRefused) {
           // A later region's "not registered" mustn't hide the useful answer from the right one.
@@ -119,7 +122,7 @@ export class TrainingHub {
     throw lastError ?? new HubProblem(t("COROS sign-in failed. Check your email and password, then try again."));
   }
 
-  private async finish(account: string, data: Json, base: string): Promise<HubSignIn> {
+  private async finish(account: string, data: Json, base: string, emailCode: boolean): Promise<HubSignIn> {
     const region = text(at(data, "regionId")) ?? "1";
     const accountBase = regionBaseURL(region) ?? base;
     const token = text(at(data, "accessToken"));
@@ -131,7 +134,7 @@ export class TrainingHub {
       account: text(at(data, "account")) || account, baseURL: accountBase, loginTicket: ticket, appKey,
       accountType: text(at(data, "accountType2fa")) || "2", regionId: region, ...(userId !== undefined ? { userId } : {}),
     };
-    await this.sendCode(challenge);
+    if (emailCode) await this.sendCode(challenge);
     return { kind: "needsCode", challenge };
   }
 
@@ -168,9 +171,14 @@ export class TrainingHub {
     return { accessToken: token, userId: id, regionId: region, baseURL: resolved };
   }
 
-  /** Asks COROS whether it still takes the session's token. Throws `HubExpired` when it doesn't. */
-  async check(session: HubSession): Promise<void> {
-    await this.get("account/query", {}, session);
+  /**
+   * Asks COROS whether it still takes the session's token. Throws `HubExpired` when it doesn't, and with
+   * `emptyIsEnded` also when the account comes back empty: COROS can answer a token it stopped honouring with an
+   * empty success rather than refuse it (CorosLink's session check), its code then "empty".
+   */
+  async check(session: HubSession, emptyIsEnded = false): Promise<void> {
+    const account = await this.get("account/query", {}, session);
+    if (emptyIsEnded && account === undefined) throw new HubExpired("empty");
   }
 
   // MARK: Requests

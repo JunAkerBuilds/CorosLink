@@ -2,6 +2,9 @@
 // C-LINK as a client, and we open the athlete's browser. The answer comes back to a one-off listener on 127.0.0.1 on
 // a free port (no fixed port to clash with another app). Tokens and the client registration stay in the vault, and
 // the SDK refreshes the tokens on its own when they run out.
+//
+// Two things keep a server signed in: refreshes of the same token share one request (`sharingRefreshes`), and a
+// connection made in the background (Coach, the COROS health run) never writes what a sign-in in the browser needs.
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,6 +14,44 @@ import type { McpStore } from "./mcpStore";
 import { t } from "@/lib/i18n";
 
 const SIGN_IN_MS = 5 * 60_000;
+/** How long a refresh's answer is handed to a refresh of the same token that comes just after. */
+const REFRESH_KEEP_MS = 30_000;
+
+interface Answer { status: number; statusText: string; headers: [string, string][]; body: ArrayBuffer }
+/** Refreshes in flight or just answered, by token endpoint and refresh token. */
+const refreshes = new Map<string, Promise<Answer>>();
+
+/**
+ * `fetch` for MCP servers and their sign-in: refreshes of the same refresh token share one request and its answer.
+ * Two parts of the app finding the access token ran out at once (an answer and the event stream, or Coach and the
+ * COROS health run) would otherwise both refresh with it. A server that hands out a new refresh token each time takes
+ * the old one only once and refuses the second; the SDK then drops the stored tokens, the new ones the first refresh
+ * had just saved included, and the server wants a sign-in again.
+ */
+export function sharingRefreshes(base: typeof fetch = (...args) => fetch(...args)): typeof fetch {
+  return async (input, init) => {
+    const params = init?.body instanceof URLSearchParams ? init.body : null;
+    const token = (init?.method ?? "GET").toUpperCase() === "POST" && params?.get("grant_type") === "refresh_token" ? params.get("refresh_token") : null;
+    if (!token) return base(input, init);
+    const key = `${input instanceof Request ? input.url : String(input)}\n${token}`;
+    let answer = refreshes.get(key);
+    if (!answer) {
+      const asked = base(input, init).then(async (r): Promise<Answer> => ({ status: r.status, statusText: r.statusText, headers: [...r.headers], body: await r.arrayBuffer() }));
+      answer = asked;
+      refreshes.set(key, asked);
+      asked.then(
+        // Only a refresh that worked is handed on: a passing 5xx shared for 30 s would fail refreshes the server now takes.
+        (r) => {
+          const forget = () => { if (refreshes.get(key) === asked) refreshes.delete(key); };
+          if (r.status >= 200 && r.status < 300) setTimeout(forget, REFRESH_KEEP_MS).unref?.(); else forget();
+        },
+        () => { if (refreshes.get(key) === asked) refreshes.delete(key); },
+      );
+    }
+    const r = await answer;
+    return new Response(r.body.byteLength ? r.body.slice(0) : null, { status: r.status, statusText: r.statusText, headers: r.headers });
+  };
+}
 
 /** The vault-backed OAuth state of one server. Without `open` it never opens a browser: a server that needs one says so. */
 export class VaultOAuth implements OAuthClientProvider {
@@ -49,11 +90,16 @@ export class VaultOAuth implements OAuthClientProvider {
     return o?.client;
   }
   async saveClientInformation(client: OAuthClientInformationMixed): Promise<void> {
-    await this.store.setOAuth(this.id, { client, redirect: this.redirect });
+    // Outside a sign-in the address stays the one stored: a sign-in running in the browser meanwhile registered with it.
+    await this.store.setOAuth(this.id, this.open ? { client, redirect: this.redirect } : { client });
   }
   async tokens(): Promise<OAuthTokens | undefined> { return (await this.store.secrets(this.id)).oauth?.tokens; }
   async saveTokens(tokens: OAuthTokens): Promise<void> { await this.store.setOAuth(this.id, { tokens }); }
-  async saveCodeVerifier(verifier: string): Promise<void> { await this.store.setOAuth(this.id, { verifier }); }
+  async saveCodeVerifier(verifier: string): Promise<void> {
+    // Only a sign-in uses it. A background connection writing one over it while the athlete signs in would make the
+    // browser's answer fail ("the answer didn't match").
+    if (this.open) await this.store.setOAuth(this.id, { verifier });
+  }
   async codeVerifier(): Promise<string> {
     const v = (await this.store.secrets(this.id)).oauth?.verifier;
     if (!v) throw new Error(t("The sign-in was lost. Try again."));

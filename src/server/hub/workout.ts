@@ -32,6 +32,20 @@ const TARGET_CODE: Record<HubStepTarget, number> = { open: 1, time: 2, reps: 3, 
 const STROKE_ID: Record<HubStroke, number> = { freestyle: 1, breaststroke: 2, backstroke: 3, butterfly: 4, drills: 6, individualMedley: 7, mix: 255 };
 
 const systemOf = (workout: { sport: HubSport; gradeSystem?: HubClimbSystem }): HubClimbSystem => workout.gradeSystem ?? defaultGradeSystem(workout.sport);
+
+/**
+ * A program row's ID, exactly. COROS's row IDs can be 18-digit numbers, past what a JS number holds: there `+ 1`
+ * gives the same number back, so they are counted as bigints (as the Swift client's Int64 counts them).
+ */
+function rowID(value: Json | undefined): bigint | undefined {
+  if (typeof value === "number") return Number.isFinite(value) ? BigInt(Math.trunc(value)) : undefined;
+  return typeof value === "string" && /^-?\d+$/.test(value) ? BigInt(value) : undefined;
+}
+
+/** A row ID as COROS gets it: a number while one holds it exactly (as before), else its digits. */
+const wireID = (id: bigint): number | string =>
+  id <= BigInt(Number.MAX_SAFE_INTEGER) && id >= BigInt(Number.MIN_SAFE_INTEGER) ? Number(id) : id.toString();
+
 const climbSystem = (id: number | undefined): HubClimbSystem | undefined =>
   (Object.keys(CLIMB_SYSTEM_ID) as HubClimbSystem[]).find((system) => CLIMB_SYSTEM_ID[system] === id);
 
@@ -57,15 +71,16 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
   const sport = workout.sport;
 
   const exercises: JsonObject[] = [];
-  let nextID = 0;
-  const usedIDs = new Set<number>();
-  const existing = list(at(source ?? undefined, "exercises"));
-  if (existing) nextID = Math.max(0, ...existing.map((row) => int(at(row, "id")) ?? 0));
-  const allocate = (reused: JsonObject | undefined): number => {
-    const id = reused ? int(reused.id) : undefined;
+  let nextID = 0n;
+  const usedIDs = new Set<bigint>();
+  for (const row of list(at(source ?? undefined, "exercises")) ?? []) {
+    const id = rowID(at(row, "id"));
+    if (id !== undefined && id > nextID) nextID = id;
+  }
+  const allocate = (reused: JsonObject | undefined): bigint => {
+    const id = reused ? rowID(reused.id) : undefined;
     if (id !== undefined && !usedIDs.has(id)) { usedIDs.add(id); return id; }
-    nextID += 1;
-    while (usedIDs.has(nextID)) nextID += 1;
+    do nextID += 1n; while (usedIDs.has(nextID));
     usedIDs.add(nextID);
     return nextID;
   };
@@ -78,7 +93,7 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
       const children: JsonObject[] = [];
       let groupDistance = 0, groupTime = 0;
       block.steps.forEach((step, childIndex) => {
-        const built = buildExercise(workout, step, allocate(step.source), sortBase + CHILD_SPACING * (childIndex + 1), String(groupID), imperial, pounds);
+        const built = buildExercise(workout, step, wireID(allocate(step.source)), sortBase + CHILD_SPACING * (childIndex + 1), groupID.toString(), imperial, pounds);
         children.push(built.exercise);
         groupDistance += built.distance;
         groupTime += built.time;
@@ -86,7 +101,7 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
       const byDistance = groupDistance > 0;
       const group: JsonObject = { ...(block.source ?? {}) };
       Object.assign(group, {
-        id: groupID, name: word(group.name) ?? "Interval Group",
+        id: wireID(groupID), name: word(group.name) ?? "Interval Group",
         exerciseType: 0, sportType: SPORT_CODE[sport],
         intensityType: 0, intensityValue: 0,
         targetType: byDistance ? 5 : 2, targetValue: byDistance ? groupDistance : groupTime,
@@ -101,7 +116,7 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
       totalTime += groupTime * block.repeats;
     } else if (block.steps.length > 0) {
       const step = block.steps[0];
-      const built = buildExercise(workout, step, allocate(step.source), sortBase, "0", imperial, pounds);
+      const built = buildExercise(workout, step, wireID(allocate(step.source)), sortBase, "0", imperial, pounds);
       exercises.push(built.exercise);
       totalDistance += built.distance;
       totalTime += built.time;
@@ -171,7 +186,7 @@ function prefix(value: string, count: number): string {
   return Array.from(value).slice(0, count).join("");
 }
 
-function buildExercise(workout: SourcedWorkout, step: SourcedStep, id: number, sortNo: number, groupID: string, imperial: boolean, pounds: boolean):
+function buildExercise(workout: SourcedWorkout, step: SourcedStep, id: number | string, sortNo: number, groupID: string, imperial: boolean, pounds: boolean):
   { exercise: JsonObject; distance: number; time: number } {
   const sport = workout.sport;
   let targetValue: number, targetUnit: number;

@@ -45,15 +45,12 @@ export async function readAccount(): Promise<StoredAccount | null> {
 }
 
 /**
- * Ends the session here. The COROS session and the intervals.icu connection go too: both are tied to the session
- * inside their sealed cookies. The main process signs in again at its next check.
+ * Ends the session here; the main process signs in again at its next check. The COROS, Hevy and intervals.icu
+ * sign-ins stay: each is sealed with whose it is (the viewer, the same after signing in again), and a store that
+ * refused an old token is no reason to sign the athlete out of COROS.
  */
 export async function clearAccount(): Promise<void> {
-  const jar = await cookies();
-  jar.set(SESSION_COOKIE, "", cookieOptions("/", 0));
-  for (const [name, path] of [["clink_hub", "/api/hub"], ["clink_hub_code", "/api/hub"], ["clink_intervals", "/api/hub/intervals"]]) {
-    jar.set(name, "", cookieOptions(path, 0));
-  }
+  (await cookies()).set(SESSION_COOKIE, "", cookieOptions("/", 0));
 }
 
 export function json(body: unknown, status = 200): Response {

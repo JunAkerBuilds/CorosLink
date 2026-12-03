@@ -3,12 +3,15 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir } from "node:fs/promises";
+import { url as inspectorUrl } from "node:inspector";
 import path from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, Notification, protocol, safeStorage, session, shell, type MenuItemConstructorOptions } from "electron";
 import { readAccount, setLocalAccountServer, signInLocally } from "@/server/local/http";
 import { setMapTokenSource } from "@/server/local/mapToken";
 import { sampleServer } from "./sampleExit";
 import { hostAI } from "@/server/ai/host";
+import { setHubLogin } from "@/server/hub/login";
+import { readShared, SHARED_COLLECTION, SHARED_ID } from "@/server/hub/shared";
 import { ChatGPTAccount } from "./ai/chatgpt";
 import { AntigravityAccount } from "./ai/antigravity";
 import { ClaudeCodeAccount } from "./ai/claudeCode";
@@ -24,6 +27,7 @@ import { answerApi } from "./api";
 import { CookieJar } from "./cookieJar";
 import { DevMode } from "./devMode";
 import { ErrorLog } from "./errorLog";
+import { DOCUMENT_POLICY, hangNote, STACK_FEATURE, stackFromText, watchForHangs, windowHangLine } from "./hangWatch";
 import { LocalStore } from "./localStore";
 import { electronWeb } from "./media/electronWeb";
 import { MediaService } from "./media/service";
@@ -58,6 +62,7 @@ import { LocalWatch } from "./watch/service";
 import { ActivityScreens } from "./watch/activityScreens";
 import { runSmoke } from "./smoke";
 import { CorosLinkMove } from "./coroslink/move";
+import { CorosLogin } from "./corosLogin";
 import { CorosImport, detailInWorker } from "./activities/corosImport";
 import { CorosHealth, corosMcpAccess, parseInWorker } from "./activities/corosHealth";
 import { ActivityRules } from "./activities/duplicates";
@@ -76,6 +81,8 @@ const RENDERER = path.join(__dirname, "..", "renderer");
 protocol.registerSchemesAsPrivileged([
   { scheme: "clink", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
 ]);
+// Lets the window hand over its JavaScript stack when it stops responding (hangWatch.ts), with DOCUMENT_POLICY below.
+app.commandLine.appendSwitch("enable-features", STACK_FEATURE);
 
 // Before anything reads it: the web app's server code takes its settings from process.env.
 process.env.NODE_ENV = app.isPackaged ? "production" : "development";
@@ -127,6 +134,13 @@ process.on("uncaughtExceptionMonitor", (error) => {
   errors.add("app", error.stack ?? String(error));
   reporter?.crashed(`App: ${error.message || String(error)}`.slice(0, 300));
 });
+// Electron's main process only warns on stderr about a promise nobody caught, so the monitor above never sees one.
+process.on("unhandledRejection", (reason) => {
+  let text: string;
+  try { text = reason instanceof Error ? reason.stack ?? reason.message : typeof reason === "string" ? reason : JSON.stringify(reason) ?? String(reason); } catch { text = String(reason); }
+  consoleError("Unhandled rejection:", reason);
+  errors.add("app", `Unhandled rejection: ${text}`);
+});
 // The graphics, read once ready (gpuInfo.ts): a GPU crash report says which card, driver and display server it was.
 let gpu: string | null = null;
 app.on("child-process-gone", (_event, details) => {
@@ -163,7 +177,7 @@ function serveFile(pathname: string): Response {
   const file = inside && existsSync(resolved) && path.extname(resolved) ? resolved : path.join(RENDERER, "index.html");
   const type = CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream";
   const headers: Record<string, string> = { "Content-Type": type };
-  if (type.startsWith("text/html")) headers["Content-Security-Policy"] = CSP;
+  if (type.startsWith("text/html")) Object.assign(headers, { "Content-Security-Policy": CSP, "Document-Policy": DOCUMENT_POLICY });
   else headers["Cache-Control"] = "public, max-age=31536000, immutable";
   return new Response(readFileSync(file), { headers });
 }
@@ -179,6 +193,7 @@ async function serveFromDevServer(request: Request, pathname: string): Promise<R
   if (!isPage) return asked;
   const headers = new Headers(asked.headers);
   headers.set("Content-Security-Policy", CSP);
+  headers.set("Document-Policy", DOCUMENT_POLICY);
   return new Response(asked.body, { status: asked.status, headers });
 }
 
@@ -206,6 +221,29 @@ function createWindow(): void {
   window.webContents.on("render-process-gone", (_event, details) => {
     errors.add("screen", `The window stopped: ${details.reason}`);
     if (details.reason !== "clean-exit" && details.reason !== "killed") reporter?.crashed(`Window: ${details.reason}`);
+  });
+  // Chromium calls the window unresponsive once it has left a click or key unanswered for about 15 s; what its
+  // JavaScript was running then is read from it (hangWatch.ts). No stack comes when it runs no JavaScript.
+  let stuckSince = 0;
+  window.webContents.on("unresponsive", () => {
+    if (stuckSince) return;
+    stuckSince = Date.now();
+    const frame = window?.webContents.mainFrame;
+    const read = frame ? Promise.resolve(frame.collectJavaScriptCallStack()).catch(() => undefined) : Promise.resolve(undefined);
+    void Promise.race([read, new Promise<undefined>((resolve) => setTimeout(resolve, 5_000))]).then((text) => {
+      const stack = stackFromText(text);
+      errors.add("screen", windowHangLine(stack));
+      reporter?.crashed(hangNote("Window", stack));
+    });
+  });
+  window.webContents.on("responsive", () => {
+    if (stuckSince) errors.add("screen", `The window responded again after ${((Date.now() - stuckSince) / 1000).toFixed(1)} s.`);
+    stuckSince = 0;
+  });
+  window.webContents.on("preload-error", (_event, preloadPath, error) => errors.add("screen", `The window's preload failed (${path.basename(preloadPath)}): ${error.stack ?? error.message}`));
+  window.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
+    // -3 is a load that was stopped or replaced by another, not a failure.
+    if (isMainFrame && code !== -3) errors.add("screen", `The window couldn't load ${url}: ${description} (${code})`);
   });
   if (process.env.CLINK_SMOKE && !app.isPackaged) {
     void runSmoke(window, ORIGIN, process.env.CLINK_SMOKE);
@@ -296,7 +334,23 @@ void app.whenReady().then(async () => {
     .catch(() => { /* the report goes without it */ });
   // The keychain's name is fixed by now; menus and dialogs say C-LINK.
   if (KEYCHAIN) app.setName(SHOWN_NAME);
+  // What stops on quit, in the order added, behind one before-quit listener: one per part would pass Node's limit
+  // of 10 and print a MaxListenersExceededWarning. One that throws doesn't keep the rest from stopping.
+  const quitting: (() => void)[] = [];
+  const onQuit = (stop: () => void) => { quitting.push(stop); };
+  app.on("before-quit", () => {
+    for (const stop of quitting) {
+      try { stop(); } catch (error) { console.error("Stopping on quit:", error); }
+    }
+  });
   const data = app.getPath("userData");
+  // From here on a main thread that stops responding is logged with what it was running; a hang the last run was
+  // closed in is logged now and reported once reports can go (below).
+  const hangs = watchForHangs({
+    folder: data, script: path.join(__dirname, "hangWatch.cjs"),
+    log: (line) => errors.add("app", line), report: (note) => reporter?.crashed(note), debugging: inspectorUrl() !== undefined,
+  });
+  onQuit(() => hangs.stop());
   // The shipped app always seals with its own secret; a development build may be handed one.
   if (app.isPackaged || !process.env.CLINK_COOKIE_SECRET) process.env.CLINK_COOKIE_SECRET = await cookieSecret(path.join(data, "secret.bin"));
   const jar = await CookieJar.open(path.join(data, "cookies.bin"), keychain);
@@ -312,6 +366,8 @@ void app.whenReady().then(async () => {
     const { merged, details } = activityRules.cleanup();
     if (merged || details) errors.add("app", `Workouts: ${merged} duplicate${merged === 1 ? "" : "s"} merged, ${details} detail${details === 1 ? "" : "s"} made from FIT files`);
   }
+  // The sets the watch logged, for strength workouts whose detail came without them: parsed in the FIT worker.
+  void activityRules.fillSets(detailInWorker(path.join(__dirname, "activityFit.cjs"))).catch(() => { /* asked again at the next launch */ });
   // Developer mode, and with it sample data in a store of its own (devMode.ts). `npm run dev:sample` starts in it.
   const dev = new DevMode(data, store, { devMode: !app.isPackaged, sample: false });
   if (process.env.CLINK_SAMPLE) dev.set({ devMode: true, sample: true });
@@ -364,7 +420,7 @@ void app.whenReady().then(async () => {
   ai.extraTools = () => mcp.coachTools();
   // The athlete's MCP servers close; Antigravity, kept running between answers, is ended (its programs would outlive
   // C-LINK on Windows).
-  app.on("before-quit", () => { void mcp.closeAll(); antigravity.stopNow(); });
+  onQuit(() => { void mcp.closeAll(); antigravity.stopNow(); });
   app.on("will-quit", () => mcp.stopNow());
   hostAI.current = ai;
 
@@ -381,7 +437,7 @@ void app.whenReady().then(async () => {
     provider: async () => vault.current.picked ?? "",
     seqFile: path.join(data, "coach-event-numbers.json"),
   });
-  app.on("before-quit", () => coachHub.stop());
+  onQuit(() => coachHub.stop());
 
   // Phones sync straight to this store and use Coach, on the local network (pairing by QR code, on the Connections
   // page).
@@ -427,7 +483,7 @@ void app.whenReady().then(async () => {
     pendingLinks.splice(0).forEach((url) => cloudLink!.handleDeepLink(url));
   }
   void phones.startIfPaired().then(() => cloudLink?.start()).catch((error: unknown) => errors.add("app", `Reach from anywhere couldn't start: ${error instanceof Error ? error.message : "unknown"}`));
-  app.on("before-quit", () => { void cloudLink?.stop(); void phones.stop(); });
+  onQuit(() => { void cloudLink?.stop(); void phones.stop(); });
 
   // First-run setup (setup.ts): shown at launch until done; an install that already has data isn't asked.
   const firstRun = new FirstRun(data, {
@@ -442,7 +498,7 @@ void app.whenReady().then(async () => {
     log: (line) => errors.add("app", line),
   });
   firstRun.startBackups();
-  app.on("before-quit", () => firstRun.stop());
+  onQuit(() => firstRun.stop());
 
   // Usage counts and error reports go to the Faces server: packaged builds only, unless a development build is pointed
   // at a test server (CLINK_TELEMETRY_ORIGIN); never in smoke runs.
@@ -486,6 +542,8 @@ void app.whenReady().then(async () => {
     sendReport: (input) => reports.send(input),
   }, { replayIntro: !app.isPackaged && !!process.env.CLINK_INTRO, skipIntro: !app.isPackaged && !!process.env.CLINK_SMOKE });
   usage.start();
+  // Settings exist by now, so the report knows whether crash reports are on.
+  if (hangs.closedStuck) reports.crashed(hangNote("App", hangs.closedStuck.stack));
   void reports.flush();
   // The menu in the language the page spoke last time, until the page says otherwise.
   applyLanguage(settings.language);
@@ -532,11 +590,16 @@ void app.whenReady().then(async () => {
       },
     },
   });
-  app.on("before-quit", () => watch.stop());
+  onQuit(() => watch.stop());
+  // The COROS login Training Hub signs in again with when COROS ends the session, as CorosLink did ("Remember this
+  // account" on Connections, or CorosLink's saved login brought over by the move): sealed with the keychain (corosLogin.ts).
+  const corosLogin = new CorosLogin(path.join(data, "coros-login.bin"), { sealer: keychain, secure: keychainSecure, store: () => store, log: (line) => errors.add("app", line) });
+  setHubLogin(corosLogin);
   // Activities from the COROS account, for someone with the COROS app and no phone paired here: Connected mode only,
   // signed in to COROS on Connections (activities/corosImport.ts).
   const corosImport = new CorosImport({
     store: () => store,
+    renew: (deadToken) => corosLogin.renew(deadToken),
     localMode: () => settings.guard.localOnly(),
     fitFolder: path.join(data, "watch", "fit"),
     stateFile: path.join(data, "coros-import.json"),
@@ -544,7 +607,7 @@ void app.whenReady().then(async () => {
     log: (line) => errors.add("app", line),
   });
   corosImport.start();
-  app.on("before-quit", () => corosImport.stop());
+  onQuit(() => corosImport.stop());
   // Activities as FIT, GPX, TCX, KML or CSV, one through a save dialog or many into a folder (activities/exporter.ts).
   const activityExport = new ActivityExport({
     store: () => store,
@@ -566,7 +629,7 @@ void app.whenReady().then(async () => {
     workerScript: path.join(__dirname, "activityExport.cjs"),
     log: (line) => errors.add("app", line),
   });
-  app.on("before-quit", () => activityExport.stop());
+  onQuit(() => activityExport.stop());
   // Sleep and daily health from COROS's own MCP server, for someone with the COROS app and no phone paired here:
   // Connected mode only, with COROS MCP added and signed in (activities/corosHealth.ts).
   const corosHealth = new CorosHealth({
@@ -578,7 +641,7 @@ void app.whenReady().then(async () => {
     log: (line) => errors.add("app", line),
   });
   corosHealth.start();
-  app.on("before-quit", () => corosHealth.stop());
+  onQuit(() => corosHealth.stop());
   // C-LINK's own updates from the CorosLink release feed (updates.ts); packaged builds only.
   const updater = app.isPackaged ? ((await import("electron-updater")).autoUpdater as unknown as Updater) : null;
   const updates = new Updates(data, app.getVersion(), updater, (line) => errors.add("app", line));
@@ -602,7 +665,7 @@ void app.whenReady().then(async () => {
   });
   // Maps: Route Studio, Map areas and COROS Maps (maps/service.ts), with the Bluetooth watch and the USB drive.
   const maps = new MapsService({ data, sealer: keychain, watch: () => watch, drive: media.drive, log: (line) => errors.add("app", line) });
-  app.on("before-quit", () => maps.routes.stopShare());
+  onQuit(() => maps.routes.stopShare());
   // The activity map's Mapbox token, when the athlete saved one (maps/mapbox.ts, src/app/api/map/token).
   setMapTokenSource(() => maps.mapbox.token());
   // Studio: watch faces on COROS's templates, kept on this computer and built into BINs (watchface/studio.ts).
@@ -618,14 +681,46 @@ void app.whenReady().then(async () => {
     },
   });
   void studio.community.cleanup();
+  // Moved from CorosLink before Training Hub kept a login: CorosLink's saved one is in Studio's account. Taken up when
+  // it is the account Training Hub is signed in with.
+  void (async () => {
+    const saved = await studio.account?.savedLogin();
+    const signedIn = readShared(store.get(SHARED_COLLECTION, SHARED_ID))?.email;
+    if (saved && signedIn && saved.account.trim().toLowerCase() === signedIn.trim().toLowerCase()) await corosLogin.adopt(saved.account, saved.pwdHash);
+  })().catch(() => { /* signs in again only after the next sign-in on Connections */ });
   // Bringing CorosLink's data over (coroslink/move.ts), offered by the first-run intro. CorosLink's folder is only read.
   // CLINK_COROSLINK_DIR (development) points it at a copy of CorosLink's folder instead of finding one.
+  const corosLinkApps = process.platform === "darwin" ? ["/Applications", path.join(app.getPath("home"), "Applications")]
+    : process.platform === "win32" ? [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs"), process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((f): f is string => !!f)
+    : [];
   const move = new CorosLinkMove({
     data,
     appData: app.getPath("appData"),
-    appFolders: process.platform === "darwin" ? ["/Applications", path.join(app.getPath("home"), "Applications")]
-      : process.platform === "win32" ? [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs"), process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((f): f is string => !!f)
-      : [],
+    appFolders: corosLinkApps,
+    // Cleaning CorosLink up (coroslink/cleanup.ts): to the Trash only. electron-updater's cache root is %LOCALAPPDATA%,
+    // ~/Library/Caches or ~/.cache. A development build would find the developer's own CorosLink, so it cleans up only
+    // with CLINK_COROSLINK_CLEANUP=1 beside CLINK_COROSLINK_DIR, and then only inside that folder's parent: the app
+    // from <parent>/Applications, the update cache from <parent>/Caches.
+    ...(app.isPackaged ? {
+      cleanup: {
+        platform: process.platform,
+        appFolders: corosLinkApps,
+        self: process.execPath,
+        cacheRoot: process.platform === "win32" ? process.env.LOCALAPPDATA ?? null
+          : process.platform === "darwin" ? path.join(app.getPath("home"), "Library", "Caches")
+          : process.env.XDG_CACHE_HOME || path.join(app.getPath("home"), ".cache"),
+        trash: (target: string) => shell.trashItem(target),
+        uninstall: async (exe: string) => { const failed = await shell.openPath(exe); if (failed) throw new Error(failed); },
+      },
+    } : process.env.CLINK_COROSLINK_DIR && process.env.CLINK_COROSLINK_CLEANUP === "1" ? {
+      cleanup: {
+        platform: process.platform,
+        appFolders: [path.join(path.dirname(path.resolve(process.env.CLINK_COROSLINK_DIR)), "Applications")],
+        self: process.execPath,
+        cacheRoot: path.join(path.dirname(path.resolve(process.env.CLINK_COROSLINK_DIR)), "Caches"),
+        trash: (target: string) => shell.trashItem(target),
+      },
+    } : {}),
     only: app.isPackaged ? null : process.env.CLINK_COROSLINK_DIR ?? null,
     store: () => store,
     saveRoute: (route) => maps.routes.save(route),
@@ -648,6 +743,7 @@ void app.whenReady().then(async () => {
     watch,
     localMode: { on: () => settings.guard.localOnly(), enter: () => settings.enterLocalMode() },
     studioAccount: studio.account,
+    corosLogin,
     adoptOrsKey: (key) => maps.routes.adoptOrsKey(key),
     adoptCartoKey: (key) => maps.carto.adoptKey(key),
     mcp: {
@@ -670,7 +766,7 @@ void app.whenReady().then(async () => {
     paceMs: app.isPackaged ? 0 : Number(process.env.CLINK_MOVE_PACE_MS ?? 0) || 0,
     log: (line) => errors.add("app", line),
   });
-  app.on("before-quit", () => studio.phone.stop());
+  onQuit(() => studio.phone.stop());
   // The broker to the open editor (MCP server, Watchmaker) and the opt-in watch-face MCP server (watchface/automation).
   const automation = new StudioAutomation(studio.root, {
     sealer: keychain,
@@ -684,7 +780,7 @@ void app.whenReady().then(async () => {
     broker: automation.broker, assets: automation.assets, projectsDir: path.join(studio.root, "projects"),
     engine: process.env.CLINK_SMOKE_STUDIO_WATCHMAKER && !app.isPackaged ? smokeWatchmakerEngine() : codexEngine(automation.assets),
   });
-  app.on("before-quit", () => void automation.stop());
+  onQuit(() => void automation.stop());
   // Local-Only Mode holds for Chromium's own requests too, not only the server code's fetch (dataMode.ts).
   guardSession(session.defaultSession, settings.guard.localOnly, settings.guard.blocked);
   lockDevices(session.defaultSession, false);

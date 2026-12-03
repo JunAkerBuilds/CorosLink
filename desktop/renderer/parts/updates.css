@@ -73,3 +73,6 @@
 .upd-prompt footer { display: flex; flex-direction: column; gap: 14px; }
 .upd-prompt footer p { margin: 0; color: var(--muted); font-size: 13px; line-height: 19px; }
 .upd-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+
+/* The CorosLink clean-up question (CorosLinkCleanup.tsx) borrows this prompt: what goes to the Trash. */
+.ccl-parts { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--soft); }

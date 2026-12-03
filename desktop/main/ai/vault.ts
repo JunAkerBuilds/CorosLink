@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Sealer } from "../secrets";
+import { setAsideUnreadable } from "../setAside";
 import { provider, type ProviderId } from "./catalog";
 
 export interface AIChoices {
@@ -61,8 +62,10 @@ export class AIVault {
       const parsed = JSON.parse(text) as unknown;
       this.secrets = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, string>) : {};
       if (stale) await this.save();
-    } catch {
-      this.secrets = {};
+    } catch (error) {
+      // Written over at the next save, every key and MCP sign-in with it: kept aside and said in Error logs first.
+      await setAsideUnreadable(this.secretsFile, "AI keys and MCP sign-ins (ai-secrets.bin)", error);
+      this.secrets ??= {};
     }
     return this.secrets;
   }

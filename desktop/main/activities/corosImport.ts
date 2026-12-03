@@ -9,6 +9,7 @@
 // - An activity deleted here (a deletion marker) is never brought back. A start-and-stop blip is left out.
 // - The FIT file is parsed in a worker. Without a detail the activity still comes in; its FIT is asked for again on
 //   the next runs, a few times.
+// - A strength workout a phone sent without the watch's sets gets its FIT file once, for the sets in it.
 // - The first run reaches back 30 days; later runs from the day before the last complete one. At most 50 new
 //   activities a run, so a long gap fills over a few runs without holding COROS for minutes.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -50,6 +51,8 @@ export interface ImportHost {
   fetch?: typeof fetch;
   /** An activity's detail from its FIT file; in a worker when the app runs. */
   detail?: (request: FitDetailRequest) => Promise<Body | null>;
+  /** Signs in again with the saved login in place of a token COROS refused (corosLogin.ts); throws when it can't. */
+  renew?: (deadToken: string) => Promise<unknown>;
   log?: (line: string) => void;
   now?: () => Date;
 }
@@ -130,6 +133,8 @@ export class CorosImport {
   private readonly fetchImpl: typeof fetch;
   private readonly detail: (request: FitDetailRequest) => Promise<Body | null>;
   private readonly now: () => Date;
+  /** Strength workouts whose FIT was asked for this time the app runs: not asked again until it restarts. */
+  private readonly setsAsked = new Set<string>();
 
   constructor(private readonly host: ImportHost) {
     this.hub = host.hub ?? new TrainingHub();
@@ -207,8 +212,12 @@ export class CorosImport {
     }
   }
 
-  /** COROS ended the session: remembered by its token, so it isn't sent again. */
-  private expired(session: HubSession, added: number, problem: string): ImportStatus {
+  /** COROS ended the session: remembered by its token, so it isn't sent again, and said once in Error logs. */
+  private expired(session: HubSession, added: number, problem: string, error?: unknown): ImportStatus {
+    if (this.expiredToken !== session.accessToken) {
+      const code = (error as { corosCode?: unknown } | undefined)?.corosCode;
+      this.host.log?.(`COROS import: COROS ended the Training Hub session${typeof code === "string" && code ? ` (COROS ${code})` : ""}. Sign in again on Connections.`);
+    }
     this.expiredToken = session.accessToken;
     return this.finish("signedOut", added, problem);
   }
@@ -221,7 +230,14 @@ export class CorosImport {
     return this.status;
   }
 
-  private async go(): Promise<ImportStatus> {
+  /** COROS refused `session`: true when the saved login signed in again (the store then has the new session). */
+  private async renewed(session: HubSession): Promise<boolean> {
+    if (!this.host.renew) return false;
+    try { await this.host.renew(session.accessToken); return true; } catch { return false; }
+  }
+
+  /** One run; `again` is the run after the saved login signed in again, which doesn't renew a second time. */
+  private async go(again = false): Promise<ImportStatus> {
     if (this.host.localMode()) return this.finish("localMode", 0);
     const session = this.session();
     if (!session) return this.finish("signedOut", 0);
@@ -235,10 +251,13 @@ export class CorosImport {
     try {
       listed = await activities(this.hub, session, hubDay(from), hubDay(today));
     } catch (e) {
-      if (e instanceof Error && e.name === "HubExpired") return this.expired(session, 0, t("COROS signed you out. Sign in again on Connections."));
+      if (e instanceof Error && e.name === "HubExpired") {
+        if (!again && await this.renewed(session)) return this.go(true);
+        return this.expired(session, 0, t("COROS signed you out. Sign in again on Connections."), e);
+      }
       return this.finish("failed", 0, said(e));
     }
-    let added = 0, capped = false;
+    let added = 0, capped = false, setsAsked = 0;
     try {
       // Oldest first, so a capped run leaves the newest for the next one and `through` stays honest.
       for (const a of listed.sort((x, y) => x.startTime - y.startTime)) {
@@ -246,6 +265,7 @@ export class CorosImport {
         const store = this.host.store();
         if (store.known("activity", a.id)) {
           if (this.saved.pending[a.id] && store.get("activity", a.id) && !store.get("activity.detail", a.id)) await this.fillDetail(session, a.id);
+          else if (setsAsked < MAX_NEW && await this.fillSets(session, a)) setsAsked++;
           continue;
         }
         if (added >= MAX_NEW) { capped = true; break; }
@@ -263,7 +283,11 @@ export class CorosImport {
       const listedIds = new Set(listed.map((a) => a.id));
       for (const id of Object.keys(this.saved.pending)) if (!listedIds.has(id)) await this.fillDetail(session, id);
     } catch (e) {
-      if (e instanceof Error && e.name === "HubExpired") return this.expired(session, added, t("COROS signed you out. Sign in again on Connections."));
+      if (e instanceof Error && e.name === "HubExpired") {
+        // What came in so far stays; the next run, with the new session, carries on from the same day.
+        if (!again && await this.renewed(session)) return this.go(true);
+        return this.expired(session, added, t("COROS signed you out. Sign in again on Connections."), e);
+      }
       return this.finish("failed", added, said(e));
     }
     if (!capped) this.saved.through = hubDay(today);
@@ -284,6 +308,24 @@ export class CorosImport {
     } else if (++waiting.tries >= MAX_TRIES) {
       delete this.saved.pending[id];
     }
+  }
+
+  /**
+   * A strength workout a phone sent with a detail and no FIT file here: its FIT is asked for once, kept beside the
+   * watch's, and the sets the watch logged in it are added to the phone's detail. True when COROS was asked.
+   */
+  private async fillSets(session: HubSession, a: HubActivity): Promise<boolean> {
+    const store = this.host.store();
+    const activity = store.get("activity", a.id), had = store.get("activity.detail", a.id);
+    if (activity?.sport !== "strength" || !had || Array.isArray(had.sets) || this.setsAsked.has(a.id)) return false;
+    if (existsSync(path.join(this.host.fitFolder, `${a.id}.fit`))) return false;
+    this.setsAsked.add(a.id);
+    let sets: unknown;
+    // COROS ending the session (or anything else thrown) isn't an answer: asked again on the next run.
+    try { sets = (await this.fetchDetail(session, a.id, a.sportType, "strength"))?.sets; } catch (error) { this.setsAsked.delete(a.id); throw error; }
+    const now = this.host.store().get("activity.detail", a.id);
+    if (Array.isArray(sets) && sets.length && now && !Array.isArray(now.sets)) this.host.store().write([{ collection: "activity.detail", id: a.id, body: { ...now, sets } }]);
+    return true;
   }
 
   /** The activity's detail from its FIT file, which is kept beside the watch's; null when there is none to make. */

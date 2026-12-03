@@ -87,6 +87,7 @@ interface SyncAnswer {
   items: { collection: string; id: string; body: string }[];
   applied: string[]; refused: string[]; problems: string[];
   watch: WatchInfo; workouts: number; healthDays: number; nights: number; weatherSent?: boolean;
+  satelliteFiles?: number; satelliteUntil?: number;
 }
 
 export interface WatchHost {
@@ -614,6 +615,7 @@ export class LocalWatch {
       };
       this.saved.lastSync = last;
       if (answer.weatherSent) this.saved.weatherSentAt = last.at;
+      if (answer.satelliteFiles) this.host.log(`Satellite data sent to the watch: ${answer.satelliteFiles} file(s)${answer.satelliteUntil ? `, good until ${new Date(answer.satelliteUntil).toISOString()}` : ""}.`);
       this.save();
       return last;
     });

@@ -784,5 +784,6 @@
   "proportion|Share": "占比",
   "clock|Time": "时间",
   "body|Weight": "体重",
-  "body|Height": "身高"
+  "body|Height": "身高",
+  "Your password is hashed in this browser and sent to COROS through this app’s server. The hash stays on this computer, sealed with its keychain, so C-LINK can sign in again when COROS ends the session.": "你的密码在此浏览器中进行哈希处理，并经由本应用的服务器发送给 COROS。哈希值保存在这台电脑上，由系统钥匙串加密，这样 COROS 结束会话时 C-LINK 可以重新登录。"
 }

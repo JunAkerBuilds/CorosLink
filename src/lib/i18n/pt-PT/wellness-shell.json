@@ -784,5 +784,6 @@
   "proportion|Share": "Proporção",
   "clock|Time": "Hora",
   "body|Weight": "Peso",
-  "body|Height": "Altura"
+  "body|Height": "Altura",
+  "Your password is hashed in this browser and sent to COROS through this app’s server. The hash stays on this computer, sealed with its keychain, so C-LINK can sign in again when COROS ends the session.": "A sua palavra-passe é cifrada neste navegador e enviada à COROS através do servidor desta aplicação. O resultado fica neste computador, protegido pelo porta-chaves, para que o C-LINK possa iniciar sessão novamente quando a COROS terminar a sessão."
 }

@@ -3,8 +3,9 @@
 // workout library and the exercise catalog. Every function here calls this app's own /api/hub routes, which
 // talk to COROS; the COROS session lives in an httpOnly cookie this code can't read.
 //
-// Rule from the user: Training Hub never signs in on its own. When COROS ends the session these functions
-// throw `HubSessionEndedError`, `useHubSession()` turns to "ended", and the person signs in again by hand.
+// When COROS ends the session it is renewed with the saved login, as CorosLink did ("Save this COROS account", on by
+// default: src/server/hub/http.ts). Without one these functions throw `HubSessionEndedError`, `useHubSession()` turns
+// to "ended", and the person signs in again by hand.
 import { useSyncExternalStore } from "react";
 import { fromCoros, NotWiredError, type Loaded } from "@/data/core";
 import { t } from "@/lib/i18n";
@@ -297,13 +298,14 @@ export async function hubSession(verify = false): Promise<HubSessionInfo> {
 
 /**
  * Signs in to COROS Training Hub. The password is hashed (MD5, what COROS's own web sign-in hashes) here in
- * the browser; only the email and that hash go to this app's server, which passes them to COROS and keeps
- * neither. Resolves to `signedIn`, or `needsCode` when COROS emailed a code: finish with `hubVerifyCode`.
+ * the browser; only the email and that hash go to this app's server, which passes them to COROS. With `remember`
+ * the main process keeps both, sealed with the keychain, to sign in again when COROS ends the session; without it,
+ * neither is kept. Resolves to `signedIn`, or `needsCode` when COROS emailed a code: finish with `hubVerifyCode`.
  * Throws `HubError` with `wrong_password` or `unknown_account` when COROS says so.
  */
-export async function hubSignIn(email: string, password: string): Promise<HubSessionInfo> {
+export async function hubSignIn(email: string, password: string, remember = true): Promise<HubSessionInfo> {
   if (email.trim() === "" || password === "") throw new HubError("invalid", t("Enter your COROS email and password."));
-  return setSession(await call<HubSessionInfo>("session", { method: "POST", body: { email: email.trim(), passwordHash: md5Hex(password) } }));
+  return setSession(await call<HubSessionInfo>("session", { method: "POST", body: { email: email.trim(), passwordHash: md5Hex(password), remember } }));
 }
 
 /** Finishes a sign-in with the 6-digit code COROS emailed. */

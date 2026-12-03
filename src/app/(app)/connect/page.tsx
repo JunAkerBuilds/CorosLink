@@ -59,10 +59,11 @@ function ConnectionCard({ mono, hue, name, line, pill, busy, children }: {
 function SignInForm({ session }: { session: HubSessionInfo }) {
   const [email, setEmail] = useState(session.email ?? "");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const step = useStep();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    step.run(() => hubSignIn(email, password), () => setPassword(""));
+    step.run(() => hubSignIn(email, password, remember), () => setPassword(""));
   };
   return (
     <form onSubmit={submit} className="cn-form">
@@ -75,11 +76,16 @@ function SignInForm({ session }: { session: HubSessionInfo }) {
         {t("Password")}
         <Field type="password" name="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
       </label>
+      <label className="cn-check">
+        <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />{t("Save this COROS account")}
+      </label>
       <Problem text={step.problem} />
       <div className="cn-card-actions">
         <Button type="submit" variant="primary" disabled={step.busy}>{step.busy ? t("Signing in…") : t("Sign in")}</Button>
       </div>
-      <p className="cn-small">{t("Your password is hashed in this browser, sent to COROS through this app’s server, and not stored.")}</p>
+      <p className="cn-small">{remember
+        ? t("Your password is hashed in this browser and sent to COROS through this app’s server. The hash stays on this computer, sealed with its keychain, so C-LINK can sign in again when COROS ends the session.")
+        : t("Your password is hashed in this browser, sent to COROS through this app’s server, and not stored.")}</p>
     </form>
   );
 }

@@ -241,7 +241,7 @@ export async function uploadActivityFile(session: HubSession, file: ActivityFile
   // 1. Temporary credentials for COROS's bucket, from its web app's own proxy (it takes the session as a cookie).
   const stsResponse = await send(fetchImpl, stsURL, { headers: { Cookie: `CPL-coros-token=${session.accessToken}`, Accept: "application/json, text/plain, */*" } }, "COROS");
   const stsBody = await jsonOf(stsResponse);
-  if (stsResponse.status === 401 || at(stsBody, "code") === 401) throw new HubExpired();
+  if (stsResponse.status === 401 || at(stsBody, "code") === 401) throw new HubExpired("upload 401");
   if (!stsResponse.ok) throw new HubProblem(t("COROS couldn't start the upload (HTTP {status}). Try again later.", { status: stsResponse.status }));
   const sealed = at(at(stsBody, "data"), "credentials");
   if (typeof sealed !== "string" || sealed === "") throw new HubProblem(t("COROS's upload answer was incomplete."));

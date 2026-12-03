@@ -236,6 +236,11 @@ export class CorosAccount {
     return this.status();
   }
 
+  /** The saved account's login, for Training Hub to sign in again with (corosLogin.ts); main process only. */
+  async savedLogin(): Promise<Saved | null> {
+    return (await this.load()).saved ?? null;
+  }
+
   /** Removes the saved account (the session stays). */
   async forget(): Promise<AccountStatus> {
     await this.update(({ saved: _saved, ...s }) => s);

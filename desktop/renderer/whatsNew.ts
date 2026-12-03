@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.11";
+export const RELEASE = "0.2.0-clink.12";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -60,32 +60,46 @@ export const ICON = {
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
 export const FEATURES: Feature[] = [
   {
-    id: "today-planned", icon: ICON.calendar, tint: "mint", open: "/",
-    title: msg("Today shows what's planned"),
-    detail: msg("The Dashboard's Today reads your COROS calendar, your plans and your library, not only gym routines."),
+    id: "watch-sets", icon: ICON.weight, tint: "amber", open: "/strength",
+    title: msg("The sets your watch logged"),
+    detail: msg("A strength workout shows its sets from the watch, even when you didn't log it on your phone."),
     points: [
-      { icon: ICON.route, text: msg("Coming up names the next session, its day and distance") },
-      { icon: ICON.ruler, text: msg("The week strip shows each day's distance, and its name on hover") },
-      { icon: ICON.tick, text: msg("The board opens at once, and COROS's workouts join when they arrive") },
+      { icon: ICON.tick, text: msg("Reps, weight and the rests between sets") },
+      { icon: ICON.download, text: msg("Workouts already here get their sets at the next launch") },
+      { icon: ICON.phone, text: msg("Your phone's gym log still wins when there is one") },
     ],
   },
   {
-    id: "map-areas", icon: ICON.mountain, tint: "blue", open: "/maps",
-    title: msg("Map areas on more watches"),
-    detail: msg("Every watch COROS's Map Manager gives offline maps can take map areas, not only PACE 4, PACE Pro and APEX 4."),
+    id: "coros-stays", icon: ICON.shield, tint: "blue", open: "/connect",
+    title: msg("COROS stays signed in"),
+    detail: msg("When COROS ends your Training Hub session, C-LINK signs in again on its own."),
     points: [
-      { icon: ICON.watch, text: msg("A watch that can't take them says why") },
-      { icon: ICON.tick, text: msg("Watches not tried here yet say so") },
+      { icon: ICON.tick, text: msg("Save this COROS account, on Connections, keeps your login sealed on this computer") },
+      { icon: ICON.swap, text: msg("CorosLink's saved login comes over in the move") },
+      { icon: ICON.bug, text: msg("If it can't sign in again, Connections and Error logs say why") },
+    ],
+  },
+  {
+    // Not run against a real watch yet when this was written: marked Beta.
+    id: "satellite-data", icon: ICON.globe, tint: "violet", open: "/watch", beta: true,
+    title: msg("Satellite data in Local mode"),
+    detail: msg("Each watch sync tops up the GPS satellite data, as CorosLink did, so your watch finds its position fast."),
+    points: [
+      { icon: ICON.watch, text: msg("PACE 4, PACE 4 Pro, PACE Pro, APEX 4 and PACE 3") },
+      { icon: ICON.download, text: msg("The files come from COROS's public server. Nothing about you is sent") },
+      { icon: ICON.wrench, text: msg("Not tried on every watch yet. A problem shows under the sync") },
     ],
   },
 ];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Windows: C-LINK can update itself again"),
-  msg("Studio: Send to COROS works with Animation on"),
-  msg("Studio: one watch-languages choice per face, and English is always on"),
-  msg("Studio: editable exports of faces made for one screen size are no longer refused"),
+  msg("Coach: replacing a COROS workout no longer freezes the app"),
+  msg("Coach's tools connect again on their own after an MCP server restarts"),
+  msg("MCP sign-ins no longer drop when two refreshes happen at once"),
+  msg("CorosLink's folder, app and update cache can go to the Trash once C-LINK has its data"),
+  msg("A freeze is written to Error logs with what was running"),
+  msg("Sign-in files that won't open are kept aside, not written over"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

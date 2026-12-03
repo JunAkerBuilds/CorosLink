@@ -2,7 +2,8 @@
 // these routes; the bearer token is added here from the sealed cookie.
 import type { NextRequest } from "next/server";
 import { fail, forward, json, sameSite } from "@/server/local/http";
-import { clearSession, writeSession } from "@/server/hub/http";
+import { endSession, writeSession } from "@/server/hub/http";
+import { hubLogin } from "@/server/hub/login";
 import { touchesShared, withoutShared } from "@/server/hub/shared";
 import { touchesConnections, withoutConnections } from "@/server/connections";
 import { adoptLogin as adoptHevy } from "@/server/hevy/http";
@@ -25,7 +26,11 @@ export async function GET(request: NextRequest): Promise<Response> {
   const { payload, changes } = withoutConnections(shared.payload);
   const change = shared.change;
   if (change?.kind === "session") await writeSession(change.stored);
-  else if (change) await clearSession();
+  else if (change) {
+    // Signed out on the phone: here too, and the saved login goes, as signing out here does.
+    await endSession("signedOut");
+    await hubLogin()?.forget();
+  }
   for (const pulled of changes) {
     if (pulled.id === "hevy") await adoptHevy(pulled.body);
     else await adoptIntervals(pulled.body);

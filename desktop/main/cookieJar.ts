@@ -2,6 +2,7 @@
 // On the desktop they never reach the page: they live here, in the main process, and on disk encrypted.
 import { readFile, rename, writeFile } from "node:fs/promises";
 import type { Sealer } from "./secrets";
+import { setAsideUnreadable } from "./setAside";
 
 interface Cookie { value: string; path: string; expires: number | null }
 
@@ -11,14 +12,18 @@ export class CookieJar {
 
   private constructor(private readonly file: string, private readonly sealer: Sealer, private readonly cookies: Map<string, Cookie>) {}
 
-  /** The saved jar, or an empty one when there is none or it can't be decrypted on this computer. */
+  /**
+   * The saved jar, or an empty one when there is none or it can't be decrypted on this computer. One that can't be
+   * opened is kept aside and said in Error logs: every sign-in in it is gone.
+   */
   static async open(file: string, sealer: Sealer): Promise<CookieJar> {
     try {
       const { text, stale } = await sealer.decrypt(await readFile(file));
       const jar = new CookieJar(file, sealer, new Map(Object.entries(JSON.parse(text) as Record<string, Cookie>)));
       if (stale) { jar.dirty = true; jar.save(); }
       return jar;
-    } catch {
+    } catch (error) {
+      await setAsideUnreadable(file, "The saved sign-ins (cookies.bin)", error);
       return new CookieJar(file, sealer, new Map());
     }
   }

@@ -3,7 +3,7 @@ import { formatLapPace, metresAt } from "@/lib/activities";
 import { seedItems } from "@/data/sampleSeed";
 import {
   activitiesFromItems, activityFromNative, detailFromBody, distanceFromSpeed, localStart, matchGymWorkout, paceFromSpeed, recordsFor, ROUTE_BOX, SPORT_FAMILY,
-  strengthFromGym, thresholdsFrom,
+  strengthFromGym, strengthFromWatch, thresholdsFrom,
 } from "./activities";
 import { SPORT_TITLE } from "./geo";
 import { dateToRef, type ActivityDetailBody, type NativeActivity, type NativeGymWorkout, type NativeSport } from "./native";
@@ -100,11 +100,13 @@ describe("activity page from synced items", () => {
   const rideBody = details.get(ride.id)!;
   const rideDetail = detailFromBody(ride, rideBody);
 
-  it("seeds a run and a ride with their recordings, and a swim and a gym session with heart rate only", () => {
+  it("seeds a run and a ride with their recordings, and a swim and a gym session with heart rate only, and one with the watch's sets", () => {
     // Besides these four, the other rides and the long runs carry a plain recording for the Sports pages.
     expect(details.size).toBeGreaterThan(4);
-    const heartOnly = [...details.values()].filter((d) => !d.laps && !d.route && !d.streams?.speedMps);
+    const heartOnly = [...details.values()].filter((d) => !d.laps && !d.route && !d.streams?.speedMps && !d.sets);
     expect(heartOnly).toHaveLength(2);
+    // One gym session wasn't logged on the phone: it has the sets the watch logged.
+    expect([...details.values()].filter((d) => d.sets).map((d) => d.sets!.map((x) => x.reps))).toEqual([[26, 58, 60, 73, 82]]);
     for (const d of heartOnly) expect(Object.keys(d.streams!).sort()).toEqual(["axis", "hr", "x"]);
     expect(runBody.streams!.axis).toBe("distance");
     expect(rideBody.streams!.axis).toBe("time");
@@ -242,6 +244,30 @@ describe("what the other items add to an activity", () => {
     expect(session.exercises[0].name).toBe("My own lift");
     expect(session.muscles).toBeUndefined();
     expect(strengthFromGym(workout("empty", REF, REF + 10, [{ id: "e", exerciseID: "plank", sets: [{ id: "p", kind: "normal", seconds: 60 }] }]), REF, {})).toBeNull();
+  });
+
+  it("shows the sets the watch logged when the phone logged none", () => {
+    // Five whole-body sets with the rests between them, as a COROS watch logs a strength workout.
+    const sets = [[0, 211, 26], [275, 135, 58], [455, 206, 60], [723, 142, 73], [988, 218, 82]].map(([startS, durationS, reps]) => ({ startS, durationS, reps, category: 29 }));
+    const session = strengthFromWatch(sets)!;
+    expect(session.exercises).toHaveLength(1);
+    expect(session.exercises[0].name).toBe("Whole body");
+    expect(session.exercises[0].sets.map((x) => x.reps)).toEqual([26, 58, 60, 73, 82]);
+    expect(session.exercises[0].sets[0]).toEqual({ weightKg: null, reps: 26, seconds: 211, endS: 211 });
+    expect(session.muscles).toBeUndefined();
+    // A change of exercise starts a new one; an unknown category is still shown.
+    const mixed = strengthFromWatch([{ startS: 300, durationS: 40, reps: 8, weightKg: 60, category: 28 }, { startS: 0, durationS: 30, category: 31 }, { startS: 400, durationS: 40, reps: 8, category: 999 }])!;
+    expect(mixed.exercises.map((e) => e.name)).toEqual(["Warm-up", "Squat", "Exercise"]);
+    expect(mixed.exercises[0].sets[0].warmUp).toBe(true);
+    expect(mixed.exercises[1].sets[0].weightKg).toBe(60);
+    expect(strengthFromWatch(undefined)).toBeNull();
+    expect(strengthFromWatch([])).toBeNull();
+
+    const row = activityFromNative("S", { id: "S", name: "Strength", sport: "strength", start: REF, durationSeconds: 1261, averageHR: 132 })!;
+    expect(detailFromBody(row, { sets }).extras?.strength?.exercises[0].sets).toHaveLength(5);
+    // The phone's gym log, when there is one, is what the page shows.
+    const log = workout("gym", REF, REF + 1261, [{ id: "e", exerciseID: "pull-up", sets: [done(0, 8, 300)] }]);
+    expect(detailFromBody(row, { sets }, { gym: { workout: log, start: REF, names: {} } }).extras?.strength?.exercises[0].name).toBe("Pull up");
   });
 
   it("adds thresholds, the week, records and effort without inventing the rest", () => {

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { safeStorage } from "electron";
 import type { OldKeychain } from "./coroslink/oldKeychain";
+import { setAsideUnreadable } from "./setAside";
 
 /**
  * The name C-LINK's keychain item goes by, or null for Electron's default (the app's name: "C-LINK Safe Storage").
@@ -57,7 +58,8 @@ export async function cookieSecret(file: string): Promise<string> {
     const { text, stale } = await keychain.decrypt(await readFile(file));
     if (stale) await writeFile(file, await keychain.encrypt(text), { mode: 0o600 });
     return text;
-  } catch {
+  } catch (error) {
+    await setAsideUnreadable(file, "The key the sign-ins are sealed with", error);
     const secret = randomBytes(32).toString("base64url");
     await writeFile(file, await keychain.encrypt(secret), { mode: 0o600 });
     return secret;

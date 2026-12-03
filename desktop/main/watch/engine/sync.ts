@@ -1,9 +1,12 @@
 // One sync, as the CorosKit helper's Syncer.sync does it (the retired clink-watch helper's main.swift): the waiting
 // changes first, then everything the iPhone reads on a connection, handing back the same sync items the iPhone sends
 // (docs/sync-contract.md §4–5). Each step that fails is reported in `problems` and the rest still run, as on the iPhone.
+import path from "node:path";
 import { canonical } from "@/data/sync/canonical";
 import { alarmDays, contractDays, decodeAlarms, hasValidTime } from "./alarms";
 import { parseDailyHistory } from "./dailyHistory";
+import { sendGpsAssistance } from "./gpsAssist";
+import { GpsAssistStore } from "./gpsAssistStore";
 import { healthDays, healthNights } from "./healthItems";
 import { Kept, type BatteryReading } from "./kept";
 import { displayName, firmwareLabel, satelliteChoices, supports, targetOf, type DeviceInfo } from "./models";
@@ -23,6 +26,8 @@ export interface SyncItemOut { collection: string; id: string; body: string }
 export interface SyncResult {
   items: SyncItemOut[]; applied: string[]; refused: string[]; problems: string[];
   watch: Record<string, unknown>; workouts: number; healthDays: number; nights: number; weatherSent: boolean;
+  /** Satellite files sent, and when the watch's GPS assistance now runs out (Unix ms), when the main file went. */
+  satelliteFiles: number; satelliteUntil?: number;
 }
 
 export interface SyncRequest {
@@ -133,6 +138,10 @@ export async function sync(host: SyncHost, request: SyncRequest): Promise<SyncRe
     }
   }
 
+  // GPS assistance, as the COROS app tops it up. Last on the link: a transfer that stops partway drops it.
+  const assist = await attempt("satellite", () => sendGpsAssistance(session, new GpsAssistStore(path.join(kept.folder, "satellite-data")), now().getTime()));
+  if (assist?.problem) problems.push(`satellite: ${assist.problem}`);
+
   // Health: the days and nights the watch's history gives, as the iPhone sends them.
   const today = calendarDay(now());
   const days = healthDays(health.insights, today), nights = healthNights(health.insights, today);
@@ -175,6 +184,7 @@ export async function sync(host: SyncHost, request: SyncRequest): Promise<SyncRe
     items, applied: applied.applied, refused: applied.refused, problems,
     watch: host.describe(info), workouts: workoutCount,
     healthDays: health.insights.days.length, nights: health.insights.nights.length, weatherSent,
+    satelliteFiles: assist?.files ?? 0, ...(assist?.coveredUntil !== undefined ? { satelliteUntil: assist.coveredUntil } : {}),
   };
 }
 

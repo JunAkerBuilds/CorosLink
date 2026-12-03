@@ -1,4 +1,6 @@
 import { mkdtempSync, readFileSync } from "node:fs";
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -182,5 +184,108 @@ describe("COROS MCP", () => {
     expect(pickCorosServer(servers)?.id).toBe("b");
     expect(pickCorosServer(servers.slice(0, 2))?.id).toBe("a");
     expect(pickCorosServer(servers.slice(0, 1))).toBeUndefined();
+  });
+});
+
+/**
+ * An MCP server behind OAuth, on this computer: it takes the access tokens in `good`, and each refresh token in
+ * `refresh` once (as servers that hand out a new refresh token each time do), answering refreshes after `delayMs`.
+ */
+async function oauthServer(options: { refresh?: Record<string, { access: string; refresh: string }>; delayMs?: number } = {}) {
+  const good = new Set(["access-1"]);
+  const refresh = new Map(Object.entries(options.refresh ?? {}));
+  const seen = { refreshes: 0, calls: 0, sessions: 0 };
+  /** The MCP sessions it knows; a restarted server knows none. */
+  const sessions = new Set<string>();
+  const read = (req: IncomingMessage) => new Promise<string>((resolve) => { let b = ""; req.on("data", (c: Buffer) => { b += c.toString(); }); req.on("end", () => resolve(b)); });
+  const server = createServer(async (req, res) => {
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const url = new URL(req.url ?? "/", origin);
+    const body = await read(req);
+    const send = (status: number, value?: unknown, headers: Record<string, string> = {}) => {
+      res.writeHead(status, { ...(value === undefined ? {} : { "Content-Type": "application/json" }), ...headers }).end(value === undefined ? undefined : JSON.stringify(value));
+    };
+    if (url.pathname === "/.well-known/oauth-authorization-server") {
+      return send(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"] });
+    }
+    if (url.pathname === "/token") {
+      seen.refreshes++;
+      const asked = new URLSearchParams(body).get("refresh_token") ?? "";
+      const next = refresh.get(asked);
+      refresh.delete(asked);
+      await new Promise((r) => setTimeout(r, options.delayMs ?? 0));
+      if (!next) return send(400, { error: "invalid_grant" });
+      good.add(next.access);
+      return send(200, { access_token: next.access, refresh_token: next.refresh, token_type: "Bearer", expires_in: 3600 });
+    }
+    if (url.pathname !== "/mcp") return send(404, {});
+    if (req.method === "GET") return send(405);
+    if (req.method === "DELETE") return send(200);
+    if (!good.has((req.headers.authorization ?? "").replace(/^Bearer /, ""))) return send(401, { error: "invalid_token" }, { "WWW-Authenticate": "Bearer" });
+    const session = req.headers["mcp-session-id"];
+    if (typeof session === "string" && !sessions.has(session)) return send(404, { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Session not found" } });
+    const message = JSON.parse(body) as { id?: number; method: string; params?: { protocolVersion?: string } };
+    if (message.method === "initialize") {
+      const id = `session-${++seen.sessions}`;
+      sessions.add(id);
+      res.setHeader("Mcp-Session-Id", id);
+    }
+    if (message.id === undefined) return send(202);
+    const result = message.method === "initialize" ? { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } }
+      : message.method === "tools/list" ? { tools: [{ name: "ping", inputSchema: { type: "object" } }] }
+      : message.method === "tools/call" ? (seen.calls++, { content: [{ type: "text", text: "pong" }] })
+      : {};
+    return send(200, { jsonrpc: "2.0", id: message.id, result });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+  return { url, good, seen, restart: () => sessions.clear(), close: () => { server.closeAllConnections(); server.close(); } };
+}
+
+describe("MCP sign-ins", () => {
+  const servers: { close(): void }[] = [];
+  afterEach(() => { servers.splice(0).forEach((s) => s.close()); });
+
+  async function signedIn(options: Parameters<typeof oauthServer>[0]) {
+    const fake = await oauthServer(options);
+    servers.push(fake);
+    const { store, hub } = setup();
+    hubs.push(hub);
+    const lines: string[] = [];
+    const logging = new McpHub(store, { openExternal: () => {}, log: (line) => lines.push(line) });
+    hubs.push(logging);
+    const server = await store.add(checkInput({ name: "Coros", transport: "http", url: fake.url, auth: "oauth" }));
+    await store.setOAuth(server.id, { client: { client_id: "c-1" }, redirect: "http://127.0.0.1:9/callback", tokens: { access_token: "access-1", refresh_token: "refresh-1", token_type: "Bearer" } });
+    await logging.serverTools(server.id);
+    return { fake, store, hub: logging, id: server.id, lines };
+  }
+
+  it("keep the tokens when two calls refresh at once and the server takes each refresh token once", async () => {
+    const { fake, store, hub, id } = await signedIn({ refresh: { "refresh-1": { access: "access-2", refresh: "refresh-2" } }, delayMs: 100 });
+    fake.good.delete("access-1");
+    const answers = await Promise.all([hub.callServerTool(id, "ping", {}), hub.callServerTool(id, "ping", {})]);
+    expect(answers.map((a) => a.text)).toEqual(["pong", "pong"]);
+    expect(fake.seen.refreshes).toBe(1);
+    expect((await store.secrets(id)).oauth?.tokens).toMatchObject({ access_token: "access-2", refresh_token: "refresh-2" });
+  });
+
+  it("say a server wants a sign-in when a call finds its tokens refused, without touching a sign-in's code", async () => {
+    const { fake, store, hub, id, lines } = await signedIn({});
+    fake.good.delete("access-1");
+    await expect(hub.callServerTool(id, "ping", {})).rejects.toMatchObject({ signin: true });
+    const view = (await hub.status()).servers.find((s) => s.id === id);
+    expect(view).toMatchObject({ state: "signin", signedIn: false });
+    expect(lines).toContain("MCP Coros: Sign in to use it.");
+    // The background connection never writes the code verifier or the address a sign-in in the browser waits on.
+    expect((await store.secrets(id)).oauth).toMatchObject({ redirect: "http://127.0.0.1:9/callback" });
+    expect((await store.secrets(id)).oauth?.verifier).toBeUndefined();
+  });
+
+  it("connect again when the server forgot its MCP session, rather than failing until C-LINK restarts", async () => {
+    const { fake, hub, id } = await signedIn({});
+    fake.restart();
+    expect((await hub.callServerTool(id, "ping", {})).text).toBe("pong");
+    expect(fake.seen.sessions).toBe(2);
+    expect((await hub.status()).servers.find((s) => s.id === id)?.state).toBe("connected");
   });
 });

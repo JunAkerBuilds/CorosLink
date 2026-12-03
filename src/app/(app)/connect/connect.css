@@ -137,6 +137,7 @@
 /* Sign-in forms inside the Training Hub card */
 .cn-form { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .cn-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
+.cn-form label.cn-check { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
 .cn-form p { margin: 0; font-size: 13px; }
 .cn-form .cn-small { font-size: 12px; color: var(--muted); }
 

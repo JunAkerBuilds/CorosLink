@@ -218,7 +218,7 @@ describe("bringing it over", () => {
     const ai = { picked: null as string | null, models: {} as Record<string, string>, efforts: {} as Record<string, string>, localUrl: null as string | null };
     const secrets = new Map<string, string>();
     const watch = new LocalWatch(data, { store: () => store, sealer: plain, localMode: () => false, engine: null, log: () => {} });
-    const seen = { localMode: false, studio: null as unknown, ors: null as string | null, mcp: [] as { input: unknown; oauth?: unknown }[], tracks: [] as string[], media: new Map<string, string>() };
+    const seen = { localMode: false, studio: null as unknown, login: null as unknown, ors: null as string | null, mcp: [] as { input: unknown; oauth?: unknown }[], tracks: [] as string[], media: new Map<string, string>() };
     const host: MoveHost = {
       data, appData, store: () => store, log: () => {},
       saveRoute: async (r) => { routes.push(r); return { id: `route-${routes.length}` }; },
@@ -232,6 +232,7 @@ describe("bringing it over", () => {
       watch,
       localMode: { on: () => seen.localMode, enter: async () => { seen.localMode = true; } },
       studioAccount: { adopt: async (input) => { seen.studio = input; return true; } },
+      corosLogin: { adopt: async (account, pwdHash) => { seen.login = { account, pwdHash }; return true; } },
       adoptOrsKey: async (key) => { seen.ors = key; return true; },
       mcp: {
         urls: () => seen.mcp.map((m) => (m.input as { url: string }).url),
@@ -310,6 +311,8 @@ describe("bringing it over", () => {
     expect(store.list("hub.session")[0].body).toMatchObject({ accessToken: "hub-token", userId: FIXTURE_ACCOUNT_ID, baseURL: "https://teamapi.coros.com", email: "runner@example.com" });
     expect(store.list("connection").map((c) => [c.id, c.body])).toEqual([["hevy", { apiKey: "hevy-fixture-key" }], ["intervals", { apiKey: "intervals-fixture-key", athleteId: "i12345" }]]);
     expect(seen.studio).toEqual({ session: { accessToken: "mobile-token", userId: FIXTURE_ACCOUNT_ID, region: "us", email: "runner@example.com" }, saved: { account: "runner@example.com", pwdHash: "0123456789abcdef0123456789abcdef" } });
+    // CorosLink's saved login, which Training Hub signs in again with when COROS ends the session.
+    expect(seen.login).toEqual({ account: "runner@example.com", pwdHash: "0123456789abcdef0123456789abcdef" });
     expect(job.tiles.links).toMatchObject({ state: "done" });
 
     // Settings: AI keys sealed again by C-LINK's vault, models, MCP servers with their sign-ins, the routing key.
