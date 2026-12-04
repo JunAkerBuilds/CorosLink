@@ -106,8 +106,10 @@ export default function MuscleFigure3D({ paint, lightPaint, label, fallback }: {
 
 // ---------------------------------------------------------------------------------------------------------- scene
 
-const LOOK = { dark: { bones: 0x4c555c, idle: 0x2c3237 }, light: { bones: 0xd2d8dc, idle: 0xbcc4ca } };
+const LOOK = { dark: { bones: 0x14181b, idle: 0x181d21 }, light: { bones: 0xb0b8bf, idle: 0x9ca5ac } };
 const FOV = 24;
+/** The width to height the torso close up is framed for: its box on a wide card (strength.css .sg-hero-3d). */
+const TORSO_ASPECT = 0.88;
 
 interface Figure { meshes: { name: string; geometry: BufferGeometry }[]; extent: ReturnType<typeof figureExtent> }
 let figurePromise: Promise<Figure> | null = null;
@@ -195,15 +197,19 @@ function makeStage(host: HTMLElement, figure: Figure): Stage {
     const aspect = w / h;
     const half = Math.tan(((FOV / 2) * Math.PI) / 180);
     const top = figure.extent.top;
-    // Torso: chin to thighs. Upper: the head to mid-thigh, cut by the card's edge. Legs: head to shins. Whole: head
-    // to feet, wide enough for a hand held out.
-    const [low, high] = framing === "whole" ? [-0.04, top + 0.05] : framing === "legs" ? [0.34, top + 0.04]
-      : framing === "torso" ? [0.64, 1.74] : [0.72, top + 0.03];
-    const span = framing === "whole" ? Math.max(high - low, (2 * figure.extent.reach * 1.08) / aspect) : high - low;
-    const middle = (low + high) / 2;
+    // Torso: chin to upper thighs (matches the rendered push close-up). Upper: head to mid-thigh, cut by the card's
+    // edge. Legs: head to shins. Whole: head to feet (feet start at ~0.06 m), wide enough for a hand held out.
+    const [low, high] = framing === "whole" ? [0.03, top + 0.03] : framing === "legs" ? [0.34, top + 0.04]
+      : framing === "torso" ? [0.69, 1.69] : [0.72, top + 0.03];
+    // The torso close up (the suggested workout's hero) in a box taller than the shape it's framed for, as on a
+    // narrow card stretched tall, keeps that shape's scale and top edge and shows more of the figure below, instead
+    // of growing until only an arm shows.
+    const span = framing === "whole" ? Math.max(high - low, (2 * figure.extent.reach * 1.04) / aspect)
+      : framing === "torso" ? (high - low) * Math.max(1, TORSO_ASPECT / aspect) : high - low;
+    const middle = framing === "torso" ? high - span / 2 : (low + high) / 2;
     const distance = span / 2 / half;
     camera.aspect = aspect;
-    camera.position.set(0, middle + span * 0.1, distance);
+    camera.position.set(0, middle + (framing === "whole" ? 0 : span * 0.1), distance);
     camera.lookAt(0, middle, 0);
     camera.updateProjectionMatrix();
   };
@@ -222,7 +228,7 @@ function makeStage(host: HTMLElement, figure: Figure): Stage {
         } else {
           material.color.setHex(name === "bones" ? look.bones : look.idle);
           material.emissive.set(new Color(0x000000));
-          material.roughness = name === "bones" ? 0.42 : 0.3;
+          material.roughness = name === "bones" ? 0.26 : 0.28;
         }
       }
       draw();

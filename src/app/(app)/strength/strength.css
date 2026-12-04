@@ -21,7 +21,8 @@
 
 /* Suggested workout */
 .sg-page .sg-hero {
-  position: relative; overflow: hidden; flex: 1.15 1 520px; min-width: 0; padding: 36px; border-radius: 26px;
+  container-type: inline-size;
+  position: relative; overflow: hidden; flex: 1.15 1 500px; min-width: 0; padding: clamp(26px, 5.8cqw, 36px); border-radius: 26px;
   background: var(--sg-hero-bg); box-shadow: var(--sg-hero-shadow);
   display: flex; flex-direction: column; justify-content: flex-end; gap: 22px; min-height: 520px;
 }
@@ -32,12 +33,20 @@
   mask-image: linear-gradient(90deg, transparent 0%, #000 30%), linear-gradient(180deg, #000 80%, transparent); mask-composite: intersect;
 }
 .sg-page .sg-hero-fig[data-glow] { filter: blur(18px) saturate(1.5); opacity: 0.55; }
-/* The 3D figure in the drawn torso's place: as tall as the card, fading towards the text, an ember glow behind. */
+/* The 3D figure in the drawn torso's place: as tall as the card, fading towards the text, an ember glow behind.
+   Capped at 86cqw so its centre stays near 85% across the card even when the card is narrower than it is tall;
+   leg/whole framings keep inside the card's right edge so both legs stay in view. */
 .sg-page .sg-hero-3d {
-  position: absolute; left: 42%; top: 0; height: 100%; aspect-ratio: 0.88;
+  position: absolute; left: 42%; top: 0; height: 100%; aspect-ratio: 0.88; max-width: 86cqw;
   background: radial-gradient(closest-side at 50% 30%, rgba(239, 145, 80, 0.16), transparent);
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 30%), linear-gradient(180deg, #000 80%, transparent); -webkit-mask-composite: source-in;
   mask-image: linear-gradient(90deg, transparent 0%, #000 30%), linear-gradient(180deg, #000 80%, transparent); mask-composite: intersect;
+}
+.sg-page .sg-hero-3d:has(.mf3[data-framing="legs"]),
+.sg-page .sg-hero-3d:has(.mf3[data-framing="whole"]) { max-width: 58%; }
+.sg-page .sg-hero-3d:has(.mf3[data-framing="whole"]) {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 30%); -webkit-mask-composite: source-over;
+  mask-image: linear-gradient(90deg, transparent 0%, #000 30%); mask-composite: add;
 }
 .sg-page .sg-hero-fig[data-look="dark"] { display: none; }
 [data-theme="dark"] .sg-page .sg-hero-fig[data-look="dark"] { display: block; }
@@ -60,15 +69,20 @@
 .sg-page .sg-stat span { font-size: 13px; color: var(--muted); }
 
 /* Muscles right now */
-.sg-page .sg-muscles { flex: 1 1 460px; padding: 24px; display: flex; flex-wrap: wrap; gap: 8px 22px; }
-.sg-page .sg-turn { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 auto; }
+.sg-page .sg-muscles {
+  container-type: inline-size;
+  flex: 1 1 460px; padding: clamp(18px, 4.5cqw, 24px);
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px clamp(12px, 3.2cqw, 22px);
+}
+.sg-page .sg-turn { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; margin: 0 auto; }
 .sg-page .sg-turn > span { font-size: 12px; color: var(--muted); }
-/* The 3D figure fills this box; the drawn one (if WebGL fails) is the same size. */
-.sg-page .sg-fig3d { position: relative; width: 220px; height: 550px; }
-.sg-page .sg-list { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+/* The 3D figure fills this box; keeps its full 550 px height while width flexes so the list stays beside it. */
+.sg-page .sg-fig3d { position: relative; width: clamp(192px, 43cqw, 220px); height: 550px; }
+.sg-page .sg-fig3d .tt { width: 100% !important; height: auto !important; aspect-ratio: 2 / 5; }
+.sg-page .sg-list { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .sg-page .sg-list-head { display: flex; flex-direction: column; gap: 2px; }
 .sg-page .sg-list-head > span:first-child { font-size: 13px; font-weight: 600; color: var(--h-mint-ink); }
-.sg-page .sg-list-head h2 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
+.sg-page .sg-list-head h2 { margin: 0; font-size: clamp(24px, 5.5cqw, 30px); font-weight: 700; letter-spacing: -0.03em; }
 .sg-page .sg-list-head > span:last-child { font-size: 13px; color: var(--muted); }
 .sg-page .sg-muscle-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .sg-page .sg-muscle { display: grid; grid-template-columns: 92px minmax(0, 1fr) 40px; gap: 10px; align-items: center; height: 27px; }

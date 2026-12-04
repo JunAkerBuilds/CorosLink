@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.12";
+export const RELEASE = "0.2.0-clink.13";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -60,46 +60,55 @@ export const ICON = {
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
 export const FEATURES: Feature[] = [
   {
-    id: "watch-sets", icon: ICON.weight, tint: "amber", open: "/strength",
-    title: msg("The sets your watch logged"),
-    detail: msg("A strength workout shows its sets from the watch, even when you didn't log it on your phone."),
+    id: "strength-page", icon: ICON.weight, tint: "amber", open: "/strength",
+    title: msg("One page for a strength workout"),
+    detail: msg("Your watch's workouts are on the Strength tab, and each workout shows the muscles it worked on a 3D figure."),
     points: [
-      { icon: ICON.tick, text: msg("Reps, weight and the rests between sets") },
-      { icon: ICON.download, text: msg("Workouts already here get their sets at the next launch") },
-      { icon: ICON.phone, text: msg("Your phone's gym log still wins when there is one") },
+      { icon: ICON.watch, text: msg("Workouts logged only on the watch count, and their sets can be edited here") },
+      { icon: ICON.tick, text: msg("A planned workout keeps its exercises and supersets") },
+      { icon: ICON.sparkle, text: msg("Turn the figure to see how hard each muscle worked") },
     ],
   },
   {
-    id: "coros-stays", icon: ICON.shield, tint: "blue", open: "/connect",
-    title: msg("COROS stays signed in"),
-    detail: msg("When COROS ends your Training Hub session, C-LINK signs in again on its own."),
+    id: "coach-cards", icon: ICON.chart, tint: "mint", open: "/coach",
+    title: msg("Coach answers with cards"),
+    detail: msg("Ask about your training and Coach draws the answer from your own data."),
     points: [
-      { icon: ICON.tick, text: msg("Save this COROS account, on Connections, keeps your login sealed on this computer") },
-      { icon: ICON.swap, text: msg("CorosLink's saved login comes over in the move") },
-      { icon: ICON.bug, text: msg("If it can't sign in again, Connections and Error logs say why") },
+      { icon: ICON.chart, text: msg("Fitness, fatigue and form, zones week by week, and your trends") },
+      { icon: ICON.trophy, text: msg("Best efforts, lift progress and a race outlook") },
+      { icon: ICON.route, text: msg("Every run on the same route, and the reps of one session") },
     ],
   },
   {
-    // Not run against a real watch yet when this was written: marked Beta.
-    id: "satellite-data", icon: ICON.globe, tint: "violet", open: "/watch", beta: true,
-    title: msg("Satellite data in Local mode"),
-    detail: msg("Each watch sync tops up the GPS satellite data, as CorosLink did, so your watch finds its position fast."),
+    id: "coach-setup", icon: ICON.chat, tint: "blue", open: "/coach",
+    title: msg("Coach is easier to start"),
+    detail: msg("C-LINK has no AI of its own. Coach now shows the ways to give it one."),
     points: [
-      { icon: ICON.watch, text: msg("PACE 4, PACE 4 Pro, PACE Pro, APEX 4 and PACE 3") },
-      { icon: ICON.download, text: msg("The files come from COROS's public server. Nothing about you is sent") },
-      { icon: ICON.wrench, text: msg("Not tried on every watch yet. A problem shows under the sync") },
+      { icon: ICON.tick, text: msg("Sign in with an account, use an API key, or run a model on this computer") },
+      { icon: ICON.sparkle, text: msg("Default names the model your account actually uses") },
+      { icon: ICON.window, text: msg("Drag the conversation list and side panel wider") },
+    ],
+  },
+  {
+    id: "french", icon: ICON.globe, tint: "violet", open: "/settings",
+    title: msg("C-LINK in French"),
+    detail: msg("Choose Français under Language & units."),
+    points: [
+      { icon: ICON.tick, text: msg("Every screen, Coach and the intro") },
     ],
   },
 ];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Coach: replacing a COROS workout no longer freezes the app"),
-  msg("Coach's tools connect again on their own after an MCP server restarts"),
-  msg("MCP sign-ins no longer drop when two refreshes happen at once"),
-  msg("CorosLink's folder, app and update cache can go to the Trash once C-LINK has its data"),
-  msg("A freeze is written to Error logs with what was running"),
-  msg("Sign-in files that won't open are kept aside, not written over"),
+  msg("Activities: older COROS history comes in, going back through your account"),
+  msg("Strength: warm-up, cool-down and rest sets no longer count as working sets"),
+  msg("Coach: a new conversation's title no longer gives up after 15 seconds"),
+  msg("Coach: a question asked while it's answering waits its turn"),
+  msg("Antigravity runs on your own agy CLI when it's installed, with no download"),
+  msg("A second Escape asks before closing a dialog with unsaved changes"),
+  msg("Lighter on your computer: hidden screens stop checking for changes"),
+  msg("Fuel: Body and goal shows your weight trend and progress to the goal"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

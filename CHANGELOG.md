@@ -3,6 +3,29 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.13] - 2026-12-03
+
+### New
+- One page for a strength workout: your watch's workouts are on the Strength tab, and each one shows the muscles it
+  worked on a 3D figure you can turn. Workouts logged only on the watch count, and their sets can be edited here. A
+  planned workout keeps its exercises and supersets.
+- Coach answers with cards drawn from your own data: fitness, fatigue and form, zones week by week, trends, best
+  efforts, lift progress, a race outlook, every run on the same route, and the reps of one session.
+- Coach is easier to start. C-LINK has no AI of its own; Coach now shows the ways to give it one: sign in with an
+  account, use an API key, or run a model on this computer. Default names the model your account actually uses, and
+  the conversation list and side panel can be dragged wider.
+- C-LINK in French: choose Français under Language & units.
+
+### Fixes
+- Activities: older COROS history comes in, going back through your account.
+- Strength: warm-up, cool-down and rest sets no longer count as working sets.
+- Coach: a new conversation's title no longer gives up after 15 seconds.
+- Coach: a question asked while it's answering waits its turn.
+- Antigravity runs on your own agy CLI when it's installed, with no download.
+- A second Escape asks before closing a dialog with unsaved changes.
+- Lighter on your computer: hidden screens stop checking for changes.
+- Fuel: Body and goal shows your weight trend and progress to the goal.
+
 ## [0.2.0-clink.12] - 2026-12-02
 
 ### New
