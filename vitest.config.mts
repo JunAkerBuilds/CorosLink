@@ -10,6 +10,9 @@ export default defineConfig({
       { find: /^next\/server$/, replacement: shim("next-server.ts") },
       { find: /^next\/headers$/, replacement: shim("next-headers.ts") },
       { find: /^next\/navigation$/, replacement: shim("next-navigation.ts") },
+      // There's no Next.js here, so a stray one higher up the disk mustn't be found. The app's next/link moves the
+      // in-app router, which needs a window; tests get a plain link.
+      { find: /^next\/link$/, replacement: shim("next-link-node.tsx") },
       { find: /^next$/, replacement: shim("next.ts") },
     ],
   },
