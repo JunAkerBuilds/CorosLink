@@ -6,7 +6,7 @@ import {
   hrZoneOf, hrZoneRange, hrZonesFromThreshold, lapsAreAutomatic, muscleLevel, muscleWork, normalizedPower, oneRepMax, pacingFinding, paceZoneOf, paceZoneRange,
   effortFromSamples, powerNumbers, powerZoneOf, powerZoneRange, relativeEffort, rowsFromLaps, sessionNumbers, showsGap, splitsFromTrack, swimNumbers, swimSets, swimSetText,
   thresholdPaceSentence, thresholdPercent, timedSets, timeInZones, topSetIndex, totalRow, trackOf, valueAt, weekShare, workoutKind, zoneShares,
-  rowPace,
+  rowPace, setTimings, supersetBlocks,
 } from "./activityDetail";
 import { MILE_M, useUnitsNow } from "./units";
 
@@ -244,11 +244,23 @@ describe("relative effort and the week", () => {
     expect(relativeEffort({ activity: tempo, streams: null, all, maxHr: null })).toBeNull();
   });
 
-  it("scores strength from its sets when that says more, and does not rank it", () => {
+  it("scores strength from its sets when that says more, ranked only among workouts scored from theirs", () => {
     const lift = sampleActivityDetail("2026-11-17-strength-upper-body")!;
     const effort = relativeEffort({ activity: lift.activity, streams: null, all, maxHr: 186, exercises: lift.extras!.strength!.exercises })!;
     expect(effort.basis).toBe("From your sets");
+    // Never against heart-rate scores; among 5 or more earlier set scores of the 3 months before, by rank.
     expect(effort.harderThanPct).toBeNull();
+    const at = new Date(lift.activity.start).getTime();
+    const earlier = all.filter((x) => x.id !== lift.activity.id && new Date(x.start).getTime() < at && new Date(x.start).getTime() >= at - 90 * 86_400_000).slice(0, 5);
+    expect(earlier).toHaveLength(5);
+    const scored = (scores: number[]) => relativeEffort({
+      activity: lift.activity, streams: null, all, maxHr: 186, exercises: lift.extras!.strength!.exercises,
+      setScores: new Map(earlier.map((x, k) => [x.id, scores[k]])),
+    })!.harderThanPct;
+    expect(scored([10, 20, 30, 1000, 2000])).toBe(60);
+    expect(relativeEffort({
+      activity: lift.activity, streams: null, all, maxHr: 186, exercises: lift.extras!.strength!.exercises, setScores: new Map(earlier.slice(0, 4).map((x) => [x.id, 1])),
+    })!.harderThanPct).toBeNull();
     const sets = lift.extras!.strength!.exercises.flatMap((ex) => ex.sets);
     const first = Math.min(...sets.map((x) => x.endS! - x.seconds!)), last = Math.max(...sets.map((x) => x.endS!));
     expect(first).toBe(336);
@@ -402,5 +414,39 @@ describe("imperial units", () => {
     const sets = swimSets(sampleActivityDetail("2026-11-14-pool-swim")!.extras!.swim!);
     expect(swimSetText(sets[1]).title).toBe("8 × 109 yd freestyle on 2:05");
     expect(swimSetText(sets[0]).detail).toMatch(/ \/100 yd$/);
+  });
+});
+
+describe("supersets on the exercise list", () => {
+  const ex = (name: string, sets: number, superset?: number, warmUp?: boolean): StrengthExercise => ({
+    name, ...(superset != null ? { superset } : {}),
+    sets: Array.from({ length: sets }, () => ({ weightKg: null, reps: 8, seconds: 30, endS: null, ...(warmUp ? { warmUp } : {}) })),
+  });
+
+  it("puts a superset's exercises in one block, its rounds the most sets of one of them", () => {
+    const working = (x: StrengthExercise) => x.sets.filter((s) => !s.warmUp).length;
+    const blocks = supersetBlocks([
+      ex("Warm-up", 1, undefined, true), ex("Reverse Lunge", 3, 1), ex("Lateral Squat", 2, 1), ex("Romanian Deadlift", 3, 2), ex("Cool-down", 1, undefined, true),
+    ], working);
+    expect(blocks).toEqual([{ at: 0 }, { at: 1, superset: 1, members: [1, 2], rounds: 3 }, { at: 3 }, { at: 4 }]);
+    // A superset with one exercise left (the athlete did only one of them) is a plain card.
+    expect(supersetBlocks([ex("Reverse Lunge", 3, 1)], working)).toEqual([{ at: 0 }]);
+    expect(supersetBlocks([], working)).toEqual([]);
+  });
+
+  it("places each set for its heart rate and the rest after it, across exercises", () => {
+    // Lunge and squat in turn (a superset), then a phone-logged set with no length: its rest can't be told.
+    const time = [0, 30, 60, 90, 120, 150, 180, 210, 240];
+    const hr = [90, 110, 130, 100, 120, 140, 105, 125, 150];
+    const timings = setTimings([
+      { sets: [{ endS: 60, seconds: 60 }, { endS: 180, seconds: 30 }] },
+      { sets: [{ endS: 120, seconds: 30 }, { endS: 240 }] },
+      { sets: [{}] },
+    ], time, hr);
+    expect(timings[0].rest).toEqual([30, null]);
+    expect(timings[1].rest).toEqual([30, null]);
+    expect(timings[2]).toEqual({ hr: [null], rest: [null] });
+    expect(timings[0].hr[0]).toBe(130);
+    expect(setTimings([{ sets: [{ endS: 10, seconds: 10 }] }], null, null)[0].hr).toEqual([null]);
   });
 });

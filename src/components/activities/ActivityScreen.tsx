@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { Button, Card, CountUp, LinkButton, OriginBadge } from "@/components/ui";
 import { ActivityChartStack, type ChartRow } from "@/components/viz/ActivityChartStack";
 import { ActivityRoutePlayback } from "@/components/viz/ActivityRoutePlayback";
@@ -10,25 +10,31 @@ import { axisTicks, formatDayTime, formatDistance, formatPaceValue, nearestSampl
 import {
   decoupling, decouplingTitle, EFFORT_LEVELS, effortIndex, exact, findClimbs, hrZoneOf, hrZoneRange, hrZonesFromThreshold, intensityLabel,
   lapsAreAutomatic, pacingFinding, pacingSplit, paceZoneOf, paceZoneRange, PACE_ZONE_RATIOS, powerNumbers, powerZoneOf, POWER_ZONE_NAMES, powerZoneRange,
-  rowsFromLaps, sessionNumbers, splitsFromTrack, swimNumbers, thresholdPaceSentence, thresholdPercent, timeInZones, totalRow, trackOf,
+  muscleLevel, rowsFromLaps, setTimings, splitsFromTrack, swimNumbers, thresholdPaceSentence, thresholdPercent, timeInZones, totalRow, trackOf,
   variabilityLabel, workoutKind, ZONE_HUES, zoneShares, type Climb, type Finding, type SplitRow, type Track,
 } from "@/lib/activityDetail";
 import { extent } from "@/lib/chart";
 import { clock, thousands } from "@/lib/format";
-import { t } from "@/lib/i18n";
+import { workoutPaint } from "@/lib/muscleFigure";
+import { t, tx } from "@/lib/i18n";
 import { platformSlots } from "@/lib/platform";
 import { tr } from "@/lib/i18n/react";
 import {
   bodyHeightIn, bodyHeightUnit, distanceIn, distanceStep, distanceUnit, height, heightIn, heightUnit, imperial, paceGap, paceIn, paceUnitLabel, speedIn, speedText, speedUnit,
-  swimIn, swimPaceIn, swimPaceUnitLabel, swimUnit, weightTotal,
+  swimIn, swimPaceIn, swimPaceUnitLabel, swimUnit, weightIn, weightUnit,
 } from "@/lib/units";
 import {
   EffortCard, FindingsCard, GearCard, JournalCard, MissingCard, RecordsCard, RelativeEffortCard, StatGrid, SummaryCard, ThresholdMeter, TimeCard, WeatherCard, WeekCard,
   sportWord, ZoneBar, ZoneCard, ZoneRows, type Stat, type ZoneLine,
 } from "./parts";
 import { SplitsCard, type SplitChoice } from "./SplitsCard";
-import { ExercisesSection, hasRests, MusclesCard, RestCard, SessionCard, TimelineCard, VolumeCard } from "./StrengthSections";
+import { ExerciseList, WorkoutHero, type HeroMuscle, type HeroStat } from "@/components/strength/WorkoutParts";
+import { TurntableFigure } from "@/components/viz/TurntableFigure";
+import { exerciseColor, MusclesCard, restStats, SessionEffortCard, TimelineCard } from "./StrengthSections";
 import { LengthChart, LengthsTable, SwimCard, SwimSetsCard } from "./SwimSections";
+
+const SetEditor = lazy(() => import("./SetEditor"));
+const MuscleFigure3D = lazy(() => import("@/components/viz/MuscleFigure3D"));
 import "@/app/(app)/activities/activities.css";
 import "@/app/(app)/activities/activity.css";
 
@@ -141,6 +147,24 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
     }
   };
 
+  const notices = notice ? (
+    <div className="notice" role="status">
+      <span style={{ flex: 1, minWidth: 0 }}>{notice}</span>
+      <Button variant="plain" onClick={() => setNotice(null)}>{t("Dismiss")}</Button>
+    </div>
+  ) : null;
+  // A strength workout is the Strength screen's page: its hero carries the actions.
+  if (a.sport === "Strength") {
+    const actions = (
+      <>
+        <OriginBadge origin={origin} />
+        {HostExport && origin === "synced" ? <HostExport id={a.id} /> : null}
+        <Button variant="primary" onClick={share}>{t("Share")}</Button>
+      </>
+    );
+    return <StrengthLayout m={model} actions={actions} notice={notices} />;
+  }
+
   return (
     <>
       <div className="act-head">
@@ -152,28 +176,22 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
           <h1 className="ad-title">
             {a.name}
             <span className="ad-chip" style={{ background: style.tint, color: `var(--h-${style.hue}-ink)` }}>{a.sportName ?? sportWord(a.sport)}</span>
-            {percent != null && a.sport !== "Strength" ? (
+            {percent != null ? (
               <span className="ad-chip" style={{ background: EFFORT_TINT[level], color: `var(--h-${EFFORT_LEVELS[level].hue}-ink)` }}>{t("{level} effort", { level: t(EFFORT_LEVELS[level].title) })}</span>
             ) : null}
           </h1>
         </div>
         <div className="actions">
           <OriginBadge origin={origin} />
-          {a.sport === "Strength" ? null : <Button onClick={() => compareActivity(a.id).catch(refuse)}>{t("Compare")}</Button>}
-          {HostExport && origin === "synced" ? <HostExport id={a.id} />
-            : a.sport === "Strength" ? null : <Button onClick={() => exportActivityFit(a.id).catch(refuse)}>{t("Export FIT")}</Button>}
+          <Button onClick={() => compareActivity(a.id).catch(refuse)}>{t("Compare")}</Button>
+          {HostExport && origin === "synced" ? <HostExport id={a.id} /> : <Button onClick={() => exportActivityFit(a.id).catch(refuse)}>{t("Export FIT")}</Button>}
           <Button variant="primary" onClick={share}>{t("Share")}</Button>
         </div>
       </div>
 
-      {notice ? (
-        <div className="notice" role="status">
-          <span style={{ flex: 1, minWidth: 0 }}>{notice}</span>
-          <Button variant="plain" onClick={() => setNotice(null)}>{t("Dismiss")}</Button>
-        </div>
-      ) : null}
+      {notices}
 
-      {a.sport === "Strength" ? <StrengthLayout m={model} /> : a.sport === "Swim" ? <SwimLayout m={model} /> : <PaceLayout m={model} />}
+      {a.sport === "Swim" ? <SwimLayout m={model} /> : <PaceLayout m={model} />}
     </>
   );
 }
@@ -754,56 +772,95 @@ function SwimLayout({ m }: { m: Model }) {
 
 // ---------------------------------------------------------------- strength
 
-function StrengthLayout({ m }: { m: Model }) {
+function StrengthLayout({ m, actions, notice }: { m: Model; actions: ReactNode; notice: ReactNode }) {
   const { detail, track } = m;
+  const [editing, setEditing] = useState(false);
+  // The watch's sets are corrected on this computer's own data, never the sample athlete's.
+  const editable = m.origin === "synced" && detail.editSets != null;
   const { activity: a, streams, scales, extras, labels } = detail;
   const session = extras?.strength ?? null;
-  const numbers = session ? sessionNumbers(session.exercises) : null;
+  const workout = extras?.workout ?? null;
   const hr = enough(streams?.hr) ? streams.hr : null;
-  const items: { label: string; value: ReactNode; text?: string }[] = [{ label: t("Time"), value: null, text: exact(a.durationS) }];
-  if (numbers) {
-    items.push({ label: t("Sets"), value: null, text: String(numbers.sets) });
-    if (numbers.volumeKg > 0) items.push({ label: t("Volume"), value: null, text: weightTotal(numbers.volumeKg) });
-    else items.push({ label: t("Reps"), value: null, text: thousands(numbers.reps) });
+  const timing = useMemo(() => (workout ? setTimings(workout.exercises, track?.time ?? null, hr) : undefined), [workout, track, hr]);
+  const lifted = workout?.liftedKg ?? 0;
+  const stats: HeroStat[] = [];
+  if (lifted > 0) stats.push({ label: t("Time"), value: clock(Math.round(a.durationS)) });
+  if (workout) {
+    stats.push({ label: t("Sets"), value: thousands(workout.sets) });
+    if (workout.reps > 0) stats.push({ label: t("Reps"), value: thousands(workout.reps) });
+    stats.push({ label: t("Exercises"), value: thousands(workout.exercises.length) });
   }
-  if (a.avgHr != null) items.push({ label: t("Avg heart rate"), value: null, text: `${a.avgHr} bpm` });
-  if (!numbers && a.maxHr != null) items.push({ label: t("Max heart rate"), value: null, text: `${a.maxHr} bpm` });
-  if (!numbers && a.calories != null) items.push({ label: t("Calories"), value: null, text: `${thousands(a.calories)} kcal` });
-  const figure = session && (session.figure || session.muscles?.length) ? <MusclesCard session={session} /> : m.miss(t("Muscles worked"), "1 1 380px", 420);
+  if (a.avgHr != null) stats.push({ label: t("Avg HR"), value: `${a.avgHr}` });
+  if (!workout && a.calories != null) stats.push({ label: t("Calories"), value: thousands(a.calories) });
   const sets = session ? session.exercises.reduce((s, ex) => s + ex.sets.filter((x) => !x.warmUp).length, 0) : 0;
   const timeline = track && hr && scales?.hr ? (
     <TimelineCard
-      session={session} track={track} hr={hr} range={scales.hr} durationS={a.durationS}
+      session={session} track={track} hr={hr} range={scales.hr} durationS={a.durationS} legend={workout?.exercises.map((x) => x.name)}
       label={labels?.hr ?? (sets ? t("Heart rate across the session with the {n} sets marked", { n: sets }) : t("Heart rate across the session"))}
+      style={{ flex: "2 1 560px" }}
     />
   ) : null;
+  // The muscles worked most, by name, beside the figure: the hardest level shown is the bright one.
+  const worked = (session?.muscles ?? []).slice(0, 4);
+  const muscles: HeroMuscle[] = worked.map((x) => {
+    const level = muscleLevel(x.sets);
+    return { name: x.name, level: level ? tx("intensity", level) : "", ...(level && level === muscleLevel(worked[0].sets) ? { hot: true } : {}) };
+  });
+  const drawn = session?.figure ? <TurntableFigure light={session.figure.light} dark={session.figure.dark} label={session.figure.label} width={370} height={420} /> : undefined;
+  // The workout's own muscles on the 3D figure when they're known; the drawn figure if the computer can't show it.
+  const figure = session?.muscles?.some((x) => x.key) ? (
+    <Suspense fallback={null}>
+      <MuscleFigure3D
+        paint={workoutPaint(session.muscles)}
+        label={t("The muscle figure coloured by how hard each muscle worked: {muscles}.", { muscles: worked.map((x) => x.name.toLowerCase()).join(", ") })}
+        fallback={drawn}
+      />
+    </Suspense>
+  ) : drawn;
+  const effort = (
+    <SessionEffortCard
+      effort={extras?.relativeEffort} load={a.load} rest={session ? restStats(session, track?.time ?? null, hr) : null} week={detail.week}
+      style={{ flex: "1 1 320px" }}
+    />
+  );
 
   return (
-    <>
+    <div className="sg-page sg-wo" style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+      <WorkoutHero
+        back={{ href: "/strength", label: t("Strength") }}
+        when={`${formatDayTime(a.start)}${extras?.device ? ` · ${extras.device}` : ""}`}
+        name={workout?.name && workout.name !== t("Workout") ? workout.name : a.name} records={workout?.records}
+        big={lifted > 0
+          ? { value: thousands(Math.round(weightIn(lifted))), unit: weightUnit(), label: t("Weight lifted") }
+          : { value: clock(Math.round(a.durationS)), label: t("Time") }}
+        stats={stats} muscles={muscles} figure={figure} actions={actions}
+      />
+      {notice}
       <NotRead m={m} />
-      {!session ? (
+      {timeline || effort ? <div className="ad-cols">{timeline ?? m.miss(t("Timeline"), "2 1 560px", 220)}{effort}</div> : m.miss(t("Timeline"), undefined, 220)}
+      {workout?.exercises.length ? (
+        <>
+          <div className="sg-ex-head">
+            <h2 className="sg-h2">{t("Exercises")}</h2>
+            <span>
+              {detail.editSets?.corrected ? <span>{t("Corrected in C-LINK")}</span> : null}
+              {editable ? <Button variant="plain" onClick={() => setEditing(true)}>{t("Edit sets")}</Button> : null}
+            </span>
+          </div>
+          <ExerciseList exercises={workout.exercises} timing={timing} color={timeline ? exerciseColor : undefined} />
+        </>
+      ) : (
         <div className="notice" role="status">
           {m.origin === "sample" ? t("No sets were logged for this workout.") : t("No sets were logged for this workout. Sets, volume and muscles show when it was logged in C-LINK's gym log on your phone.")}
         </div>
-      ) : null}
-      <div className="ad-cols">
-        {figure}
-        <div className="ad-stack" style={{ flex: "2 1 560px" }}>
-          <Card aria-label={t("Headline")} className="ad-headline" data-narrow>
-            {items.map((s) => <div key={s.label}><span>{s.label}</span><CountUp className="num" text={s.text as string} /></div>)}
-          </Card>
-          {session ? <SessionCard session={session} load={a.load} /> : m.miss(t("Session"), undefined, 190)}
-          {timeline ?? m.miss(t("Timeline"), undefined, 220)}
-          {session && sets > 0 ? <VolumeCard session={session} /> : m.miss(t("Volume by set"), undefined, 190)}
+      )}
+      {editing ? <Suspense fallback={null}><SetEditor activityId={a.id} onClose={() => setEditing(false)} /></Suspense> : null}
+      {session?.muscles?.length || extras?.records?.length ? (
+        <div className="ad-cols">
+          {session?.muscles?.length ? <MusclesCard session={session} style={{ flex: "2 1 560px" }} /> : null}
+          {extras?.records?.length ? <RecordsCard title={t("Lift records")} rows={extras.records} link={{ href: "/strength", label: t("Strength progress") }} style={{ flex: "1 1 300px" }} /> : null}
         </div>
-      </div>
-      {session ? <ExercisesSection session={session} time={track?.time ?? null} hr={hr} /> : m.miss(t("Exercises"), undefined, 200)}
-      <div className="ad-cols">
-        {session && hasRests(session) ? <RestCard session={session} time={track?.time ?? null} hr={hr} style={{ flex: "1 1 220px" }} /> : m.miss(t("Rest & recovery"), "1 1 220px", 150)}
-        {extras?.records?.length ? <RecordsCard title={t("Lift records")} rows={extras.records} link={{ href: "/strength", label: t("Strength progress") }} style={{ flex: "1.3 1 300px" }} /> : m.miss(t("Lift records"), "1.3 1 300px", 150)}
-        {extras?.relativeEffort ? <RelativeEffortCard effort={extras.relativeEffort} style={{ flex: "1 1 240px" }} /> : m.miss(t("Relative Effort"), "1 1 240px", 150)}
-        {detail.week ? <WeekCard week={detail.week} style={{ flex: "1 1 200px" }} /> : m.miss(t("In the week"), "1 1 200px", 150)}
-      </div>
-    </>
+      ) : null}
+    </div>
   );
 }

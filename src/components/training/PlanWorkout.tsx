@@ -10,7 +10,7 @@ import { docToHub, pacingFor, sportLabel } from "@/lib/builder";
 import { thousands } from "@/lib/format";
 import { distanceIn, distanceUnit } from "@/lib/units";
 import { durationText, trainingPlanEntryMetrics, type PlanPacing, type TrainingPlanEntry } from "@/lib/plan";
-import { t } from "@/lib/i18n";
+import { t, tx } from "@/lib/i18n";
 import { Icon, ICONS } from "./PlanParts";
 
 /** A name typed in and taken when the box is left or Enter is pressed, so a rename is one undo step. */
@@ -99,9 +99,9 @@ export function PlanWorkoutDetails({ entry, where, pacing, typeLabel, typeHue, m
       </header>
 
       <div className="pw-body">
-        <section className="pw-main" aria-label={t("Steps")}>
+        <section className="pw-main" aria-label={tx("workout", "Steps")}>
           <div className="pw-row">
-            <span className="pw-cap">{t("Steps")}</span>
+            <span className="pw-cap">{tx("workout", "Steps")}</span>
             <button type="button" className="pw-link" disabled={!onEditSteps} title={onEditSteps ? undefined : t("This workout has no steps here to edit")} onClick={onEditSteps}>
               <Icon d={PENCIL} size={14} width={2} />{t("Edit steps")}
             </button>

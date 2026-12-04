@@ -101,19 +101,25 @@ export async function openBridge(tools: readonly ToolDef[], call: (name: string,
 export const RELAY_SOURCE = String.raw`"use strict";
 const url = process.env.CLINK_BRIDGE_URL;
 const auth = "Bearer " + process.env.CLINK_BRIDGE_TOKEN;
-const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+const send = (m) => { try { process.stdout.write(JSON.stringify(m) + "\n"); } catch {} };
+process.stdout.on("error", () => {});
+process.stdin.on("error", () => {});
 let queue = Promise.resolve(), ready = false, buffer = "";
 const running = new Set();
+const shutdown = new AbortController();
 async function forward(line) {
   let message;
   try { message = JSON.parse(line); } catch { return; }
+  if (shutdown.signal.aborted) return;
   try {
-    const response = await fetch(url, { method: "POST", headers: { authorization: auth, "content-type": "application/json", accept: "application/json" }, body: line });
+    const signal = AbortSignal.any ? AbortSignal.any([shutdown.signal, AbortSignal.timeout(300000)]) : shutdown.signal;
+    const response = await fetch(url, { method: "POST", headers: { authorization: auth, "content-type": "application/json", accept: "application/json" }, body: line, signal });
     const text = await response.text();
     if (response.status === 202) return;
     if (!response.ok) throw new Error("HTTP " + response.status);
     if (text.trim()) send(JSON.parse(text));
   } catch (error) {
+    if (shutdown.signal.aborted) return;
     if (message && message.id !== undefined && message.id !== null) send({ jsonrpc: "2.0", id: message.id, error: { code: -32603, message: String((error && error.message) || error) } });
   }
 }
@@ -131,7 +137,13 @@ process.stdin.on("data", (chunk) => {
     run.finally(() => running.delete(run));
   }
 });
-process.stdin.on("end", () => Promise.all([...running]).then(() => process.exit(0)));
+const end = () => {
+  if (!shutdown.signal.aborted) shutdown.abort();
+  setTimeout(() => process.exit(0), 200).unref();
+  Promise.allSettled([...running]).then(() => process.exit(0));
+};
+process.stdin.on("end", end);
+process.stdin.on("close", end);
 `;
 
 /**

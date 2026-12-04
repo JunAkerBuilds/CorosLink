@@ -40,10 +40,12 @@ export default function Media() {
   // Checks for the watch every few seconds; while sending, often enough for the progress bar.
   useEffect(() => {
     let live = true;
-    const read = () => readMedia().then((s) => { if (live) setState(s); }, (e) => { if (live) setProblem(said(e)); });
-    void read();
+    const read = () => { if (!document.hidden) void readMedia().then((s) => { if (live) setState(s); }, (e) => { if (live) setProblem(said(e)); }); };
+    read();
     const timer = setInterval(read, sending ? 500 : 3000);
-    return () => { live = false; clearInterval(timer); };
+    const onVis = () => { if (!document.hidden) read(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { live = false; clearInterval(timer); document.removeEventListener("visibilitychange", onVis); };
   }, [sending]);
 
   const act = (work: () => Promise<MediaState>) => {

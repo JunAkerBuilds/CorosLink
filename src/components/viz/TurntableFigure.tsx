@@ -9,7 +9,7 @@ import "./TurntableFigure.css";
  * Turn it by moving the mouse across it, by dragging (mouse or finger; it goes round and round),
  * or with the left and right arrow keys.
  */
-export function TurntableFigure({ light, dark, label, frames = 12, width = 176, height = 550, startFrame = 0 }: {
+export function TurntableFigure({ light, dark, label, frames = 12, width = 220, height = 550, startFrame = 0 }: {
   /** Strip for the light look. */
   light: string;
   /** Strip for the dark look. */

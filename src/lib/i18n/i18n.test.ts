@@ -8,25 +8,31 @@ afterEach(() => setLanguageWords("en", {}));
 describe("languageFor", () => {
   it("keeps a picked language", () => expect(languageFor("es", ["zh-CN"])).toBe("es"));
   it("follows the system's first language the app has", () => {
-    expect(languageFor("system", ["fr-FR", "es-MX", "en-US"])).toBe("es");
+    expect(languageFor("system", ["it-IT", "es-MX", "en-US"])).toBe("es");
     expect(languageFor("system", ["zh-CN"])).toBe("zh-Hans");
     expect(languageFor("system", ["zh-TW"])).toBe("zh-Hans");
     expect(languageFor("system", ["en-GB", "es"])).toBe("en");
   });
-  it("maps German and Portuguese tags", () => {
+  it("maps German, French and Portuguese tags", () => {
     expect(languageFor("system", ["de-AT"])).toBe("de");
     expect(languageFor("system", ["de"])).toBe("de");
+    expect(languageFor("system", ["fr"])).toBe("fr");
+    expect(languageFor("system", ["fr-FR"])).toBe("fr");
+    expect(languageFor("system", ["fr-CA"])).toBe("fr");
+    expect(languageFor("system", ["fr-CH"])).toBe("fr");
+    expect(languageFor("system", ["it-IT", "fr-BE", "en-US"])).toBe("fr");
     expect(languageFor("system", ["pt-PT"])).toBe("pt-PT");
     expect(languageFor("system", ["pt-pt"])).toBe("pt-PT");
     expect(languageFor("system", ["pt-PT-u-nu-latn"])).toBe("pt-PT");
     expect(languageFor("system", ["pt"])).toBe("pt-BR");
     expect(languageFor("system", ["pt-AO"])).toBe("pt-BR");
-    expect(languageFor("system", ["fr-FR", "pt-PT", "pt-BR"])).toBe("pt-PT");
-    expect(languageFor("system", ["fr-FR", "pt-BR", "de-DE"])).toBe("pt-BR");
+    expect(languageFor("system", ["it-IT", "pt-PT", "pt-BR"])).toBe("pt-PT");
+    expect(languageFor("system", ["it-IT", "pt-BR", "de-DE"])).toBe("pt-BR");
     expect(languageFor("de", ["pt-BR"])).toBe("de");
+    expect(languageFor("fr", ["de-DE"])).toBe("fr");
     expect(languageFor("pt-PT", ["pt-BR"])).toBe("pt-PT");
   });
-  it("falls back to English", () => expect(languageFor("system", ["fr", "it"])).toBe("en"));
+  it("falls back to English", () => expect(languageFor("system", ["ja", "it"])).toBe("en"));
 });
 
 describe("t", () => {
@@ -69,6 +75,9 @@ describe("locale", () => {
     expect(locale()).toBe("zh-CN");
     setLanguageWords("de", {});
     expect(locale()).toBe("de-DE");
+    setLanguageWords("fr", {});
+    expect(locale()).toBe("fr-FR");
+    expect(locale("en-US")).toBe("fr-FR");
     setLanguageWords("pt-BR", {});
     expect(locale("en-US")).toBe("pt-BR");
     setLanguageWords("pt-PT", {});
@@ -79,10 +88,10 @@ describe("locale", () => {
 describe("isLang", () => {
   it("knows every language on offer", () => {
     for (const l of LANGUAGES) expect(isLang(l.id)).toBe(true);
-    expect(LANGUAGES.map((l) => l.id)).toEqual(["en", "es", "de", "pt-BR", "pt-PT", "zh-Hans"]);
+    expect(LANGUAGES.map((l) => l.id)).toEqual(["en", "es", "de", "fr", "pt-BR", "pt-PT", "zh-Hans"]);
     expect(new Set(LANGUAGES.map((l) => l.label)).size).toBe(LANGUAGES.length);
   });
   it("refuses the rest", () => {
-    for (const v of ["pt", "de-DE", "fr", "", null, undefined, 1]) expect(isLang(v)).toBe(false);
+    for (const v of ["pt", "de-DE", "fr-FR", "it", "", null, undefined, 1]) expect(isLang(v)).toBe(false);
   });
 });

@@ -25,6 +25,8 @@ import { newEntry } from "./sync/fuel";
 import { calendarDayOf, dateToRef, newUuid, refToMs, type CoachConversationBody } from "./sync/native";
 import { trainingOf } from "./sync/trainingLocal";
 import type { SavedWorkout, Workout } from "./workouts";
+import type { ZonesCard } from "./coachZones";
+import type { RoutesCard } from "./coachRoutes";
 
 /** A hue token name: drawn with `var(--h-<name>)`, written with `var(--h-<name>-ink)`. */
 export type CoachHue = "mint" | "cyan" | "rose" | "violet" | "blue" | "pink" | "gold" | "orange" | "coral" | "lime" | "honey";
@@ -58,6 +60,18 @@ export interface RecapCard extends CardBase {
   chartLabel: string;
 }
 
+/** The reps of one session: one bar each, taller for harder, its time or pace under it and its peak heart rate over it. */
+export interface IntervalsCard extends CardBase {
+  kind: "intervals";
+  activityId: string;
+  stats: CardStat[];
+  /** What each rep's label is: "time" over the same distance, else its pace, speed or power. */
+  measure: "time" | "pace" | "speed" | "power";
+  /** `effort` is metres per second, or watts for power: what the bar's height shows. */
+  reps: { label: string; effort: number; peakHr?: number }[];
+  chartLabel: string;
+}
+
 /** Two workouts or two weeks side by side. */
 export interface CompareCard extends CardBase {
   kind: "compare";
@@ -69,6 +83,17 @@ export interface CompareCard extends CardBase {
   afterSeconds: number[];
   splitUnit?: "mi";
   chartLabel: string;
+}
+
+/** A period's best efforts beside the all-time bests: one row per distance (or per duration's power on a bike). */
+export interface BestsCard extends CardBase {
+  kind: "bests";
+  /** The period column's heading ("2026", or "This period"). */
+  periodLabel: string;
+  /** `pb` when the period's best is the best of all time and beat an earlier one. `when` is the period best's day. */
+  rows: { label: string; period?: string; allTime?: string; allTimeWhen?: string; when?: string; pb?: boolean }[];
+  /** The headline effort's activity. */
+  href?: string;
 }
 
 /** What is left to eat today, with one meal idea. */
@@ -85,10 +110,19 @@ export interface FuelCard extends CardBase {
   meal?: { slot: string; slotId?: "breakfast" | "lunch" | "dinner" | "snack"; name: string; detail: string; kcal?: number; proteinG?: number; carbsG?: number; fatG?: number; day?: string; logged?: { entryId: string; at: number } };
 }
 
-/** One metric over time, with the day Coach means marked. */
-export interface TrendCard extends CardBase {
+/** One metric over time: a health metric night by night with the day Coach means marked, or a training metric per period. */
+export type TrendCard = HealthTrendCard | TrainingTrendCard;
+
+interface TrendBase extends CardBase {
   kind: "trend";
   unit: string;
+  /** "last 30 nights": the words after the metric in the eyebrow follow the range picked. */
+  metric: string;
+  href: string;
+  hrefLabel: string;
+}
+
+export interface HealthTrendCard extends TrendBase {
   /** One value a night, oldest first. The last is `lastDay`. */
   values: number[];
   /** YYYY-MM-DD of the last value. */
@@ -96,10 +130,42 @@ export interface TrendCard extends CardBase {
   usual: [number, number];
   /** How many values from the end the marked day is (0 = the last). */
   markBack?: number;
-  /** "last 30 nights": the words after the metric in the eyebrow follow the range picked. */
-  metric: string;
-  href: string;
-  hrefLabel: string;
+  training?: undefined;
+}
+
+/** A read_trend metric (efficiency, decoupling, cadence, long run) per week, month or year. No usual range. */
+export interface TrainingTrendCard extends TrendBase {
+  /** One value a period, oldest first, in the unit shown (a pace in seconds per km or mile). */
+  values: number[];
+  training: {
+    /** The period each value is for, oldest first: "16 Nov" for the week of that Monday, "Nov 2026" for a month. */
+    periods: string[];
+    group: "week" | "month" | "year";
+    /** Each value as written on the card, full precision. */
+    shown: string[];
+    /** From the first value to the last, with its unit. */
+    change: string;
+    /** Whether that change is for the better; left out when there is no better. */
+    better?: boolean;
+    /** Lower values draw higher: on a pace, faster is up. */
+    invert?: boolean;
+  };
+}
+
+/** Fitness and fatigue day by day over the last few weeks, with form between them and the load ratio. */
+export interface LoadCard extends CardBase {
+  kind: "load";
+  /** YYYY-MM-DD of the first and last values. */
+  firstDay: string;
+  lastDay: string;
+  /** One value a day, oldest first, the same length. Form is fitness − fatigue. */
+  fitness: number[];
+  fatigue: number[];
+  /** Acute (7 d) ÷ chronic (28 d) load, with the phone's word for it, when the phone sent them. */
+  ratio?: number;
+  ratioStatus?: string;
+  acute?: number;
+  chronic?: number;
 }
 
 /** Recovery, sleep, energy and form in one read. */
@@ -112,6 +178,32 @@ export interface TodayCard extends CardBase {
 }
 
 export type PlanDayState = "done" | "rest" | "skipped" | "moved-away" | "moved-here" | "planned";
+
+/** Lift progress: estimated one-rep max session by session, a row per lift, or one lift bigger. */
+export interface LiftsCard extends CardBase {
+  kind: "lifts";
+  rows: LiftRow[];
+  /** One lift asked for by name: drawn as one bigger chart. */
+  focus?: true;
+  /** YYYY-MM-DD, the range read. */
+  from: string;
+  to: string;
+  href: string;
+}
+export interface LiftRow {
+  name: string;
+  /** Sessions of the lift in the range, counted or not. */
+  sessions: number;
+  /** One value a counted session, oldest first: est. 1RM in kg, or with `added` the heaviest load added. */
+  values: number[];
+  days: string[];
+  /** Each counted session's top set: "100 kg × 5", "+12 kg × 6". */
+  tops: string[];
+  /** First to last, in percent. Left out with one session. */
+  changePct?: number;
+  /** A bodyweight lift: the values are the load added to the body. */
+  added?: true;
+}
 
 /** Planned against done. */
 export interface PlanCheckCard extends CardBase {
@@ -329,9 +421,32 @@ export interface NoteLine {
   forgotten?: boolean;
 }
 
+/** The phone's race prediction for one distance against the race the athlete is training for. */
+export interface OutlookCard extends CardBase {
+  kind: "outlook";
+  /** The prediction's name as the phone sent it ("Half marathon"). */
+  distance: string;
+  seconds: number;
+  /** Left out when neither the athlete nor the phone named a goal time. */
+  goalSeconds?: number;
+  race?: string;
+  /** YYYY-MM-DD of the race. */
+  day?: string;
+  daysToGo?: number;
+  /** The phone's other predictions, shortest first. */
+  others: { name: string; seconds: number }[];
+}
+
 export type CoachCard =
-  | RecapCard | CompareCard | FuelCard | TrendCard | TodayCard | PlanCheckCard | DebriefCard
-  | PlanCard | PlanEditCard | PlanDraftCard | WorkoutCard | QuestionCard | BriefCard | WorkingCard | FailedCard;
+  | OutlookCard
+  | import("@/lib/coach/musclesCard").MusclesCard
+  | RecapCard | IntervalsCard | CompareCard | FuelCard | TrendCard | TodayCard | PlanCheckCard | DebriefCard
+  | LiftsCard
+  | BestsCard
+  | ZonesCard
+  | PlanCard | PlanEditCard | PlanDraftCard | WorkoutCard | QuestionCard | BriefCard | WorkingCard | FailedCard
+  | LoadCard
+  | RoutesCard;
 
 export type CoachBlock = { kind: "text"; text: string } | CoachCard | NoteLine;
 
@@ -357,10 +472,12 @@ export interface Conversation {
   sources: CoachSource[];
 }
 
+export type LookingKey = "activities" | "load" | "sleep" | "gym" | "food" | "memory";
+
 export interface CoachData {
   conversations: Conversation[];
-  /** "What Coach is looking at". */
-  looking: { label: string; value: string }[];
+  /** "What Coach is looking at". `key` says which kind of row it is, for its icon and the page it opens. */
+  looking: { key?: LookingKey; label: string; value: string }[];
   /** Null when signed in: the goal race is not synced to the web. */
   goal: { title: string; detail: string } | null;
   /** Coach's level and the look the next streak earns. Null when signed in: it lives on the phone. */
@@ -403,7 +520,9 @@ export function conversationsFrom(conversations: readonly Item<CoachConversation
   const byConversation = new Map<string, MessageItem[]>();
   for (const m of messages) {
     if (!m.body || typeof m.body.conversationId !== "string" || !isMessage(m.body.message)) continue;
-    byConversation.set(m.body.conversationId, [...(byConversation.get(m.body.conversationId) ?? []), m]);
+    let list = byConversation.get(m.body.conversationId);
+    if (!list) { list = []; byConversation.set(m.body.conversationId, list); }
+    list.push(m);
   }
   return [...conversations]
     .filter((c) => c.body && typeof c.body.title === "string" && byConversation.has(c.id))
@@ -422,17 +541,17 @@ export function conversationsFrom(conversations: readonly Item<CoachConversation
 function lookingAt(view: SyncView): CoachData["looking"] {
   const out: CoachData["looking"] = [];
   const activities = view.all("activity").length, nights = view.all("health.night").length, gym = view.all("gym.workout").length, foods = view.all("fuel.entry").length;
-  if (activities) out.push({ label: t("Activities"), value: String(activities) });
+  if (activities) out.push({ key: "activities", label: t("Activities"), value: String(activities) });
   const f = trainingOf(view)?.fitness;
   if (f?.fitness?.length && f.fatigue?.length === f.fitness.length) {
     const fit = f.fitness[f.fitness.length - 1], fat = f.fatigue[f.fatigue.length - 1], form = Math.round((fit - fat) * 10) / 10;
-    out.push({ label: t("Fitness / fatigue / form"), value: `${fit} / ${fat} / ${form < 0 ? `−${Math.abs(form)}` : `+${form}`}` });
+    out.push({ key: "load", label: t("Fitness / fatigue / form"), value: `${fit} / ${fat} / ${form < 0 ? `−${Math.abs(form)}` : `+${form}`}` });
   }
-  if (nights) out.push({ label: t("Nights of sleep"), value: String(nights) });
-  if (gym) out.push({ label: t("Gym workouts"), value: String(gym) });
-  if (foods) out.push({ label: t("Foods logged"), value: String(foods) });
+  if (nights) out.push({ key: "sleep", label: t("Nights of sleep"), value: String(nights) });
+  if (gym) out.push({ key: "gym", label: t("Gym workouts"), value: String(gym) });
+  if (foods) out.push({ key: "food", label: t("Foods logged"), value: String(foods) });
   const memory = view.all("coach.memory").length;
-  if (memory) out.push({ label: t("Remembered"), value: String(memory) });
+  if (memory) out.push({ key: "memory", label: t("Remembered"), value: String(memory) });
   return out;
 }
 
@@ -480,6 +599,30 @@ async function signedIn(): Promise<SyncView> {
   return view;
 }
 
+/**
+ * The slots of replies still on their way, by conversation. A question asked meanwhile (the Coach page left and opened
+ * again while an answer streams) goes after them, not onto the slot the earlier reply is saved in.
+ */
+const replying = new Map<string, Set<number>>();
+
+/** The slot of a new question: after the thread and after every reply still on its way. */
+export function questionSlot(conversationId: string, thread: readonly { n: number }[]): number {
+  let n = thread.length ? thread[thread.length - 1].n + 1 : 0;
+  for (const r of replying.get(conversationId) ?? []) n = Math.max(n, r + 1);
+  return n;
+}
+
+/** Holds a reply's slot until the reply is saved; returns what lets it go. */
+export function holdReplySlot(conversationId: string, n: number): () => void {
+  const held = replying.get(conversationId) ?? new Set<number>();
+  held.add(n);
+  replying.set(conversationId, held);
+  return () => {
+    held.delete(n);
+    if (!held.size && replying.get(conversationId) === held) replying.delete(conversationId);
+  };
+}
+
 function stored(view: SyncView, conversationId: string): { itemId: string; n: number; message: CoachMessage }[] {
   return view.all("coach.message")
     .filter((i) => i.body?.conversationId === conversationId && isMessage(i.body.message))
@@ -490,11 +633,20 @@ function stored(view: SyncView, conversationId: string): { itemId: string; n: nu
 const dayKeyOf = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
 /** The COROS calendar around today, when Training Hub is connected in this browser; null otherwise. */
-async function hubDays(): Promise<HubCalendarDay[] | null> {
+async function hubDays(signal?: AbortSignal): Promise<HubCalendarDay[] | null> {
+  if (signal?.aborted) return null;
   const session = await hubSession().catch(() => null);
-  if (session?.state !== "signedIn") return null;
+  if (session?.state !== "signedIn" || signal?.aborted) return null;
   const now = new Date(), at = (n: number) => dayKeyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
-  try { return (await hubCalendar(at(-14), at(45))).data; } catch { return null; }
+  const request = hubCalendar(at(-14), at(45)).then((r) => r.data, () => null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<HubCalendarDay[] | null>((resolve) => {
+    const done = (v: HubCalendarDay[] | null) => { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); resolve(v); };
+    const onAbort = () => done(null);
+    timer = setTimeout(() => done(null), 5_000);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    void request.then(done);
+  });
 }
 
 /** Starts a conversation. Nothing is saved until its first message. */
@@ -552,10 +704,11 @@ export async function sendToCoach(conversationId: string, text: string, options:
   if (!question) throw new CoachError("empty", t("Type a question for Coach."));
   const had = view.get("coach.conversation", conversationId), now = Date.now();
   const conversation: CoachConversationBody = { title: had?.title ?? titleFrom(question), startedAt: had?.startedAt ?? dateToRef(new Date(now)), updatedAt: dateToRef(new Date(now)), suggestions: [], sources: [] };
-  let n = thread.length ? thread[thread.length - 1].n + 1 : 0;
+  let n = questionSlot(conversationId, thread);
   put("coach.conversation", conversationId, conversation);
   put("coach.message", messageItemId(conversationId, n), { conversationId, n, at: dateToRef(new Date(now)), message: { id: newUuid(), from: "you", text: question, ...(files.length ? { files: files.map((f) => f.name) } : {}) } });
   n += 1;
+  const release = holdReplySlot(conversationId, n);
 
   const save = (blocks: CoachBlock[], extra: Partial<CoachConversationBody> = {}): CoachMessage => {
     const reply: CoachMessage = { id: newUuid(), from: "coach", blocks };
@@ -563,17 +716,20 @@ export async function sendToCoach(conversationId: string, text: string, options:
     put("coach.message", messageItemId(conversationId, n), { conversationId, n, at, message: reply });
     put("coach.conversation", conversationId, { ...conversation, updatedAt: at, ...extra });
     for (const b of blocks) if (b.kind === "note" && b.note === "remembered") put("coach.memory", b.id, { text: b.text, at });
+    release();
     return reply;
   };
   const failed = (message: string): CoachBlock => ({ kind: "failed", id: newUuid(), title: t("Coach couldn't answer"), text: message, tried: "" });
 
   let response: Response;
   try {
+    const days = await hubDays(options.signal);
+    if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     response = await fetch("/api/coach", {
       method: "POST", credentials: "same-origin", cache: "no-store", signal: options.signal,
       headers: { Accept: "application/x-ndjson", "Content-Type": "application/json", "X-Clink-Hub": "1" },
       body: JSON.stringify({
-        text: question, files, history: thread.map((m) => lightForHistory(m.message)), ...(options.page ? { page: options.page } : {}), plans: plansForCoach(options.openPlan), offsetMin: new Date().getTimezoneOffset(), units: units(), hubDays: await hubDays(),
+        text: question, files, history: thread.map((m) => lightForHistory(m.message)), ...(options.page ? { page: options.page } : {}), plans: plansForCoach(options.openPlan), offsetMin: new Date().getTimezoneOffset(), units: units(), hubDays: days,
         browserWorkouts: savedWorkouts().map((w) => ({ id: w.id, name: w.name, sport: w.sport, date: w.date, summary: w.summary, items: w.items })),
       }),
     });
@@ -584,7 +740,7 @@ export async function sendToCoach(conversationId: string, text: string, options:
   if (!response.ok || !response.body) {
     const payload = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
     const code = payload?.error?.code ?? `http_${response.status}`, message = payload?.error?.message ?? t("Coach couldn't answer.");
-    if (code === "no_key" || code === "signed_out") throw new CoachError(code, message);
+    if (code === "no_key" || code === "signed_out") { release(); throw new CoachError(code, message); }
     return save([failed(message)]);
   }
 
@@ -605,6 +761,8 @@ export async function sendToCoach(conversationId: string, text: string, options:
     else if (event.t === "error") problem = event.message;
     options.onEvent?.(event);
   };
+  const cancelReader = () => { void reader.cancel().catch(() => {}); };
+  options.signal?.addEventListener("abort", cancelReader, { once: true });
   try {
     for (;;) {
       const chunk = await reader.read();
@@ -617,6 +775,9 @@ export async function sendToCoach(conversationId: string, text: string, options:
     take(buffer);
   } catch {
     if (!options.signal?.aborted) problem ??= t("The connection dropped before Coach finished.");
+  } finally {
+    options.signal?.removeEventListener("abort", cancelReader);
+    await reader.cancel().catch(() => {});
   }
   const finished = done as Extract<CoachEvent, { t: "done" }> | null;
   if (finished) {
@@ -629,15 +790,40 @@ export async function sendToCoach(conversationId: string, text: string, options:
   return save([...partial, failed(problem ?? t("Coach stopped before finishing."))]);
 }
 
+/* Conversations whose title the AI is writing right now, so the page can show it coming. */
+const naming = new Set<string>();
+const namingHeard = new Set<() => void>();
+let namingRevision = 0;
+const setNaming = (conversationId: string, on: boolean) => {
+  if (on) naming.add(conversationId); else naming.delete(conversationId);
+  namingRevision += 1;
+  for (const heard of namingHeard) heard();
+};
+/** Whether the AI is writing this conversation's title. */
+export const isNaming = (conversationId: string): boolean => naming.has(conversationId);
+/** Calls `heard` whenever a title starts or stops being written; returns the unsubscribe. For useSyncExternalStore. */
+export function onNamingChanged(heard: () => void): () => void {
+  namingHeard.add(heard);
+  return () => { namingHeard.delete(heard); };
+}
+/** Goes up each time naming starts or stops. For useSyncExternalStore. */
+export const namingSnapshot = (): number => namingRevision;
+
+/** How long a title may take. It is written in the background, and an AI that starts a program (Claude Code,
+ *  Gemini CLI) on the account's biggest model can take well over the 15 s this once was. */
+const NAMING_MS = 120_000;
+
 /**
  * A new conversation's title, written by the AI from its first exchange. Quiet when it can't (no AI set up, offline),
  * and kept only while the title is still the one made from the question: a title changed meanwhile stands.
  */
 async function nameConversation(conversationId: string, madeFrom: string, question: string, blocks: readonly CoachBlock[]): Promise<void> {
+  setNaming(conversationId, true);
   try {
     const answer = blocks.map((b) => (b.kind === "text" ? b.text : "title" in b ? b.title : "")).filter(Boolean).join("\n\n");
     const response = await fetch("/api/ai/title", {
       method: "POST", credentials: "same-origin", cache: "no-store",
+      signal: AbortSignal.timeout(NAMING_MS),
       headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify({ question, answer }),
     });
     const title = response.ok ? ((await response.json()) as { title?: unknown }).title : null;
@@ -647,13 +833,18 @@ async function nameConversation(conversationId: string, madeFrom: string, questi
     if (now && now.title === madeFrom) put("coach.conversation", conversationId, { ...now, title });
   } catch {
     // The title made from the question stays.
+  } finally {
+    setNaming(conversationId, false);
   }
 }
 
 /** Removes a conversation and its messages from the account. */
 export async function deleteConversation(conversationId: string): Promise<void> {
   const view = await signedIn();
-  for (const m of stored(view, conversationId)) remove("coach.message", m.itemId);
+  for (const m of stored(view, conversationId)) {
+    if (m.message.from === "coach") for (const b of m.message.blocks) if (b.kind !== "text") patched.delete(b.id);
+    remove("coach.message", m.itemId);
+  }
   remove("coach.conversation", conversationId);
 }
 
@@ -664,6 +855,7 @@ const SAMPLE_CARD = msg("This is a sample card. Coach works on your own data.");
 /** Rewrites one block of a saved conversation (a card's state after its button was pressed). */
 /* A card's latest state, published the moment a button changes it, so every copy of the conversation on screen
    (the Coach page, the side Coach) shows it at once and a button can't be pressed twice. */
+const MAX_PATCHED = 200;
 const patched = new Map<string, CoachBlock>();
 const patchListeners = new Set<(block: CoachBlock) => void>();
 export function onCardChanged(listener: (block: CoachBlock) => void): () => void { patchListeners.add(listener); return () => { patchListeners.delete(listener); }; }
@@ -673,7 +865,12 @@ export function latestCard<B extends CoachBlock>(block: B): B {
 }
 function publish(block: CoachBlock): void {
   if (block.kind === "text") return;
+  patched.delete(block.id);
   patched.set(block.id, block);
+  if (patched.size > MAX_PATCHED) {
+    const oldest = patched.keys().next().value;
+    if (oldest !== undefined) patched.delete(oldest);
+  }
   patchListeners.forEach((l) => l(block));
 }
 

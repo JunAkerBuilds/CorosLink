@@ -23,6 +23,13 @@ export const ICONS = {
   question: "M9.5 9a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18z",
   warn: "M12 9v4M12 17h.01M10.3 4.2L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z",
   bookmark: "M7 4h10v16l-5-4-5 4z",
+  dumbbell: "M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12",
+  medal: "M8 3l4 6 4-6M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM12 13v3",
+  flag: "M5 21V4h11l-2 4 2 4H5",
+  body: "M12 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 8h8l-1 6H9zM10 14l-1 7M14 14l1 7",
+  bars: "M5 20V12M10 20V5M15 20v-7M20 20V9",
+  route: "M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 19h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7",
+  intervals: "M3 18h3V8h4v10h3V8h4v10h4",
 } as const;
 
 export function Icon({ d, size = 17, width = 2.1 }: { d: string; size?: number; width?: number }) {

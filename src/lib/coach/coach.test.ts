@@ -4,11 +4,13 @@ import { seedItems } from "@/data/sampleSeed";
 import { mockModel } from "@/server/coach/mockModel";
 import { workout as checkHubWorkout } from "@/server/hub/validate";
 import { fuelCard, kmSplits, planCheckCard, recapCard, routePath, todayCard, trendCard } from "./cards";
-import { athleteItems, dayLabel, localParts, mondayOfDay, quoted, shiftDay, today, type Clock } from "./items";
+import { athleteItems, dayLabel, familyOf, localParts, mondayOfDay, quoted, shiftDay, today, type Clock } from "./items";
 import { runCoach, type CoachEvent, type CoachModel, type ModelTurn } from "./loop";
 import { parsePlanChange, planCard } from "./plan";
 import { blockNote, contextText, historyTurns, RULES, suggestionsFor } from "./prompt";
-import { planEntries, profileText, readActivities, readActivity, readCalendar, readFuel, readHealth, readStrength, readTraining, usualRange } from "./read";
+import { MAX_STREAM_ROWS, trackOf, planEntries, profileText, readActivities, readActivity, readCalendar, readFuel, readHealth, readStreams, readStrength, readTraining, usualRange } from "./read";
+import { decoupling, epley, listSimilar, pearson, readBestEfforts, readComparison, readIntervals, readStrengthProgress, readTrend, readZones } from "./analysis";
+import { REF_EPOCH_UNIX } from "@/data/sync/native";
 import { parseRequest } from "./request";
 import { runTool, TOOLS, type ToolContext } from "./tools";
 import { pacingFor, parseWorkout, workoutCard } from "./workout";
@@ -50,10 +52,76 @@ describe("read tools", () => {
   });
   it("lists activities with full precision and their ids", () => {
     const text = readActivities(items, clock, { days: 7 });
-    expect(text).toMatch(/activities in the last 7 days/);
+    expect(text).toMatch(/activit(y|ies) from Sat 14 Nov to Fri 20 Nov/);
     expect(text).toContain(`[id ${latestRun.id}]`);
     expect(text).toMatch(/\d:\d\d\.\d\d \/km/);
     expect(readActivities(items, clock, { days: 7, sport: "swim" })).toMatch(/swim|No swim/);
+  });
+  it("reaches every activity on this computer, however old, a page at a time", () => {
+    const oldest = items.activities[items.activities.length - 1];
+    const ancient = athleteItems([...seedItems(NOW), { collection: "activity", id: "ancient", body: { ...oldest, id: "ancient", name: "Old marathon", start: (oldest.start ?? 0) - 800 * 86400 } }]);
+    const range = { start_date: "2020-01-01", end_date: "2026-11-20" };
+    const first = readActivities(ancient, clock, { ...range, limit: 10 });
+    expect(first).toMatch(/All activities on this computer: \d+, from .+ to /);
+    const seen: string[] = [];
+    let page = first, before: string | undefined;
+    for (let i = 0; i < 100; i++) {
+      seen.push(...[...page.matchAll(/\[id ([^\]]+)\]/g)].map((m) => m[1]));
+      before = /before_id "([^"]+)"/.exec(page)?.[1];
+      if (!before) break;
+      page = readActivities(ancient, clock, { ...range, limit: 10, before_id: before });
+    }
+    expect(seen).toEqual(ancient.activities.map((a) => a.id));
+    expect(seen).toContain("ancient");
+    expect(readActivities(ancient, clock, { ...range, before_id: "not-there" })).toMatch(/Use before_id from the last page's footer/);
+  });
+  it("totals long stretches by week, month or year, newest first", () => {
+    const all = { start_date: "2000-01-01" };
+    const months = readActivities(items, clock, { ...all, group_by: "month" });
+    expect(months).toMatch(/totals by month, newest first:/);
+    const counts = [...months.matchAll(/ (\d+)× /g)].map((m) => Number(m[1]));
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(items.activities.length);
+    const run = /^2026-11 run · \d+× · [\d.]+ km · [\d:]+ · (\d+:\d\d\.\d\d) \/km/m.exec(months);
+    expect(run).not.toBeNull();
+    const weeks = readActivities(items, clock, { ...all, group_by: "week", sport: "run" });
+    expect(weeks).toMatch(/^week of Mon 16 Nov run · /m);
+    expect(weeks).not.toMatch(/ ride · /);
+    expect(readActivities(items, clock, { ...all, group_by: "year" })).toMatch(/^2026 /m);
+  });
+  it("reads one activity's streams along the way, the whole of it or a part in finer rows", () => {
+    const d = items.details[latestRun.id];
+    expect(d.streams?.x.length).toBeGreaterThan(100);
+    const whole = readStreams(items, clock, latestRun.id);
+    const rows = whole.split("\n").filter((l) => l.startsWith("km "));
+    expect(rows).toHaveLength(60);
+    expect(whole).toMatch(/\d+ samples stored \(about one every [\d.]+ (s|m)\): pace, heart rate/);
+    expect(rows[0]).toMatch(/^km \d+\.\d\d · [\d:]+ · \d+:\d\d\.\d\d \/km · [\d.]+ bpm/);
+    // Distance only grows, and the last row ends at the activity's end.
+    const kms = rows.map((r) => Number(/^km ([\d.]+)/.exec(r)![1]));
+    expect(kms.every((k, i) => i === 0 || k >= kms[i - 1])).toBe(true);
+    const lastKm = (d.streams!.axis === "distance" ? d.streams!.x[d.streams!.x.length - 1] : NaN) / 1000;
+    if (Number.isFinite(lastKm)) expect(kms[kms.length - 1]).toBeCloseTo(lastKm, 1);
+    // A part comes in finer rows, all inside it.
+    const part = readStreams(items, clock, latestRun.id, { from_km: 1, to_km: 2, points: 500 });
+    const partKms = part.split("\n").filter((l) => l.startsWith("km ")).map((r) => Number(/^km ([\d.]+)/.exec(r)![1]));
+    expect(partKms.length).toBeGreaterThan(1);
+    expect(partKms.length).toBeLessThanOrEqual(MAX_STREAM_ROWS);
+    expect(partKms.every((k) => k > 1 && k <= 2.005)).toBe(true);
+    expect(readStreams(items, clock, latestRun.id, { from_km: 900, to_km: 901 })).toMatch(/Nothing recorded between 900 and 901 km/);
+    expect(readStreams(items, clock, "someone-else")).toMatch(/No activity with that id/);
+  });
+  it("works out time from a distance stream and distance from a time stream", () => {
+    const run = (axis: "distance" | "time", x: number[]) => athleteItems([
+      { collection: "activity", id: "s", body: { id: "s", name: "Steady", sport: "run", start: 1, distanceMeters: 2000, durationSeconds: 600 } },
+      { collection: "activity.detail", id: "s", body: { streams: { axis, x, speedMps: x.map(() => 10 / 3), hr: x.map((_, i) => 140 + i) } } },
+    ]);
+    // 2 km at 5:00 /km, either way round.
+    const byDistance = readStreams(run("distance", [0, 500, 1000, 1500, 2000]), clock, "s", { points: 2 });
+    expect(byDistance).toContain("km 1.00 · 5:00 · 5:00.00 /km · 141.5 bpm");
+    expect(byDistance).toContain("km 2.00 · 10:00 · 5:00.00 /km · 143.5 bpm");
+    const byTime = readStreams(run("time", [0, 150, 300, 450, 600]), clock, "s", { points: 2 });
+    expect(byTime).toContain("km 1.00 · 5:00 · 5:00.00 /km · 141.5 bpm");
+    expect(readStreams(run("time", [0, 150, 300, 450, 600]), clock, "s", { from_minute: 5, points: 1 })).toContain("km 2.00 · 10:00 · 5:00.00 /km · 143.5 bpm");
   });
   it("reads one activity's laps and zones, and says so when the id is not theirs", () => {
     expect(readActivity(items, clock, latestRun.id)).toMatch(/Laps \(\d+\):/);
@@ -78,6 +146,165 @@ describe("read tools", () => {
     const text = readCalendar(items, clock, entries, { from: "2026-11-20", to: "2026-11-30" }, null);
     expect(text).toContain('planned: "Hill reps" run · 8.00 km · 45:00 (saved on this computer) [entry browser-w-1]');
     expect(text).toMatch(/\(gym routine from the phone\) \[entry gym-/);
+  });
+});
+
+// Made-up activities for the analysis tools, `daysAgo` days before NOW, with streams built piece by piece.
+const NOW_REF = NOW.getTime() / 1000 - REF_EPOCH_UNIX;
+interface Synth { id: string; name?: string; sport?: string; daysAgo: number; dist?: number; dur?: number; hr?: number; power?: number; detail?: unknown }
+const synth = (list: Synth[]) => athleteItems(list.flatMap((a) => [
+  { collection: "activity", id: a.id, body: { id: a.id, name: a.name ?? "Run", sport: a.sport ?? "run", start: NOW_REF - a.daysAgo * 86400 - 3600, distanceMeters: a.dist, durationSeconds: a.dur, averageHR: a.hr, averagePower: a.power } },
+  ...(a.detail ? [{ collection: "activity.detail", id: a.id, body: a.detail }] : []),
+]), NOW);
+/** A time stream: each piece is [seconds, metres per second, heart rate, watts?], sampled every `step` seconds. */
+function pieces(list: [number, number, number, number?][], step = 5) {
+  const x: number[] = [], speedMps: number[] = [], hr: number[] = [], powerW: number[] = [];
+  let t = 0;
+  for (const [sec, v, h, w] of list) for (let s = 0; s < sec; s += step) { x.push(t); speedMps.push(v); hr.push(h); if (w !== undefined) powerW.push(w); t += step; }
+  const [, v, h, w] = list[list.length - 1];
+  x.push(t); speedMps.push(v); hr.push(h); if (w !== undefined) powerW.push(w);
+  return { streams: { axis: "time", x, speedMps, hr, ...(powerW.length ? { powerW } : {}) } };
+}
+
+describe("analysis tools", () => {
+  it("puts activities side by side with efficiency, pace at equal heart rate and splits", () => {
+    const flat = (mps: number) => ({ streams: { axis: "distance", x: [0, 500, 1000, 1500, 2000], speedMps: [mps, mps, mps, mps, mps], hr: [150, 150, 150, 150, 150] } });
+    const two = synth([
+      { id: "a", daysAgo: 9, dist: 2000, dur: 600, hr: 150, detail: flat(2000 / 600) },
+      { id: "b", daysAgo: 2, dist: 2000, dur: 480, hr: 150, detail: flat(2000 / 480) },
+    ]);
+    const text = readComparison(two, clock, ["b", "a", "a", "nope"]);
+    expect(text).toMatch(/^2 activities side by side, oldest first:\nA: .*\[id a\]\nB: .*\[id b\]\nNot found: nope\./);
+    expect(text).toContain("pace: A 5:00.00 /km · B 4:00.00 /km (B − A: −60 s/km)");
+    expect(text).toContain("metres per heartbeat: A 1.3333 · B 1.6667 (B − A: +25%)");
+    expect(text).toContain("pace at 150 bpm (their mean heart rate, from metres per heartbeat): A 5:00.00 /km · B 4:00.00 /km");
+    expect(text).toContain("km 1.00: A 5:00.00 /km 150 bpm | B 4:00.00 /km 150 bpm");
+    expect(text).toContain("km 2.00: A 5:00.00 /km 150 bpm | B 4:00.00 /km 150 bpm");
+    expect(readComparison(two, clock, ["a"])).toMatch(/^Comparing needs two to six activity ids/);
+    // The sample athlete's runs, with streams on one and only a summary on the other.
+    const runs = items.activities.filter((a) => a.sport === "run");
+    const plain = runs.find((a) => !items.details[a.id])!;
+    const mixed = readComparison(items, clock, [latestRun.id, plain.id]);
+    expect(mixed).toMatch(/^decoupling .*[AB] \d+(\.\d+)?%/m);
+    expect(mixed).toMatch(/[AB]: no stored streams, so no splits/);
+  });
+  it("finds past activities on the same route or of about the same distance", () => {
+    const loop = (r: number) => ({ route: Array.from({ length: 60 }, (_, i) => [45.5 + r * Math.sin((i / 59) * Math.PI * 2), -73.5 + r * (1 - Math.cos((i / 59) * Math.PI * 2))]) });
+    const runs = synth([
+      { id: "now", name: "River loop", daysAgo: 1, dist: 8000, dur: 2400, hr: 150, detail: loop(0.01) },
+      { id: "same", name: "Evening", daysAgo: 30, dist: 8100, dur: 2500, hr: 152, detail: loop(0.01) },
+      { id: "elsewhere", name: "Track", daysAgo: 20, dist: 8020, dur: 2380, hr: 149, detail: loop(0.03) },
+      { id: "named", name: "River loop", daysAgo: 60, dist: 9500, dur: 2900, hr: 151 },
+      { id: "ride", sport: "bike", daysAgo: 3, dist: 8000, dur: 1200, hr: 130 },
+    ]);
+    const auto = listSimilar(runs, clock, "now");
+    expect(auto).toMatch(/^This one: .*"River loop".*\[id now\] · 1\.3333 m\/beat/);
+    expect(auto).toMatch(/3 similar runs \(1 on the same route\), newest first/);
+    expect(auto).toMatch(/\[id same\] · same route, 100% shared · 1\.2789 m\/beat \(−4\.08%\) · pace \+8\.64 s\/km · HR \+2/);
+    expect(auto).toMatch(/\[id elsewhere\] · distance within 0\.25%/);
+    expect(auto).toMatch(/\[id named\] · same name/);
+    expect(auto).not.toContain("[id ride]");
+    const byRoute = listSimilar(runs, clock, "now", { match: "route" });
+    expect(byRoute).toContain("[id same]");
+    expect(byRoute).not.toContain("[id elsewhere]");
+    expect(listSimilar(runs, clock, "named", { match: "route" })).toMatch(/no stored GPS route/);
+  });
+  it("trends efficiency across the history, newest first, with the change from first to last", () => {
+    const text = readTrend(items, clock, { metric: "efficiency", group_by: "week", with_health: true });
+    expect(text).toMatch(/^Aerobic efficiency of runs from .* by week, newest first/);
+    const rows = text.split("\n").filter((l) => l.startsWith("week of "));
+    expect(rows.length).toBeGreaterThan(4);
+    for (const r of rows) expect(r).toMatch(/^week of \w+ \d+ \w+ \d{4} · \d+× · \d\.\d{4} m\/beat · \d+:\d\d\.\d\d \/km at [\d.]+ bpm · at \d+ bpm ≈ \d+:\d\d\.\d\d \/km/);
+    const weeks = rows.map((r) => Date.parse(/^week of \w+ (\d+ \w+ \d{4})/.exec(r)![1]));
+    expect(weeks.every((w, i) => i === 0 || w < weeks[i - 1])).toBe(true);
+    expect(text).toMatch(/HRV [\d.]+ ms · resting HR [\d.]+ · sleep [\d.]+ h/);
+    expect(text).toMatch(/^From the first week \(.*\) to the last \(.*\): [+−±][\d.]+%\. Best: /m);
+    const counted = items.activities.filter((a) => familyOf(a.sport) === "run" && (a.durationSeconds ?? 0) >= 900 && a.averageHR && a.distanceMeters).length;
+    expect(rows.reduce((s, r) => s + Number(/ · (\d+)× · /.exec(r)![1]), 0)).toBe(counted);
+    expect(readTrend(items, clock, { metric: "efficiency", at_hr: 140 })).toMatch(/at 140 bpm ≈ /);
+    expect(readTrend(items, clock, { metric: "vo2" })).toMatch(/^Unknown metric/);
+    expect(readTrend(items, clock, { metric: "cadence" })).toMatch(/· \d+(\.\d)? spm · /);
+    expect(readTrend(items, clock, { metric: "long_run" })).toMatch(/· [\d.]+% of [\d.]+ km/);
+  });
+  it("measures heart rate drift: less speed per beat in the second half", () => {
+    const drift = synth([{ id: "d", daysAgo: 3, dist: 8000, dur: 2400, hr: 147, detail: pieces([[1200, 10 / 3, 140], [1200, 10 / 3, 154]]) }]);
+    const d = decoupling(trackOf(drift, "d")!, false, 1)!;
+    expect(d.pct).toBeCloseTo((1 - 140 / 154) * 100, 1);
+    expect(d.minutes).toBeCloseTo(40, 5);
+    expect(readTrend(drift, clock, { metric: "decoupling" })).toMatch(/· 1× · mean 9\.\d+% · highest 9\.\d+%/);
+    expect(readTrend(synth([{ id: "s", daysAgo: 3, dist: 2000, dur: 600, hr: 150 }]), clock, { metric: "decoupling" })).toMatch(/no drift to trend/);
+  });
+  it("sets training load against HRV, resting heart rate and sleep, with how strongly they move together", () => {
+    const text = readTrend(items, clock, { metric: "load_vs_health" });
+    expect(text).toMatch(/^Training load against health, activities from .* by week, newest first/);
+    expect(text).toMatch(/^week of .* · load [\d.]+ · \d+× · [\d:]+ · HRV [\d.]+ ms/m);
+    expect(text).toMatch(/load and HRV the same week: r -?[\d.]+ over \d+ weeks; the week after: r -?[\d.]+ over \d+ weeks/);
+    expect(text).toMatch(/^Hardest weeks and the week after/m);
+    expect(pearson([1, 2, 3, 4], [2, 4, 6, 8])).toBeCloseTo(1, 10);
+    expect(pearson([1, 2, 3, 4], [8, 6, 4, 2])).toBeCloseTo(-1, 10);
+    expect(pearson([1, 2, 3], [1, 2, 3])).toBeNull();
+    expect(pearson([1, 1, 1, 1], [1, 2, 3, 4])).toBeNull();
+  });
+  it("finds best efforts in the streams, one per activity, best first", () => {
+    const fast = synth([
+      { id: "f", daysAgo: 5, dist: 4000, dur: 1080, hr: 160, detail: pieces([[480, 1000 / 240, 165], [600, 1000 / 300, 150]]) },
+      { id: "g", daysAgo: 12, dist: 3000, dur: 900, hr: 150, detail: pieces([[900, 1000 / 300, 150]]) },
+      { id: "h", daysAgo: 1, dist: 5000, dur: 1500, hr: 150 },
+    ]);
+    const text = readBestEfforts(fast, clock, { distances_m: [1000, 3500] });
+    expect(text).toMatch(/^Best efforts of runs from .*: 2 of 3 have stored streams to search \(the others have only a summary\)\. Top 3 each/);
+    expect(text).toMatch(/^1 km: 4:00\.00 \(4:00\.00 \/km, 165 bpm\) .*\[id f\]; 5:00\.00 \(5:00\.00 \/km, 150 bpm\) .*\[id g\]$/m);
+    expect(text).toMatch(/^3\.5 km: \d+:\d\d\.\d\d .*\[id f\]$/m);
+    expect(readBestEfforts(fast, clock, { activity_id: "f" })).toMatch(/^Best efforts inside .*\[id f\]:\n400 m: 1:36\.00 \(4:00\.00 \/km, 165 bpm\)\n1 km: 4:00\.00/);
+    const rides = readBestEfforts(items, clock, { sport: "ride" });
+    expect(rides).toMatch(/^20 min power: [\d.]+ W, [\d.]+ km \([\d.]+ km\/h, [\d.]+ bpm\) /m);
+    expect(rides).toMatch(/^10 km: \d+:\d\d\.\d\d \([\d.]+ km\/h/m);
+    expect(readBestEfforts(items, clock, { sport: "strength" })).toMatch(/^Give distances_m or durations_s/);
+  });
+  it("finds the reps and rests inside a session, and calls a steady one steady", () => {
+    const reps: [number, number, number][] = [[600, 2.8, 130]];
+    for (let k = 0; k < 5; k++) reps.push([120, 5, 165 + k], [90, 2.5, 140]);
+    reps.push([300, 2.8, 135]);
+    const session = synth([
+      { id: "i", daysAgo: 2, dist: 6000, dur: 1950, hr: 150, detail: pieces(reps) },
+      { id: "s", daysAgo: 3, dist: 6000, dur: 1800, hr: 145, detail: pieces([[1800, 10 / 3, 145]]) },
+    ]);
+    const text = readIntervals(session, clock, "i");
+    expect(text).toMatch(/Found in the speed stream: 5 hard stretches/);
+    expect(text).toMatch(/^Warm-up: (9:5\d|10:0\d)\.00 · /m);
+    expect(text).toMatch(/^rep 1 at (9:5\d|10:0\d) \(km 1\.\d\d\): (1:5\d|2:0\d)\.00 · 0\.\d\d km · 3:2\d\.\d\d \/km · HR 16\d/m);
+    expect(text).toMatch(/^rep 5 at /m);
+    expect(text).not.toMatch(/^rep 6 /m);
+    expect(text).toMatch(/then easy 1:\d\d\.00 · .*, lowest HR 140/);
+    expect(text).toMatch(/^Cool-down: /m);
+    expect(text).toMatch(/^Work in all: /m);
+    expect(readIntervals(session, clock, "s")).toMatch(/No clear work and rest in the speed stream/);
+    expect(readIntervals(session, clock, "nope")).toMatch(/No activity with that id/);
+    expect(readIntervals(items, clock, latestRun.id)).toMatch(/Workout steps the watch recorded \(3\):\n {2}1 "Warm up"/);
+  });
+  it("adds up time in heart rate zones from the watch's zone times or a heart rate stream", () => {
+    const bounds = [{ zone: 1, fromBpm: null, toBpm: 139 }, { zone: 2, fromBpm: 140, toBpm: 159 }, { zone: 3, fromBpm: 160, toBpm: null }];
+    const hrOnly = synth([{ id: "z", daysAgo: 4, dist: 4000, dur: 1200, hr: 147, detail: pieces([[600, 10 / 3, 130], [600, 10 / 3, 165]]) }]);
+    const text = readZones(hrOnly, clock, {}, bounds);
+    expect(text).toContain("Z1 9:55 (49.58%) · Z2 0:05 (0.42%) · Z3 10:00 (50%)");
+    expect(text).toContain("easy (Z1–Z2) 50% · middle (Z3) 50% · hard (Z4 and up) 0%");
+    expect(readZones(hrOnly, clock, {}, null)).toMatch(/no zone bounds are known/);
+    const seeded = readZones(items, clock, { sport: "run", group_by: "week" }, null);
+    expect(seeded).toMatch(/^Time in heart rate zones, runs from .*: \d+ of \d+ counted \(\d+ with the watch's zone times/);
+    expect(seeded).toMatch(/^Zones \(the newest activity's\): Z1 up to 123, Z2 124–143/m);
+    expect(seeded).toMatch(/^week of .* · Z1 [\d.]+% .* · easy \(Z1–Z2\)/m);
+  });
+  it("tracks strength per exercise: estimated one-rep max, top set and volume", () => {
+    expect(epley(100, 1)).toBe(100);
+    expect(epley(100, 5)).toBeCloseTo(116.6667, 4);
+    const all = readStrengthProgress(items, clock, {});
+    expect(all).toMatch(/^Strength progress from .*: \d+ exercises logged/);
+    expect(all).toMatch(/^"Bench press": \d+ sessions, .* · est\. 1RM first [\d.]+ kg, last [\d.]+ kg \([+−±][\d.]+%\), best [\d.]+ kg .* · top set last [\d.]+ kg × \d+ · volume per session first/m);
+    expect(all).toMatch(/^"Plank": .*longest hold first \d+ s/m);
+    const bench = readStrengthProgress(items, clock, { exercise: "bench" });
+    expect(bench).toMatch(/^ {2}Sessions, newest first:$/m);
+    expect(bench).toMatch(/^ {2}\w+ \d+ \w+ \d{4} · \d+ sets · \d+ reps · top [\d.]+ kg × \d+ · est\. 1RM [\d.]+ kg · volume [\d.]+ kg$/m);
+    expect(readStrengthProgress(items, clock, { exercise: "zercher" })).toMatch(/^No logged exercise matches "zercher"/);
   });
 });
 
@@ -106,7 +333,7 @@ describe("answer cards", () => {
   });
   it("builds the trend, today, plan check and fuel cards from the athlete's data", () => {
     const trend = trendCard(items, clock, "t", { metric: "hrv", mark_date: today(clock) });
-    if (!("card" in trend)) throw new Error(trend.error);
+    if (!("card" in trend) || trend.card.training) throw new Error("no health trend card");
     expect(trend.card.values.length).toBeGreaterThan(20);
     expect(trend.card.lastDay).toBe("2026-11-20");
     expect(trend.card.markBack).toBe(0);
@@ -228,9 +455,32 @@ describe("tools", () => {
   });
   it("answers read tools with text and where it came from, and writes nothing", async () => {
     const r = await runTool("read_activities", { days: 7 }, ctx());
-    expect(r.text).toMatch(/activities in the last 7 days/);
+    expect(r.text).toMatch(/activit(y|ies) from Sat 14 Nov to Fri 20 Nov/);
     expect(r.block).toBeUndefined();
     expect(r.source).toMatchObject({ title: "Activities", href: "/activities" });
+  });
+  it("answers every analysis tool with text and a source, never a card", async () => {
+    const calls: [string, Record<string, unknown>][] = [
+      ["read_activity_comparison", { activity_ids: [latestRun.id, items.activities.find((a) => a.id !== latestRun.id && a.sport === "run")!.id] }],
+      ["list_similar_activities", { activity_id: latestRun.id }],
+      ["read_trend", { metric: "efficiency" }],
+      ["read_best_efforts", {}],
+      ["read_intervals", { activity_id: latestRun.id }],
+      ["read_zones", { days: 60 }],
+      ["read_strength_progress", { exercise: "squat" }],
+    ];
+    for (const [name, input] of calls) {
+      const r = await runTool(name, input, ctx());
+      expect(r.isError, name).toBeFalsy();
+      expect(r.block, name).toBeUndefined();
+      expect(r.text.length, name).toBeGreaterThan(40);
+      expect(r.text.length, name).toBeLessThan(20_000);
+      expect(r.source?.title, name).toBeTruthy();
+      expect(TOOLS.some((t) => t.name === name), name).toBe(true);
+    }
+    expect(await runTool("read_intervals", { activity_id: "nope" }, ctx())).toMatchObject({ isError: true });
+    expect(await runTool("list_similar_activities", {}, ctx())).toMatchObject({ isError: true });
+    expect(await runTool("read_best_efforts", { activity_id: "nope" }, ctx())).toMatchObject({ isError: true });
   });
   it("makes a card that waits for the athlete, in the phone Coach's words", async () => {
     const r = await runTool("propose_workout", { date: "2026-11-21", workout: RUN }, ctx());

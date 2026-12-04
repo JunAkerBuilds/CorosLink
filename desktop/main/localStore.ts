@@ -27,13 +27,6 @@ export interface StoreRules {
 
 const isBag = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Bodies are stored, and so come back, with their keys sorted. */
-function sorted(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sorted);
-  if (!isBag(value)) return value;
-  return Object.fromEntries(Object.keys(value).sort().map((k) => [k, sorted(value[k])]));
-}
-
 const toRow = (r: DbRow): Row => ({
   collection: r.collection, id: r.id, version: r.version, updatedAt: r.updated_at, deleted: r.deleted === 1,
   ...(r.deleted === 1 || r.body === null ? {} : { body: JSON.parse(r.body) as Record<string, unknown> }),
@@ -79,6 +72,7 @@ export class LocalStore {
       wipe: this.db.prepare("DELETE FROM items"),
       everything: this.db.prepare("SELECT * FROM items WHERE deleted = 0 AND body IS NOT NULL ORDER BY collection, id"),
       collection: this.db.prepare("SELECT * FROM items WHERE deleted = 0 AND body IS NOT NULL AND collection = ? ORDER BY id"),
+      versions: this.db.prepare("SELECT id, version FROM items WHERE deleted = 0 AND body IS NOT NULL AND collection = ? ORDER BY id"),
     };
     const saved = this.q.token.get() as { value: string } | undefined;
     this.token = saved?.value ?? LOCAL_TOKEN_PREFIX + randomBytes(24).toString("base64url");
@@ -128,7 +122,7 @@ export class LocalStore {
   private seedRows(items: readonly Seed[], now: Date): void {
     let cursor = this.cursor;
     const at = now.toISOString();
-    for (const item of items) this.q.put.run(item.collection, item.id, ++cursor, at, 0, JSON.stringify(sorted(item.body)));
+    for (const item of items) this.q.put.run(item.collection, item.id, ++cursor, at, 0, canonical(item.body));
     this.q.setCursor.run(String(cursor));
   }
 
@@ -140,6 +134,11 @@ export class LocalStore {
   /** One collection's live items, for the app's own services (the watch in Local mode reads `watch.change`). */
   list(collection: string): { id: string; version: number; body: Record<string, unknown> }[] {
     return (this.q.collection.all(collection) as unknown as DbRow[]).map((r) => ({ id: r.id, version: r.version, body: JSON.parse(r.body ?? "{}") as Record<string, unknown> }));
+  }
+
+  /** One collection's live ids and versions without reading or parsing bodies (for change checks like CoachHub). */
+  versions(collection: string): { id: string; version: number }[] {
+    return this.q.versions.all(collection) as unknown as { id: string; version: number }[];
   }
 
   private rules: StoreRules | null = null;
@@ -163,31 +162,28 @@ export class LocalStore {
    */
   write(changes: readonly Change[]): { written: number; conflicts: number; skipped: number } {
     let written = 0, conflicts = 0, skipped = 0;
-    // Batches of at most 100 changes and under the 1 MB a push takes (activity details run to tens of KB each). An
-    // item over the 256 KB a push takes is left out alone, rather than refusing everything sent with it.
+    // An item over the 256 KB a push takes is left out alone, rather than refusing everything sent with it.
     if (this.rules) changes = this.rules.prepare(changes);
-    const batches: string[][] = [];
-    let batch: string[] = [], size = 0;
+    const prepared: { collection: string; id: string; deleted?: true; bodyJson?: string; base?: number }[] = [];
     for (const change of changes) {
-      if (change.body && JSON.stringify(change.body).length > MAX_ITEM) { skipped++; continue; }
-      const text = JSON.stringify(change);
-      if (batch.length && (batch.length >= 100 || size + text.length + 1 > MAX_REQUEST - 64)) { batches.push(batch); batch = []; size = 0; }
-      batch.push(text);
-      size += text.length + 1;
+      if (!COLLECTION.test(change.collection) || !ID.test(change.id)) throw new Error("The store refused a write (400).");
+      if (change.deleted === true) {
+        prepared.push({ collection: change.collection, id: change.id, deleted: true, base: change.base });
+        continue;
+      }
+      if (!isBag(change.body)) throw new Error("The store refused a write (400).");
+      const bodyJson = canonical(change.body);
+      if (bodyJson.length > MAX_ITEM) { skipped++; continue; }
+      prepared.push({ collection: change.collection, id: change.id, bodyJson, base: change.base });
     }
-    if (batch.length) batches.push(batch);
-    for (const texts of batches) {
-      const answer = this.push(`{"changes":[${texts.join(",")}]}`);
-      if (answer.status !== 200) throw new Error(`The store refused a write (${answer.status}).`);
-      const rows = (this.lastPush ?? []) as { changed: boolean; conflict?: boolean }[];
-      written += rows.filter((r) => r.changed).length;
-      conflicts += rows.filter((r) => r.conflict).length;
+    if (!prepared.length) return { written, conflicts, skipped };
+    const { results } = this.applyPrepared(prepared);
+    for (const r of results) {
+      if (r.changed) written++;
+      if (r.conflict) conflicts++;
     }
     return { written, conflicts, skipped };
   }
-
-  /** The rows of the last push, for `write` (a Response's body can only be read asynchronously). */
-  private lastPush: unknown[] | null = null;
 
   /**
    * Everything replaced by `items` (a restored backup, sample data starting over); clients see the wipe and read it
@@ -251,13 +247,13 @@ export class LocalStore {
     if (!Number.isInteger(since) || since < 0 || !Number.isInteger(limit)) return refuse(400, "INVALID_SYNC", "since and limit must be whole numbers.");
     // A cursor from before a wipe: the client drops its cache and starts again from 0.
     if (since > this.cursor || (since > 0 && since <= this.wipedAt)) return reply({ items: [], cursor: 0, more: false });
-    const rows = (this.q.after.all(since, limit) as unknown as DbRow[]).map(toRow);
     const items: Row[] = [];
     let bytes = 0;
-    for (const row of rows) {
-      const size = JSON.stringify(row).length;
+    for (const dbRow of this.q.after.iterate(since, limit) as IterableIterator<DbRow>) {
+      // Measure envelope + raw body size before JSON.parse so rows past MAX_PAGE are never parsed.
+      const size = (dbRow.body?.length ?? 0) + dbRow.collection.length + dbRow.id.length + 96;
       if (items.length > 0 && bytes + size > MAX_PAGE) break;
-      items.push(row);
+      items.push(toRow(dbRow));
       bytes += size;
     }
     const last = items.length ? items[items.length - 1].version : since;
@@ -267,6 +263,38 @@ export class LocalStore {
     return reply({ items, cursor, more });
   }
 
+  private applyPrepared(prepared: readonly { collection: string; id: string; deleted?: true; bodyJson?: string; base?: number }[]): {
+    results: { collection: string; id: string; version: number; changed: boolean; conflict?: boolean }[];
+    cursor: number;
+  } {
+    const at = new Date().toISOString();
+    const { results, cursor } = this.inTransaction(() => {
+      let cursor = this.cursor;
+      const results = prepared.map((change) => {
+        const { collection, id } = change;
+        const found = this.q.one.get(collection, id) as DbRow | undefined;
+        const deleted = found ? found.deleted === 1 : false;
+        const moved = typeof change.base === "number" && !!found && !deleted && found.version !== change.base;
+        if (change.deleted === true) {
+          if (!found || deleted) return { collection, id, version: found?.version ?? 0, changed: false };
+          if (moved) return { collection, id, version: found.version, changed: false, conflict: true };
+          this.q.put.run(collection, id, ++cursor, at, 1, null);
+          return { collection, id, version: cursor, changed: true };
+        }
+        const bodyJson = change.bodyJson!;
+        if (found && !deleted && found.body === bodyJson) return { collection, id, version: found.version, changed: false };
+        if (moved) return { collection, id, version: found!.version, changed: false, conflict: true };
+        this.q.put.run(collection, id, ++cursor, at, 0, bodyJson);
+        return { collection, id, version: cursor, changed: true };
+      });
+      this.q.setCursor.run(String(cursor));
+      return { results, cursor };
+    });
+    const changed = results.filter((r) => r.changed);
+    if (this.rules && changed.length) this.rules.afterWrite(changed);
+    return { results, cursor };
+  }
+
   private push(raw: string): Response {
     if (raw.length > MAX_REQUEST) return refuse(413, "SYNC_TOO_LARGE", "At most 1 MB per request.");
     let parsed: unknown;
@@ -274,42 +302,28 @@ export class LocalStore {
     const changes = isBag(parsed) ? parsed.changes : null;
     if (!Array.isArray(changes)) return refuse(400, "INVALID_SYNC", "changes must be a list.");
     if (changes.length > 200) return refuse(413, "SYNC_TOO_LARGE", "At most 200 changes per request.");
+    const prepared: { collection: string; id: string; deleted?: true; bodyJson?: string; base?: number }[] = [];
     for (const change of changes) {
       if (!isBag(change) || typeof change.collection !== "string" || !COLLECTION.test(change.collection) || typeof change.id !== "string" || !ID.test(change.id)) {
         return refuse(400, "INVALID_SYNC", "A change has a bad collection or id.");
       }
-      if (change.deleted === true) continue;
+      const base = typeof change.base === "number" ? change.base : undefined;
+      if (change.deleted === true) {
+        prepared.push({ collection: change.collection, id: change.id, deleted: true, base });
+        continue;
+      }
       if (!isBag(change.body)) return refuse(400, "INVALID_SYNC", "A change needs a body or deleted: true.");
-      if (JSON.stringify(change.body).length > MAX_ITEM) return refuse(400, "INVALID_SYNC", "An item is larger than 256 KB.");
+      const bodyJson = canonical(change.body);
+      if (bodyJson.length > MAX_ITEM) return refuse(400, "INVALID_SYNC", "An item is larger than 256 KB.");
+      prepared.push({ collection: change.collection, id: change.id, bodyJson, base });
     }
-    const at = new Date().toISOString();
-    const { results, cursor } = this.inTransaction(() => {
-      let cursor = this.cursor;
-      const results = (changes as Record<string, unknown>[]).map((change) => {
-        const collection = change.collection as string, id = change.id as string;
-        const found = this.q.one.get(collection, id) as DbRow | undefined;
-        const stored = found ? toRow(found) : undefined;
-        const moved = typeof change.base === "number" && !!stored && !stored.deleted && stored.version !== change.base;
-        if (change.deleted === true) {
-          if (!stored || stored.deleted) return { collection, id, version: stored?.version ?? 0, changed: false };
-          if (moved) return { collection, id, version: stored.version, changed: false, conflict: true };
-          this.q.put.run(collection, id, ++cursor, at, 1, null);
-          return { collection, id, version: cursor, changed: true };
-        }
-        const body = sorted(change.body) as Record<string, unknown>;
-        if (stored && !stored.deleted && canonical(stored.body) === canonical(body)) return { collection, id, version: stored.version, changed: false };
-        if (moved) return { collection, id, version: stored!.version, changed: false, conflict: true };
-        this.q.put.run(collection, id, ++cursor, at, 0, JSON.stringify(body));
-        return { collection, id, version: cursor, changed: true };
-      });
-      this.q.setCursor.run(String(cursor));
-      return { results, cursor };
-    });
-    const changed = results.filter((r) => r.changed);
-    // The rules' own writes run in here; `lastPush` is this push's, set after them.
-    if (this.rules && changed.length) this.rules.afterWrite(changed);
-    this.lastPush = results;
+    const { results, cursor } = this.applyPrepared(prepared);
     return reply({ results, cursor });
+  }
+
+  /** Flushes the WAL without closing the connection, safe while async shutdown tasks may still write. */
+  checkpoint(): void {
+    try { this.db.exec("PRAGMA wal_checkpoint(PASSIVE)"); } catch { /* busy or closed */ }
   }
 
   close(): void {

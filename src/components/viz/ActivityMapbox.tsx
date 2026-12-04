@@ -97,13 +97,9 @@ export default function ActivityMapbox({ accessToken, route, distanceM, at, span
     const map = mapRef.current;
     if (!map || styleTick === 0) return;
     const whole = line(route.map((p): [number, number] => [p.lon, p.lat]));
-    const done = line(at == null ? [] : routeLngLatSlice(route, 0, at));
-    const part = line(span ? routeLngLatSlice(route, span.from, span.to) : []);
     const source = map.getSource<mapboxgl.GeoJSONSource>("route");
     if (source) {
       source.setData(whole);
-      map.getSource<mapboxgl.GeoJSONSource>("route-done")?.setData(done);
-      map.getSource<mapboxgl.GeoJSONSource>("route-span")?.setData(part);
       return;
     }
     const standard = isStandard(shown.current);
@@ -113,13 +109,25 @@ export default function ActivityMapbox({ accessToken, route, distanceM, at, span
     // Fully lit, so a night preset doesn't dim the route.
     const common = { type: "line" as const, layout: { "line-cap": "round" as const, "line-join": "round" as const }, ...(standard ? { slot: "middle" } : {}) };
     map.addSource("route", { type: "geojson", data: whole });
-    map.addSource("route-done", { type: "geojson", data: done });
-    map.addSource("route-span", { type: "geojson", data: part });
+    map.addSource("route-done", { type: "geojson", data: line([]) });
+    map.addSource("route-span", { type: "geojson", data: line([]) });
     map.addLayer({ ...common, id: "route-edge", source: "route", paint: { "line-color": "rgba(0, 0, 0, 0.3)", "line-width": 7, "line-emissive-strength": 1 } }, before);
     map.addLayer({ ...common, id: "route-line", source: "route", paint: { "line-color": color, "line-width": 4, "line-opacity": baseAlpha(shown.current), "line-emissive-strength": 1 } }, before);
     map.addLayer({ ...common, id: "route-done", source: "route-done", paint: { "line-color": color, "line-width": 4, "line-emissive-strength": 1 } }, before);
     map.addLayer({ ...common, id: "route-span", source: "route-span", paint: { "line-color": "#ffffff", "line-width": 2, "line-emissive-strength": 1 } }, before);
-  }, [route, at, span, hue, styleTick]);
+  }, [route, hue, styleTick]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || styleTick === 0) return;
+    map.getSource<mapboxgl.GeoJSONSource>("route-done")?.setData(line(at == null ? [] : routeLngLatSlice(route, 0, at)));
+  }, [route, at, styleTick]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || styleTick === 0) return;
+    map.getSource<mapboxgl.GeoJSONSource>("route-span")?.setData(line(span ? routeLngLatSlice(route, span.from, span.to) : []));
+  }, [route, span, styleTick]);
 
   useEffect(() => {
     const map = mapRef.current;

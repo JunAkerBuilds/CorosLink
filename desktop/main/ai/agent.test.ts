@@ -45,6 +45,33 @@ describe("An agent as a Coach model", () => {
     expect(answer).toMatchObject({ isError: true });
   });
 
+  it("cancels the agent and unblocks held calls when aborted between tool rounds", async () => {
+    const ac = new AbortController();
+    let driverAborted = false;
+    let callSettled: unknown = null;
+    const model = agentModel(async (a) => {
+      a.signal.addEventListener("abort", () => { driverAborted = true; }, { once: true });
+      callSettled = await callTool(a.bridge, "read_profile", {}).catch(() => "closed");
+      return { text: "", inputTokens: 0, outputTokens: 0 };
+    });
+    const first = await model.turn(ask([{ role: "user", content: "Check" }], { signal: ac.signal }));
+    expect(first.stop).toBe("tools");
+    // Abort after turn() returned (while Coach would be running tools between rounds).
+    ac.abort();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(driverAborted).toBe(true);
+    expect(callSettled).not.toBeNull();
+  });
+
+  it("rejects immediately when given an already-aborted signal", async () => {
+    const ac = new AbortController();
+    ac.abort();
+    let started = false;
+    const model = agentModel(async () => { started = true; return { text: "hi", inputTokens: 0, outputTokens: 0 }; });
+    await expect(model.turn(ask([{ role: "user", content: "hi" }], { signal: ac.signal }))).rejects.toMatchObject({ code: "unreachable" });
+    expect(started).toBe(false);
+  });
+
   it("starts fresh with the conversation so far written out", () => {
     const { prompt } = promptFrom([{ role: "user", content: "First?" }, { role: "assistant", content: "First answer." }, { role: "user", content: "Second?" }]);
     expect(prompt).toBe("The conversation so far:\n\nAthlete: First?\n\nCoach: First answer.\n\nThe athlete now asks:\n\nSecond?");

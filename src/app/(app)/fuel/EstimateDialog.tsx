@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { Button, Field, Select } from "@/components/ui";
 import { estimateMeal, MEAL_KEYS, MealEstimateError, type LoggedFood, type MealKey } from "@/data/fuel";
 import { foodNutrients, parseAmount, trim } from "@/lib/fuel";
-import { Dialog } from "./Dialog";
+import { Dialog } from "@/components/ui/Dialog";
 import { t } from "@/lib/i18n";
 import { MEAL_NAME } from "./FoodDialog";
 

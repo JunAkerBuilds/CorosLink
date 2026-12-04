@@ -487,15 +487,21 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
 
   // Sync to watch
   const pollSync = useRef<ReturnType<typeof setInterval> | null>(null);
-  useEffect(() => () => { if (pollSync.current) clearInterval(pollSync.current); }, []);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; if (pollSync.current) { clearInterval(pollSync.current); pollSync.current = null; } };
+  }, []);
   const startSync = (id?: string) => act("syncing", async () => {
     const routeId = id ?? (current ? await keep(current) : mode === "draw" && shown ? await keep({ route: shown, source: "draw", kind: "loop", sport, name: t("Drawn route") }) : null);
-    if (!routeId) return;
+    if (!routeId || !mounted.current) return;
     setSync(await syncRoute(routeId));
+    if (!mounted.current) return;
     if (pollSync.current) clearInterval(pollSync.current);
     pollSync.current = setInterval(async () => {
+      if (!mounted.current) { clearInterval(pollSync.current!); pollSync.current = null; return; }
       const s = await routeSync().catch(() => null);
-      if (!s) return;
+      if (!s || !mounted.current) return;
       setSync(s);
       if (!["connecting", "sending", "checking"].includes(s.state)) { clearInterval(pollSync.current!); pollSync.current = null; void loadSaved(); }
     }, 700);

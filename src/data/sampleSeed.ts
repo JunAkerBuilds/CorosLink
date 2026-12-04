@@ -231,13 +231,24 @@ export function seedItems(now: Date = new Date()): SeedItem[] {
     })),
   }));
   for (const r of routines) add("gym.routine", r.id, r);
-  // A gym session not logged on the phone: the sets the watch logged in its FIT file, with the rests between them.
+  // A gym session not logged on the phone, done from a plan on the watch: the sets it logged in its FIT file with the
+  // rests between them, each named by its planned exercise; a warm-up, two supersets of three rounds and a cool-down.
   const watchOnly = activities.filter((a) => a.sport === "strength")[12];
   if (watchOnly) {
-    const f = (watchOnly.durationSeconds ?? 1300) / 1300;
+    type Planned = [work: number, reps: number, rest: number, name: string, superset?: number];
+    const rounds = (superset: number, a: [string, number[]], b: [string, number[]]): Planned[] =>
+      [0, 1, 2].flatMap((k): Planned[] => [[70 + k * 5, a[1][k], 15, a[0], superset], [80 + k * 4, b[1][k], 75, b[0], superset]]);
+    const plan: Planned[] = [
+      [240, 16, 60, "Warm-up"],
+      ...rounds(1, ["Reverse Lunge", [10, 10, 9]], ["Lateral Squats Or Side Squats", [16, 14, 14]]),
+      ...rounds(2, ["Romanian Deadlift", [10, 10, 8]], ["Seated Calf Raise", [15, 15, 15]]),
+      [300, 0, 0, "Cool-down"],
+    ];
+    const f = (watchOnly.durationSeconds ?? 1300) / plan.reduce((sum, [work, , rest]) => sum + work + rest, 0);
     let at = 0;
-    const sets = [[211, 26, 64], [135, 58, 120], [206, 60, 62], [142, 73, 123], [218, 82, 0]].map(([work, reps, rest]) => {
-      const set = { startS: r1(at * f), durationS: r1(work * f), reps, category: 29 };
+    const sets = plan.map(([work, reps, rest, name, superset], k) => {
+      const phase = k === 0 ? "warmUp" as const : k === plan.length - 1 ? "coolDown" as const : undefined;
+      const set = { startS: r1(at * f), durationS: r1(work * f), ...(reps ? { reps } : {}), ...(phase === "warmUp" ? { category: 31 } : {}), name, ...(phase ? { phase } : {}), ...(superset ? { superset } : {}) };
       at += work + rest;
       return set;
     });

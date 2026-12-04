@@ -7,10 +7,13 @@ import { describe as group, expect, it } from "vitest";
 import { canonical } from "@/data/sync/canonical";
 import { crc16Ccitt } from "./bytes";
 import { activityDetailBody, activityItems } from "./activityItems";
-import { fitMessages, FIT_LAP, FIT_RECORD, isFit, makeRecording, recordingFromFit, type RecordingLap, type RecordingSample } from "./activityRecording";
+import { fitMessages, FIT_LAP, FIT_RECORD, FIT_SET, isFit, makeRecording, recordingFromFit, type RecordingLap, type RecordingSample } from "./activityRecording";
 import { writeFit } from "./fitWriter";
 import { refSeconds } from "./native";
-import { decodeSportRecord, INFO_START, INFO_SUMMARY, jsRound, KIND_SPORT_INFO, walk, workoutName, type Session, type Training } from "./sportRecord";
+import {
+  decodeSportRecord, INFO_START, INFO_SUMMARY, jsRound, KIND_SPORT_INFO, SPORT_EPOCH, strengthSets, walk, workoutExercises, workoutName,
+  type Session, type StrengthSet, type Training,
+} from "./sportRecord";
 import { activityBody, isWatchID, summaryActivity, workoutSummary, type ActivitySummary, type WatchWorkoutSummary } from "./workoutSummary";
 import { workoutItems } from "./workouts";
 import golden from "./fixtures/workout-items.golden.json";
@@ -196,6 +199,123 @@ group("sport record and FIT (WatchWorkoutTests)", () => {
   });
 });
 
+group("a strength workout's sets", () => {
+  // A planned workout as a PACE Pro 3.2208.0 stores it: its exercises (ProgramLite field 2) by id, named by COROS's
+  // library code when they come from it.
+  const varint = (v: bigint) => { const out: number[] = []; do { out.push(Number(v & 0x7fn) | (v > 0x7fn ? 0x80 : 0)); v >>= 7n; } while (v); return out; };
+  const int = (field: number, v: bigint) => [...varint(BigInt(field << 3)), ...varint(v)];
+  const bytes = (field: number, b: number[]) => [...varint(BigInt((field << 3) | 2)), ...varint(BigInt(b.length)), ...b];
+  const text = (field: number, s: string) => bytes(field, [...Buffer.from(s, "utf8")]);
+  const ID = 482_093_501_801_218_247n; // past 2^53: ids are read whole
+  const plan = (exercises: [bigint, string, bigint?][]) => {
+    const lite = [...bytes(1, [...int(1, 42n), ...text(2, "Leg Day – Supersets")]), ...exercises.flatMap(([id, name, group]) => bytes(2, [...int(1, id), ...text(3, name), ...(group ? int(21, group) : [])]))];
+    const size = Buffer.alloc(4);
+    size.writeUInt32LE(lite.length);
+    const file = Buffer.from([0x48, 0x46, 0x00, 41, 0, 0, 0, 0, ...size, 0, 0, 0, 0, ...lite]);
+    const out = new Map<number, Uint8Array>();
+    for (let index = 0, start = 0; start < file.length; index++, start += 57) out.set(index, file.subarray(start, Math.min(start + 57, file.length)));
+    return out;
+  };
+  /** A set record as the watch writes it: kind, flags, end, number, length (1/100 s), exercise id, reps. */
+  const record = (o: { kind?: number; flags: number; end: number; n: number; cs: number; id: bigint; reps?: number }) => {
+    const b = Buffer.alloc(59);
+    b[0] = 4; b[1] = o.kind ?? 0; b[2] = o.flags;
+    b.writeUInt32LE(o.end - SPORT_EPOCH, 3); b.writeUInt16LE(o.n, 7); b.writeUInt32LE(o.cs, 9);
+    b.writeBigUInt64LE(o.id, 25); b.writeUInt16LE(o.reps ?? 0, 33);
+    return new Uint8Array(b);
+  };
+  const T0 = 1_796_286_948;
+
+  it("names the planned exercises: library codes by their English name, the athlete's own as written", () => {
+    const names = workoutExercises(plan([[ID, "Warm-up"], [ID + 6n, "T1226"], [ID + 7n, "T1217"], [ID + 8n, "Band pull-aparts"], [ID + 9n, "T9999"]]));
+    expect([...names]).toEqual([[ID, { name: "Warm-up" }], [ID + 6n, { name: "Reverse Lunge" }], [ID + 7n, { name: "Lateral Squats Or Side Squats" }], [ID + 8n, { name: "Band pull-aparts" }]]);
+    expect(workoutExercises(new Map()).size).toBe(0);
+    expect(workoutName(plan([]))).toBe("Leg Day – Supersets");
+  });
+
+  it("numbers the plan's supersets: groups of two or more exercises, in the plan's order", () => {
+    // Warm-up; group A (reverse lunge, lateral squat); group B with one exercise (plain sets); group C (two calf raises).
+    const A = ID + 1n, B = ID + 2n, C = ID + 3n;
+    const planned = workoutExercises(plan([
+      [ID, "Warm-up"], [A, "Interval Group"], [ID + 6n, "T1226", A], [ID + 7n, "T1217", A],
+      [B, "Interval Group"], [ID + 8n, "T1287", B], [C, "Interval Group"], [ID + 9n, "T1313", C], [ID + 10n, "T1070", C],
+    ]));
+    expect([ID + 6n, ID + 7n, ID + 8n, ID + 9n, ID + 10n, ID].map((id) => planned.get(id))).toEqual([
+      { name: "Reverse Lunge", superset: 1 }, { name: "Lateral Squats Or Side Squats", superset: 1 }, { name: "Romanian Deadlift" },
+      { name: "Seated Calf Raise", superset: 2 }, { name: "Standing Calf Raises", superset: 2 }, { name: "Warm-up" },
+    ]);
+  });
+
+  it("reads the sets from the lap records, as COROS's own FIT has them", () => {
+    // The member's leg day: a warm-up (16 reps in 153.91 s) and its rest, a timed reverse lunge, a lateral squat and
+    // its rest, the cool-down. A record read twice, an exercise's running totals (kind bit 0) and a set ending after
+    // the workout are left out.
+    const exercises = workoutExercises(plan([[ID, "Warm-up"], [ID + 5n, "Cool-down"], [ID + 1n, "Interval Group"], [ID + 6n, "T1226", ID + 1n], [ID + 7n, "T1217", ID + 1n]]));
+    const records = [
+      record({ kind: 0x10, flags: 0x04, end: T0 + 154, n: 1, cs: 15391, id: ID, reps: 16 }),
+      record({ flags: 0x44, end: T0 + 214, n: 2, cs: 6000, id: ID }),
+      record({ kind: 0x01, flags: 0x04, end: T0 + 214, n: 1, cs: 15391, id: ID, reps: 16 }),
+      record({ flags: 0x08, end: T0 + 274, n: 3, cs: 6000, id: ID + 6n, reps: 8 }),
+      record({ kind: 0x10, flags: 0x08, end: T0 + 376, n: 4, cs: 10208, id: ID + 7n, reps: 16 }),
+      record({ kind: 0x10, flags: 0x08, end: T0 + 376, n: 4, cs: 10208, id: ID + 7n, reps: 16 }),
+      record({ flags: 0x48, end: T0 + 436, n: 5, cs: 6000, id: ID + 7n }),
+      record({ flags: 0x0c, end: T0 + 736, n: 6, cs: 30000, id: ID + 5n }),
+      record({ flags: 0x08, end: T0 + 9000, n: 7, cs: 6000, id: ID + 6n, reps: 8 }),
+    ];
+    const sets = strengthSets(records, T0, T0 + 740, exercises);
+    expect(sets).toEqual<StrengthSet[]>([
+      { startTs: T0 + 0.09, seconds: 153.91, rest: false, reps: 16, phase: "warmUp", exercise: "Warm-up" },
+      { startTs: T0 + 154, seconds: 60, rest: true, phase: "warmUp", exercise: "Warm-up" },
+      { startTs: T0 + 214, seconds: 60, rest: false, reps: 8, phase: "main", exercise: "Reverse Lunge", superset: 1 },
+      { startTs: T0 + 273.92, seconds: 102.08, rest: false, reps: 16, phase: "main", exercise: "Lateral Squats Or Side Squats", superset: 1 },
+      { startTs: T0 + 376, seconds: 60, rest: true, phase: "main", exercise: "Lateral Squats Or Side Squats", superset: 1 },
+      { startTs: T0 + 436, seconds: 300, rest: false, phase: "coolDown", exercise: "Cool-down" },
+    ]);
+    // Without a plan the sets are still there, unnamed.
+    expect(strengthSets(records, T0, T0 + 740, new Map()).map((s) => s.exercise)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+  });
+
+  it("writes the sets into the FIT and reads them back with their exercise", () => {
+    const base = first(fixture("sport-record-synthetic.bin"));
+    const t0 = base.startTs;
+    const session: Session = {
+      ...base, sportType: 402, sets: [
+        { startTs: t0, seconds: 10, rest: false, reps: 16, phase: "warmUp", exercise: "Warm-up" },
+        { startTs: t0 + 10, seconds: 5, rest: true, phase: "warmUp", exercise: "Warm-up" },
+        { startTs: t0 + 15, seconds: 4.5, rest: false, reps: 8, phase: "main", exercise: "Reverse Lunge", superset: 1 },
+        { startTs: t0 + 19.5, seconds: 4, rest: false, reps: 16, phase: "main", exercise: "Lateral Squats Or Side Squats", superset: 1 },
+        { startTs: t0 + 23.5, seconds: 3, rest: false, reps: 7, phase: "main", exercise: "Reverse Lunge", superset: 1 },
+        { startTs: t0 + 26.5, seconds: 2, rest: false, phase: "coolDown", exercise: "Cool-down" },
+        { startTs: t0 + 28.5, seconds: 1, rest: false, reps: 3, phase: "main" },
+        { startTs: t0 + 29.5, seconds: 0.5, rest: false, reps: 20, phase: "main", exercise: "Seated Resistance Band Tibialis Raise" },
+      ],
+    };
+    const fit = writeFit(session);
+    expect(fitMessages(fit, new Set([FIT_SET]))).toHaveLength(8);
+    const recording = recordingFromFit(fit)!;
+    expect(recording.sets?.map(({ seconds, reps, category, name, phase, superset }) => ({ seconds, reps, category, name, phase, ...(superset ? { superset } : {}) }))).toEqual([
+      { seconds: 10, reps: 16, category: 31, name: "Warm-up", phase: "warmUp" },
+      { seconds: 4.5, reps: 8, category: undefined, name: "Reverse Lunge", phase: undefined, superset: 1 },
+      { seconds: 4, reps: 16, category: undefined, name: "Lateral Squats Or Side Squats", phase: undefined, superset: 1 },
+      { seconds: 3, reps: 7, category: undefined, name: "Reverse Lunge", phase: undefined, superset: 1 },
+      { seconds: 2, reps: undefined, category: undefined, name: "Cool-down", phase: "coolDown" },
+      { seconds: 1, reps: 3, category: undefined, name: undefined, phase: undefined },
+      { seconds: 0.5, reps: 20, category: undefined, name: "Seated Resistance Band Tibialis Raise", phase: undefined }, // past FIT's usual 32 bytes
+    ]);
+    // The same workout gives the same bytes; one without sets writes none.
+    expect(hex(writeFit(session))).toBe(hex(fit));
+    expect(fitMessages(writeFit(base), new Set([FIT_SET]))).toHaveLength(0);
+    // The superset as FIT writes a workout's repeats: its two steps, then one repeating them for 2 rounds.
+    const steps = fitMessages(fit, new Set([27])).map((m) => [m.fields.get(254), m.texts?.get(0), m.fields.get(1), m.fields.get(2), m.fields.get(4)]);
+    expect(steps.slice(1, 4)).toEqual([[1, "Reverse Lunge", undefined, undefined, undefined], [2, "Lateral Squats Or Side Squats", undefined, undefined, undefined], [3, undefined, 6, 1, 2]]);
+    const body = activityDetailBody(recording, "strength") as { sets: { name?: string; phase?: string }[] };
+    expect(body.sets.map((s) => [s.name, s.phase])).toEqual([
+      ["Warm-up", "warmUp"], ["Reverse Lunge", undefined], ["Lateral Squats Or Side Squats", undefined], ["Reverse Lunge", undefined], ["Cool-down", "coolDown"], [undefined, undefined],
+      ["Seated Resistance Band Tibialis Raise", undefined],
+    ]);
+  });
+});
+
 group("FIT read back (ActivityRecordingTests)", () => {
   const semicircles = 2_147_483_648 / 180;
   const le = (value: number, n: number) => Array.from({ length: n }, (_, i) => Number((BigInt(value) >> BigInt(8 * i)) & 0xffn));
@@ -276,6 +396,16 @@ group("FIT read back (ActivityRecordingTests)", () => {
       { startS: 10, durationS: 211, reps: 26, category: 29 },
       { startS: 285, durationS: 135, reps: 58, weightKg: 5, category: 28 },
     ]);
+  });
+
+  it("counts a set without a set type as working, as a phone does", () => {
+    const start = 1_100_000_000;
+    let body = [0x40, 0, 0, ...le(20, 2), 2, 253, 4, 0x86, 3, 1, 0x02, 0x00, ...le(start, 4), 90];
+    body = [...body, 0x41, 0, 0, ...le(225, 2), 5, 254, 4, 0x86, 0, 4, 0x86, 3, 2, 0x84, 5, 1, 0x00, 6, 4, 0x86];
+    const set = (at: number, ms: number, reps: number, type: number) => [0x01, ...le(at + ms / 1000, 4), ...le(ms, 4), ...le(reps, 2), type, ...le(at, 4)];
+    // 0xff is FIT's "no value" for set_type: the watch didn't say it was a rest.
+    body = [...body, ...set(start + 10, 30_000, 8, 0xff), ...set(start + 40, 60_000, 0xffff, 0), ...set(start + 100, 30_000, 8, 1)];
+    expect(recordingFromFit(fit(body))!.sets?.map((s) => s.start)).toEqual([10, 100]);
   });
 
   it("reads nothing from what isn't FIT", () => {

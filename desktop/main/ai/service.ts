@@ -29,7 +29,7 @@ export interface AccountProvider {
   /** The installed program it runs (`claude`, `gemini`, `opencode`), when the athlete may say where it is. */
   readonly programName?: string;
   /** Whether it can answer now, the account it is signed in as, and why not when it can't. */
-  status(): Promise<{ ready: boolean; account?: string; problem?: string; program?: string; signingIn?: boolean; signInPage?: boolean; canCancelSignIn?: boolean }>;
+  status(): Promise<{ ready: boolean; account?: string; problem?: string; program?: string; signingIn?: boolean; signInPage?: boolean; canCancelSignIn?: boolean; canForget?: boolean }>;
   /** Signs in, however the provider does it (a window, a browser). Resolves once signed in, or once started. */
   signIn(): Promise<void>;
   /** Stops a sign-in still under way (Antigravity). */
@@ -39,6 +39,8 @@ export interface AccountProvider {
   signOut(): Promise<void>;
   /** The account's models; "" is the account's own default. */
   models(): Promise<string[]>;
+  /** Set by the service: the account calls it with the model its "" turned out to be, whenever it learns it. */
+  seen?: (model: string) => void;
   /** The power levels this model takes; absent or null when it has none. */
   efforts?(model: string): Promise<EffortLevels | null>;
   model(model: string, effort?: string): CoachModel;
@@ -61,6 +63,8 @@ export interface ProviderView {
   canCancelSignIn?: boolean;
   /** Whether "Sign out" / "Forget" applies. */
   canForget: boolean;
+  /** A sign-in account's own default model ("" picked), as last seen; absent until the account has said. */
+  defaultModel?: string;
 }
 
 export interface AIStatus { picked: ProviderId | null; localUrl: string | null; providers: ProviderView[] }
@@ -70,11 +74,24 @@ const said = (error: unknown): { code: string; message: string } =>
 
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
+type AccountStatus = Awaited<ReturnType<AccountProvider["status"]>>;
+const STATUS_TTL_MS = 30_000;
+
 export class AIService implements HostAI {
   /** The athlete's MCP servers' tools for Coach (mcp.ts), set by main.ts. */
   extraTools: () => Promise<ExtraTools | null> = async () => null;
+  private readonly statusCache = new Map<ProviderId, { at: number; value: AccountStatus }>();
+  private readonly statusPending = new Map<ProviderId, Promise<AccountStatus>>();
+  private readonly statusGen = new Map<ProviderId, number>();
 
-  constructor(private readonly vault: AIVault, private readonly accounts: Partial<Record<ProviderId, AccountProvider>> = {}) {}
+  constructor(private readonly vault: AIVault, private readonly accounts: Partial<Record<ProviderId, AccountProvider>> = {}) {
+    for (const [id, account] of Object.entries(accounts) as [ProviderId, AccountProvider][]) {
+      account.seen = (model) => {
+        const name = model.trim().slice(0, 200);
+        if (name && this.vault.current.defaults[id] !== name) this.vault.choose({ defaults: { [id]: name } });
+      };
+    }
+  }
 
   /** HostAI: the tools the athlete turned on, for one answer. */
   tools(): Promise<ExtraTools | null> {
@@ -85,20 +102,52 @@ export class AIService implements HostAI {
     return this.vault.current.models[p.id] ?? p.preferred[0] ?? "";
   }
 
-  private async ready(p: Provider): Promise<boolean> {
-    if (p.group === "account") return (await this.accounts[p.id]?.status())?.ready ?? false;
+  private invalidate(id: ProviderId): void {
+    this.statusGen.set(id, (this.statusGen.get(id) ?? 0) + 1);
+    this.statusCache.delete(id);
+    this.statusPending.delete(id);
+  }
+
+  private accountStatus(id: ProviderId, fresh = false): Promise<AccountStatus> {
+    const account = this.accounts[id];
+    if (!account) return Promise.resolve({ ready: false, problem: t("Not in this build yet.") });
+    if (!fresh) {
+      const hit = this.statusCache.get(id);
+      if (hit && Date.now() - hit.at < STATUS_TTL_MS) return Promise.resolve(hit.value);
+      const pending = this.statusPending.get(id);
+      if (pending) return pending;
+    }
+    const gen = this.statusGen.get(id) ?? 0;
+    const check = account.status()
+      .catch((error: unknown): AccountStatus => ({ ready: false, problem: said(error).message }))
+      .then((value) => {
+        // Only cache settled ready states for the current generation — never cache active sign-in or stale probes.
+        if ((this.statusGen.get(id) ?? 0) === gen && value.ready && !value.signingIn) {
+          this.statusCache.set(id, { at: Date.now(), value });
+        }
+        return value;
+      })
+      .finally(() => { if (this.statusPending.get(id) === check) this.statusPending.delete(id); });
+    this.statusPending.set(id, check);
+    return check;
+  }
+
+  private async ready(p: Provider, fresh = false): Promise<boolean> {
+    if (p.group === "account") return (await this.accountStatus(p.id, fresh)).ready;
     if (p.group === "computer") return this.vault.current.localUrl !== null;
     return this.vault.hasSecret(p.id);
   }
 
   /** One provider as the AI page shows it. */
-  private async view(p: Provider): Promise<ProviderView> {
+  private async view(p: Provider, fresh = false): Promise<ProviderView> {
     const base = { id: p.id, name: t(p.name), group: p.group, model: this.modelOf(p), keyHint: p.keyHint, keyPage: p.keyPage, canForget: p.group !== "account" || this.accounts[p.id]?.canSignOut !== false, effort: this.vault.current.efforts[p.id] ?? "" };
     if (p.group !== "account") return { ...base, ready: await this.ready(p) };
     const account = this.accounts[p.id];
     if (!account) return { ...base, ready: false, problem: t("Not in this build yet.") };
-    const s = await account.status().catch((error: unknown) => ({ ready: false, problem: said(error).message }));
-    return { ...base, ...(account.programName ? { programName: account.programName } : {}), ...s };
+    const s = await this.accountStatus(p.id, fresh);
+    const { canForget, ...rest } = s;
+    const defaultModel = this.vault.current.defaults[p.id];
+    return { ...base, ...(account.programName ? { programName: account.programName } : {}), ...rest, ...(canForget !== undefined ? { canForget } : {}), ...(defaultModel ? { defaultModel } : {}) };
   }
 
   async status(): Promise<AIStatus> {
@@ -151,7 +200,7 @@ export class AIService implements HostAI {
       // Ollama's or LM Studio's own address, whichever answers on this computer.
       if (request.method === "POST" && action === "detect") {
         for (const url of LOCAL_SERVERS) {
-          const found = await fetch(`${url}/models`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
+          const found = await fetch(`${url}/models`, { signal: AbortSignal.timeout(1500) }).then((r) => { void r.body?.cancel().catch(() => {}); return r.ok; }, () => false);
           if (found) return reply({ url });
         }
         return reply({ error: "not_found", message: t("No Ollama or LM Studio is running on this computer.") }, 404);
@@ -159,7 +208,7 @@ export class AIService implements HostAI {
       if (!p) return reply({ error: "invalid", message: t("Pick a provider.") }, 400);
 
       // One provider again, without asking every other one (the page does this while a sign-in is open).
-      if (request.method === "GET" && action === "provider") return reply({ provider: await this.view(p) });
+      if (request.method === "GET" && action === "provider") return reply({ provider: await this.view(p, true) });
 
       if (request.method === "GET" && action === "models") return reply({ models: await this.models(p), model: this.modelOf(p) });
 
@@ -213,7 +262,7 @@ export class AIService implements HostAI {
         const host = await this.modelFor(p);
         if (!host) return reply({ error: "not_ready", message: t("Set up {name} first.", { name: p.name }) }, 400);
         const started = Date.now();
-        await answerOnce(host.model, { instructions: "Reply with the single word OK.", prompt: "OK?", signal: AbortSignal.timeout(TEST_MS) });
+        await answerOnce(host.model, { instructions: "Reply with the single word OK.", prompt: "OK?", signal: AbortSignal.any([AbortSignal.timeout(TEST_MS), request.signal]) });
         return reply({ ok: true, ms: Date.now() - started, label: host.label });
       }
 
@@ -231,6 +280,7 @@ export class AIService implements HostAI {
           if (!existsSync(file)) return reply({ error: "invalid", message: t("There's no {file} there.", { file: base }) }, 400);
         }
         this.vault.choose({ programs: { [p.id]: file || undefined } });
+        this.invalidate(p.id);
         return reply(await this.status());
       }
 
@@ -238,9 +288,10 @@ export class AIService implements HostAI {
         const account = this.accounts[p.id];
         if (!account) return reply({ error: "invalid", message: t("{name} isn't in this build yet.", { name: p.name }) }, 400);
         await account.signIn();
+        this.invalidate(p.id);
         // Signing in picks it for Coach. A sign-in that finishes later in the browser (Claude Code) is picked by the
         // page once it's done.
-        if (await this.ready(p)) this.vault.choose({ picked: p.id });
+        if (await this.ready(p, true)) this.vault.choose({ picked: p.id });
         return reply(await this.status());
       }
 
@@ -248,6 +299,7 @@ export class AIService implements HostAI {
         const account = this.accounts[p.id];
         if (action === "signin-cancel") await account?.cancelSignIn?.();
         else await account?.openSignInPage?.();
+        this.invalidate(p.id);
         return reply(await this.status());
       }
 
@@ -255,6 +307,7 @@ export class AIService implements HostAI {
         if (p.group === "account") await this.accounts[p.id]?.signOut();
         else if (p.group === "computer") { await this.vault.setSecret(p.id, null); this.vault.choose({ localUrl: null }); }
         else await this.vault.setSecret(p.id, null);
+        this.invalidate(p.id);
         if (this.vault.current.picked === p.id) this.vault.choose({ picked: null });
         return reply(await this.status());
       }

@@ -29,7 +29,8 @@ const invalid = (type: BaseType): number => {
 
 /** A field's value: a number (undefined for "none") or, for string fields, text. */
 type Value = number | undefined | string;
-type Field = [number: number, type: BaseType];
+/** A field: its number, its base type and, for a string longer than 32 bytes, its size. */
+type Field = [number: number, type: BaseType, bytes?: number];
 /** A developer field: its number in the field_description, its base type, the developer data index. */
 type DeveloperField = [number: number, type: BaseType, index: number];
 
@@ -51,6 +52,13 @@ export function fitCrc(bytes: Uint8Array, start = 0): number {
 
 export class TooManyDefinitions extends Error {}
 
+/** UTF-8 text in at most `limit` bytes, cut between characters. */
+function fitText(value: string, limit: number): Uint8Array {
+  let bytes = Buffer.from(value, "utf8");
+  for (let chars = [...value]; bytes.length > limit; chars = chars.slice(0, -1)) bytes = Buffer.from(chars.slice(0, -1).join(""), "utf8");
+  return bytes;
+}
+
 /** Grows a byte list; numbers are written little-endian. */
 class Out {
   private bytes: number[] = [];
@@ -70,14 +78,14 @@ class Builder {
   private definitions = new Map<string, number>();
 
   message(global: number, fields: Field[], values: Value[], developer: DeveloperField[] = [], developerValues: Value[] = []): void {
-    const key = `${global}:` + fields.map(([n, t]) => `${n}/${t}`).join(",") + "|" + developer.map(([n, t, i]) => `${n}/${t}/${i}`).join(",");
+    const key = `${global}:` + fields.map(([n, t, b]) => `${n}/${t}/${b ?? ""}`).join(",") + "|" + developer.map(([n, t, i]) => `${n}/${t}/${i}`).join(",");
     let local = this.definitions.get(key);
     if (local === undefined) {
       if (this.definitions.size > 15) throw new TooManyDefinitions();
       local = this.definitions.size;
       this.definitions.set(key, local);
       this.data.push(0x40 | (developer.length === 0 ? 0 : 0x20) | local, 0, 0, global & 0xff, global >> 8, fields.length);
-      for (const [number, type] of fields) this.data.push(number, size(type), type);
+      for (const [number, type, bytes] of fields) this.data.push(number, bytes ?? size(type), type);
       if (developer.length > 0) {
         this.data.push(developer.length);
         for (const [number, type, index] of developer) this.data.push(number, size(type), index);
@@ -86,13 +94,14 @@ class Builder {
     this.data.push(local);
     const types = [...fields.map((f) => f[1]), ...developer.map((f) => f[1])];
     const all = [...values, ...developerValues];
-    for (let i = 0; i < Math.min(types.length, all.length); i++) this.append(all[i], types[i]);
+    for (let i = 0; i < Math.min(types.length, all.length); i++) this.append(all[i], types[i], fields[i]?.[2]);
   }
 
-  private append(value: Value, type: BaseType): void {
+  private append(value: Value, type: BaseType, width = STRING_BYTES): void {
     if (type === T.string) {
-      const bytes = new Uint8Array(STRING_BYTES);
-      if (typeof value === "string") bytes.set(Buffer.from(value, "utf8").subarray(0, STRING_BYTES - 1));
+      const bytes = new Uint8Array(width);
+      // CorosKit's 32-byte fields cut at the byte; a longer one (an exercise's name) between characters.
+      if (typeof value === "string") bytes.set(width === STRING_BYTES ? Buffer.from(value, "utf8").subarray(0, STRING_BYTES - 1) : fitText(value, width - 1));
       this.data.append(bytes);
       return;
     }
@@ -158,6 +167,10 @@ const SESSION: Field[] = [
   [20, T.uint16], [22, T.uint16], [23, T.uint16], [24, T.uint8], [25, T.uint16], [26, T.uint16], [57, T.sint8], [64, T.uint8], [89, T.uint16],
   [91, T.uint16], [132, T.uint16], [134, T.uint16], [137, T.uint8], [92, T.uint8], [93, T.uint8],
 ];
+/** workout_step: message_index, wkt_step_name, intensity, duration_type, duration_value, target_value. */
+const WORKOUT_STEP: Field[] = [[254, T.uint16], [0, T.string, 96], [7, T.enumeration], [1, T.enumeration], [2, T.uint32], [4, T.uint32]];
+/** set: timestamp (its end), duration, repetitions, set_type, start_time, exercise_category, message_index, wkt_step_index. */
+const SET: Field[] = [[254, T.uint32], [0, T.uint32], [3, T.uint16], [5, T.uint8], [6, T.uint32], [7, T.uint16], [10, T.uint16], [11, T.uint16]];
 const ACTIVITY: Field[] = [[253, T.uint32], [0, T.uint32], [1, T.uint16], [2, T.enumeration], [3, T.enumeration], [4, T.enumeration]];
 
 const DEVELOPER_INDEX = 0;
@@ -180,6 +193,49 @@ const TRAINING_FIELDS: { number: number; type: BaseType; name: string; units: st
 
 const EVENT_TIMER = 0, EVENT_TYPE_START = 0, EVENT_TYPE_STOP = 1, EVENT_TYPE_STOP_ALL = 4;
 const EVENT_LAP = 9, EVENT_SESSION = 8, EVENT_ACTIVITY = 26;
+/** FIT's intensity, set_type and exercise_category values used for a strength workout's sets. */
+const INTENSITY = { main: 0, warmUp: 2, coolDown: 3 } as const;
+const SET_REST = 0, SET_ACTIVE = 1, CATEGORY_WARM_UP = 31;
+/** duration_type repeat_until_steps_cmplt: repeat from step duration_value, target_value times. */
+const REPEAT_STEPS = 6;
+
+/**
+ * A strength workout's sets as FIT `set` messages, each naming its planned exercise through a `workout_step` (its
+ * wkt_step_name), one per exercise and phase in the order first done. A superset's steps sit together, followed by a
+ * step repeating them for as many rounds as the most sets of one of them, as FIT writes a workout's repeats. A warm-up
+ * set is FIT's warm_up category.
+ */
+function writeSets(fit: Builder, sets: NonNullable<Session["sets"]>): void {
+  type Step = { name: string; phase: keyof typeof INTENSITY; superset?: number; sets: number };
+  const steps: Step[] = [];
+  const stepOf = sets.map((set): Step | undefined => {
+    if (set.rest || !set.exercise) return undefined;
+    let step = steps.find((s) => s.name === set.exercise && s.phase === set.phase && s.superset === set.superset);
+    if (!step) steps.push(step = { name: set.exercise, phase: set.phase, ...(set.superset ? { superset: set.superset } : {}), sets: 0 });
+    step.sets += 1;
+    return step;
+  });
+  // A superset's steps together, where its first one was done.
+  const first = (step: Step) => steps.findIndex((s) => step.superset != null && s.superset === step.superset);
+  const ordered = steps.map((step, k) => ({ step, k })).sort((a, b) => (first(a.step) < 0 ? a.k : first(a.step)) - (first(b.step) < 0 ? b.k : first(b.step)) || a.k - b.k).map((x) => x.step);
+  const index = new Map<Step, number>();
+  let next = 0;
+  ordered.forEach((step, k) => {
+    index.set(step, next);
+    fit.message(27, WORKOUT_STEP, [next++, step.name, INTENSITY[step.phase], undefined, undefined, undefined]);
+    const group = step.superset;
+    if (group == null || ordered[k + 1]?.superset === group) return;
+    const members = ordered.filter((s) => s.superset === group);
+    fit.message(27, WORKOUT_STEP, [next++, undefined, undefined, REPEAT_STEPS, index.get(members[0]), Math.max(...members.map((s) => s.sets))]);
+  });
+  sets.forEach((set, k) => {
+    const step = stepOf[k];
+    fit.message(225, SET, [
+      fitTime(set.startTs + set.seconds), set.seconds * 1000, set.rest ? undefined : set.reps, set.rest ? SET_REST : SET_ACTIVE,
+      fitTime(set.startTs), !set.rest && set.phase === "warmUp" ? CATEGORY_WARM_UP : undefined, k, step ? index.get(step) : undefined,
+    ]);
+  });
+}
 
 /** FIT fractional cadence (1/128 rpm) for a steps-per-minute value, beyond the per-leg whole number. */
 const fractionalCadence = (stepsPerMinute?: number): Value =>
@@ -243,6 +299,7 @@ export function writeFit(session: Session): Uint8Array {
       ...dynamics(lap.dynamics), fractionalCadence(lap.avgStepCadence),
     ]);
   });
+  if (session.sets?.length) writeSets(fit, session.sets);
   fit.message(18, SESSION, [
     fitTime(session.endTs), EVENT_SESSION, EVENT_TYPE_STOP, fitTime(session.startTs), sport.sport, sport.subSport,
     scaled(session.elapsedSec, 1000), scaled(session.timerSec, 1000), scaled(session.distanceM, 100), session.totalStrides,

@@ -1,0 +1,22 @@
+{
+  "How did Tuesday’s intervals go?": "周二的间歇跑怎么样？",
+  "Am I running my easy days too hard?": "我的轻松日是不是跑得太快了？",
+  "Am I building fitness or overdoing it?": "我是在提升体能还是练过头了？",
+  "How are my lifts coming along?": "我的力量动作进步得怎么样？",
+  "Choose an AI for Coach": "为教练选择一个 AI",
+  "C-LINK is free and open source, and has no AI of its own. Coach talks through one you choose and reads your training here, on this computer. You can switch any time in Coach settings.": "C-LINK 免费且开源，自身没有 AI。教练通过你选择的 AI 对话，并在这台电脑上读取你的训练数据。你可以随时在教练设置中更换。",
+  "Then ask things like": "然后可以问问",
+  "Sign in with an account you have": "用已有的账号登录",
+  "No key to copy.": "无需复制密钥。",
+  "Use an API key": "使用 API 密钥",
+  "Encrypted on this computer and sent only to that provider.": "加密保存在这台电脑上，只发送给该服务商。",
+  "Run a model on this computer": "在这台电脑上运行模型",
+  "Coach answers with a model running on this computer.": "教练使用在这台电脑上运行的模型回答。",
+  "Ways to set up Coach": "设置教练的方式",
+  "Naming…": "正在命名…",
+  "Reads your training, sleep, gym and food": "读取你的训练、睡眠、力量训练和饮食",
+  "Form is fitness minus fatigue.": "状态 = 体能 − 疲劳。",
+  "Conversation list width": "对话列表宽度",
+  "Side panel width": "侧边栏宽度",
+  "Delete “{title}”": "删除“{title}”"
+}

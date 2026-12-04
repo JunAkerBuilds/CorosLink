@@ -28,8 +28,14 @@ export function ActivityOpenMap({ route, distanceM, at, span, hue, follow, fit, 
   const base: BaseMap = picked ?? (theme === "dark" ? "dark" : "street");
   const box = useRef<HTMLDivElement>(null);
   const bounds = useMemo((): [[number, number], [number, number]] => {
-    const lons = route.map((p) => p.lon), lats = route.map((p) => p.lat);
-    return [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+    for (const p of route) {
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+    }
+    return [[minLon, minLat], [maxLon, maxLat]];
   }, [route]);
   const { map, problem, ready } = useMap(box, { style: baseStyle(base), center: route[0] ? [route[0].lon, route[0].lat] : [0, 0], zoom: 13, bounds, cooperative: true });
   const shown = useRef(base);
@@ -71,30 +77,36 @@ export function ActivityOpenMap({ route, distanceM, at, span, hue, follow, fit, 
     return () => { live = false; made.forEach((mk) => mk.remove()); };
   }, [map, route, distanceM]);
 
-  // The line, again after every style load.
+  // The full route line and layers, rebuilt only when the route, style, or accent changes.
   useEffect(() => {
     if (!map || ready === 0) return;
     const whole = line(route.map((p): [number, number] => [p.lon, p.lat]));
-    const done = line(at == null ? [] : routeLngLatSlice(route, 0, at));
-    const part = line(span ? routeLngLatSlice(route, span.from, span.to) : []);
     const source = map.getSource<maplibregl.GeoJSONSource>("route");
     if (source) {
       source.setData(whole);
-      map.getSource<maplibregl.GeoJSONSource>("route-done")?.setData(done);
-      map.getSource<maplibregl.GeoJSONSource>("route-span")?.setData(part);
       return;
     }
     const color = css(`--h-${hue}`) || css("--h-mint");
     const imagery = shown.current === "satellite";
     const layout = { "line-cap": "round", "line-join": "round" } as const;
     map.addSource("route", { type: "geojson", data: whole });
-    map.addSource("route-done", { type: "geojson", data: done });
-    map.addSource("route-span", { type: "geojson", data: part });
+    map.addSource("route-done", { type: "geojson", data: line([]) });
+    map.addSource("route-span", { type: "geojson", data: line([]) });
     map.addLayer({ id: "route-edge", type: "line", source: "route", layout, paint: { "line-color": "rgba(0, 0, 0, 0.3)", "line-width": 7 } });
     map.addLayer({ id: "route-line", type: "line", source: "route", layout, paint: { "line-color": color, "line-width": 4, "line-opacity": imagery ? 0.55 : 0.3 } });
     map.addLayer({ id: "route-done", type: "line", source: "route-done", layout, paint: { "line-color": color, "line-width": 4 } });
     map.addLayer({ id: "route-span", type: "line", source: "route-span", layout, paint: { "line-color": "#ffffff", "line-width": 2 } });
-  }, [map, ready, route, at, span, hue]);
+  }, [map, ready, route, hue]);
+
+  useEffect(() => {
+    if (!map || ready === 0) return;
+    map.getSource<maplibregl.GeoJSONSource>("route-done")?.setData(line(at == null ? [] : routeLngLatSlice(route, 0, at)));
+  }, [map, ready, route, at]);
+
+  useEffect(() => {
+    if (!map || ready === 0) return;
+    map.getSource<maplibregl.GeoJSONSource>("route-span")?.setData(line(span ? routeLngLatSlice(route, span.from, span.to) : []));
+  }, [map, ready, route, span]);
 
   useEffect(() => {
     const m = lib.current;

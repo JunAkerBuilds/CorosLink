@@ -12,6 +12,9 @@
 // - A strength workout a phone sent without the watch's sets gets its FIT file once, for the sets in it.
 // - The first run reaches back 30 days; later runs from the day before the last complete one. At most 50 new
 //   activities a run, so a long gap fills over a few runs without holding COROS for minutes.
+// - Older history comes in behind that: once a run has caught up, what is left of its 50 goes back through the
+//   account 90 days at a time, newest first, until two years in a row have nothing (or 2010). While it is filling,
+//   runs come every few minutes rather than every half hour, so a long history is in within hours of signing in.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
@@ -28,6 +31,13 @@ const FIRST_DAYS = 30;
 const LOOK_BACK_DAYS = 30;
 const MAX_NEW = 50;
 const MAX_TRIES = 3;
+/** Older history: how much of it one list call covers, how many calls a run makes at most, and when to stop. */
+const HISTORY_WINDOW_DAYS = 90;
+const HISTORY_WINDOWS_A_RUN = 8;
+const HISTORY_EMPTY_DAYS = 730;
+const HISTORY_FLOOR = "20100101";
+/** How soon the next run comes while older history is still coming in. */
+const HISTORY_EVERY_MS = 3 * 60_000;
 const MAX_FIT_BYTES = 32 << 20;
 const FIT_TIMEOUT_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -67,6 +77,9 @@ export interface ImportStatus {
   added: number;
   /** Why the last run stopped, in words. */
   problem?: string;
+  /** Older history: still coming in, back to `historyFrom` (`YYYYMMDD`) so far, or all in. */
+  history?: "filling" | "done";
+  historyFrom?: string;
 }
 
 interface Saved {
@@ -76,12 +89,19 @@ interface Saved {
   pending: Record<string, { sportType: number; tries: number }>;
   lastRun?: string;
   added?: number;
+  /** Older history: the next window ends the day before `before` (`YYYYMMDD`); `empty` is how many days back nothing was found. */
+  history?: { before: string; empty: number; done?: boolean };
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
 /** `YYYYMMDD` on this computer's calendar, as COROS's list takes days. */
 export const hubDay = (d: Date): string => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`;
 const fromHubDay = (day: string): Date => new Date(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)));
+
+const isHistory = (v: unknown): v is Saved["history"] => {
+  const h = v as Saved["history"];
+  return typeof h === "object" && h !== null && typeof h.before === "string" && /^\d{8}$/.test(h.before) && typeof h.empty === "number";
+};
 
 /** The `activity` body for an activity COROS listed, or null for one the app never lists. */
 export function importedBody(a: HubActivity): Body | null {
@@ -144,17 +164,28 @@ export class CorosImport {
     try {
       const raw = JSON.parse(readFileSync(host.stateFile, "utf8")) as Partial<Saved>;
       this.saved = { pending: typeof raw.pending === "object" && raw.pending ? raw.pending : {}, ...(typeof raw.through === "string" && /^\d{8}$/.test(raw.through) ? { through: raw.through } : {}),
-        ...(typeof raw.lastRun === "string" ? { lastRun: raw.lastRun } : {}), ...(typeof raw.added === "number" ? { added: raw.added } : {}) };
+        ...(typeof raw.lastRun === "string" ? { lastRun: raw.lastRun } : {}), ...(typeof raw.added === "number" ? { added: raw.added } : {}),
+        ...(isHistory(raw.history) ? { history: raw.history } : {}) };
     } catch {
       this.saved = { pending: {} };
     }
-    this.status = { state: "idle", added: this.saved.added ?? 0, ...(this.saved.lastRun ? { lastRun: this.saved.lastRun } : {}) };
+    this.status = { state: "idle", added: this.saved.added ?? 0, ...(this.saved.lastRun ? { lastRun: this.saved.lastRun } : {}), ...this.historyStatus() };
+  }
+
+  private historyStatus(): Pick<ImportStatus, "history" | "historyFrom"> {
+    const h = this.saved.history;
+    return h ? { history: h.done ? "done" : "filling", historyFrom: h.before } : {};
+  }
+
+  /** Older history still to come in, and the last run went through: the next run comes soon. */
+  private filling(): boolean {
+    return this.status.state === "idle" && !!this.saved.history && !this.saved.history.done;
   }
 
   /** Runs soon after launch, then every `everyMs` while the app is open. */
   start(everyMs = 30 * 60_000, firstMs = 15_000): void {
     const tick = (delay: number) => {
-      this.timer = setTimeout(() => { void this.run().finally(() => { if (this.timer) tick(everyMs); }); }, delay);
+      this.timer = setTimeout(() => { void this.run().finally(() => { if (this.timer) tick(this.filling() ? Math.min(everyMs, HISTORY_EVERY_MS) : everyMs); }); }, delay);
       this.timer.unref?.();
     };
     tick(firstMs);
@@ -226,7 +257,7 @@ export class CorosImport {
     // "Checked" means a run that went through: one stopped before COROS answered keeps the last one's time.
     if (state === "idle") { this.saved.lastRun = this.now().toISOString(); this.saved.added = added; }
     this.save();
-    this.status = { state, added: this.saved.added ?? 0, ...(this.saved.lastRun ? { lastRun: this.saved.lastRun } : {}), ...(problem ? { problem } : {}) };
+    this.status = { state, added: this.saved.added ?? 0, ...(this.saved.lastRun ? { lastRun: this.saved.lastRun } : {}), ...this.historyStatus(), ...(problem ? { problem } : {}) };
     return this.status;
   }
 
@@ -269,16 +300,10 @@ export class CorosImport {
           continue;
         }
         if (added >= MAX_NEW) { capped = true; break; }
-        const body = importedBody(a);
-        if (!body) continue;
-        const detail = await this.fetchDetail(session, a.id, a.sportType, String(body.sport));
-        // The FIT may have taken a while: a phone or the watch may have brought the activity in meanwhile.
-        if (this.host.store().known("activity", a.id)) continue;
-        this.host.store().write([{ collection: "activity", id: a.id, body }, ...(detail ? [{ collection: "activity.detail", id: a.id, body: detail }] : [])]);
-        if (detail) delete this.saved.pending[a.id];
-        else this.saved.pending[a.id] = { sportType: a.sportType, tries: 1 };
-        added++;
+        if (await this.bringIn(session, a)) added++;
       }
+      // Caught up: what is left of this run's allowance goes to older history.
+      if (!capped) added += await this.olderHistory(session, today, MAX_NEW - added);
       // Activities from before this run's window still waiting for their detail.
       const listedIds = new Set(listed.map((a) => a.id));
       for (const id of Object.keys(this.saved.pending)) if (!listedIds.has(id)) await this.fillDetail(session, id);
@@ -293,6 +318,48 @@ export class CorosImport {
     if (!capped) this.saved.through = hubDay(today);
     if (added) this.host.log?.(`COROS import: ${added} activit${added === 1 ? "y" : "ies"} brought in`);
     return this.finish("idle", added);
+  }
+
+  /** Brings one listed activity in with its detail. False when it is left out or arrived some other way meanwhile. */
+  private async bringIn(session: HubSession, a: HubActivity): Promise<boolean> {
+    const body = importedBody(a);
+    if (!body) return false;
+    const detail = await this.fetchDetail(session, a.id, a.sportType, String(body.sport));
+    // The FIT may have taken a while: a phone or the watch may have brought the activity in meanwhile.
+    if (this.host.store().known("activity", a.id)) return false;
+    this.host.store().write([{ collection: "activity", id: a.id, body }, ...(detail ? [{ collection: "activity.detail", id: a.id, body: detail }] : [])]);
+    if (detail) delete this.saved.pending[a.id];
+    else this.saved.pending[a.id] = { sportType: a.sportType, tries: 1 };
+    return true;
+  }
+
+  /**
+   * Older history, newest first, up to `allowance` activities: 90 days a list call, from where the last run left off.
+   * Stopping mid-window, the next run starts again on the day it stopped at; what is already here is skipped.
+   */
+  private async olderHistory(session: HubSession, today: Date, allowance: number): Promise<number> {
+    const h = this.saved.history ??= { before: hubDay(new Date(today.getTime() - FIRST_DAYS * DAY_MS)), empty: 0 };
+    let added = 0;
+    for (let windows = 0; windows < HISTORY_WINDOWS_A_RUN && !h.done && added < allowance; windows++) {
+      const end = new Date(fromHubDay(h.before).getTime() - DAY_MS / 2);
+      const start = new Date(end.getTime() - (HISTORY_WINDOW_DAYS - 1) * DAY_MS);
+      const listed = await activities(this.hub, session, hubDay(start), hubDay(end));
+      let stoppedOn: string | null = null;
+      for (const a of listed.sort((x, y) => y.startTime - x.startTime)) {
+        if (this.host.localMode()) return added;
+        if (this.host.store().known("activity", a.id)) continue;
+        if (added >= allowance) { stoppedOn = hubDay(new Date(a.startTime * 1000)); break; }
+        if (await this.bringIn(session, a)) added++;
+      }
+      if (stoppedOn) { h.before = hubDay(new Date(fromHubDay(stoppedOn).getTime() + DAY_MS * 1.5)); break; }
+      h.before = hubDay(start);
+      h.empty = listed.length ? 0 : h.empty + HISTORY_WINDOW_DAYS;
+      if (h.empty >= HISTORY_EMPTY_DAYS || h.before <= HISTORY_FLOOR) {
+        h.done = true;
+        this.host.log?.("COROS import: older history is all in");
+      }
+    }
+    return added;
   }
 
   /** Asks again for the FIT of an activity in without a detail, until it has tried enough. */

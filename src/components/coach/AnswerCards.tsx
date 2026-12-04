@@ -4,13 +4,14 @@ import { Button, LinkButton, Segmented } from "@/components/ui";
 import { useNotWired } from "@/components/shell/useNotWired";
 import { PetalDial } from "@/components/viz/PetalDial";
 import { PetalRow } from "@/components/viz/PetalFan";
-import { logCoachMeal, undoCoachMeal, type CompareCard, type DebriefCard, type FuelCard, type PlanCheckCard, type PlanDayState, type RecapCard, type TodayCard, type TrendCard } from "@/data/coach";
+import { logCoachMeal, undoCoachMeal, type CompareCard, type DebriefCard, type FuelCard, type PlanCheckCard, type PlanDayState, type RecapCard, type HealthTrendCard, type TodayCard, type TrendCard } from "@/data/coach";
 import { addDays, dayMonth, shortDay } from "@/lib/calendar";
 import { extent, indexAt, linePath } from "@/lib/chart";
 import { averageText, lastValues, paceBars, rangeNote, shareOf } from "@/lib/coach";
 import { clock, pace, thousands } from "@/lib/format";
 import { MILE_M } from "@/lib/units";
 import { ARROW, CardShell, CROSS, hueVar, Icon, ICONS, inkVar, OUT, Outcome, Stat, TICK, tint } from "./CardShell";
+import { TrainingTrend } from "./TrainingTrend";
 import { useThread } from "./thread";
 import { msg, t, tx } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
@@ -201,7 +202,12 @@ export function Fuel({ card }: { card: FuelCard }) {
 const RANGES = [{ value: "7", label: msg("7 d") }, { value: "30", label: msg("30 d") }, { value: "90", label: msg("90 d") }] as const;
 type Range = (typeof RANGES)[number]["value"];
 
+/** A health metric night by night against the usual range, or a training metric per period (cards from before have no `training`). */
 export function Trend({ card }: { card: TrendCard }) {
+  return card.training ? <TrainingTrend card={card} /> : <HealthTrend card={card} />;
+}
+
+function HealthTrend({ card }: { card: HealthTrendCard }) {
   const [range, setRange] = useState<Range>("30");
   const [picked, setPicked] = useState<number | null>(null);
   const shown = lastValues(card.values, Number(range));

@@ -65,10 +65,12 @@ export async function POST(request: NextRequest): Promise<Response> {
   // here for reads only (the calendar, zones, the exercise list, the library) and goes no further than this route.
   const session = sharedSession(rows);
   let hubDays = asked.hubDays, zones: AthleteZones | null = null, hubTrouble = false;
-  if (session) {
+  if (session && !request.signal.aborted) {
     const hub = new TrainingHub(), now = today(asked.clock);
     const [calendar, dashboard, profile] = await Promise.allSettled([
-      calendarDays(session, shiftDay(now, -14), shiftDay(now, 45), hub), hub.get("dashboard/query", {}, session), hub.get("account/query", {}, session),
+      hubDays ? Promise.resolve(hubDays) : calendarDays(session, shiftDay(now, -14), shiftDay(now, 45), hub),
+      hub.get("dashboard/query", {}, session),
+      hub.get("account/query", {}, session),
     ]);
     if (calendar.status === "fulfilled") hubDays = calendar.value;
     else hubTrouble = hubDays === null;
@@ -85,25 +87,39 @@ export async function POST(request: NextRequest): Promise<Response> {
   const model = host ? host.model : mockModel();
 
   const encoder = new TextEncoder();
+  const ac = new AbortController();
+  const abortRun = () => { if (!ac.signal.aborted) ac.abort(); };
+  if (request.signal.aborted) abortRun();
+  else request.signal.addEventListener("abort", abortRun, { once: true });
+  let open = true;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let open = true;
-      const send = (event: CoachEvent) => { if (open) { try { controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)); } catch { open = false; } } };
+      const send = (event: CoachEvent) => {
+        if (!open) return;
+        try { controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)); }
+        catch { open = false; abortRun(); }
+      };
       try {
+        if (ac.signal.aborted) return;
         await runCoach({
-          model, files: asked.files, rules: RULES, context: contextText(items, asked.clock, entries, hubNote, zones, asked.page, asked.units), history, tools, extra, signal: request.signal,
+          model, files: asked.files, rules: RULES, context: contextText(items, asked.clock, entries, hubNote, zones, asked.page, asked.units), history, tools, extra, signal: ac.signal,
           tokenCap: 400_000, emit: send,
         });
       } catch (error) {
-        if (!request.signal.aborted) {
+        if (!ac.signal.aborted) {
           const known = error instanceof CoachModelError ? error : modelError(error);
           if (!(error instanceof CoachModelError)) console.error("Coach failed:", error instanceof Error ? `${error.name}: ${error.message}` : "unknown error");
           send({ t: "error", code: known.code, message: known.message });
         }
       } finally {
         open = false;
+        request.signal.removeEventListener("abort", abortRun);
         try { controller.close(); } catch {}
       }
+    },
+    cancel() {
+      open = false;
+      abortRun();
     },
   });
   return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Content-Type-Options": "nosniff", "X-Accel-Buffering": "no" } });

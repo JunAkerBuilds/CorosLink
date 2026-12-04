@@ -2,7 +2,7 @@
 // { time })` looks the English up in the chosen language's catalog (src/lib/i18n/<lang>/*.json) and falls back to
 // the English when a line isn't translated yet. Works in the page and in the main process (no browser APIs here).
 
-export type Lang = "en" | "es" | "de" | "pt-BR" | "pt-PT" | "zh-Hans";
+export type Lang = "en" | "es" | "de" | "fr" | "pt-BR" | "pt-PT" | "zh-Hans";
 /** What the athlete picked: a language, or whatever the system prefers. */
 export type Choice = Lang | "system";
 export type Catalog = Readonly<Record<string, string>>;
@@ -13,6 +13,7 @@ export const LANGUAGES: readonly { id: Lang; label: string }[] = [
   { id: "en", label: "English" },
   { id: "es", label: "Español" },
   { id: "de", label: "Deutsch" },
+  { id: "fr", label: "Français" },
   { id: "pt-BR", label: "Português (Brasil)" },
   { id: "pt-PT", label: "Português (Portugal)" },
   { id: "zh-Hans", label: "简体中文" },
@@ -32,6 +33,7 @@ export function languageFor(choice: Choice, preferred: readonly string[]): Lang 
     if (l === "en" || l.startsWith("en-")) return "en";
     if (l === "es" || l.startsWith("es-")) return "es";
     if (l === "de" || l.startsWith("de-")) return "de";
+    if (l === "fr" || l.startsWith("fr-")) return "fr";
     // A plain "pt" is Brazilian, as CLDR reads it; only Portugal's own tag picks pt-PT.
     if (l === "pt-pt" || l.startsWith("pt-pt-")) return "pt-PT";
     if (l === "pt" || l.startsWith("pt-")) return "pt-BR";
@@ -71,7 +73,7 @@ export function tx(context: string, text: string, vars?: Vars): string {
  */
 export const msg = <S extends string>(text: S): S => text;
 
-const TAGS: Record<Exclude<Lang, "en">, string> = { es: "es-ES", de: "de-DE", "pt-BR": "pt-BR", "pt-PT": "pt-PT", "zh-Hans": "zh-CN" };
+const TAGS: Record<Exclude<Lang, "en">, string> = { es: "es-ES", de: "de-DE", fr: "fr-FR", "pt-BR": "pt-BR", "pt-PT": "pt-PT", "zh-Hans": "zh-CN" };
 
 /** The tag for dates and numbers: `english` ("en-GB", "en-US") while the app speaks English, else the language's. */
 export function locale(english = "en-GB"): string {

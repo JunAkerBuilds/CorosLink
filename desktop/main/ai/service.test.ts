@@ -91,3 +91,22 @@ describe("AI sign-in", () => {
     expect(one.provider).toMatchObject({ id: "claude-code", ready: false, signingIn: true });
   });
 });
+
+describe("An account's own default model", () => {
+  it("is kept once the account says which it is, and shown on the provider", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "clink-ai-"));
+    const claude = account([]);
+    const ai = new AIService(new AIVault(folder, sealer), { "claude-code": claude });
+    const before = await call(ai, "/api/desktop/ai/provider?provider=claude-code");
+    expect((before.provider as { defaultModel?: string }).defaultModel).toBeUndefined();
+
+    claude.seen?.("claude-opus-4-7");
+    const after = await call(ai, "/api/desktop/ai/provider?provider=claude-code");
+    expect(after.provider).toMatchObject({ model: "", defaultModel: "claude-opus-4-7" });
+
+    // Kept for the next start of the app.
+    expect(new AIVault(folder, sealer).current.defaults["claude-code"]).toBe("claude-opus-4-7");
+    claude.seen?.("   ");
+    expect(new AIVault(folder, sealer).current.defaults["claude-code"]).toBe("claude-opus-4-7");
+  });
+});

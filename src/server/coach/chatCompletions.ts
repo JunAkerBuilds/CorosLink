@@ -108,13 +108,14 @@ export function chatCompletionsModel(at: ChatEndpoint, fetchImpl: Fetch = (...ar
         throw statusError(response.status, detail, at);
       }
 
-      let text = "", finish: string | null = null, inputTokens = 0, outputTokens = 0, buffer = "";
+      let text = "", finish: string | null = null, inputTokens = 0, outputTokens = 0, buffer = "", done = false;
       const calls: { id: string; name: string; args: string }[] = [];
       const reader = response.body.getReader(), decoder = new TextDecoder();
       const take = (line: string) => {
         if (!line.startsWith("data:")) return;
         const data = line.slice(5).trim();
-        if (!data || data === "[DONE]") return;
+        if (!data) return;
+        if (data === "[DONE]") { done = true; return; }
         let chunk: {
           error?: { message?: string; code?: number };
           choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[];
@@ -142,12 +143,18 @@ export function chatCompletionsModel(at: ChatEndpoint, fetchImpl: Fetch = (...ar
           buffer += decoder.decode(part.value, { stream: true });
           const lines = buffer.split("\n");
           buffer = lines.pop() ?? "";
-          for (const line of lines) take(line.trim());
+          for (const line of lines) {
+            take(line.trim());
+            if (done) break;
+          }
+          if (done) break;
         }
-        take(buffer.trim());
+        if (!done) take(buffer.trim());
       } catch (error) {
         if (error instanceof CoachModelError || request.signal?.aborted) throw error;
         throw new CoachModelError("unreachable", t("The AI's answer was cut off. Try again."));
+      } finally {
+        await reader.cancel().catch(() => {});
       }
 
       const toolCalls: ToolCall[] = calls.filter((c) => c && c.name).map((c, k) => {

@@ -76,8 +76,10 @@ function failure(text: string): CoachModelError {
   return new CoachModelError("overloaded", text ? t("Claude Code couldn't answer: {reason}", { reason: text.slice(0, 200) }) : t("Claude Code couldn't answer."));
 }
 
-function run(program: string, workspace: string, model: string, ask: AgentAsk, effort?: string): Promise<AgentDone> {
+/** `onModel`: the model this answer runs on, from Claude Code's first event (what "" turned out to be). */
+function run(program: string, workspace: string, model: string, ask: AgentAsk, effort?: string, onModel?: (model: string) => void): Promise<AgentDone> {
   return new Promise((resolve, reject) => {
+    if (ask.signal.aborted) { reject(new CoachModelError("unreachable", t("Stopped."))); return; }
     const id = randomUUID();
     const files = { system: path.join(workspace, `${id}.system.md`), mcp: path.join(workspace, `${id}.mcp.json`) };
     const cleanUp = () => { for (const file of Object.values(files)) rmSync(file, { force: true }); };
@@ -86,6 +88,7 @@ function run(program: string, workspace: string, model: string, ask: AgentAsk, e
       writeFileSync(files.system, ask.system, { mode: 0o600 });
       writeFileSync(files.mcp, claudeMcpConfig(ask.bridge), { mode: 0o600 });
       child = startProgram(program, claudeArgs(model, files, effort), { cwd: workspace, env: env(), stdio: ["pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams;
+      child.stdin.on("error", () => { /* child exited while writing input */ });
     } catch (error) {
       cleanUp();
       reject(new CoachModelError("unreachable", error instanceof Error ? error.message : t("Claude Code couldn't be started.")));
@@ -93,13 +96,24 @@ function run(program: string, workspace: string, model: string, ask: AgentAsk, e
     }
     let buffer = "", stderr = "", streamed = "", settled = false;
     let idle: NodeJS.Timeout;
+    let exitTimer: NodeJS.Timeout | undefined;
     const finish = (error: Error | null, done?: AgentDone) => {
       if (settled) return;
       settled = true;
       clearTimeout(idle);
+      clearTimeout(exitTimer);
       cleanUp();
       ask.signal.removeEventListener("abort", stop);
-      if (child.exitCode === null) child.kill();
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill();
+        const hardKill = setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) {
+            try { child.kill("SIGKILL"); } catch { /* already gone */ }
+          }
+        }, 3_000);
+        hardKill.unref();
+        child.once("exit", () => clearTimeout(hardKill));
+      }
       if (error) reject(error); else resolve(done!);
     };
     const stop = () => finish(new CoachModelError("unreachable", t("Stopped.")));
@@ -107,10 +121,12 @@ function run(program: string, workspace: string, model: string, ask: AgentAsk, e
     awake();
     ask.signal.addEventListener("abort", stop, { once: true });
     const line = (raw: string) => {
-      if (!raw.trim()) return;
-      let event: { type?: string; subtype?: string; is_error?: boolean; result?: string; usage?: Record<string, number>; event?: { type?: string; delta?: { type?: string; text?: string } } };
+      if (settled || !raw.trim()) return;
+      let event: { type?: string; subtype?: string; model?: string; is_error?: boolean; result?: string; usage?: Record<string, number>; event?: { type?: string; delta?: { type?: string; text?: string } } };
       try { event = JSON.parse(raw); } catch { return; }
-      if (event.type === "stream_event" && event.event?.type === "content_block_delta" && event.event.delta?.type === "text_delta" && event.event.delta.text) {
+      if (event.type === "system" && event.subtype === "init") {
+        if (typeof event.model === "string" && event.model) onModel?.(event.model);
+      } else if (event.type === "stream_event" && event.event?.type === "content_block_delta" && event.event.delta?.type === "text_delta" && event.event.delta.text) {
         streamed += event.event.delta.text;
         ask.onText(event.event.delta.text);
       } else if (event.type === "stream_event" && event.event?.type === "message_start" && streamed) {
@@ -122,6 +138,7 @@ function run(program: string, workspace: string, model: string, ask: AgentAsk, e
         finish(null, { text: event.result ?? "", inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), outputTokens: u.output_tokens ?? 0 });
       }
     };
+    const drainTail = () => { const tail = buffer; buffer = ""; line(tail); };
     child.stdout.on("data", (d: Buffer) => {
       awake();
       buffer += d.toString("utf8");
@@ -131,7 +148,8 @@ function run(program: string, workspace: string, model: string, ask: AgentAsk, e
     });
     child.stderr.on("data", (d: Buffer) => { stderr = (stderr + d.toString("utf8")).slice(-4000); });
     child.on("error", () => finish(new CoachModelError("unreachable", t("Claude Code couldn't be started."))));
-    child.on("close", () => { line(buffer); finish(failure(stderr.trim())); });
+    child.on("exit", () => { exitTimer = setTimeout(() => { drainTail(); finish(failure(stderr.trim())); }, 3_000); exitTimer.unref(); });
+    child.on("close", () => { drainTail(); finish(failure(stderr.trim())); });
     child.stdin.end(claudeInput(ask));
   });
 }
@@ -139,6 +157,7 @@ function run(program: string, workspace: string, model: string, ask: AgentAsk, e
 export class ClaudeCodeAccount implements AccountProvider {
   readonly canSignOut = false;
   readonly programName = "claude";
+  seen?: (model: string) => void;
   /** `claude auth login` while it runs: sign-in happens in the browser, in the athlete's own time. */
   private login: ChildProcess | null = null;
   /** `chosen`: the path the athlete gave under Program, if any. */
@@ -180,6 +199,7 @@ export class ClaudeCodeAccount implements AccountProvider {
     this.login = child;
     // A sign-in left open in the browser isn't waited on for ever.
     const giveUp = setTimeout(() => child.kill(), LOGIN_MS);
+    giveUp.unref();
     const done = () => { clearTimeout(giveUp); if (this.login === child) this.login = null; };
     child.on("error", (error) => { logProgram(`Couldn't start claude auth login: ${error.message}`); done(); });
     child.on("exit", done);
@@ -201,6 +221,7 @@ export class ClaudeCodeAccount implements AccountProvider {
   model(model: string, effort?: string): CoachModel {
     const workspace = path.join(this.folder, "claude-coach");
     mkdirSync(workspace, { recursive: true, mode: 0o700 });
-    return agentModel(async (ask) => run(await this.program(), workspace, model, ask, effort));
+    // On the account's default, the first event says which model that is: the picker shows it from then on.
+    return agentModel(async (ask) => run(await this.program(), workspace, model, ask, effort, model ? undefined : (m) => this.seen?.(m)));
   }
 }

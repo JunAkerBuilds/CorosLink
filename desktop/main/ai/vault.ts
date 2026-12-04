@@ -19,9 +19,11 @@ export interface AIChoices {
   localUrl: string | null;
   /** Where the athlete says an installed program is (Claude Code, Gemini CLI, OpenCode), when C-LINK can't find it. */
   programs: Partial<Record<ProviderId, string>>;
+  /** What a sign-in account's own default model turned out to be, as last seen (the account says it, not C-LINK). */
+  defaults: Partial<Record<ProviderId, string>>;
 }
 
-const EMPTY: AIChoices = { picked: null, models: {}, efforts: {}, localUrl: null, programs: {} };
+const EMPTY: AIChoices = { picked: null, models: {}, efforts: {}, localUrl: null, programs: {}, defaults: {} };
 
 /** What a secret is kept under: a provider's key or token, or an MCP server's headers and env (`mcp:<id>`). */
 export type SecretId = ProviderId | `mcp:${string}`;
@@ -31,6 +33,7 @@ export class AIVault {
   private readonly secretsFile: string;
   private choices: AIChoices;
   private secrets: Record<string, string> | null = null;
+  private opening: Promise<Record<string, string>> | null = null;
   private writing: Promise<void> = Promise.resolve();
 
   constructor(folder: string, private readonly sealer: Sealer) {
@@ -44,30 +47,34 @@ export class AIVault {
       efforts: typeof saved.efforts === "object" && saved.efforts ? saved.efforts : {},
       localUrl: typeof saved.localUrl === "string" ? saved.localUrl : null,
       programs: typeof saved.programs === "object" && saved.programs ? saved.programs : {},
+      defaults: typeof saved.defaults === "object" && saved.defaults ? saved.defaults : {},
     };
   }
 
   get current(): AIChoices { return this.choices; }
 
   choose(change: Partial<AIChoices>): AIChoices {
-    this.choices = { ...EMPTY, ...this.choices, ...change, models: { ...this.choices.models, ...change.models }, efforts: { ...this.choices.efforts, ...change.efforts }, programs: { ...this.choices.programs, ...change.programs } };
+    this.choices = { ...EMPTY, ...this.choices, ...change, models: { ...this.choices.models, ...change.models }, efforts: { ...this.choices.efforts, ...change.efforts }, programs: { ...this.choices.programs, ...change.programs }, defaults: { ...this.choices.defaults, ...change.defaults } };
     writeFileSync(this.choicesFile, JSON.stringify(this.choices, null, 2), { mode: 0o600 });
     return this.choices;
   }
 
-  private async open(): Promise<Record<string, string>> {
-    if (this.secrets) return this.secrets;
-    try {
-      const { text, stale } = await this.sealer.decrypt(await readFile(this.secretsFile));
-      const parsed = JSON.parse(text) as unknown;
-      this.secrets = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, string>) : {};
-      if (stale) await this.save();
-    } catch (error) {
-      // Written over at the next save, every key and MCP sign-in with it: kept aside and said in Error logs first.
-      await setAsideUnreadable(this.secretsFile, "AI keys and MCP sign-ins (ai-secrets.bin)", error);
-      this.secrets ??= {};
-    }
-    return this.secrets;
+  private open(): Promise<Record<string, string>> {
+    if (this.secrets) return Promise.resolve(this.secrets);
+    this.opening ??= (async () => {
+      try {
+        const { text, stale } = await this.sealer.decrypt(await readFile(this.secretsFile));
+        const parsed = JSON.parse(text) as unknown;
+        this.secrets = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, string>) : {};
+        if (stale) await this.save();
+      } catch (error) {
+        // Written over at the next save, every key and MCP sign-in with it: kept aside and said in Error logs first.
+        await setAsideUnreadable(this.secretsFile, "AI keys and MCP sign-ins (ai-secrets.bin)", error);
+        this.secrets ??= {};
+      }
+      return this.secrets;
+    })().finally(() => { this.opening = null; });
+    return this.opening;
   }
 
   private save(): Promise<void> {

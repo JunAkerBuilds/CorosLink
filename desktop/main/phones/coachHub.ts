@@ -47,6 +47,7 @@ function readReserved(file: string | undefined): number {
 type Change = { collection: string; id: string; body?: object; deleted?: true };
 export interface CoachItems {
   list(collection: string): { id: string; version: number; body: Record<string, unknown> }[];
+  versions?(collection: string): { id: string; version: number }[];
   get(collection: string, id: string): Record<string, unknown> | undefined;
   write(changes: readonly Change[]): unknown;
 }
@@ -144,7 +145,9 @@ export class CoachHub {
     for (const m of items.list("coach.message")) {
       const id = m.body.conversationId;
       if (typeof id !== "string" || typeof m.body.n !== "number") continue;
-      byConversation.set(id, [...(byConversation.get(id) ?? []), { n: m.body.n, message: m.body.message }]);
+      let list = byConversation.get(id);
+      if (!list) { list = []; byConversation.set(id, list); }
+      list.push({ n: m.body.n, message: m.body.message });
     }
     const rows = [];
     for (const c of items.list("coach.conversation")) {
@@ -167,6 +170,14 @@ export class CoachHub {
     if (!info) throw new CoachRpcError("not_found", t("That conversation isn't on this computer any more."));
     const live: Live = { seq: this.base, log: [], from: this.base, entries: conversationEntries(this.messages(id).map((m) => m.message)), info, turn: null, subscribers: new Set() };
     this.live.set(id, live);
+    if (this.live.size > 30) {
+      for (const [k, v] of this.live) {
+        if (k !== id && v.subscribers.size === 0 && !v.turn) {
+          this.live.delete(k);
+          if (this.live.size <= 30) break;
+        }
+      }
+    }
     return live;
   }
 
@@ -252,7 +263,8 @@ export class CoachHub {
       return;
     }
     const items = this.options.items();
-    const versions = [...items.list("coach.conversation"), ...items.list("coach.message")].map((i) => `${i.id}:${i.version}`).join(",");
+    const listVersions = (col: string) => (items.versions ? items.versions(col) : items.list(col));
+    const versions = [...listVersions("coach.conversation"), ...listVersions("coach.message")].map((i) => `${i.id}:${i.version}`).join(",");
     if (versions === this.versions) return;
     this.versions = versions;
     for (const live of watched) {
@@ -361,6 +373,7 @@ export class CoachHub {
 
     const failed = (message: string) => ({ kind: "failed", id: newId(), title: t("Coach couldn't answer"), text: message, tried: "" });
     const finish = (blocks: object[], extra: Record<string, unknown>, problem: string | null) => {
+      if (this.live.get(id) !== live) return;
       this.save(live, n, { id: newId(), from: "coach", blocks }, { ...conversation, ...extra });
       this.sync(live);
       if (problem) this.emit(live, "turn.failed", { requestId, message: problem, authError: false });
@@ -412,8 +425,10 @@ export class CoachHub {
         problem = event.message ?? t("Coach couldn't answer.");
       }
     };
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    const cancelReader = () => { void reader.cancel().catch(() => {}); };
+    abort.signal.addEventListener("abort", cancelReader, { once: true });
     try {
-      const reader = response.body.getReader(), decoder = new TextDecoder();
       for (;;) {
         const chunk = await reader.read();
         if (chunk.done) break;
@@ -425,6 +440,9 @@ export class CoachHub {
       take(buffer);
     } catch {
       if (!abort.signal.aborted) problem ??= t("The answer stopped before Coach finished.");
+    } finally {
+      abort.signal.removeEventListener("abort", cancelReader);
+      await reader.cancel().catch(() => {});
     }
     const finished = done as { blocks: object[]; suggestions?: string[]; sources?: unknown[] } | null;
     if (finished) {

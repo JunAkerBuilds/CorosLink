@@ -132,6 +132,28 @@ export interface NativeGymRoutine {
   updated?: RefDate;
 }
 
+/** One working set of a corrected watch strength workout (`StrengthCorrections.Fix`). */
+export interface NativeStrengthFix {
+  /** Which of the watch's working sets it is, from 0 in the watch's order (by start); missing for a set added by hand. */
+  source?: number;
+  repetitions?: number;
+  weightKg?: number;
+  /** The FIT family (`StrengthExercise`, FIT's exercise_category, 0 to 31). */
+  exercise?: number;
+  /** The gym log's exercise, when one other than the family's standard was picked. */
+  exerciseID?: string;
+  exerciseName?: string;
+}
+
+/**
+ * `StrengthCorrections.Workout`: the athlete's corrections to a watch strength workout's working sets, by activity id.
+ * Laid over the watch's sets wherever they're read, as long as the watch still has `count` working sets.
+ */
+export interface NativeStrengthCorrection { sets: NativeStrengthFix[]; count: number; editedAt: RefDate }
+
+/** `GymExercise`, as `gym.meta` holds the athlete's own. */
+export interface NativeGymExercise { id: string; name: string; equipment?: string; kind?: string; family?: number; isCustom?: boolean }
+
 /** `GymPlanned`: a routine put on a day of C-LINK's calendar. */
 export interface NativeGymPlanned { id: string; routineID: string; day: CalendarDay }
 
@@ -169,8 +191,12 @@ export interface ActivityDetailBody {
   /** `[latitude, longitude]` pairs. */
   route?: [number, number][];
   zones?: { zone: number; fromBpm: number | null; toBpm: number | null; seconds: number }[];
-  /** The working sets a strength workout's watch logged, read from its FIT file on this computer. `category` is FIT's exercise_category. */
-  sets?: { startS: number; durationS: number; reps?: number; weightKg?: number; category?: number }[];
+  /**
+   * The working sets a strength workout's watch logged, read from its FIT file on this computer. `category` is FIT's
+   * exercise_category; `name` the planned exercise's, when the workout followed a plan; `phase` its warm-up or cool-down;
+   * `superset` the plan's superset it was done in, numbered from 1.
+   */
+  sets?: { startS: number; durationS: number; reps?: number; weightKg?: number; category?: number; name?: string; phase?: "warmUp" | "coolDown"; superset?: number }[];
 }
 
 /** `TrainingInsights.DayVitals`, without values that came from Apple Health / Health Connect. */
@@ -367,7 +393,8 @@ export interface SyncBodies {
   "gym.workout": NativeGymWorkout;
   "gym.routine": NativeGymRoutine;
   "gym.planned": NativeGymPlanned;
-  "gym.meta": { folders?: string[]; customExercises?: unknown[] };
+  "gym.meta": { folders?: string[]; customExercises?: NativeGymExercise[] };
+  "strength.correction": NativeStrengthCorrection;
   "body.goals": BodyGoalsBody;
   "body.measurement": BodyMeasurementBody;
   "body.alert": BodyAlertBody;
@@ -402,4 +429,4 @@ export interface SyncBodies {
 export type Collection = keyof SyncBodies;
 
 /** Collections the web writes (contract section 4). Everything else is read-only here. */
-export const WEB_WRITES: readonly Collection[] = ["fuel.entry", "fuel.food", "fuel.profile", "gym.planned", "body.goals", "body.measurement", "body.illness", "feel.check", "watch.change", "coach.conversation", "coach.message", "coach.brief", "coach.memory", "training.plan", "training.workout", "training.library"];
+export const WEB_WRITES: readonly Collection[] = ["fuel.entry", "fuel.food", "fuel.profile", "gym.planned", "body.goals", "body.measurement", "body.illness", "feel.check", "strength.correction", "watch.change", "coach.conversation", "coach.message", "coach.brief", "coach.memory", "training.plan", "training.workout", "training.library"];

@@ -382,7 +382,9 @@ function ChoiceHelp({ shown, p }: { shown: Choice; p: ProviderView | undefined }
         ? <p className="ob-help">{t("Claude Code is installed. Signing in opens Claude in your browser; Coach uses your Claude plan.")}</p>
         : <p className="ob-help">{say("Install Claude Code on this {computer}, then come back and check again. C-LINK signs you in after that.")} {link(CLAUDE_GUIDE, t("Setup guide"))}</p>;
     case "antigravity":
-      return <p className="ob-help">{t("Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.")}</p>;
+      return p.program
+        ? <p className="ob-help">{t("Antigravity CLI is installed. Signing in opens Google in your browser.")}</p>
+        : <p className="ob-help">{t("Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.")}</p>;
     case "key":
       return <p className="ob-help">{t("The key is kept encrypted on this computer and sent only to {provider}.", { provider: p.name })} {p.keyPage ? link(p.keyPage, t("Get a {provider} key", { provider: p.name })) : null}</p>;
     case "local":

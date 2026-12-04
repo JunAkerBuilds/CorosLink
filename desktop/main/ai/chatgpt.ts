@@ -151,11 +151,12 @@ export function chatgptModel(token: () => Promise<ChatGPTToken>, model: () => Pr
       }
       if (!response.ok || !response.body) throw statusError(response.status, await response.text().catch(() => ""));
 
-      let text = "", status = "", inputTokens = 0, outputTokens = 0, buffer = "", failure: CoachModelError | null = null;
+      let text = "", status = "", inputTokens = 0, outputTokens = 0, buffer = "", done = false, failure: CoachModelError | null = null;
       const kept: Item[] = [], calls: ToolCall[] = [];
       const take = (frame: string) => {
         const data = frame.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("");
-        if (!data || data === "[DONE]") return;
+        if (!data) return;
+        if (data === "[DONE]") { done = true; return; }
         let event: { type?: string; delta?: unknown; item?: Item; response?: { status?: string; usage?: { input_tokens?: number; output_tokens?: number }; error?: { message?: string }; incomplete_details?: { reason?: string } } };
         try { event = JSON.parse(data); } catch { return; }
         if (event.type === "response.output_text.delta" && typeof event.delta === "string") { text += event.delta; request.onText(event.delta); }
@@ -172,7 +173,8 @@ export function chatgptModel(token: () => Promise<ChatGPTToken>, model: () => Pr
           inputTokens = event.response?.usage?.input_tokens ?? 0;
           outputTokens = event.response?.usage?.output_tokens ?? 0;
           if (event.type === "response.failed") failure = new CoachModelError("overloaded", event.response?.error?.message ? `ChatGPT: ${event.response.error.message.slice(0, 160)}` : t("ChatGPT couldn't answer. Try again."));
-        } else if (event.type === "error") failure = new CoachModelError("overloaded", t("ChatGPT couldn't answer. Try again."));
+          done = true;
+        } else if (event.type === "error") { failure = new CoachModelError("overloaded", t("ChatGPT couldn't answer. Try again.")); done = true; }
       };
       const reader = response.body.getReader(), decoder = new TextDecoder();
       try {
@@ -182,12 +184,18 @@ export function chatgptModel(token: () => Promise<ChatGPTToken>, model: () => Pr
           buffer += decoder.decode(part.value, { stream: true }).replace(/\r\n/g, "\n");
           const frames = buffer.split("\n\n");
           buffer = frames.pop() ?? "";
-          for (const frame of frames) take(frame);
+          for (const frame of frames) {
+            take(frame);
+            if (done) break;
+          }
+          if (done) break;
         }
-        take(buffer);
+        if (!done) take(buffer);
       } catch (error) {
         if (request.signal?.aborted) throw error;
         throw new CoachModelError("unreachable", t("ChatGPT's answer was cut off. Try again."));
+      } finally {
+        await reader.cancel().catch(() => {});
       }
       if (failure) throw failure;
       if (text) kept.unshift({ type: "message", role: "assistant", content: [{ type: "output_text", text }] });
@@ -206,8 +214,14 @@ export function chatgptModel(token: () => Promise<ChatGPTToken>, model: () => Pr
 function waitForCode(state: string, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     let server: Server | null = null;
-    const done = (error: Error | null, code?: string) => { server?.close(); if (error) reject(error); else resolve(code!); };
-    signal.addEventListener("abort", () => done(new CoachModelError("unreachable", t("Sign-in took too long or was closed."))), { once: true });
+    const onAbort = () => done(new CoachModelError("unreachable", t("Sign-in took too long or was closed.")));
+    const done = (error: Error | null, code?: string) => {
+      signal.removeEventListener("abort", onAbort);
+      server?.closeAllConnections();
+      server?.close();
+      if (error) reject(error); else resolve(code!);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
     server = createServer((req, res) => {
       const url = new URL(req.url ?? "/", REDIRECT_URI);
       if (url.pathname !== "/auth/callback") { res.writeHead(404).end(); return; }
@@ -225,6 +239,7 @@ function waitForCode(state: string, signal: AbortSignal): Promise<string> {
 export class ChatGPTAccount implements AccountProvider {
   private refreshing: Promise<ChatGPTToken> | null = null;
   private listed: { at: number; models: string[]; efforts: Map<string, EffortLevels> } | null = null;
+  seen?: (model: string) => void;
 
   constructor(private readonly host: ChatGPTHost) {}
 
@@ -289,6 +304,8 @@ export class ChatGPTAccount implements AccountProvider {
       const models = shown.map((m) => m.slug as string);
       if (!models.length) throw new Error("empty");
       this.listed = { at: Date.now(), models, efforts: new Map(shown.map((m) => [m.slug as string, effortsOf(m)])) };
+      // "" is the account's best model, the first listed: the picker shows it.
+      this.seen?.(models[0]);
       return models;
     } catch {
       return FALLBACK_MODELS;

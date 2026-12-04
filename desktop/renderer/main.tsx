@@ -19,6 +19,7 @@ import { HistoryArrows } from "./parts/HistoryArrows";
 import { UpdatesBadge, UpdatesMenuItem } from "./parts/Updates";
 import { MobileBeta } from "./parts/MobileBeta";
 import { CoachAI } from "./parts/CoachAI";
+import { CoachSetup } from "./parts/CoachSetup";
 import { startCorosImportChecks } from "./corosImport";
 import { CorosImportRow } from "./parts/CorosImport";
 import { ActivitiesExportMenu, ActivityExportMenu } from "./parts/ActivityExport";
@@ -68,6 +69,8 @@ platformSlots.originShown = (origin) => origin === "coros";
 platformSlots.aiSettingsHref = "/coach/settings";
 // …and switched right in Coach's message box: provider, model and power level (parts/CoachAI.tsx).
 platformSlots.coachAI = CoachAI;
+// Until an AI is set up, Coach's first screen offers the ways to give it one (parts/CoachSetup.tsx).
+platformSlots.coachSetup = CoachSetup;
 // The dashboard invites people with no phone paired here to the C-LINK iPhone beta (parts/MobileBeta.tsx).
 platformSlots.dashboardNote = MobileBeta;
 platformSlots.settingsHref = "/settings";

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { formatLapPace, metresAt } from "@/lib/activities";
 import { seedItems } from "@/data/sampleSeed";
+import { setLanguageWords } from "@/lib/i18n";
 import {
-  activitiesFromItems, activityFromNative, detailFromBody, distanceFromSpeed, localStart, matchGymWorkout, paceFromSpeed, recordsFor, ROUTE_BOX, SPORT_FAMILY,
-  strengthFromGym, strengthFromWatch, thresholdsFrom,
+  activitiesFromItems, activityFromNative, detailFromBody, distanceFromSpeed, gymWorkoutFromWatch, localStart, matchGymWorkout, paceFromSpeed, recordsFor, ROUTE_BOX,
+  SPORT_FAMILY, strengthFromGym, strengthFromWatch, thresholdsFrom,
 } from "./activities";
 import { SPORT_TITLE } from "./geo";
 import { dateToRef, type ActivityDetailBody, type NativeActivity, type NativeGymWorkout, type NativeSport } from "./native";
@@ -105,8 +106,11 @@ describe("activity page from synced items", () => {
     expect(details.size).toBeGreaterThan(4);
     const heartOnly = [...details.values()].filter((d) => !d.laps && !d.route && !d.streams?.speedMps && !d.sets);
     expect(heartOnly).toHaveLength(2);
-    // One gym session wasn't logged on the phone: it has the sets the watch logged.
-    expect([...details.values()].filter((d) => d.sets).map((d) => d.sets!.map((x) => x.reps))).toEqual([[26, 58, 60, 73, 82]]);
+    // One gym session wasn't logged on the phone: it has the sets the watch logged, done from a plan with two supersets.
+    const watched = [...details.values()].filter((d) => d.sets);
+    expect(watched).toHaveLength(1);
+    expect(watched[0].sets!.map((x) => x.reps ?? 0)).toEqual([16, 10, 16, 10, 14, 9, 14, 10, 15, 10, 15, 8, 15, 0]);
+    expect(watched[0].sets!.map((x) => x.superset ?? 0)).toEqual([0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 0]);
     for (const d of heartOnly) expect(Object.keys(d.streams!).sort()).toEqual(["axis", "hr", "x"]);
     expect(runBody.streams!.axis).toBe("distance");
     expect(rideBody.streams!.axis).toBe("time");
@@ -268,6 +272,135 @@ describe("what the other items add to an activity", () => {
     // The phone's gym log, when there is one, is what the page shows.
     const log = workout("gym", REF, REF + 1261, [{ id: "e", exerciseID: "pull-up", sets: [done(0, 8, 300)] }]);
     expect(detailFromBody(row, { sets }, { gym: { workout: log, start: REF, names: {} } }).extras?.strength?.exercises[0].name).toBe("Pull up");
+  });
+
+  it("names the watch's sets by the planned exercises, its warm-up and cool-down not counted as working sets", () => {
+    // A superset leg day the watch followed: a warm-up, reverse lunges and lateral squats in turn, the cool-down.
+    const sets: NonNullable<ActivityDetailBody["sets"]> = [
+      { startS: 0, durationS: 154, reps: 16, category: 31, name: "Warm-up", phase: "warmUp" },
+      { startS: 214, durationS: 60, reps: 8, name: "Reverse Lunge" },
+      { startS: 274, durationS: 102, reps: 16, name: "Lateral Squats Or Side Squats" },
+      { startS: 436, durationS: 60, reps: 3, name: "Reverse Lunge" },
+      { startS: 496, durationS: 89, reps: 5, name: "Lateral Squats Or Side Squats" },
+      { startS: 5201, durationS: 300, name: "Cool-down", phase: "coolDown" },
+    ];
+    const session = strengthFromWatch(sets)!;
+    expect(session.exercises.map((e) => e.name)).toEqual(["Warm-up", "Reverse Lunge", "Lateral Squats Or Side Squats", "Reverse Lunge", "Lateral Squats Or Side Squats", "Cool-down"]);
+    expect(session.exercises.map((e) => e.sets.every((s) => s.warmUp === true))).toEqual([true, false, false, false, false, true]);
+    // An exercise the athlete picked over a planned one wins; a set only re-counted keeps the planned name.
+    const correction = { sets: [{ source: 0, repetitions: 16, exercise: 31 }, { source: 1, repetitions: 9 }, { source: 2, repetitions: 16, exercise: 17, exerciseID: "side-lunge", exerciseName: "Side lunge" }, { source: 3, repetitions: 3 }, { source: 4, repetitions: 5 }, { source: 5 }], count: 6, editedAt: REF };
+    expect(strengthFromWatch(sets, correction)!.exercises.map((e) => e.name)).toEqual(["Warm-up", "Reverse Lunge", "Side lunge", "Reverse Lunge", "Lateral Squats Or Side Squats", "Cool-down"]);
+    // On the Strength tab each planned exercise is its own, the warm-up and cool-down not working sets.
+    const row: NativeActivity = { id: "L", name: "Leg Day – Supersets", sport: "strength", start: REF, durationSeconds: 5505 };
+    const names: Record<string, string> = {};
+    const gym = gymWorkoutFromWatch("L", row, { sets }, names)!;
+    expect(gym.entries!.map((e) => names[e.exerciseID])).toEqual(["Warm-up", "Reverse Lunge", "Lateral Squats Or Side Squats", "Reverse Lunge", "Lateral Squats Or Side Squats", "Cool-down"]);
+    expect(gym.entries!.flatMap((e) => e.sets!.map((s) => s.kind))).toEqual(["warmUp", "normal", "normal", "normal", "normal", "warmUp"]);
+  });
+
+  it("gathers each exercise's sets within one of the plan's supersets, in the order each was first done", () => {
+    const sets: NonNullable<ActivityDetailBody["sets"]> = [
+      { startS: 0, durationS: 154, reps: 16, category: 31, name: "Warm-up", phase: "warmUp" },
+      ...[[214, 8, "Reverse Lunge"], [274, 16, "Lateral Squats"], [436, 3, "Reverse Lunge"], [496, 5, "Lateral Squats"], [585, 0, "Reverse Lunge"], [645, 16, "Lateral Squats"]]
+        .map(([startS, reps, name]) => ({ startS: startS as number, durationS: 60, ...(reps ? { reps: reps as number } : {}), name: name as string, superset: 1 })),
+      ...[[781, 10, "Romanian Deadlift"], [1010, 16, "One Leg Deadlift"], [1389, 14, "Romanian Deadlift"], [1606, 16, "One Leg Deadlift"]]
+        .map(([startS, reps, name]) => ({ startS: startS as number, durationS: 200, reps: reps as number, name: name as string, superset: 2 })),
+      { startS: 2000, durationS: 60, reps: 12, name: "Romanian Deadlift" }, // the same exercise after the superset is its own
+      { startS: 5201, durationS: 300, name: "Cool-down", phase: "coolDown" },
+    ];
+    const session = strengthFromWatch(sets)!;
+    expect(session.exercises.map((e) => [e.name, e.superset, e.sets.map((s) => s.reps)])).toEqual([
+      ["Warm-up", undefined, [16]],
+      ["Reverse Lunge", 1, [8, 3, null]], ["Lateral Squats", 1, [16, 5, 16]],
+      ["Romanian Deadlift", 2, [10, 14]], ["One Leg Deadlift", 2, [16, 16]],
+      ["Romanian Deadlift", undefined, [12]], ["Cool-down", undefined, [null]],
+    ]);
+    // Each set keeps its own time.
+    expect(session.exercises[1].sets.map((s) => s.endS)).toEqual([274, 496, 645]);
+    // So does the Strength tab, its entries gathered the same way.
+    const names: Record<string, string> = {};
+    const gym = gymWorkoutFromWatch("L", { id: "L", name: "Leg day", sport: "strength", start: REF, durationSeconds: 5505 }, { sets }, names)!;
+    expect(gym.entries!.map((e) => [names[e.exerciseID], e.sets!.length, e.superset])).toEqual([
+      ["Warm-up", 1, undefined], ["Reverse Lunge", 3, 1], ["Lateral Squats", 3, 1], ["Romanian Deadlift", 2, 2], ["One Leg Deadlift", 2, 2],
+      ["Romanian Deadlift", 1, undefined], ["Cool-down", 1, undefined],
+    ]);
+  });
+
+  it("lists the muscles the watch's sets worked when every exercise says which", () => {
+    // A warm-up, three squats with weight and two lunges: the warm-up works nothing, a set counts 1 for the muscles that move it.
+    const legs = strengthFromWatch([
+      { startS: 0, durationS: 300, category: 31 },
+      ...[400, 600, 800].map((startS) => ({ startS, durationS: 45, reps: 8, weightKg: 80, category: 28 })),
+      ...[1000, 1200].map((startS) => ({ startS, durationS: 50, reps: 10, category: 17 })),
+    ])!;
+    expect(legs.exercises.map((e) => e.name)).toEqual(["Warm-up", "Squat", "Lunge"]);
+    // Squat 3 × (quads 1, glutes 1, adductors 0.5, hamstrings 0.3, lower back 0.3) + lunge 2 × (quads 1, glutes 1, hamstrings 0.5, adductors 0.3).
+    expect(legs.muscles).toEqual([
+      { name: "Glutes", sets: 5, key: "glutes" }, { name: "Quads", sets: 5, key: "quads" }, { name: "Adductors", sets: 2.1, key: "adductors" }, { name: "Hamstrings", sets: 1.9, key: "hamstrings" }, { name: "Lower back", sets: 0.9, key: "lowerBack" },
+    ]);
+    // Whole body says nothing of which muscles (a COROS watch logs a leg day as whole body), so no list rather than a guessed one.
+    expect(strengthFromWatch([{ startS: 0, durationS: 40, reps: 8, category: 28 }, { startS: 100, durationS: 40, reps: 8, category: 29 }])!.muscles).toBeUndefined();
+    expect(strengthFromWatch([{ startS: 0, durationS: 40, reps: 8, category: 28 }, { startS: 100, durationS: 40, reps: 8 }])!.muscles).toBeUndefined();
+  });
+
+  it("shows the watch's sets as the athlete corrected them, with the muscles of the exercises picked", () => {
+    // Four sets the watch logged as whole body: the athlete named the first two squats (the family's standard
+    // exercise) and the last two leg presses.
+    const sets = [0, 100, 200, 300].map((startS) => ({ startS, durationS: 40, reps: 8, weightKg: 100, category: 29 }));
+    const correction = {
+      sets: [{ source: 0, repetitions: 8, weightKg: 100, exercise: 28 }, { source: 1, repetitions: 6, weightKg: 100, exercise: 28 },
+        { source: 2, repetitions: 10, weightKg: 140, exercise: 28, exerciseID: "leg-press", exerciseName: "Leg press" },
+        { source: 3, repetitions: 10, weightKg: 140, exercise: 28, exerciseID: "leg-press", exerciseName: "Leg press" }],
+      count: 4, editedAt: REF,
+    };
+    expect(strengthFromWatch(sets)!.muscles).toBeUndefined();
+    const session = strengthFromWatch(sets, correction)!;
+    expect(session.exercises.map((e) => [e.name, e.sets.map((x) => x.reps)])).toEqual([["Squat", [8, 6]], ["Leg press", [10, 10]]]);
+    // Squat 2 × (quads 1, glutes 1, adductors 0.5, hamstrings 0.3, lower back 0.3) + leg press 2 × (quads 1, glutes 0.7, adductors 0.3, hamstrings 0.3).
+    expect(session.muscles).toEqual([
+      { name: "Quads", sets: 4, key: "quads" }, { name: "Glutes", sets: 3.4, key: "glutes" }, { name: "Adductors", sets: 1.6, key: "adductors" }, { name: "Hamstrings", sets: 1.2, key: "hamstrings" }, { name: "Lower back", sets: 0.6, key: "lowerBack" },
+    ]);
+    // A recording with another count of sets isn't the one corrected.
+    expect(strengthFromWatch(sets.slice(0, 3), correction)!.exercises.map((e) => e.name)).toEqual(["Whole body"]);
+    // An exercise of the athlete's own filed under whole body works the family's muscles, named from the gym log.
+    const own = strengthFromWatch(sets, { sets: [0, 1, 2, 3].map((source) => ({ source, exercise: 29, exerciseID: "custom-1" })), count: 4, editedAt: REF }, { "custom-1": "Iso-lateral row" })!;
+    expect(own.exercises[0].name).toBe("Iso-lateral row");
+    expect(own.muscles?.map((m) => m.name)).toEqual(["Abs", "Chest", "Glutes", "Lats", "Quads", "Shoulders"]);
+    // The page takes the correction from its context.
+    const row = activityFromNative("S", { id: "S", name: "Leg day", sport: "strength", start: REF, durationSeconds: 1200 })!;
+    expect(detailFromBody(row, { sets }, { correction }).extras?.strength?.exercises.map((e) => e.name)).toEqual(["Squat", "Leg press"]);
+    // So does the Strength screen's workout.
+    const names: Record<string, string> = {};
+    const w = gymWorkoutFromWatch("S", { id: "S", name: "Leg day", sport: "strength", start: REF, durationSeconds: 1200 }, { sets }, names, correction)!;
+    expect(w.entries!.map((e) => [e.exerciseID, names[e.exerciseID], e.sets!.map((x) => x.weightKg)])).toEqual([["watch-28", "Squat", [100, 100]], ["leg-press", "Leg press", [140, 140]]]);
+  });
+
+  it("names an exercise picked for the watch's sets in the app's language, as the picker showed it", () => {
+    const sets = [0, 100].map((startS) => ({ startS, durationS: 40, reps: 8, weightKg: 30, category: 0 }));
+    const correction = { sets: [0, 1].map((source) => ({ source, exercise: 0, exerciseID: "bench-press-dumbbell", exerciseName: "Bench press" })), count: 2, editedAt: REF };
+    setLanguageWords("de", { "Bench press": "Bankdrücken" });
+    try {
+      expect(strengthFromWatch(sets, correction)!.exercises.map((e) => e.name)).toEqual(["Bankdrücken"]);
+      const names: Record<string, string> = {};
+      gymWorkoutFromWatch("S", { id: "S", name: "Push", sport: "strength", start: REF, durationSeconds: 600 }, { sets }, names, correction);
+      expect(names["bench-press-dumbbell"]).toBe("Bankdrücken");
+    } finally {
+      setLanguageWords("en", {});
+    }
+  });
+
+  it("makes a gym log workout of a strength activity from the sets the watch logged", () => {
+    const activity: NativeActivity = { id: "S", name: "Leg Day – Supersets", sport: "strength", start: REF, durationSeconds: 4679 };
+    const names: Record<string, string> = {};
+    const w = gymWorkoutFromWatch("S", activity, { sets: [{ startS: 0, durationS: 300, category: 31 }, { startS: 400, durationS: 45, reps: 8, weightKg: 80, category: 28 }] }, names)!;
+    expect(w).toMatchObject({ id: "S", name: "Leg Day – Supersets", start: REF, end: REF + 4679 });
+    expect(w.entries!.map((e) => [names[e.exerciseID], e.sets!.map((x) => [x.kind, x.weightKg, x.reps, x.doneAt])])).toEqual([
+      ["Warm-up", [["warmUp", undefined, undefined, REF + 300]]],
+      ["Squat", [["normal", 80, 8, REF + 445]]],
+    ]);
+    // Without the watch's sets it is still the workout, with no exercises; other sports are not.
+    expect(gymWorkoutFromWatch("S", activity, undefined, names)).toMatchObject({ id: "S", entries: [] });
+    expect(gymWorkoutFromWatch("R", { ...activity, sport: "run" }, undefined, names)).toBeNull();
   });
 
   it("adds thresholds, the week, records and effort without inventing the rest", () => {

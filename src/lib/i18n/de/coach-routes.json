@@ -1,0 +1,20 @@
+{
+  "{n} rides": "{n} Radfahrten",
+  "{n} swims": "{n} Schwimmeinheiten",
+  "Same route": "Gleiche Strecke",
+  "Similar distance": "Ähnliche Distanz",
+  "{name} over time": "{name} im Zeitverlauf",
+  "{n} times from {first} to {last}, faster higher": "{n}-mal vom {first} bis {last}, schneller weiter oben",
+  "{value} m/beat": "{value} m/Schlag",
+  "Compare my {after} with the one on {before} on this route.": "Vergleiche meine Einheit vom {after} mit der vom {before} auf dieser Strecke.",
+  "Compare two": "Zwei vergleichen",
+  "{hr} bpm": "{hr} bpm",
+  "this one": "diese",
+  "{chart}. Left and right arrows move the reading.": "{chart}. Pfeiltasten links und rechts verschieben die Anzeige.",
+  "Metres per heartbeat, higher is better": "Meter pro Herzschlag, höher ist besser",
+  "Faster is higher": "Schneller ist weiter oben",
+  "The ones that matter": "Die wichtigen",
+  "best": "beste",
+  "Charting the route": "Strecke wird gezeichnet",
+  "Same route over time": "Gleiche Strecke im Zeitverlauf"
+}

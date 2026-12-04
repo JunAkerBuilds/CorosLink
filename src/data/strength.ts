@@ -4,7 +4,8 @@ import { hevyForStrength } from "./hevy";
 import { mergeGymLogs } from "@/lib/hevy";
 import { sampleStrength } from "./sample/strength";
 import { syncView } from "./sync";
-import type { NativeGymSetKind } from "./sync/native";
+import { exerciseNames, gymWorkoutFromWatch, matchGymWorkout } from "./sync/activities";
+import type { NativeGymSetKind, NativeGymWorkout } from "./sync/native";
 import { strengthFromItems, workoutDetail } from "./sync/strength";
 
 export type MuscleState = "ready" | "recovering" | "overdue";
@@ -47,8 +48,11 @@ export interface GymSetLine { kind: NativeGymSetKind; weightKg?: number; reps?: 
 /** One exercise of a workout with its done sets, in the order they were done. */
 export interface GymExerciseLine { name: string; sets: GymSetLine[] }
 
-/** A set on the workout's page: its volume (0 for warm-ups and sets without weight and reps), and whether it's the exercise's best. */
-export interface GymSetDetail extends GymSetLine { volumeKg: number; best?: true }
+/**
+ * A set on the workout's page: its volume (0 for warm-ups and sets without weight and reps), whether it's the
+ * exercise's best and, on an activity's page, the seconds from the activity's start to the set's end.
+ */
+export interface GymSetDetail extends GymSetLine { volumeKg: number; best?: true; endS?: number }
 
 /** An exercise on the workout's page, with how it compares to the last time it was done. */
 export interface GymExerciseDetail {
@@ -75,13 +79,15 @@ export interface GymWorkoutDetail extends Omit<GymWorkout, "exercises"> {
   exercises: GymExerciseDetail[];
   /** Exercises lifted heavier than ever before. */
   records: number;
+  /** The watch's activity for the same session, when there is one: its page is the workout's page. */
+  activityId?: string;
 }
 
 export interface GymWorkout {
-  /** The workout's own id, when it came from the phone or from Hevy. */
+  /** The workout's own id, when it came from the phone or from Hevy; the activity's, when only the watch logged it. */
   id?: string;
-  /** Set when this browser read the workout from Hevy; the rest came from the phone. */
-  source?: "hevy";
+  /** Set when this browser read the workout from Hevy, or when it is a strength activity only the watch logged; the rest came from the phone. */
+  source?: "hevy" | "watch";
   date: string;
   name: string;
   top: string;
@@ -90,12 +96,16 @@ export interface GymWorkout {
   seconds: number;
   /** What opening the row shows: every exercise with its done sets. Missing in the sample, whose rows don't open. */
   exercises?: GymExerciseLine[];
+  /** The watch's activity for the same session, when there is one: opening the row opens it. */
+  activityId?: string;
 }
 
 export interface Suggestion {
   title: string;
   text: string;
   figureAlt: string;
+  /** The muscles its exercises work, in effective sets (muscleWork), keyed as the 3D figure's groups; empty when none is known. */
+  muscles: { key: string; sets: number }[];
 }
 
 export interface Strength {
@@ -113,9 +123,24 @@ export async function loadStrength(): Promise<Loaded<Strength>> {
   const strengthView = view.get("view.strength", "me");
   // Hevy workouts this browser has read join the phone's gym log, minus the ones the phone already holds.
   const hevy = await hevyForStrength(view.viewer.id);
-  if (!hevy) return fromSynced(strengthFromItems(phone, strengthView, new Date()));
-  const merged = mergeGymLogs(phone, hevy.workouts);
-  return fromSynced(strengthFromItems(merged.workouts, strengthView, new Date(), { ids: merged.fromHevy, names: hevy.names }));
+  const merged = hevy ? mergeGymLogs(phone, hevy.workouts) : { workouts: phone, fromHevy: new Set<string>() };
+  // Strength workouts the gym log has none for (logged on the watch alone) are workouts too, with the sets the watch
+  // logged as the athlete corrected them.
+  const names: Record<string, string> = { ...exerciseNames(view) };
+  const watch = view.all("activity").flatMap((a): NativeGymWorkout[] => {
+    if (a.body.sport !== "strength" || matchGymWorkout(a.body, merged.workouts)) return [];
+    const workout = gymWorkoutFromWatch(a.id, a.body, view.get("activity.detail", a.id), names, view.get("strength.correction", a.id));
+    return workout ? [workout] : [];
+  });
+  const strength = strengthFromItems(merged.workouts, strengthView, new Date(), hevy ? { ids: merged.fromHevy, names: hevy.names } : undefined, { workouts: watch, names });
+  // A phone's workout the watch recorded too opens as its activity, which is its page.
+  const recorded = new Map<string, string>();
+  for (const a of view.all("activity")) {
+    const w = matchGymWorkout(a.body, phone);
+    if (w) recorded.set(w.id, a.id);
+  }
+  for (const row of strength.workouts) if (row.id && recorded.has(row.id)) row.activityId = recorded.get(row.id);
+  return fromSynced(strength);
 }
 
 /** One workout of the gym log (the phone's or one read from Hevy) for its own page; null when there is none with that id. */
@@ -128,7 +153,11 @@ export async function loadGymWorkout(id: string): Promise<Loaded<GymWorkoutDetai
   const merged = hevy ? mergeGymLogs(phone, hevy.workouts) : { workouts: phone, fromHevy: new Set<string>() };
   const workout = merged.workouts.find((w) => w.id === id);
   if (!workout) return fromSynced(null);
-  return fromSynced(workoutDetail(workout, merged.workouts, { ...(hevy?.names ?? {}), ...names }, merged.fromHevy));
+  const detail = workoutDetail(workout, merged.workouts, { ...(hevy?.names ?? {}), ...names }, merged.fromHevy);
+  // The activity page shows a phone's workout the watch recorded too, as its page does.
+  const activity = view.all("activity").find((a) => matchGymWorkout(a.body, phone) === workout);
+  if (activity) detail.activityId = activity.id;
+  return fromSynced(detail);
 }
 
 export type StrengthAction = "calendar" | "edit" | "hevy" | "routines" | "log";

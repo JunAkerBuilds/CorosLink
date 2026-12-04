@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { conversationsFrom, groupOf, messageItemId, stampOf } from "./coach";
+import { conversationsFrom, groupOf, holdReplySlot, messageItemId, questionSlot, stampOf } from "./coach";
 import { dateToRef } from "./sync/native";
 
 const NOW = new Date(2026, 10, 20, 14, 10);
 const ref = (d: number, h: number) => dateToRef(new Date(2026, 10, d, h, 5));
+
+describe("Where a question is saved", () => {
+  // The Coach page left and opened again while an answer streams forgets it's busy; a second question then took the
+  // slot the first reply was about to be saved in, and one of the two messages was lost.
+  it("goes after a reply still on its way, and back to the thread's end once it's saved", () => {
+    const release = holdReplySlot("A", 1);
+    expect(questionSlot("A", [{ n: 0 }])).toBe(2);
+    expect(questionSlot("B", [{ n: 0 }])).toBe(1);
+    const second = holdReplySlot("A", 3);
+    release();
+    expect(questionSlot("A", [{ n: 0 }, { n: 1 }, { n: 2 }])).toBe(4);
+    second();
+    expect(questionSlot("A", [{ n: 0 }, { n: 1 }, { n: 2 }, { n: 3 }])).toBe(4);
+    expect(questionSlot("A", [])).toBe(0);
+  });
+});
 
 describe("Coach conversations from the account", () => {
   it("orders messages by their number and conversations by their last change", () => {

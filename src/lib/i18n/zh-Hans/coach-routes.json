@@ -1,0 +1,20 @@
+{
+  "{n} rides": "{n} 次骑行",
+  "{n} swims": "{n} 次游泳",
+  "Same route": "同一路线",
+  "Similar distance": "相近距离",
+  "{name} over time": "{name}的历次表现",
+  "{n} times from {first} to {last}, faster higher": "从 {first} 到 {last} 共 {n} 次，越快越高",
+  "{value} m/beat": "{value} 米/心跳",
+  "Compare my {after} with the one on {before} on this route.": "比较我 {after} 和 {before} 在这条路线上的训练。",
+  "Compare two": "比较两次",
+  "{hr} bpm": "{hr} 次/分",
+  "this one": "本次",
+  "{chart}. Left and right arrows move the reading.": "{chart}。左右方向键可移动读数。",
+  "Metres per heartbeat, higher is better": "每次心跳的米数，越高越好",
+  "Faster is higher": "越快越高",
+  "The ones that matter": "值得注意的几次",
+  "best": "最佳",
+  "Charting the route": "正在绘制路线",
+  "Same route over time": "同一路线的历次表现"
+}

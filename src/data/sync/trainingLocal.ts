@@ -62,7 +62,9 @@ export function fitnessOf(activities: readonly NativeActivity[], now: Date): Vie
   }
   if (!byDay.size) return undefined;
   const today = dayKey(now);
-  const first = [...byDay.keys()].sort()[0];
+  const earliest = addDays(today, -(FITNESS_DAYS + 365));
+  const sortedFirst = [...byDay.keys()].sort()[0];
+  const first = sortedFirst < earliest ? earliest : sortedFirst;
   const fitness: number[] = [], fatigue: number[] = [];
   let fit = 0, fat = 0, start = first;
   for (let k = first; k <= today; k = addDays(k, 1)) {

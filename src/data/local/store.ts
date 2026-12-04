@@ -33,12 +33,16 @@ export function createStore<T>(key: string, initial: T, storage: () => StorageLi
   const listeners = new Set<() => void>();
   let cachedRaw: string | null | undefined;
   let cached: T = initial;
+  let hydrated = false;
+  const usesBrowser = storage === browserStorage;
 
   const read = (): T => {
+    if (usesBrowser && hydrated) return cached;
     const s = storage();
     if (!s) return cached;
     let raw: string | null = null;
     try { raw = s.getItem(fullKey); } catch { return cached; }
+    hydrated = true;
     if (raw === cachedRaw) return cached;
     cachedRaw = raw;
     if (raw == null) { cached = initial; return cached; }
@@ -49,7 +53,12 @@ export function createStore<T>(key: string, initial: T, storage: () => StorageLi
   const emit = () => listeners.forEach((l) => l());
 
   if (typeof window !== "undefined") {
-    window.addEventListener("storage", (e) => { if (e.key === fullKey) emit(); });
+    window.addEventListener("storage", (e) => {
+      if (e.key === fullKey || e.key === null) {
+        hydrated = false;
+        emit();
+      }
+    });
   }
 
   return {
@@ -59,6 +68,7 @@ export function createStore<T>(key: string, initial: T, storage: () => StorageLi
       const raw = JSON.stringify(value);
       cached = value;
       cachedRaw = raw;
+      hydrated = true;
       try { storage()?.setItem(fullKey, raw); } catch {}
       emit();
     },
@@ -67,11 +77,13 @@ export function createStore<T>(key: string, initial: T, storage: () => StorageLi
       return () => { listeners.delete(cb); };
     },
     hasSaved() {
+      if (usesBrowser && hydrated) return cachedRaw != null;
       try { return storage()?.getItem(fullKey) != null; } catch { return false; }
     },
     clear() {
       cached = initial;
       cachedRaw = null;
+      hydrated = true;
       try { storage()?.removeItem(fullKey); } catch {}
       emit();
     },

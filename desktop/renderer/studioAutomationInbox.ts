@@ -2,8 +2,7 @@
 // /api/desktop/studio/automation/inbox; the main process writes a line to it for each request from the MCP server or
 // Watchmaker, and the answer goes back with a POST to …/reply. No IPC: the page only ever fetches clink://app/api.
 // The open editor registers its host here; "open" navigates to a face and waits for its editor to come up.
-import { toWatchfaceAutomationError } from "../watchface/engine/watchfaceAutomation";
-import { answerAutomation, type AutomationHost } from "./studioAutomation";
+import type { AutomationHost } from "./studioAutomation";
 import { navigate } from "./router";
 
 let host: AutomationHost | null = null;
@@ -30,7 +29,11 @@ class Refused extends Error { constructor(readonly code: string, message: string
 
 /** One request: editor methods go to the open editor; get_context and open work without one. */
 export async function dispatchAutomation(method: string, params: Record<string, unknown>): Promise<unknown> {
-  if (method === "get_context") return { editor: host ? (await answerAutomation(host, "get_context", {}) as { editor: unknown }).editor : null };
+  if (method === "get_context") {
+    if (!host) return { editor: null };
+    const { answerAutomation } = await import("./studioAutomation");
+    return { editor: (await answerAutomation(host, "get_context", {}) as { editor: unknown }).editor };
+  }
   if (method === "open") {
     const projectId = typeof params.projectId === "string" && /^[a-f0-9-]{36}$/i.test(params.projectId) ? params.projectId : null;
     if (!projectId) throw new Refused("INVALID_PARAMS", "projectId must be a project id from list_projects.");
@@ -40,16 +43,19 @@ export async function dispatchAutomation(method: string, params: Record<string, 
       navigate(`/studio/${encodeURIComponent(projectId)}`);
     }
     const opened = await editorFor(projectId);
+    const { answerAutomation } = await import("./studioAutomation");
     return answerAutomation(opened, "get_context", {});
   }
   if (!host) throw new Refused("NO_OPEN_PROJECT", "Open a face in Studio before using editor tools.");
+  const { answerAutomation } = await import("./studioAutomation");
   return answerAutomation(host, method, params);
 }
 
-function payloadOf(error: unknown) {
+async function payloadOf(error: unknown) {
   if (error instanceof Refused) return { code: error.code, message: error.message };
   const code = (error as { code?: unknown })?.code;
   if (error instanceof Error && typeof code === "string" && !("details" in error) && !("diagnostics" in error)) return { code, message: error.message };
+  const { toWatchfaceAutomationError } = await import("../watchface/engine/watchfaceAutomation");
   return toWatchfaceAutomationError(error);
 }
 
@@ -65,7 +71,7 @@ async function handle(line: string): Promise<void> {
   try {
     await reply({ id: request.id, result: await dispatchAutomation(request.method, params) });
   } catch (error) {
-    await reply({ id: request.id, error: payloadOf(error) });
+    await reply({ id: request.id, error: await payloadOf(error) });
   }
 }
 

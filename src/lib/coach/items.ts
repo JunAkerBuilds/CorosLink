@@ -139,6 +139,12 @@ export function shownDayMonth(day: string): string {
   return t("{day} {month}", { day: d, month: tx("month", MONTHS[m - 1]) });
 }
 
+/** A YYYY-MM month as the screen shows it, in the app's language ("Nov 2026"). */
+export function shownMonthYear(key: string): string {
+  const [y, m] = key.split("-").map(Number);
+  return t("{month} {year}", { month: tx("month", MONTHS[m - 1]), year: y });
+}
+
 /** `dayLabel` for the screen, in the app's language ("Thu 19 Nov"). `dayLabel` itself stays English for the model. */
 export function shownDay(day: string): string {
   const [, m, d] = day.split("-").map(Number);

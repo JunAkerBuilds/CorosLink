@@ -8,7 +8,7 @@ import { clock as clockText } from "@/lib/format";
 import type { Sport } from "@/lib/workout";
 import { raceLines, zoneLines, zonesFromPhone, type AthleteZones } from "./zones";
 import {
-  dayLabel, dayOfRef, familyOf, finite, isDay, localParts, quoted, refMs, shiftDay, SPORT_WORDS, timeLabel, today,
+  dayLabel, dayOfRef, familyOf, finite, isDay, localParts, mondayOfDay, quoted, refMs, shiftDay, SPORT_WORDS, timeLabel, today,
   type AthleteItems, type Clock, type Family,
 } from "./items";
 
@@ -46,15 +46,119 @@ export function activityLine(a: NativeActivity, clock: Clock): string {
 
 const FAMILIES: readonly string[] = ["run", "ride", "swim", "strength", "other"];
 
-export function readActivities(items: AthleteItems, clock: Clock, input: { days?: number; sport?: string; limit?: number }): string {
-  const days = Math.max(1, Math.min(365, Math.round(input.days ?? 14)));
-  const from = shiftDay(today(clock), -(days - 1));
+export type ActivityGroup = "week" | "month" | "year";
+
+export interface ActivitiesInput {
+  /** Days back from today; used when start_date is not given. */
+  days?: number;
+  start_date?: string;
+  end_date?: string;
+  sport?: string;
+  limit?: number;
+  /** Paging: only activities older than this one, from the last page's footer. */
+  before_id?: string;
+  /** Totals per period instead of one line per activity. */
+  group_by?: string;
+}
+
+/** Most period lines one totals answer gives; past it the model is told to group coarser or narrow the range. */
+const MAX_GROUPS = 120;
+const GROUPS: readonly string[] = ["week", "month", "year"];
+
+/** The days an activities call covers, oldest and newest, inclusive. Swapped when given the wrong way round. */
+export function activityRange(clock: Clock, input: Pick<ActivitiesInput, "days" | "start_date" | "end_date">): { from: string; to: string } {
+  const now = today(clock);
+  const end = isDay(input.end_date) ? input.end_date : now;
+  const start = isDay(input.start_date) ? input.start_date : shiftDay(end, -(Math.max(1, Math.round(input.days ?? 14)) - 1));
+  return start <= end ? { from: start, to: end } : { from: end, to: start };
+}
+
+/**
+ * Activities in a date range, newest first, a page at a time; or, with group_by, totals per week, month or year so a
+ * long stretch of history fits in a few lines. Every activity on this computer is reachable: by range, then by paging.
+ */
+export function readActivities(items: AthleteItems, clock: Clock, input: ActivitiesInput): string {
+  const { from, to } = activityRange(clock, input);
   const family = input.sport && FAMILIES.includes(input.sport) ? (input.sport as Family) : null;
-  const all = items.activities.filter((a) => dayOfRef(a.start ?? 0, clock) >= from && (!family || familyOf(a.sport) === family));
+  const span = `${dayLabel(from)} to ${dayLabel(to)}`;
+  const inRange = items.activities.filter((a) => {
+    const day = dayOfRef(a.start ?? 0, clock);
+    return day >= from && day <= to && (!family || familyOf(a.sport) === family);
+  });
+  const history = historyLine(items, clock);
+  if (!inRange.length) return [`No ${family ? `${family} ` : ""}activities from ${span}.`, history].filter(Boolean).join("\n");
+
+  if (input.group_by && GROUPS.includes(input.group_by)) return [activityTotals(inRange, clock, input.group_by as ActivityGroup, span), history].filter(Boolean).join("\n");
+
+  let page = inRange;
+  if (typeof input.before_id === "string") {
+    const at = inRange.findIndex((a) => a.id === input.before_id);
+    if (at < 0) return `No activity ${quoted(input.before_id, 60)} in ${span}${family ? ` for ${family}` : ""}. Use before_id from the last page's footer, with the same range and sport.`;
+    page = inRange.slice(at + 1);
+    if (!page.length) return `No activities older than ${quoted(input.before_id, 60)} in ${span}.`;
+  }
   const limit = Math.max(1, Math.min(60, Math.round(input.limit ?? 40)));
-  if (!all.length) return `No ${family ?? ""} activities from the phone in the last ${days} days.`.replace("  ", " ");
-  const head = `${all.length} ${all.length === 1 ? "activity" : "activities"} in the last ${days} days${all.length > limit ? `, newest ${limit} shown` : ""}, newest first:`;
-  return [head, ...all.slice(0, limit).map((a) => activityLine(a, clock))].join("\n");
+  const shown = page.slice(0, limit), skipped = inRange.length - page.length, left = page.length - shown.length;
+  const head = `${inRange.length} ${inRange.length === 1 ? "activity" : "activities"} from ${span}${skipped || left ? `, showing ${skipped + 1}–${skipped + shown.length}` : ""}, newest first:`;
+  const out = [head, ...shown.map((a) => activityLine(a, clock))];
+  if (left) out.push(`${left} older in this range: call again with the same range and before_id "${shown[shown.length - 1].id}". For trends over many weeks, group_by week, month or year is shorter.`);
+  if (history) out.push(history);
+  return out.join("\n");
+}
+
+/** How far back the activities on this computer reach, so the model knows what range it can ask for. */
+function historyLine(items: AthleteItems, clock: Clock): string {
+  const all = items.activities;
+  if (!all.length) return "";
+  return `All activities on this computer: ${all.length}, from ${dayLabel(dayOfRef(all[all.length - 1].start ?? 0, clock))} to ${dayLabel(dayOfRef(all[0].start ?? 0, clock))}.`;
+}
+
+interface Totals { count: number; meters: number; seconds: number; paceSeconds: number; paceMeters: number; hrSeconds: number; hrSum: number; load: number; climb: number }
+
+const periodOf = (day: string, group: ActivityGroup): string => (group === "week" ? mondayOfDay(day) : group === "month" ? day.slice(0, 7) : day.slice(0, 4));
+
+const periodLabel = (key: string, group: ActivityGroup): string => (group === "week" ? `week of ${dayLabel(key)}` : key);
+
+/** Totals per period and sport family, newest period first. Pace and heart rate are time-weighted. */
+export function activityTotals(list: readonly NativeActivity[], clock: Clock, group: ActivityGroup, span: string): string {
+  const periods = new Map<string, Map<Family, Totals>>();
+  for (const a of list) {
+    const key = periodOf(dayOfRef(a.start ?? 0, clock), group), fam = familyOf(a.sport);
+    const byFamily = periods.get(key) ?? new Map<Family, Totals>();
+    periods.set(key, byFamily);
+    const t = byFamily.get(fam) ?? { count: 0, meters: 0, seconds: 0, paceSeconds: 0, paceMeters: 0, hrSeconds: 0, hrSum: 0, load: 0, climb: 0 };
+    byFamily.set(fam, t);
+    const sec = finite(a.durationSeconds) && a.durationSeconds > 0 ? a.durationSeconds : 0;
+    const m = finite(a.distanceMeters) && a.distanceMeters > 0 ? a.distanceMeters : 0;
+    t.count += 1;
+    t.seconds += sec;
+    t.meters += m;
+    if (sec && m) { t.paceSeconds += sec; t.paceMeters += m; }
+    if (sec && finite(a.averageHR)) { t.hrSeconds += sec; t.hrSum += a.averageHR * sec; }
+    if (finite(a.trainingLoad)) t.load += a.trainingLoad;
+    if (finite(a.elevationGain) && a.elevationGain > 0) t.climb += a.elevationGain;
+  }
+  const keys = [...periods.keys()].sort().reverse();
+  const out = [`${list.length} ${list.length === 1 ? "activity" : "activities"} from ${span}, totals by ${group}, newest first${keys.length > MAX_GROUPS ? `, newest ${MAX_GROUPS} of ${keys.length} ${group}s shown (group by a longer period or narrow the range for the rest)` : ""}:`];
+  for (const key of keys.slice(0, MAX_GROUPS)) {
+    const byFamily = periods.get(key)!;
+    for (const fam of FAMILIES as Family[]) {
+      const t = byFamily.get(fam);
+      if (!t) continue;
+      const parts = [`${periodLabel(key, group)} ${fam}`, `${t.count}×`];
+      if (t.meters > 0) parts.push(kmText(t.meters));
+      if (t.seconds > 0) parts.push(clockText(t.seconds));
+      if (t.paceMeters > 0) {
+        const p = t.paceSeconds / (t.paceMeters / 1000);
+        parts.push(fam === "ride" ? `${(3600 / p).toFixed(1)} km/h` : fam === "swim" ? `${clockText(p / 10, 2)} /100 m` : `${clockText(p, 2)} /km`);
+      }
+      if (t.hrSeconds > 0) parts.push(`avg HR ${Math.round((t.hrSum / t.hrSeconds) * 10) / 10}`);
+      if (t.load > 0) parts.push(`load ${Math.round(t.load * 10) / 10}`);
+      if (t.climb > 0) parts.push(`+${Math.round(t.climb)} m`);
+      out.push(parts.join(" · "));
+    }
+  }
+  return out.join("\n");
 }
 
 export function findActivity(items: AthleteItems, id: unknown): NativeActivity | null {
@@ -80,6 +184,97 @@ export function readActivity(items: AthleteItems, clock: Clock, id: unknown): st
   const zones = d.zones ?? [];
   if (zones.length) out.push(`Time in heart rate zones: ${zones.map((z) => `Z${z.zone} ${clockText(z.seconds)}`).join(", ")}`);
   if (!laps.length && !zones.length) out.push("No laps or zones in what the phone sent.");
+  return out.join("\n");
+}
+
+export interface StreamsInput { from_km?: number; to_km?: number; from_minute?: number; to_minute?: number; points?: number }
+
+/** Most rows one streams answer gives; the default is fewer, enough to see the shape of a whole run. */
+export const MAX_STREAM_ROWS = 300;
+const STREAM_ROWS = 60;
+
+const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places;
+
+/** A speed in the sport's own words, as `speedText` gives an activity's. */
+export function speedWords(family: Family, mps: number): string {
+  if (family === "ride") return `${(mps * 3.6).toFixed(1)} km/h`;
+  const perKm = 1000 / mps;
+  return family === "swim" ? `${clockText(perKm / 10, 2)} /100 m` : `${clockText(perKm, 2)} /km`;
+}
+
+/** One activity's streams with distance and elapsed time at every sample, whichever axis they run along. */
+export interface Track {
+  n: number;
+  axis: "distance" | "time";
+  /** Metres from the start; NaN where the speed couldn't give it. */
+  dist: number[];
+  /** Seconds from the start; NaN where the speed couldn't give it. */
+  time: number[];
+  speed?: number[]; hr?: number[]; cadence?: number[]; power?: number[]; elevation?: number[];
+}
+
+/** The track an activity's stored streams give, or null with fewer than two samples. */
+export function trackOf(items: AthleteItems, id: string): Track | null {
+  const s = items.details[id]?.streams;
+  const n = s?.x?.length ?? 0;
+  if (!s || n < 2) return null;
+  const at = (v: number[] | undefined, i: number) => (v && finite(v[i]) ? v[i] : undefined);
+  const dist: number[] = new Array(n), time: number[] = new Array(n);
+  dist[0] = s.axis === "distance" ? s.x[0] : 0;
+  time[0] = s.axis === "time" ? s.x[0] : 0;
+  for (let i = 1; i < n; i++) {
+    const dx = s.x[i] - s.x[i - 1], v0 = at(s.speedMps, i - 1), v1 = at(s.speedMps, i);
+    const v = v0 !== undefined && v1 !== undefined ? (v0 + v1) / 2 : v1 ?? v0;
+    if (s.axis === "distance") { dist[i] = s.x[i]; time[i] = time[i - 1] + (v !== undefined && v > 0.2 ? dx / v : NaN); }
+    else { time[i] = s.x[i]; dist[i] = dist[i - 1] + (v !== undefined ? v * dx : NaN); }
+  }
+  return { n, axis: s.axis, dist, time, speed: s.speedMps, hr: s.hr, cadence: s.cadence, power: s.powerW, elevation: s.elevationM };
+}
+
+/**
+ * One activity's recorded streams (pace or speed, heart rate, cadence, power, elevation) along the way, from what its
+ * FIT file gave: the whole activity in a few dozen rows, or a part of it (by kilometre or minute) in finer rows. Each
+ * row averages the samples in it; pace over a row is its distance over its time.
+ */
+export function readStreams(items: AthleteItems, clock: Clock, id: unknown, input: StreamsInput = {}): string {
+  const a = findActivity(items, id);
+  if (!a) return "No activity with that id. Use an id from read_activities.";
+  const track = trackOf(items, a.id);
+  if (!track) return `${activityLine(a, clock)}\nNo streams stored for this activity: only its summary${items.details[a.id]?.laps?.length ? " and laps (read_training activity)" : ""}.`;
+  const s = items.details[a.id]!.streams!, n = track.n, { dist, time } = track;
+  const fam = familyOf(a.sport);
+  const at = (v: number[] | undefined, i: number) => (v && finite(v[i]) ? v[i] : undefined);
+  const byKm = finite(input.from_km) || finite(input.to_km);
+  const along = byKm ? dist.map((m) => m / 1000) : time.map((t) => t / 60);
+  const lo = byKm ? input.from_km : input.from_minute, hi = byKm ? input.to_km : input.to_minute;
+  const picked: number[] = [];
+  for (let i = 0; i < n; i++) if ((!finite(lo) || along[i] >= lo) && (!finite(hi) || along[i] <= hi)) picked.push(i);
+  if (picked.length < 2) return `${activityLine(a, clock)}\nNothing recorded between ${finite(lo) ? lo : "the start"} and ${finite(hi) ? hi : "the end"} ${byKm ? "km" : "minutes"}.`;
+  const rows = Math.max(1, Math.min(MAX_STREAM_ROWS, Math.round(input.points ?? STREAM_ROWS), picked.length - 1));
+  const have = (["speedMps", "hr", "cadence", "powerW", "elevationM"] as const).filter((k) => s[k]?.some(finite));
+  const totalS = time[n - 1], spacing = finite(totalS) && totalS > 0 ? `about one every ${round(totalS / (n - 1), 1)} s` : `about one every ${round((dist[n - 1] - dist[0]) / (n - 1), 1)} m`;
+  const out = [
+    activityLine(a, clock),
+    `${n} samples stored (${spacing}): ${have.map((k) => ({ speedMps: fam === "ride" ? "speed" : "pace", hr: "heart rate", cadence: "cadence", powerW: "power", elevationM: "elevation" })[k]).join(", ")}. ${rows < picked.length - 1 ? `Each row below averages ${round((picked.length - 1) / rows, 1)} of them; ask for a part (from_km/to_km or from_minute/to_minute) for finer rows.` : "One row per sample."}`,
+  ];
+  for (let r = 0; r < rows; r++) {
+    const i0 = picked[Math.floor((r * (picked.length - 1)) / rows)], i1 = picked[Math.floor(((r + 1) * (picked.length - 1)) / rows)];
+    const parts = [`km ${round(dist[i1] / 1000, 2).toFixed(2)}`];
+    if (finite(time[i1])) parts.push(clockText(time[i1]));
+    const dd = dist[i1] - dist[i0], dt = time[i1] - time[i0];
+    if (s.speedMps && finite(dd) && finite(dt) && dt > 0 && dd > 0) parts.push(speedWords(fam, dd / dt));
+    const mean = (v: number[] | undefined, unit: string, places: number) => {
+      let sum = 0, count = 0;
+      for (let i = i0 + 1; i <= i1; i++) { const x = at(v, i); if (x !== undefined) { sum += x; count++; } }
+      if (count) parts.push(`${round(sum / count, places)}${unit}`);
+    };
+    mean(s.hr, " bpm", 1);
+    mean(s.cadence, " spm", 1);
+    mean(s.powerW, " W", 1);
+    const e = at(s.elevationM, i1);
+    if (e !== undefined) parts.push(`${round(e, 1)} m`);
+    out.push(parts.join(" · "));
+  }
   return out.join("\n");
 }
 

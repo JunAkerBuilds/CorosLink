@@ -754,6 +754,43 @@ export function timedSets(exercises: readonly StrengthExercise[]): TimedSet[] {
   return flat;
 }
 
+/** One exercise's card, or a superset's together with how many rounds were done (the most working sets of one of them). */
+export type ExerciseBlock = { at: number; superset?: undefined } | { at: number; superset: number; members: number[]; rounds: number };
+
+/** The exercises as they're shown: a superset's (two or more exercises in a row with its number) as one block. */
+export function supersetBlocks<T extends { superset?: number }>(exercises: readonly T[], working: (x: T) => number): ExerciseBlock[] {
+  const blocks: ExerciseBlock[] = [];
+  for (let e = 0; e < exercises.length; e++) {
+    const superset = exercises[e].superset;
+    let end = e;
+    while (superset != null && exercises[end + 1]?.superset === superset) end++;
+    if (end === e) { blocks.push({ at: e }); continue; }
+    const members = Array.from({ length: end - e + 1 }, (_, k) => e + k);
+    blocks.push({ at: e, superset: superset!, members, rounds: Math.max(...members.map((m) => working(exercises[m]))) });
+    e = end;
+  }
+  return blocks;
+}
+
+/**
+ * Each set's peak heart rate and the rest after it, by exercise and set: a set's end (`endS`, from the activity's
+ * start) and length (`seconds`) place it; the rest runs to the next set's start, whichever exercise it's in. Null
+ * where a set's end, or the next one's start, isn't known.
+ */
+export function setTimings(
+  exercises: readonly { sets: readonly { endS?: number; seconds?: number }[] }[], time: readonly number[] | null, hr: readonly number[] | null,
+): { hr: (number | null)[]; rest: (number | null)[] }[] {
+  const out = exercises.map((x) => ({ hr: x.sets.map(() => null as number | null), rest: x.sets.map(() => null as number | null) }));
+  const placed = exercises.flatMap((x, e) => x.sets.flatMap((s, k) => (s.endS != null ? [{ e, k, end: s.endS, start: s.seconds != null ? s.endS - s.seconds : null }] : [])))
+    .sort((a, b) => a.end - b.end);
+  placed.forEach((p, i) => {
+    if (time && hr) out[p.e].hr[p.k] = peakAround(time, hr, p.end);
+    const next = placed[i + 1];
+    if (next?.start != null && next.start >= p.end) out[p.e].rest[p.k] = next.start - p.end;
+  });
+  return out;
+}
+
 export interface SessionNumbers { sets: number; exercises: number; reps: number; volumeKg: number; workS: number | null; restS: number | null; density: number | null; avgRestS: number | null }
 
 export function sessionNumbers(exercises: readonly StrengthExercise[]): SessionNumbers {
@@ -830,21 +867,41 @@ export function maxHrFor(setting: number | null | undefined, thresholdHr: number
 }
 
 /** Relative Effort for one activity: from its heart-rate recording, else its average, else (strength) its sets. */
+/** A strength workout's effort from its sets: 3 a minute from the first set's start to the last one's end; null under two timed sets. */
+export function setsEffort(exercises: readonly StrengthExercise[] | undefined): number | null {
+  const ends = (exercises ?? []).flatMap((ex) => ex.sets.map((s) => s.endS)).filter((v): v is number => v != null);
+  if (ends.length < 2) return null;
+  const starts = (exercises ?? []).flatMap((ex) => ex.sets.map((s) => (s.endS != null ? s.endS - (s.seconds ?? 0) : null))).filter((v): v is number => v != null);
+  return ((Math.max(...ends) - Math.min(...starts)) / 60) * 3;
+}
+
+/**
+ * How hard the activity was, and how it ranks among the like ones of the 3 months before. A score from sets ranks among
+ * the strength workouts scored from their sets (`setScores`, by activity id), the others among those scored from their
+ * average heart rate: each against its own kind, never across.
+ */
 export function relativeEffort(input: {
   activity: Activity; streams: Streams | null; all: readonly Activity[]; maxHr: number | null; exercises?: readonly StrengthExercise[];
+  setScores?: ReadonlyMap<string, number>;
 }): RelativeEffort | null {
   const { activity: a, streams, all, maxHr } = input;
   let score: number | null = null, basis = "", fromSets = false;
   if (maxHr && streams?.hr) score = effortFromSamples(streams.hr, trackOf(streams, a.sport, a.durationS).dt, maxHr);
   else if (maxHr && a.avgHr) { score = effortFromAverage(a.durationS, a.avgHr, maxHr); basis = t("From average heart rate"); }
-  const ends = (input.exercises ?? []).flatMap((ex) => ex.sets.map((s) => s.endS)).filter((v): v is number => v != null);
-  if (ends.length > 1) {
-    const starts = (input.exercises ?? []).flatMap((ex) => ex.sets.map((s) => (s.endS != null ? s.endS - (s.seconds ?? 0) : null))).filter((v): v is number => v != null);
-    const setScore = ((Math.max(...ends) - Math.min(...starts)) / 60) * 3;
-    if (score == null || setScore > score) { score = setScore; basis = t("From your sets"); fromSets = true; }
-  }
+  const setScore = setsEffort(input.exercises);
+  if (setScore != null && (score == null || setScore > score)) { score = setScore; basis = t("From your sets"); fromSets = true; }
   if (score == null || !(score > 0)) return null;
-  // Other workouts are scored from their average heart rate here, so a score from sets has nothing fair to rank against.
-  const ranked = maxHr && !fromSets ? harderThan(score, a, all, maxHr) : null;
+  const ranked = fromSets ? (input.setScores ? harderThanBySets(score, a, all, input.setScores) : null) : maxHr ? harderThan(score, a, all, maxHr) : null;
   return { score: Math.round(score), harderThanPct: ranked, basis };
+}
+
+/** The share of the strength workouts of the 3 months before scored lower from their sets; null with fewer than 5. */
+function harderThanBySets(score: number, activity: Pick<Activity, "id" | "start">, all: readonly Activity[], setScores: ReadonlyMap<string, number>): number | null {
+  const at = new Date(activity.start).getTime(), from = at - 90 * 86_400_000;
+  const before = all.filter((a) => {
+    const tm = new Date(a.start).getTime();
+    return a.id !== activity.id && tm < at && tm >= from && setScores.has(a.id);
+  });
+  if (before.length < 5) return null;
+  return Math.round((before.filter((a) => setScores.get(a.id)! < score).length / before.length) * 100);
 }

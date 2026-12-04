@@ -6,7 +6,13 @@ import { addMinutes, weatherFrom, weatherUrl } from "@/lib/openMeteo";
 import { SAMPLE_ACTIVITIES, sampleActivityDetail } from "@/data/sample/activities";
 import { syncView } from "@/data/sync";
 import { syncNow } from "@/data/sync/engine";
-import { activitiesFromItems, activityFromNative, detailFromBody, matchGymWorkout } from "@/data/sync/activities";
+import {
+  activitiesFromItems, activityFromNative, detailFromBody, exerciseNames, gymWorkoutFromWatch, matchGymWorkout, strengthFromGym, strengthFromWatch,
+} from "@/data/sync/activities";
+import { setsEffort } from "@/lib/activityDetail";
+import { workoutDetail } from "@/data/sync/strength";
+import type { GymWorkoutDetail } from "@/data/strength";
+import { correctionFor, watchOrder } from "@/data/sync/strengthCorrections";
 
 /** The sport families the table filters by. "Run" holds every sport on foot, "Other" everything without a family. */
 export type Sport = "Run" | "Ride" | "Strength" | "Swim" | "Other";
@@ -146,9 +152,16 @@ export interface StrengthSet {
   warmUp?: boolean;
 }
 
-export interface StrengthExercise { name: string; bodyweight?: boolean; sets: StrengthSet[] }
+/** `superset`: the plan's superset the exercise was done in, from 1; the exercises of one sit together. */
+export interface StrengthExercise { name: string; bodyweight?: boolean; superset?: number; sets: StrengthSet[] }
 
-export interface MuscleWork { name: string; /** Effective sets this session. */ sets: number }
+export interface MuscleWork {
+  name: string;
+  /** Effective sets this session. */
+  sets: number;
+  /** The muscle group, as gymMuscles.json and the 3D figure name it ("upperBack"); `name` is its title. */
+  key?: string;
+}
 
 export interface StrengthSession {
   exercises: StrengthExercise[];
@@ -178,6 +191,11 @@ export interface ActivityExtras {
   relativeEffort?: { score: number; harderThanPct: number | null; basis: string };
   swim?: SwimData;
   strength?: StrengthSession;
+  /**
+   * A strength workout as the Strength screen tells it: the gym log's workout, or the one the watch's sets make, with
+   * each exercise's best and its last time, and when each set ended.
+   */
+  workout?: GymWorkoutDetail;
 }
 
 export interface ActivityDetail {
@@ -192,6 +210,11 @@ export interface ActivityDetail {
   zones: ZoneTime[];
   /** Spoken descriptions of the drawings, when someone wrote them. */
   labels?: { route?: string; pace?: string; hr?: string; elevation?: string };
+  /**
+   * Set when the sets the watch logged can be corrected here: a strength workout with the watch's sets and no gym log
+   * for it. `corrected` when the athlete's correction is on them.
+   */
+  editSets?: { corrected: boolean };
   thresholds?: Thresholds;
   week?: WeekShare;
   extras?: ActivityExtras;
@@ -214,11 +237,41 @@ export async function getActivity(id: string): Promise<Loaded<ActivityDetail | n
   const activity = body ? activityFromNative(id, body) : null;
   if (!body || !activity) return fromSynced(null);
   const gym = matchGymWorkout(body, view.all("gym.workout").map((w) => w.body));
-  const detail = detailFromBody(activity, view.get("activity.detail", id), {
+  const recording = view.get("activity.detail", id);
+  const correction = view.get("strength.correction", id);
+  const names = exerciseNames(view);
+  // A strength workout's effort ranks among the others' efforts from their sets.
+  let setScores: Map<string, number> | undefined;
+  if (body.sport === "strength") {
+    const phone = view.all("gym.workout").map((w) => w.body);
+    setScores = new Map();
+    for (const x of view.all("activity")) {
+      if (x.body.sport !== "strength" || x.body.start == null) continue;
+      const logged = matchGymWorkout(x.body, phone);
+      const session = logged ? strengthFromGym(logged, x.body.start, names) : strengthFromWatch(view.get("activity.detail", x.id)?.sets, view.get("strength.correction", x.id), names);
+      const score = setsEffort(session?.exercises);
+      if (score != null) setScores.set(x.id, score);
+    }
+  }
+  const detail = detailFromBody(activity, recording, {
     all: activitiesFromItems(view.all("activity")),
     training: view.get("view.training", "me"),
-    gym: gym && body.start != null ? { workout: gym, start: body.start, names: view.get("view.strength", "me")?.exerciseNames ?? {} } : undefined,
+    gym: gym && body.start != null ? { workout: gym, start: body.start, names } : undefined,
+    correction, names, setScores,
   });
+  if (body.sport === "strength" && !gym && watchOrder(recording?.sets).length > 0) detail.editSets = { corrected: correctionFor(recording?.sets, correction) != null };
+  if (body.sport === "strength" && body.start != null) {
+    // Compared with every earlier workout, the ones the watch logged alone among them, as the Strength screen does.
+    const phone = view.all("gym.workout").map((w) => w.body);
+    const named = { ...names };
+    const watchOnly = view.all("activity").flatMap((x) => {
+      if (x.body.sport !== "strength" || matchGymWorkout(x.body, phone)) return [];
+      const w = gymWorkoutFromWatch(x.id, x.body, view.get("activity.detail", x.id), named, view.get("strength.correction", x.id));
+      return w?.entries?.length ? [w] : [];
+    });
+    const own = gym ?? watchOnly.find((w) => w.id === id);
+    if (own) detail.extras = { ...detail.extras, workout: workoutDetail(own, [...phone, ...watchOnly], named, undefined, body.start) };
+  }
   // The note C-LINK wrote about this workout (the server's summary endpoint or the phone), in the app's
   // language when there is one in it, else whichever was written last.
   const notes = view.all("ai.note").map((n) => n.body).filter((n) => n.kind === "workout" && n.key === id && n.text);

@@ -4,7 +4,9 @@
 import { language, locale, msg, t } from "@/lib/i18n";
 import { weightIn, weightUnit } from "@/lib/units";
 import type { GymExerciseDetail, GymExerciseLine, GymSetDetail, GymWorkout, GymWorkoutDetail, Lift, LiftedRange, Muscle, Strength, Suggestion } from "../strength";
-import { refToDate, refToMs, type NativeGymSet, type NativeGymWorkout, type ViewStrengthBody } from "./native";
+import { refToDate, refToMs, type NativeGymSet, type NativeGymWorkout, type RefDate, type ViewStrengthBody } from "./native";
+import { namedExerciseMuscles } from "./activities";
+import { muscleWork } from "@/lib/activityDetail";
 
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -102,10 +104,11 @@ function bestSets(workout: NativeGymWorkout): Map<string, NativeGymSet> {
 
 /**
  * One workout for its own page. `log` is the whole gym log (this workout among it): each exercise is compared with
- * the last earlier workout that had it, and called a record when it beats every earlier one's heaviest weight.
+ * the last earlier workout that had it, and called a record when it beats every earlier one's heaviest weight. With
+ * `start` (the activity's), each set says when it ended, in seconds from it.
  */
 export function workoutDetail(
-  workout: NativeGymWorkout, log: readonly NativeGymWorkout[], names: Record<string, string>, fromHevy?: ReadonlySet<string>,
+  workout: NativeGymWorkout, log: readonly NativeGymWorkout[], names: Record<string, string>, fromHevy?: ReadonlySet<string>, start?: RefDate,
 ): GymWorkoutDetail {
   const row = workoutRows([workout], names, fromHevy)[0];
   const earlier = log.filter((w) => w.id !== workout.id && w.start < workout.start).sort((a, b) => b.start - a.start);
@@ -123,6 +126,7 @@ export function workoutDetail(
       ...(s.rpe != null ? { rpe: s.rpe } : {}),
       volumeKg: s.kind === "warmUp" ? 0 : (s.weightKg ?? 0) * (s.reps ?? 0),
       ...(s === top && (top.weightKg ?? 0) > 0 ? { best: true as const } : {}),
+      ...(start != null && s.doneAt != null ? { endS: s.doneAt - start } : {}),
     }));
     const topKg = top?.weightKg ?? 0;
     const last = earlierBests.find((e) => e.best.has(entry.exerciseID));
@@ -154,10 +158,12 @@ export function workoutDetail(
  * The table rows, newest first. `sets` counts working sets, as the phone's history and workout page do.
  * `fromHevy` holds the ids of the workouts this browser read from Hevy: their rows say so.
  */
-export function workoutRows(workouts: readonly NativeGymWorkout[], names: Record<string, string>, fromHevy?: ReadonlySet<string>): GymWorkout[] {
+export function workoutRows(
+  workouts: readonly NativeGymWorkout[], names: Record<string, string>, fromHevy?: ReadonlySet<string>, fromWatch?: ReadonlySet<string>,
+): GymWorkout[] {
   return [...workouts].sort((a, b) => b.start - a.start).map((w) => ({
     id: w.id,
-    ...(fromHevy?.has(w.id) ? { source: "hevy" as const } : {}),
+    ...(fromHevy?.has(w.id) ? { source: "hevy" as const } : fromWatch?.has(w.id) ? { source: "watch" as const } : {}),
     date: dateText(refToDate(w.start)),
     name: w.name?.trim() || t("Workout"),
     top: topLine(w, names),
@@ -326,31 +332,46 @@ export function muscleRow(m: NonNullable<ViewStrengthBody["muscles"]>[number], n
 
 const FIGURE_ALT = msg("The muscle figure's torso, close up");
 
-export function suggestionCard(s: ViewStrengthBody["suggestion"]): Suggestion {
-  if (!s?.title) return { title: t("No suggestion yet"), text: "", figureAlt: t(FIGURE_ALT) };
+/** Sets an exercise of the suggestion counts for when the phone gives none. */
+const SUGGESTED_SETS = 3;
+
+/**
+ * The phone's suggested workout as the hero shows it, with the muscles its exercises work (each exercise found by
+ * its name, `namedExerciseMuscles`; `exerciseIds` maps the athlete's exercise ids to names).
+ */
+export function suggestionCard(s: ViewStrengthBody["suggestion"], exerciseIds: Record<string, string> = {}): Suggestion {
+  if (!s?.title) return { title: t("No suggestion yet"), text: "", figureAlt: t(FIGURE_ALT), muscles: [] };
   const names = (s.exercises ?? []).map((e) => e.name).filter(Boolean);
   const count = names.length;
   const text = !count ? "" : count === 1 ? t("1 exercise: {names}.", { names: names.join(", ") }) : t("{n} exercises: {names}.", { n: count, names: names.join(", ") });
-  return { title: s.title, text, figureAlt: t(FIGURE_ALT) };
+  const worked = (s.exercises ?? []).flatMap((e) => {
+    const muscles = e.name ? namedExerciseMuscles(e.name, exerciseIds) : undefined;
+    return muscles ? [{ workingSets: e.sets && e.sets > 0 ? e.sets : SUGGESTED_SETS, muscles }] : [];
+  });
+  return { title: s.title, text, figureAlt: t(FIGURE_ALT), muscles: muscleWork(worked).map((m) => ({ key: m.name, sets: m.sets })) };
 }
 
 /* ───────────── The screen ───────────── */
 
 /**
  * `hevy` is what this browser read from Hevy and the phone doesn't already hold (`mergeGymLogs`): those workouts
- * are in `workouts` too, and count in the ranges, lifts and table like any other. Muscles and the suggestion come
- * from the phone's view alone.
+ * are in `workouts` too, and count in the ranges, lifts and table like any other. `watch` holds the strength
+ * activities the gym log has no workout for, as workouts of the sets the watch logged (`gymWorkoutFromWatch`): they
+ * count in the ranges and the table, not in the lifts, whose exercise categories are too broad to follow a lift by.
+ * Muscles and the suggestion come from the phone's view alone.
  */
 export function strengthFromItems(
   workouts: readonly NativeGymWorkout[], view: ViewStrengthBody | undefined, now: Date,
   hevy?: { ids: ReadonlySet<string>; names: Record<string, string> },
+  watch?: { workouts: readonly NativeGymWorkout[]; names: Record<string, string> },
 ): Strength {
-  const names = { ...(hevy?.names ?? {}), ...(view?.exerciseNames ?? {}) };
+  const names = { ...(watch?.names ?? {}), ...(hevy?.names ?? {}), ...(view?.exerciseNames ?? {}) };
+  const all = watch?.workouts.length ? [...workouts, ...watch.workouts] : workouts;
   return {
-    suggestion: suggestionCard(view?.suggestion),
+    suggestion: suggestionCard(view?.suggestion, names),
     muscles: (view?.muscles ?? []).map((m) => muscleRow(m, now)),
-    ranges: liftedRanges(workouts, now),
+    ranges: liftedRanges(all, now),
     lifts: mainLifts(workouts, names, now),
-    workouts: workoutRows(workouts, names, hevy?.ids),
+    workouts: workoutRows(all, names, hevy?.ids, watch ? new Set(watch.workouts.map((w) => w.id)) : undefined),
   };
 }

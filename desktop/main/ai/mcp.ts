@@ -44,7 +44,7 @@ export interface McpServerView {
 }
 
 interface Live { client: Client; transport: Transport; tools: Tool[]; stderr: () => string }
-interface Conn { live?: Live; pending?: Promise<Live>; state: McpState; error?: string }
+interface Conn { live?: Live; pending?: Promise<Live>; connecting?: Transport; state: McpState; error?: string }
 
 export interface McpHooks {
   /** Opens a URL in the athlete's browser (OAuth sign-in). */
@@ -156,17 +156,20 @@ export class McpHub {
     c.error = undefined;
     const attempt = (async (): Promise<Live> => {
       const { transport, stderr, oauth } = await this.transportFor(server).catch((error: unknown) => { throw new Error(why(error, server, "")); });
+      c.connecting = transport;
       const client = new Client({ name: "C-LINK Coach", version: "1" });
       try {
         await withTimeout(client.connect(transport, { timeout: CONNECT_MS }), CONNECT_MS, t("No answer in {seconds} s.", { seconds: CONNECT_MS / 1000 }));
-        const live: Live = { client, transport, tools: await this.listTools(client), stderr };
+        const tools = await withTimeout(this.listTools(client), CONNECT_MS, t("No answer in {seconds} s.", { seconds: CONNECT_MS / 1000 }));
+        const live: Live = { client, transport, tools, stderr };
         client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
           live.tools = await this.listTools(client).catch(() => live.tools);
           this.remember(id, live.tools);
         });
         client.onclose = () => {
           // Gone (the program quit, the server dropped us): the next use connects again.
-          if (this.conn(id).live === live) { this.conn(id).live = undefined; this.conn(id).state = "idle"; }
+          const entry = this.conns.get(id);
+          if (entry && entry.live === live) { entry.live = undefined; entry.state = "idle"; }
         };
         this.remember(id, live.tools);
         return live;
@@ -174,6 +177,8 @@ export class McpHub {
         await client.close().catch(() => {});
         const signin = oauth?.needsSignIn || error instanceof UnauthorizedError || (server.auth === "oauth" && /401|unauthori[sz]ed/i.test(String((error as Error)?.message)));
         throw Object.assign(new Error(signin ? t("Sign in to use it.") : why(error, server, stderr())), { signin });
+      } finally {
+        if (c.connecting === transport) c.connecting = undefined;
       }
     })();
     c.pending = attempt;
@@ -239,8 +244,10 @@ export class McpHub {
   /** The last step of quitting, which can't wait: any server program still running is told to stop. */
   stopNow(): void {
     for (const c of this.conns.values()) {
-      const pid = c.live?.transport instanceof StdioClientTransport ? c.live.transport.pid : null;
-      if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }
+      for (const tr of [c.live?.transport, c.connecting]) {
+        const pid = tr instanceof StdioClientTransport ? tr.pid : null;
+        if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }
+      }
     }
   }
 
@@ -299,15 +306,27 @@ export class McpHub {
     const source = { title: server.name, detail: route.tool, href: "/coach/settings?section=mcp" };
     const args = typeof input === "object" && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal?.aborted) return { text: "Error: cancelled.", isError: true, source };
       try {
-        const live = await this.connect(server.id);
+        const connecting = this.connect(server.id);
+        const live = signal
+          ? await new Promise<Live>((resolve, reject) => {
+            const onAbort = () => reject(new Error("cancelled"));
+            signal.addEventListener("abort", onAbort, { once: true });
+            connecting.then(
+              (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
+              (e) => { signal.removeEventListener("abort", onAbort); reject(e); },
+            );
+          })
+          : await connecting;
         const result = await live.client.callTool({ name: route.tool, arguments: args }, undefined, { timeout: CALL_MS, resetTimeoutOnProgress: true, maxTotalTimeout: CALL_MAX_MS, signal });
         const text = resultText(result as { content?: unknown; structuredContent?: unknown; isError?: boolean });
         return result.isError ? { text: `Error: ${text}`, isError: true, source } : { text, source };
       } catch (error) {
+        if (signal?.aborted) return { text: "Error: cancelled.", isError: true, source };
         const message = error instanceof Error ? error.message : String(error);
         // The connection dropped under us: once more on a fresh one.
-        if (attempt === 0 && !signal?.aborted && connectionGone(error)) { await this.disconnect(server.id); continue; }
+        if (attempt === 0 && connectionGone(error)) { await this.disconnect(server.id); continue; }
         if (await this.signInLost(server.id, error)) return { text: `Error: ${server.name} wants the athlete to sign in again (Coach settings → Tools) before ${route.tool} can run.`, isError: true, source };
         return { text: `Error: ${server.name} couldn't run ${route.tool}: ${message.slice(0, 300)}`, isError: true, source };
       }
@@ -383,7 +402,13 @@ export class McpHub {
       }
       if (!server) return reply({ error: "invalid", message: t("There's no such server.") }, 404);
 
-      if (action === "remove") { await this.disconnect(id); await this.store.remove(id); return reply(await this.status()); }
+      if (action === "remove") {
+        await this.disconnect(id);
+        this.conns.delete(id);
+        for (const [toolKey, r] of this.routes) if (r.id === id) this.routes.delete(toolKey);
+        await this.store.remove(id);
+        return reply(await this.status());
+      }
       if (action === "enable") {
         const enabled = body.enabled === true;
         this.store.update(id, { enabled });

@@ -3,7 +3,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Button, Field, Segmented, Select } from "@/components/ui";
 import { MEAL_KEYS, type AddedFrom, type FoodItem, type LoggedFood, type MealKey, type Nutrients, type Unit } from "@/data/fuel";
 import { basisOf, macroCheck, parseAmount, scaleNutrients, searchFoods, trim, ZERO, type NutrientKey } from "@/lib/fuel";
-import { Dialog } from "./Dialog";
+import { Dialog } from "@/components/ui/Dialog";
 import { msg, t } from "@/lib/i18n";
 
 export const MEAL_NAME: Record<MealKey, string> = { breakfast: msg("Breakfast"), lunch: msg("Lunch"), dinner: msg("Dinner"), snack: msg("Snack") };

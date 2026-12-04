@@ -47,10 +47,12 @@ export default function BooksPanel() {
   // Faster while something converts or sends, for the progress bars.
   useEffect(() => {
     let live = true;
-    const read = () => readBooks().then((s) => { if (live) setState(s); }, (e) => { if (live) fail(e); });
-    void read();
+    const read = () => { if (!document.hidden) void readBooks().then((s) => { if (live) setState(s); }, (e) => { if (live) fail(e); }); };
+    read();
     const timer = setInterval(read, converting || sending ? 700 : 3000);
-    return () => { live = false; clearInterval(timer); };
+    const onVis = () => { if (!document.hidden) read(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { live = false; clearInterval(timer); document.removeEventListener("visibilitychange", onVis); };
   }, [converting, sending]);
 
   const show = (book: Book) => { setState((s) => (s ? { ...s, books: [book, ...s.books.filter((b) => b.id !== book.id)] } : s)); booksTabStore.set("books"); };
@@ -71,8 +73,9 @@ export default function BooksPanel() {
   };
 
   // Files dropped on the window while this section shows are one book (Media leaves those drops to this section).
+  const dropHandler = useRef<(e: DragEvent) => void>(() => {});
   useEffect(() => {
-    const drop = (e: DragEvent) => {
+    dropHandler.current = (e: DragEvent) => {
       if (!carriesFiles(e.dataTransfer?.types) || (e.target as Element | null)?.closest?.("[data-watch-drop]")) return;
       void droppedFiles(e.dataTransfer).then((files) => {
         if (!files.length) return;
@@ -80,9 +83,12 @@ export default function BooksPanel() {
         return uploadBook(files).then(fromDraft);
       }).catch(fail).finally(() => setReading(false));
     };
+  });
+  useEffect(() => {
+    const drop = (e: DragEvent) => dropHandler.current(e);
     window.addEventListener("drop", drop);
     return () => window.removeEventListener("drop", drop);
-  });
+  }, []);
 
   const run = (id: string, work: () => Promise<BooksState | void>, done?: string) => {
     setProblem(null); setNote(null); setBusy(id);

@@ -12,9 +12,18 @@ import { msg, t, tx } from "@/lib/i18n";
 import { finite, isDay, quoted, shiftDay, shownDay, today, type AthleteItems, type Clock } from "./items";
 import { findEntry, parsePlanChange, planCard, planTarget, type PlanOp } from "./plan";
 import { addToDraft, findPlan, listPlansText, planEdit, readPlanText, type DraftWorkout, type MadeWorkout, type PlanBrief, type PlanDraft } from "./plans";
-import { findActivity, profileText, readActivities, readActivity, readCalendar, readFuel, readHealth, readStrength, readTraining, type PlanEntry } from "./read";
+import { activityRange, findActivity, profileText, readActivities, readActivity, readCalendar, readFuel, readHealth, readStreams, readStrength, readTraining, type PlanEntry } from "./read";
+import { listSimilar, readBestEfforts, readComparison, readIntervals, readStrengthProgress, readTrend, readZones, CARD_TRENDS, TREND_METRICS } from "./analysis";
+import { intervalsCard } from "./intervalsCard";
 import { liftHistory } from "./strengthCard";
-import type { AthleteZones } from "./zones";
+import { loadCard } from "./loadCard";
+import { liftsCard } from "./liftCard";
+import { bestsCard } from "./bestsCard";
+import { OUTLOOK_DISTANCES, outlookCard, outlookText } from "./outlookCard";
+import { musclesCard } from "./musclesCard";
+import { zonesCard, zonesSummary } from "./zonesCard";
+import { routesCard, routesText } from "./routesCard";
+import { zonesFromPhone, type AthleteZones } from "./zones";
 import { inUnits, type Units } from "@/lib/units";
 import { describeBuilderWorkout, describeHubWorkout, pacingFor, parseWorkout, searchExercises, workoutCard, type CoachWorkout } from "./workout";
 
@@ -68,8 +77,16 @@ const obj = (properties: Record<string, unknown>, required: string[] = []): Tool
 
 export const TOOLS: readonly ToolDef[] = [
   { name: "read_profile", description: "The athlete's profile: the sports they do, thresholds (pace, heart rate, FTP, VO2max), body numbers, fitness and form, predictions, bests, their watch, and what they asked you to remember.", input_schema: obj({}) },
-  { name: "read_activities", description: "Recorded activities between two dates (default the last 14 days, at most 365), newest first: start, name, sport, distance, time, pace or speed, heart rate, load, and the id. Use an id with read_training activity for splits.", input_schema: obj({ days: { type: "integer", description: "How many days back from today." }, sport: { type: "string", description: "run, ride, swim, strength or other; leave out for all." }, limit: { type: "integer", description: "Most activities to list, 1–60; default 40." } }) },
+  { name: "read_activities", description: "Recorded activities in a date range (default the last 14 days; any range back to the first activity on this computer, which the answer names), newest first: start, name, sport, distance, time, pace or speed, heart rate, load, and the id. A long list comes a page at a time: the footer gives before_id for the next, older page. With group_by, totals per week, month or year instead (count, distance, time, time-weighted pace and heart rate, load, climb), the short way to read months or years of history. Use an id with read_training activity for laps, or read_activity_streams for the detail along the way.", input_schema: obj({ start_date: { ...DATE, description: "First day, YYYY-MM-DD. Leave out to count days back from end_date." }, end_date: { ...DATE, description: "Last day, YYYY-MM-DD; default today." }, days: { type: "integer", description: "Without start_date: how many days back from end_date." }, sport: { type: "string", description: "run, ride, swim, strength or other; leave out for all." }, group_by: { type: "string", enum: ["week", "month", "year"], description: "Totals per period instead of one line per activity." }, limit: { type: "integer", description: "Most activities per page, 1–60; default 40." }, before_id: { type: "string", description: "Next page: the id the last page's footer gave, with the same range and sport." } }) },
   { name: "read_training", description: "C-LINK's analysis of a topic: load (acute, chronic, ratio, readiness), fitness (fitness, fatigue, form now and weeks back), week (each of the last six weeks), records (personal bests), predictions (race predictions), activity (one, by activity_id from read_activities, with laps and heart rate zones), strength (gym workouts set by set), muscles (fatigue per muscle).", input_schema: obj({ topic: { type: "string", enum: ["load", "fitness", "week", "records", "predictions", "activity", "strength", "muscles", "all"] }, activity_id: { type: "string" } }, ["topic"]) },
+  { name: "read_activity_streams", description: "One activity's recorded detail along the way, from its FIT file: pace or speed, heart rate, cadence, power and elevation, row by row with distance and elapsed time. By default the whole activity in about 60 rows; give a part (from_km/to_km or from_minute/to_minute) and more points for finer rows, down to every stored sample. For pacing, drift, intervals, how heart rate answered a hill.", input_schema: obj({ activity_id: { type: "string" }, from_km: { type: "number" }, to_km: { type: "number" }, from_minute: { type: "number" }, to_minute: { type: "number" }, points: { type: "integer", description: "Rows, 1–300; default 60." } }, ["activity_id"]) },
+  { name: "read_activity_comparison", description: "Two to six recorded activities side by side, oldest first: pace or speed, heart rate, cadence, power, climb, load, metres per heartbeat (aerobic efficiency), pace at the same heart rate, heart rate drift (decoupling), whether they share a route, and splits (default every 1 km on foot, 5 km on a bike, 100 m swimming) with pace and heart rate for each. For \"how did this compare with last time\", the same route or workout over months, progress between two races. Find the ids with read_activities or list_similar_activities.", input_schema: obj({ activity_ids: { type: "array", items: { type: "string" }, description: "2 to 6 activity ids." }, split_km: { type: "number", description: "Split length in km, e.g. 0.4, 1, 5." } }, ["activity_ids"]) },
+  { name: "list_similar_activities", description: "Past activities like one activity, newest first, each with its efficiency, pace and heart rate against it: the same route (from the GPS track), else about the same distance (within 10%) or the same name. For \"am I faster on this loop than in spring?\" or picking ones to compare.", input_schema: obj({ activity_id: { type: "string" }, match: { type: "string", enum: ["auto", "route", "distance"], description: "auto (default): route when it has GPS, else distance and name." }, limit: { type: "integer", description: "1–30; default 12." } }, ["activity_id"]) },
+  { name: "read_trend", description: "One metric across the whole history (or a range), per week, month or year, newest first, with the change from first to last: efficiency (metres per heartbeat, average pace and heart rate, and pace at one heart rate: is the same effort getting faster?), decoupling (heart rate drift over long efforts, from streams), cadence, long_run (the longest each period and its share of the volume), load_vs_health (training load per period against overnight HRV, resting heart rate and sleep, with how strongly they move together and what followed the hardest periods). with_health adds HRV, resting heart rate and sleep to the other metrics. For volume totals use read_activities with group_by.", input_schema: obj({ metric: { type: "string", enum: [...TREND_METRICS] }, sport: { type: "string", description: "run (default), ride, swim, strength, other, or all. load_vs_health defaults to all." }, start_date: { ...DATE, description: "First day; default the first activity on this computer." }, end_date: DATE, days: { type: "integer", description: "Instead of start_date: days back from end_date." }, group_by: { type: "string", enum: ["week", "month", "year"], description: "Default week for up to 6 months, else month." }, at_hr: { type: "number", description: "efficiency: the heart rate to give pace at; default the range's mean." }, min_minutes: { type: "number", description: "Leave out shorter activities (default 15, decoupling 30)." }, with_health: { type: "boolean" } }, ["metric"]) },
+  { name: "read_best_efforts", description: "Best efforts found in the stored streams of every activity in a range (default the whole history), top few each, one per activity, with pace, heart rate and the activity: fastest 400 m, 1 km, mile, 5 km, 10 km, half and marathon on foot; best 1, 5, 20 and 60 minute power and 10/20/40 km on a bike; 100 m to 1500 m swimming. Or any distances_m or durations_s. With activity_id, the bests inside that one activity. The watch's own personal bests are in read_training records.", input_schema: obj({ sport: { type: "string", description: "run (default), ride, swim or other." }, start_date: DATE, end_date: DATE, days: { type: "integer" }, distances_m: { type: "array", items: { type: "number" }, description: "Distances in metres, up to 10." }, durations_s: { type: "array", items: { type: "number" }, description: "Durations in seconds, up to 10: best power on a bike with a power meter, else best distance." }, top: { type: "integer", description: "1–10; default 3." }, activity_id: { type: "string" } }) },
+  { name: "read_intervals", description: "The work and rest inside one session: the workout steps the watch recorded, then each hard rep found in the speed (or power) stream with its time, distance, pace, heart rate and the easy stretch after it, the warm-up and cool-down, and how the first and last reps compare (fade, heart rate creep). For interval sessions, tempo blocks, fartleks.", input_schema: obj({ activity_id: { type: "string" }, min_seconds: { type: "number", description: "Shortest rep or rest that counts; default 30." } }, ["activity_id"]) },
+  { name: "read_zones", description: "Time in heart rate zones over a period (default the last 28 days): each zone's time and share, the easy (Z1–2) / middle (Z3) / hard (Z4+) split, and with group_by the same per week, month or year. From the watch's zone times per activity, or a heart rate stream sorted into the zones.", input_schema: obj({ start_date: DATE, end_date: DATE, days: { type: "integer" }, sport: { type: "string", description: "run, ride, swim, strength or other; leave out for all." }, group_by: { type: "string", enum: ["week", "month", "year"] } }) },
+  { name: "read_strength_progress", description: "Strength progress from the gym log (default the whole log): per exercise the sessions, estimated one-rep max (Epley) first, last and best, the last top set, and volume per session. Without exercise, the most-logged exercises a line each; with exercise (a name or part of one), those session by session.", input_schema: obj({ exercise: { type: "string" }, start_date: DATE, end_date: DATE, days: { type: "integer" }, limit: { type: "integer", description: "Exercises without exercise, 1–40; default 15." } }) },
   { name: "read_health", description: "Health numbers day by day (default the last 30 days, at most 400): sleep (time asleep, score, stages, last night), hrv (overnight, with the usual range), resting_hr, stress, steps, energy (today's 0–100 level and what charged or drained it), all.", input_schema: obj({ metric: { type: "string", enum: ["sleep", "hrv", "resting_hr", "stress", "steps", "energy", "all"] }, days: { type: "integer" } }, ["metric"]) },
   { name: "list_calendar", description: "The calendar between two days (at most 62): what is planned (the COROS calendar when Training Hub is connected, workouts saved on this computer, gym routines put on a day) with each entry's id, and what was recorded. Default 7 days back to 14 ahead.", input_schema: obj({ start_date: DATE, end_date: DATE }) },
   { name: "read_fuel", description: "Food from the Fuel page on one day (default today): calories and macros eaten, the day's target, what is left, energy burned, and each food logged.", input_schema: obj({ date: DATE }) },
@@ -79,9 +96,17 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "search_exercises", description: "COROS's strength exercise list, searched by the words you send: movements, muscles or equipment, several at once (\"squat, lunge, hamstring curl, dumbbell\"). Call it before any strength or HYROX workout and use the names exactly as returned.", input_schema: obj({ query: { type: "string", description: "Movements or muscles, e.g. 'squat, lunge, hamstrings'." } }, ["query"]) },
   { name: "show_workout_recap", description: "Card: how one recorded workout went, with its route, key numbers and pace per kilometre under heart rate. Optionally mark a block of kilometres (a tempo block, the fast finish).", input_schema: obj({ activity_id: { type: "string" }, block_from_km: { type: "integer", description: "First kilometre of the block to mark, counting from 1." }, block_to_km: { type: "integer" }, read: READ }, ["activity_id"]) },
   { name: "show_comparison", description: "Card: two recorded workouts side by side, with what changed and pace per kilometre for both.", input_schema: obj({ before_activity_id: { type: "string" }, after_activity_id: { type: "string" }, read: READ }, ["before_activity_id", "after_activity_id"]) },
-  { name: "show_trend", description: "Card: one health metric night by night over the last 90 days against the athlete's usual range.", input_schema: obj({ metric: { type: "string", enum: ["hrv", "resting_hr", "sleep", "sleep_score"] }, mark_date: { ...DATE, description: "A day to mark on the chart, YYYY-MM-DD." }, title: TITLE, read: READ }, ["metric"]) },
+  { name: "show_route_history", description: "Card: every time the athlete did the same route as one activity (from list_similar_activities), each as a dot over time, faster higher, with pace or metres per heartbeat, and the two or three that matter listed with pace and heart rate. For \"am I getting faster on this loop?\". Its Compare two button asks you to compare the newest with the one before it: then use show_comparison.", input_schema: obj({ activity_id: { type: "string" }, match: { type: "string", enum: ["auto", "route", "distance"], description: "auto (default): the same GPS route when there is one, else distance and name." }, limit: { type: "integer", description: "Most activities on the card, 2–30; default 12." }, title: TITLE, read: READ }, ["activity_id"]) },
+  { name: "show_intervals", description: "Card: the reps inside one session as read_intervals finds them, one bar each with its time (same-distance reps) or pace and its peak heart rate, with the average rep, the fade from first to last rep and heart rate creep.", input_schema: obj({ activity_id: { type: "string" }, min_seconds: { type: "number", description: "Shortest rep or rest that counts; default 30." }, title: TITLE, read: READ }, ["activity_id"]) },
+  { name: "show_trend", description: "Card: one metric over time. Health (hrv, resting_hr, sleep, sleep_score): night by night over the last 90 days against the athlete's usual range. Training, as read_trend works them out (efficiency: pace at one heart rate, faster up; decoupling; cadence; long_run): per week, month or year over the range, with the first and last period and the change.", input_schema: obj({ metric: { type: "string", enum: ["hrv", "resting_hr", "sleep", "sleep_score", ...CARD_TRENDS] }, mark_date: { ...DATE, description: "Health: a day to mark on the chart, YYYY-MM-DD." }, sport: { type: "string", description: "Training: run (default), ride, swim, other, or all." }, start_date: { ...DATE, description: "Training: first day; default the first activity on this computer." }, end_date: DATE, days: { type: "integer", description: "Training, instead of start_date: days back from end_date." }, group_by: { type: "string", enum: ["week", "month", "year"], description: "Training: default week for up to 6 months, else month." }, at_hr: { type: "number", description: "efficiency: the heart rate to give pace at; default the range's mean." }, min_minutes: { type: "number", description: "Training: leave out shorter activities (default 15, decoupling 30)." }, title: TITLE, read: READ }, ["metric"]) },
+  { name: "show_load", description: "Card: fitness and fatigue day by day over the last weeks, with form (fitness − fatigue) between them and the acute:chronic load ratio. For \"am I building or overdoing it?\"", input_schema: obj({ weeks: { type: "integer", description: "How many weeks back, 2–26; default 8." }, title: TITLE, read: READ }) },
+  { name: "show_lift_progress", description: "Card: estimated one-rep max (Epley) session by session from the gym log, the numbers read_strength_progress reads (default the whole log). Without exercise, the most-logged lifts a row each with the latest and the change from first to last; with exercise (a name or part of one), that lift as one bigger chart. Bodyweight lifts show the load added.", input_schema: obj({ exercise: { type: "string" }, start_date: DATE, end_date: DATE, days: { type: "integer" }, limit: { type: "integer", description: "Lifts without exercise, 1–12; default 6." }, title: TITLE, read: READ }) },
+  { name: "show_best_efforts", description: "Card: the fastest 1 km, 5 km, 10 km, half and marathon on foot (1, 5, 20 and 60 minute power on a bike; 100, 400 and 1500 m swimming) of a range, found in the streams, beside the all-time bests from the streams and the watch's records, marking each new personal best. Default range: this year so far.", input_schema: obj({ sport: { type: "string", description: "run (default), ride, swim or other." }, start_date: DATE, end_date: DATE, days: { type: "integer" }, title: TITLE, read: READ }) },
+  { name: "show_race_outlook", description: "Card: the phone's race prediction for one distance against the race the athlete is training for, with the other predicted distances. Send the race, its day and the goal time when the athlete told you them (remembered facts); leave out what you don't know, never guess.", input_schema: obj({ distance: { type: "string", enum: Object.keys(OUTLOOK_DISTANCES) }, race_name: { type: "string", description: "The race's name, e.g. Lisbon Half." }, race_date: DATE, goal_time: { type: "string", description: "The athlete's goal time, h:mm:ss." }, title: TITLE, read: READ }, ["distance"]) },
+  { name: "show_zones", description: "Card: time in heart rate zones over a period (default the last 28 days) as the easy (Z1–2) / middle (Z3) / hard (Z4+) split, with one bar a week. The same numbers as read_zones.", input_schema: obj({ start_date: DATE, end_date: DATE, days: { type: "integer" }, sport: { type: "string", description: "run, ride, swim, strength or other; leave out for all." }, title: TITLE, read: READ }) },
   { name: "show_today", description: "Card: how today looks, with sleep, HRV, Energy, readiness, form, resting heart rate, load and what is planned.", input_schema: obj({ title: TITLE, read: READ }) },
   { name: "get_plan_compliance", description: "Card: planned against done for one week, day by day, with what was skipped. A planned workout counts as done when an activity of the same sport was recorded that day.", input_schema: obj({ week_of: { ...DATE, description: "Any day of the week, YYYY-MM-DD; default this week." }, title: TITLE, read: READ }) },
+  { name: "show_muscles", description: "Card: each muscle group's fatigue from the phone with the Strength page's state (ready, recovering, overdue), most tired first, with a button that asks you for a workout for the fresh ones.", input_schema: obj({ title: TITLE, read: READ }) },
   { name: "show_fuel", description: "Card: today's food against the target, with what is left of each macro. With meal, it also offers one meal idea the athlete can log with a button; nothing is logged until they press it.", input_schema: obj({ title: TITLE, read: READ, meal: { type: "object", properties: { slot: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"] }, name: { type: "string" }, kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" } }, required: ["slot", "name", "kcal", "protein_g", "carbs_g", "fat_g"] } }) },
   { name: "propose_workout", description: "Card that adds one workout to a day once the athlete approves. Send either workout (a new one, written out) or saved_workout (a saved workout's id from list_saved_workouts, put on the card exactly as saved). With Training Hub connected it goes on the COROS calendar and to the watch, and the card can also save it to the COROS workout library; without it, a run, ride, swim or gym workout is saved on this computer's calendar.", input_schema: obj({ date: DATE, workout: WORKOUT, saved_workout: { type: "string", description: "Instead of workout: a saved workout's id (routine-… or coros-…)." }, note: { type: "string", description: "One sentence: why this workout, now." } }, ["date"]) },
   { name: "propose_workout_change", description: "Card that replaces a planned workout's steps and name once the athlete approves, keeping its day. Read it first with read_workout, then send the whole workout as it should be. A gym routine from the phone can't be rewritten here.", input_schema: obj({ entry: { type: "string", description: "The entry id from list_calendar." }, date: DATE, name: { type: "string", description: "Instead of entry: the workout's day and exact name." }, workout: WORKOUT, note: { type: "string", description: "One sentence: what changed and why." } }, ["workout"]) },
@@ -150,14 +175,19 @@ function built<T extends CoachBlock>(made: { card: T } | { error: string }, text
 
 /** What a running tool is called on the working card (English; the loop translates it). */
 export const TOOL_WORDS: Record<string, string> = {
-  read_profile: msg("Reading your profile"), read_activities: msg("Reading your activities"), read_training: msg("Reading your training"), read_health: msg("Reading sleep and recovery"),
-  list_calendar: msg("Reading your calendar"), read_fuel: msg("Reading Fuel"), list_saved_workouts: msg("Reading your routines"), show_workout_recap: msg("Drawing the recap"),
-  show_comparison: msg("Comparing the two"), show_trend: msg("Drawing the trend"), show_today: msg("Putting today together"), get_plan_compliance: msg("Checking the plan"),
+  read_profile: msg("Reading your profile"), read_activity_comparison: msg("Comparing activities"), list_similar_activities: msg("Finding similar activities"),
+  read_trend: msg("Reading the trend"), read_best_efforts: msg("Finding best efforts"), read_intervals: msg("Finding the intervals"), read_zones: msg("Adding up time in zones"),
+  read_strength_progress: msg("Reading strength progress"), read_activities: msg("Reading your activities"), read_activity_streams: msg("Reading your activities"), read_training: msg("Reading your training"), read_health: msg("Reading sleep and recovery"),
+  list_calendar: msg("Reading your calendar"), read_fuel: msg("Reading Fuel"), list_saved_workouts: msg("Reading your routines"), show_workout_recap: msg("Drawing the recap"), show_intervals: msg("Drawing the reps"),
+  show_best_efforts: msg("Finding best efforts"),
+  show_comparison: msg("Comparing the two"), show_route_history: msg("Charting the route"), show_trend: msg("Drawing the trend"), show_load: msg("Drawing fitness and fatigue"), show_today: msg("Putting today together"), show_race_outlook: msg("Looking ahead to the race"), get_plan_compliance: msg("Checking the plan"), show_lift_progress: msg("Drawing your lifts"),
+  show_muscles: msg("Reading your muscles"),
   show_fuel: msg("Adding up today's food"), propose_workout: msg("Building the workout"), propose_plan_change: msg("Laying out the change"), write_workout_brief: msg("Writing the brief"),
   log_workout_debrief: msg("Writing the debrief"), remember_fact: msg("Making a note"), request_coach_input: msg("Asking you"),
   read_saved_workout: msg("Reading a saved workout"), read_workout: msg("Reading the workout"), search_exercises: msg("Looking up exercises"),
   propose_workout_change: msg("Rewriting the workout"), propose_training_plan: msg("Laying out the plan"),
   list_plans: msg("Reading your plans"), read_plan: msg("Reading the plan"), propose_plan_edit: msg("Laying out the plan change"), build_plan: msg("Building the plan"),
+  show_zones: msg("Adding up time in zones"),
 };
 
 const FEEL_WORDS = [msg("Rough"), msg("Hard"), msg("OK"), msg("Good"), msg("Strong")];
@@ -202,8 +232,44 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
   switch (name) {
     case "read_profile":
       return { text: profileText(items, clock), source: { title: t("Your profile"), detail: t("Thresholds, sports, bests"), href: "/" } };
-    case "read_activities":
-      return { text: readActivities(items, clock, { days: num(input.days), sport: str(input.sport), limit: num(input.limit) }), source: { title: t("Activities"), detail: t("Last {n} days", { n: Math.round(num(input.days) ?? 14) }), href: "/activities" } };
+    case "read_activities": {
+      const asked = { days: num(input.days), start_date: str(input.start_date), end_date: str(input.end_date), sport: str(input.sport), limit: num(input.limit), before_id: str(input.before_id), group_by: str(input.group_by) };
+      const { from, to } = activityRange(clock, asked);
+      const detail = !asked.start_date && !asked.end_date ? t("Last {n} days", { n: Math.max(1, Math.round(asked.days ?? 14)) }) : t("{from} to {to}", { from: shownDay(from), to: shownDay(to) });
+      return { text: readActivities(items, clock, asked), source: { title: t("Activities"), detail, href: "/activities" } };
+    }
+    case "read_activity_streams": {
+      const a = findActivity(items, input.activity_id);
+      if (!a) return fail(input.activity_id ? `no activity ${quoted(String(input.activity_id), 60)}. Use an id from read_activities.` : "read_activity_streams needs activity_id from read_activities.");
+      const text = readStreams(items, clock, a.id, { from_km: num(input.from_km), to_km: num(input.to_km), from_minute: num(input.from_minute), to_minute: num(input.to_minute), points: num(input.points) });
+      return { text, source: { title: quoted(a.name, 40) || t("Activity"), detail: t("Pace and heart rate over time"), href: `/activities/${encodeURIComponent(a.id)}` } };
+    }
+    case "read_activity_comparison": {
+      const ids = Array.isArray(input.activity_ids) ? input.activity_ids : [];
+      return { text: readComparison(items, clock, ids, { split_km: num(input.split_km) }), source: { title: t("Activities"), detail: t("Side by side"), href: "/activities" } };
+    }
+    case "list_similar_activities": {
+      const a = findActivity(items, input.activity_id);
+      if (!a) return fail(input.activity_id ? `no activity ${quoted(String(input.activity_id), 60)}. Use an id from read_activities.` : "list_similar_activities needs activity_id from read_activities.");
+      return { text: listSimilar(items, clock, a.id, { limit: num(input.limit), match: str(input.match) }), source: { title: quoted(a.name, 40) || t("Activity"), detail: t("Similar activities"), href: `/activities/${encodeURIComponent(a.id)}` } };
+    }
+    case "read_trend":
+      return { text: readTrend(items, clock, { metric: str(input.metric), sport: str(input.sport), start_date: str(input.start_date), end_date: str(input.end_date), days: num(input.days), group_by: str(input.group_by), at_hr: num(input.at_hr), min_minutes: num(input.min_minutes), with_health: input.with_health === true }), source: { title: t("Training"), detail: t("Trend"), href: "/" } };
+    case "read_best_efforts": {
+      if (input.activity_id !== undefined && !findActivity(items, input.activity_id)) return fail(`no activity ${quoted(String(input.activity_id), 60)}. Use an id from read_activities, or leave activity_id out.`);
+      return { text: readBestEfforts(items, clock, { sport: str(input.sport), start_date: str(input.start_date), end_date: str(input.end_date), days: num(input.days), distances_m: input.distances_m, durations_s: input.durations_s, top: num(input.top), activity_id: str(input.activity_id) }), source: { title: t("Activities"), detail: t("Best efforts"), href: "/activities" } };
+    }
+    case "read_intervals": {
+      const a = findActivity(items, input.activity_id);
+      if (!a) return fail(input.activity_id ? `no activity ${quoted(String(input.activity_id), 60)}. Use an id from read_activities.` : "read_intervals needs activity_id from read_activities.");
+      return { text: readIntervals(items, clock, a.id, { min_seconds: num(input.min_seconds) }), source: { title: quoted(a.name, 40) || t("Activity"), detail: t("Intervals"), href: `/activities/${encodeURIComponent(a.id)}` } };
+    }
+    case "read_zones": {
+      const bounds = zonesFromPhone(items.training)?.hr ?? ctx.zones?.hr ?? null;
+      return { text: readZones(items, clock, { start_date: str(input.start_date), end_date: str(input.end_date), days: num(input.days), sport: str(input.sport), group_by: str(input.group_by) }, bounds?.length ? bounds : null), source: { title: t("Training"), detail: t("Heart rate zones"), href: "/" } };
+    }
+    case "read_strength_progress":
+      return { text: readStrengthProgress(items, clock, { exercise: str(input.exercise), start_date: str(input.start_date), end_date: str(input.end_date), days: num(input.days), limit: num(input.limit) }), source: { title: t("Strength"), detail: t("Progress"), href: "/strength" } };
     case "read_training": {
       const topic = str(input.topic) ?? "all";
       if (topic === "activity") {
@@ -279,8 +345,29 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       return built(inUnits(ctx.units, () => recapCard(items, clock, ctx.newId(), input)), SHOWN, { title: t("Activity"), detail: t("Splits and heart rate"), href: `/activities/${encodeURIComponent(String(input.activity_id ?? ""))}` });
     case "show_comparison":
       return built(inUnits(ctx.units, () => compareCard(items, clock, ctx.newId(), input)), SHOWN, { title: t("Activities"), detail: t("Two workouts compared"), href: "/activities" });
+    case "show_route_history": {
+      const made = inUnits(ctx.units, () => routesCard(items, clock, ctx.newId(), input));
+      return built(made, "error" in made ? "" : `${SHOWN}\n${routesText(made.card)}`, { title: t("Activities"), detail: t("Same route over time"), href: `/activities/${encodeURIComponent(String(input.activity_id ?? ""))}` });
+    }
+    case "show_intervals":
+      return built(inUnits(ctx.units, () => intervalsCard(items, clock, ctx.newId(), input)), SHOWN, { title: t("Activity"), detail: t("Intervals"), href: `/activities/${encodeURIComponent(String(input.activity_id ?? ""))}` });
     case "show_trend":
-      return built(trendCard(items, clock, ctx.newId(), input), SHOWN, { title: t("Health"), detail: t("90-day trend"), href: "/health" });
+      return built(trendCard(items, clock, ctx.newId(), input), SHOWN, (CARD_TRENDS as readonly unknown[]).includes(input.metric) ? { title: t("Training"), detail: t("Trend"), href: "/" } : { title: t("Health"), detail: t("90-day trend"), href: "/health" });
+    case "show_load":
+      return built(loadCard(items, ctx.newId(), input), SHOWN, { title: t("Training"), detail: t("Fitness, fatigue and form"), href: "/" });
+    case "show_lift_progress":
+      return built(liftsCard(items, clock, ctx.newId(), input), SHOWN, { title: t("Strength"), detail: t("Progress"), href: "/strength" });
+    case "show_best_efforts":
+      return built(inUnits(ctx.units, () => bestsCard(items, clock, ctx.newId(), input)), SHOWN, { title: t("Activities"), detail: t("Best efforts"), href: "/activities" });
+    case "show_race_outlook": {
+      const made = outlookCard(items, clock, ctx.newId(), input);
+      return "error" in made ? fail(made.error) : { text: `${SHOWN}\n${outlookText(made.card)}`, block: made.card, source: { title: t("Training"), detail: t("Race predictions"), href: "/sports/running" } };
+    }
+    case "show_zones": {
+      const bounds = zonesFromPhone(items.training)?.hr ?? ctx.zones?.hr ?? null;
+      const made = zonesCard(items, clock, ctx.newId(), { start_date: str(input.start_date), end_date: str(input.end_date), days: num(input.days), sport: str(input.sport), title: input.title, read: input.read }, bounds?.length ? bounds : null);
+      return built(made, "error" in made ? "" : `${SHOWN}\nOn the card: ${zonesSummary(made.card)}`, { title: t("Sports"), detail: t("Heart rate zones"), href: "error" in made ? "/sports" : made.card.href });
+    }
     case "show_today":
       return built(todayCard(items, clock, ctx.newId(), ctx.entries, input), SHOWN, { title: t("Health"), detail: t("Today"), href: "/health" });
     case "get_plan_compliance": {
@@ -288,6 +375,11 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       if ("error" in made) return fail(made.error);
       const c = made.card;
       return { text: `${SHOWN}\nOn the card: ${c.title}. ${c.daysLabel}.${c.misses.length ? ` Missed: ${c.misses.map((m) => `${m.day} “${m.name}” (${m.note})`).join("; ")}.` : ""}${ctx.hubNote ? `\n${ctx.hubNote}` : ""}`, block: c, source: { title: t("Calendar"), detail: t("Planned against done"), href: "/calendar" } };
+    }
+    case "show_muscles": {
+      const made = musclesCard(items, clock, ctx.newId(), input);
+      const text = "card" in made ? `${SHOWN}\nOn the card, fatigue 0 to 100, most tired first: ${made.card.muscles.map((m) => `${quoted(m.name, 30)} ${m.fatigue} ${m.state}`).join(", ")}.` : SHOWN;
+      return built(made, text, { title: t("Strength"), detail: t("Muscle fatigue"), href: "/strength" });
     }
     case "show_fuel":
       return built(fuelCard(items, clock, ctx.newId(), input), input.meal ? `${SHOWN} The meal is offered with a Log button; nothing is logged until they press it.` : SHOWN, { title: t("Fuel"), detail: t("Today"), href: "/fuel" });

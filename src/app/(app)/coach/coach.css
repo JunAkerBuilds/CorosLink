@@ -8,12 +8,18 @@
 }
 
 .co-wrap { display: flex; flex-wrap: wrap; align-items: stretch; min-height: calc(100vh - 72px); }
+/* The columns still rise in with the rest of the app (globals: main > *), but keep nothing once they have: a filled
+   opacity and transform would leave the thread a layer of its own that the title's glass can't see through, and the
+   conversation under it would show sharp instead of blurred. */
+.co-wrap > * { animation-fill-mode: backwards; }
 .co-hair { border-color: rgba(var(--fg-rgb), 0.07); }
 
 .co-list {
   flex: 1 1 220px; max-width: 280px; padding: 20px 16px; border-right: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 16px;
 }
+/* The list scrolls at a fixed height on wide windows: its children keep their size instead of shrinking to fit. */
+.co-list > * { flex-shrink: 0; }
 .btn.co-new { height: 40px; font-size: 14px; }
 .co-convs { display: flex; flex-direction: column; gap: 2px; }
 .co-group { padding: 12px 12px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -24,6 +30,18 @@
 }
 .co-conv:hover { background: rgba(var(--fg-rgb), 0.06); }
 .co-conv[aria-current="true"] { background: rgba(var(--fg-rgb), 0.08); color: var(--fg); font-weight: 600; }
+/* A row: the conversation, and a delete button that shows on hover or focus, over the row's right end. */
+.co-conv-row { position: relative; }
+.co-conv-delete {
+  position: absolute; top: 50%; right: 6px; width: 30px; height: 30px; margin-top: -15px; padding: 0; border: 0; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center; background: transparent; color: var(--muted);
+  opacity: 0; pointer-events: none; transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+}
+.co-conv-row:hover .co-conv-delete, .co-conv-row:focus-within .co-conv-delete { opacity: 1; pointer-events: auto; }
+.co-conv-delete:hover, .co-conv-delete:focus-visible { background: color-mix(in srgb, var(--h-rose) 16%, transparent); color: var(--h-rose-ink); }
+/* The title makes room for the button while it shows. */
+.co-conv-row:hover .co-conv, .co-conv-row:focus-within .co-conv { padding-right: 40px; }
+@media (prefers-reduced-motion: reduce) { .co-conv-delete { transition: none; } }
 .co-conv > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .co-conv > span:last-child { font-size: 12px; font-weight: 400; color: var(--muted); }
 
@@ -135,14 +153,24 @@ a.co-model:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--fg); }
 .co-starter:hover:not(:disabled) .co-starter-go { opacity: 1; transform: translateX(2px); }
 
 .co-side {
-  flex: 1 1 280px; max-width: 320px; padding: 24px 20px; border-left: 1px solid var(--line);
+  flex: 1 1 280px; max-width: 320px; padding: 22px 20px; border-left: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 18px;
 }
 .co-side h2 { margin: 0; font-size: 14px; font-weight: 700; }
 .co-side h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
-/* Flat like the conversation list: sections split by a hairline, no boxes. */
-.co-card { display: flex; flex-direction: column; gap: 16px; padding-top: 18px; border-top: 1px solid var(--line); }
-/* Fitness, fatigue and form: three numbers, each label in its own colour. */
+/* No level to show (the desktop): the mascot waves beside a line on what Coach reads. */
+.co-hello { display: flex; align-items: center; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.co-hello > .coach-strip { width: 56px; height: 56px; }
+.co-hello > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.co-hello strong { font-size: 15px; font-weight: 700; }
+.co-hello div > span { font-size: 12.5px; line-height: 17px; color: var(--muted); }
+.co-look { display: flex; flex-direction: column; gap: 12px; }
+/* Fitness, fatigue and form: three numbers on a card of their own, each label in its own colour. */
+.co-load-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 12px; border-radius: 16px;
+  border: 1px solid var(--line); background: var(--card-bg); box-shadow: var(--card-shadow);
+}
+.co-load-card > p { margin: 0; font-size: 12px; color: var(--muted); }
 .co-load { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .co-load > div { --tone-ink: var(--h-mint-ink); min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .co-load > div[data-tone="tired"] { --tone-ink: var(--h-violet-ink); }
@@ -150,17 +178,22 @@ a.co-model:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--fg); }
 .co-load > div[data-tone="high"] { --tone-ink: var(--h-cyan-ink); }
 .co-load dt { font-size: 12px; font-weight: 600; color: var(--tone-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .co-load dd { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; white-space: nowrap; }
-/* Everything else Coach reads: plain rows, the number on the right. */
-.co-counts { margin: 0; display: flex; flex-direction: column; }
-.co-counts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; font-size: 13px; }
-.co-counts > div + div { border-top: 1px solid rgba(var(--fg-rgb), 0.06); }
-.co-counts dt { color: var(--muted); }
-.co-counts dd { margin: 0; font-weight: 700; }
-.co-load + .co-counts { margin-top: -4px; }
-/* Which AI answers, and where to change it. */
-.co-block { display: flex; flex-direction: column; gap: 6px; }
-.co-block > span:nth-child(2) { font-weight: 600; }
-.co-block > span:nth-child(3) { font-size: 13px; color: var(--muted); }
+/* Everything else Coach reads: a row each, with its icon, opening the page that holds it. */
+.co-looks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.co-look-row {
+  display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 8px; margin: 0 -8px; border-radius: 10px;
+  color: var(--fg); text-decoration: none; font-size: 13.5px;
+}
+a.co-look-row:hover { background: var(--hover); color: var(--fg); }
+a.co-look-row:focus-visible { outline: 2px solid var(--h-mint); outline-offset: 1px; }
+.co-look-icon { flex: none; width: 28px; height: 28px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: rgba(var(--fg-rgb), 0.06); color: var(--muted); }
+.co-look-icon > i { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+.co-look-label { flex: 1; min-width: 0; color: var(--soft); }
+.co-look-value { font-size: 14px; font-weight: 800; }
+/* The goal, and what an answer used: small boxes of their own. */
+.co-box { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: rgba(var(--fg-rgb), 0.03); }
+.co-box > span:nth-child(2) { font-weight: 600; }
+.co-box > span:nth-child(3) { font-size: 13px; color: var(--muted); }
 /* At the foot of the side panel: the host app's Coach settings (AI, memory, instructions). */
 .co-settings {
   margin-top: auto; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 12px;
@@ -177,10 +210,41 @@ a.co-model:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--fg); }
 
 /* Wide windows: the page itself stays put; the conversation list, the thread and the side panel each scroll on their own,
    and the message box stays at the bottom of the thread. */
+/* The edges between the columns: drag one to make the list or the side panel wider. They sit in the hairline, costing no
+   space, and only where the three columns stand side by side. */
+.co-resize { display: none; flex: none; position: relative; width: 12px; margin: 0 -6px; z-index: 3; cursor: col-resize; touch-action: none; outline: none; }
+.co-resize::after {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 4px; height: 44px; margin: -22px 0 0 -2px; border-radius: 2px;
+  background: var(--line); opacity: 0; transition: opacity 0.15s, background 0.15s;
+}
+.co-resize:hover::after, .co-resize:focus-visible::after, .co-resize:active::after { opacity: 1; background: var(--h-mint-ink); }
+@media (min-width: 1101px) {
+  .co-resize { display: block; }
+  .co-list { flex: 0 0 var(--co-list-w, 260px); max-width: none; }
+  .co-side { flex: 0 0 var(--co-side-w, 300px); max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) { .co-resize::after { transition: none; } }
+
 @media (min-width: 1101px) {
   .co-wrap { flex-wrap: nowrap; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
   .ground:has(.co-wrap) { padding-bottom: 0; }
   .co-list, .co-thread, .co-side { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  /* The title stays at the top while the conversation scrolls under it. No bar: the text just dissolves as it rises,
+     blurring and fading into the page over a soft strip that ends a little below the title, with no edge or shadow. */
+  .co-head {
+    /* The thread's own 28px top padding would leave a gap above a header stuck at 0: it sticks that much higher, flush. */
+    position: sticky; top: -28px; z-index: 3; margin: -28px -32px 0; padding: 24px 32px 16px;
+  }
+  .co-head::before {
+    content: ""; position: absolute; inset: 0 0 -32px; z-index: -1; pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--page) 92%, transparent) 0%, color-mix(in srgb, var(--page) 80%, transparent) 50%, transparent 100%);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent); mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  }
+  /* Where the system asks for less transparency: the same fade, without the blur. */
+  @media (prefers-reduced-transparency: reduce) {
+    .co-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: linear-gradient(to bottom, var(--page) 55%, transparent); }
+  }
   .co-thread { padding-bottom: 0; }
   .co-bottom { position: sticky; bottom: 0; z-index: 2; padding-bottom: 20px; background: linear-gradient(to bottom, transparent, var(--page) 18px); }
 }
@@ -216,7 +280,8 @@ a.co-model:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--fg); }
 @keyframes coach-strip { to { transform: translateX(-100%); } }
 .coach-strip { display: block; overflow: hidden; flex: none; }
 .coach-strip img { display: block; height: 100%; width: auto; max-width: none; }
-.coach-strip[data-pose="wave"] img { animation: coach-strip 1.26s steps(24) infinite; }
+.coach-strip[data-pose="wave"] img { animation: coach-strip 1.26s steps(24) 2; }
+.coach-strip[data-pose="wave"]:hover img { animation: coach-strip 1.26s steps(24) infinite; }
 .coach-strip[data-pose="run"] { width: 56px; height: 56px; }
 .coach-strip[data-pose="run"] img { animation: coach-strip 0.59s steps(16) infinite; }
 
@@ -297,6 +362,17 @@ a.co-model:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--fg); }
   background: color-mix(in srgb, var(--h-coral) 16%, transparent); color: var(--h-coral-ink); font-size: 11.5px; font-weight: 700; white-space: nowrap; pointer-events: none;
 }
 .cc-plotwrap { overflow-x: auto; overscroll-behavior-x: contain; }
+/* ── Intervals card ── */
+.cc-reps { border-radius: 8px; }
+.cc-reps:focus-visible { outline: 2px solid var(--h-rose); outline-offset: 3px; }
+.cc-reps > ol { display: grid; gap: 8px; height: 96px; margin: 0; padding: 0; list-style: none; }
+.cc-reps > ol > li { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+.cc-reps > ol > li > span { font-size: 11px; line-height: 14px; color: var(--muted); }
+.cc-reps > ol > li > i { width: 100%; border-radius: 6px; background: var(--h-rose); opacity: 0.85; transition: opacity 0.15s; }
+.cc-reps > ol > li[data-picked] > i { opacity: 1; box-shadow: 0 0 0 2px var(--cc-ring), 0 0 0 4px color-mix(in srgb, var(--h-rose) 40%, transparent); }
+.cc-reps > ol > li[data-picked] > span { color: var(--h-rose-ink); font-weight: 700; }
+.cc-rep-labels { display: grid; gap: 8px; margin-top: 6px; text-align: center; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+/* ── end Intervals card ── */
 .cc-kms { display: grid; text-align: center; font-size: 11.5px; line-height: 16px; }
 .cc-kms > span { display: flex; flex-direction: column; min-width: 0; }
 .cc-kms > span > span:first-child { color: var(--muted); }
@@ -324,6 +400,10 @@ a.co-model:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--fg); }
 .cc-axis { flex: none; position: relative; width: 20px; font-size: 11px; color: var(--muted); }
 .cc-axis > span { position: absolute; transform: translateY(-50%); }
 .cc-ticks { display: flex; justify-content: space-between; margin: -8px 28px 0 0; font-size: 11px; color: var(--muted); }
+/* Training trend: axis labels are paces and distances, wider than a night's HRV. */
+.cc-axis[data-wide] { width: 48px; }
+.cc-ticks[data-wide] { margin-right: 56px; }
+/* End training trend. */
 
 .cc-dials { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 @container (min-width: 640px) { .cc-dials { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -570,11 +650,19 @@ a.co-model:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--fg); }
 }
 
 /* The AI key form, shown in the thread until Coach has a key to answer with. */
-.co-key { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
-.co-key h2 { margin: 0; font-size: 16px; font-weight: 700; }
-.co-key p { margin: 0; font-size: 13.5px; color: var(--muted); }
-.co-key > div { display: flex; flex-wrap: wrap; gap: 8px; }
-.co-key > div > :first-child { flex: 1 1 260px; min-width: 0; }
+/* Coach's first screen while no AI is set up: who it can talk through (the host app's ways), then what to ask. */
+.co-setup { width: 100%; max-width: 680px; margin: auto; padding: 16px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.co-setup > h1 { margin: 0; font-size: 28px; line-height: 34px; font-weight: 800; letter-spacing: -0.02em; }
+.co-setup > p { margin: 0 0 14px; max-width: 600px; font-size: 15px; line-height: 23px; color: var(--muted); }
+.co-setup-asks { width: 100%; margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.co-setup-asks h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.co-setup-asks ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.co-setup-asks li {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 10px; border-radius: 12px;
+  border: 1px solid rgba(var(--fg-rgb), 0.07); background: rgba(var(--fg-rgb), 0.04); font-size: 13px; font-weight: 600; color: var(--soft);
+}
+.co-setup-asks li > span { flex: none; width: 26px; height: 26px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+@media (max-width: 700px) { .co-setup-asks ul { grid-template-columns: minmax(0, 1fr); } }
 .co-compose-bar .co-send { margin-left: auto; }
 
 /* Coach's plan cards (components/coach/PlanCards.tsx). */
@@ -596,3 +684,113 @@ a.co-model:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--fg); }
 /* A question Coach asked, once answered: only the choice made, marked. */
 .cc-opt[data-chosen] { cursor: default; border-color: color-mix(in srgb, var(--h-violet) 55%, transparent); background: color-mix(in srgb, var(--h-violet) 12%, transparent); }
 .cc-opt[data-chosen] > i { display: grid; place-items: center; border-color: var(--h-violet); background: var(--h-violet); color: #fff; }
+
+/* ───────────── Fitness, fatigue and form (show_load) ───────────── */
+.cc-load-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+.cc-load-read { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.cc-load-zero { stroke: rgba(var(--fg-rgb), 0.18); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.cc-load-weeks { position: relative; height: 14px; font-size: 11px; color: var(--muted); }
+.cc-load-weeks > span { position: absolute; white-space: nowrap; }
+.cc-load-weeks > span:not(:first-child) { transform: translateX(-50%); }
+/* ───────────── end Fitness, fatigue and form ───────────── */
+
+/* ───── Lift progress card (show_lift_progress) ───── */
+.cc-lifts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.cc-lift { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 10px; border-radius: 10px; background: rgba(var(--fg-rgb), 0.045); }
+.cc-lift > span:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 600; overflow-wrap: anywhere; }
+.cc-lift > span:first-child > small { font-size: 11.5px; font-weight: 500; }
+.cc-lift-spark { flex: none; }
+.cc-lift > .num { flex: none; min-width: 66px; text-align: right; font-weight: 800; white-space: nowrap; }
+.cc-lift-chip { flex: none; padding: 2px 8px; border-radius: 999px; background: rgba(var(--fg-rgb), 0.08); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.cc-lift-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }
+.cc-lift-top > div { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; }
+.cc-lift-top > span { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; font-weight: 600; }
+.cc-lift-dot { width: 6px; height: 6px; margin: -3px 0 0 -3px; }
+.cc-lift-ticks { margin-right: 0; }
+.cc-lift-note { margin: 0; font-size: 12px; }
+@container (max-width: 420px) { .cc-lift-spark { display: none; } }
+/* ───── end Lift progress card ───── */
+
+/* ── Best efforts card (show_best_efforts) ── */
+.cc-bests .cc-tr > span small { display: block; font-size: 11px; font-weight: 500; }
+.cc-bests-pb { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+/* ── end Best efforts card ── */
+
+/* ───────────── Race outlook (show_race_outlook) ───────────── */
+.cc-outlook-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; }
+.cc-outlook-track { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 0; }
+.cc-outlook-track > div { position: relative; }
+.cc-outlook-track > div:first-child {
+  height: 10px; border-radius: 6px; box-shadow: var(--cc-track-shadow);
+  background: linear-gradient(90deg, var(--cc-track), color-mix(in srgb, var(--h-blue) 40%, transparent));
+}
+.cc-outlook-track > div:first-child > span { position: absolute; top: -4px; width: 4px; height: 18px; margin-left: -2px; border-radius: 2px; }
+.cc-outlook-track > div:last-child { height: 16px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.cc-outlook-track > div:last-child > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.cc-outlook-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; font-size: 12px; }
+.cc-outlook-tiles > span { display: flex; flex-direction: column; min-width: 0; padding: 8px 10px; }
+.cc-outlook-tiles b { font-size: 15px; }
+@container (max-width: 360px) { .cc-outlook-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* ───────────── end Race outlook ───────────── */
+
+/* ───────────── Muscle readiness card (show_muscles) ───────────── */
+.cc-muscles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.cc-muscles > li { display: grid; grid-template-columns: minmax(72px, 112px) minmax(0, 1fr) 84px; gap: 10px; align-items: center; }
+.cc-muscles > li > span:first-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-muscles > li > span:last-child { font-size: 12px; font-weight: 700; }
+.cc-muscle-bar { display: flex; height: 6px; border-radius: 6px; overflow: hidden; background: rgba(var(--fg-rgb), 0.08); }
+.cc-muscle-bar > i { border-radius: 6px; }
+.cc-muscle-bar[data-state="ready"] > i { background: var(--h-mint-bright); }
+.cc-muscle-bar[data-state="recovering"] > i { background: var(--h-iris); }
+.cc-muscle-bar[data-state="overdue"] > i { background: var(--h-honey); }
+.cc-muscles span[data-state="ready"] { color: var(--h-mint-bright-ink); }
+.cc-muscles span[data-state="recovering"] { color: var(--h-iris-ink); }
+.cc-muscles span[data-state="overdue"] { color: var(--h-honey-ink); }
+/* ───────────── end Muscle readiness card ───────────── */
+
+/* ── Zones card (components/coach/ZonesCard.tsx) ──
+   Easy, middle and hard differ in lightness as well as hue (light: pale mint, orange, deep rose; dark: deep mint,
+   dimmed orange, pale rose), and a thin gap parts them, so the split reads without colour. */
+.cz-stats, .cz-weeks { --cz-easy: color-mix(in oklab, var(--h-mint) 42%, white); --cz-middle: var(--h-orange); --cz-hard: var(--h-rose-ink); }
+[data-theme="dark"] .cz-stats, [data-theme="dark"] .cz-weeks, .night .cz-stats, .night .cz-weeks {
+  --cz-easy: color-mix(in oklab, var(--h-mint) 55%, black); --cz-middle: color-mix(in oklab, var(--h-orange) 78%, black); --cz-hard: color-mix(in oklab, var(--h-rose) 55%, white);
+}
+.cz-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+.cz-stats > div > span:first-child { display: flex; align-items: center; gap: 6px; }
+.cz-swatch { flex: none; width: 9px; height: 9px; border-radius: 3px; }
+[data-part="easy"] > .cz-swatch, .cz-bar > [data-part="easy"] { background: var(--cz-easy); }
+[data-part="middle"] > .cz-swatch, .cz-bar > [data-part="middle"] { background: var(--cz-middle); }
+[data-part="hard"] > .cz-swatch, .cz-bar > [data-part="hard"] { background: var(--cz-hard); }
+.cz-stats [data-part="easy"] .cz-ink { color: var(--h-mint-ink); }
+.cz-stats [data-part="middle"] .cz-ink { color: var(--h-orange-ink); }
+.cz-stats [data-part="hard"] .cz-ink { color: var(--h-rose-ink); }
+.cz-weeks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cz-weeks > li { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; gap: 10px; align-items: center; font-size: 12px; }
+.cz-weeks > li > .num { text-align: right; white-space: nowrap; }
+.cz-bar { display: flex; gap: 2px; height: 14px; border-radius: 5px; overflow: hidden; background: rgba(var(--fg-rgb), 0.06); }
+.cz-bar > span { min-width: 2px; }
+.cz-more { margin: 0; font-size: 12px; }
+/* ── end Zones card ── */
+
+/* ── Route history card (show_route_history) ── */
+.cc-rh-readout { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; font-weight: 600; }
+.cc-rh-plot { height: 96px; }
+.cc-rh-plot > svg { overflow: visible; }
+.cc-rh-fit { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; opacity: 0.6; }
+.cc-rh-dot { background: color-mix(in srgb, var(--h-coral) 62%, transparent); }
+.cc-rh-dot[data-given] { width: 13px; height: 13px; margin: -7px 0 0 -7px; background: var(--h-coral); }
+.cc-rh-ends { display: flex; justify-content: space-between; gap: 10px; margin-top: -4px; font-size: 11px; color: var(--muted); }
+.cc-rh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.cc-rh-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto 72px 48px; gap: 12px; align-items: center; padding: 7px 0; font-size: 13px; border-top: 1px solid var(--line, rgba(var(--fg-rgb), 0.08)); }
+.cc-rh-list .num { font-weight: 800; }
+.cc-rh-chip { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; color: var(--h-mint-ink); background: color-mix(in srgb, var(--h-mint) 16%, transparent); }
+/* ── end Route history card ── */
+
+/* A conversation's title: it fades in when it changes, and breathes while the AI writes it after the first answer. */
+.co-head h1 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.co-conv-title { animation: co-title-in 0.4s ease-out; }
+.co-conv-title[data-naming] { animation: co-naming 1.4s ease-in-out infinite; }
+.co-naming { font-size: 12px; font-weight: 600; color: var(--muted); }
+@keyframes co-title-in { from { opacity: 0; transform: translateY(2px); } }
+@keyframes co-naming { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .co-conv-title, .co-conv-title[data-naming] { animation: none; } }

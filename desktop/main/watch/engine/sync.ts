@@ -128,6 +128,7 @@ export async function sync(host: SyncHost, request: SyncRequest): Promise<SyncRe
     if (file) {
       if (!stored || !stored.equals(file)) kept.write(kept.sportRecords, file);
       const made = workoutItems(file, {
+        hasFit: (id) => kept.hasFit(id),
         readFit: (id) => kept.read(kept.fitFile(id)),
         writeFit: (id, bytes) => { try { kept.write(kept.fitFile(id), bytes); } catch { /* made again next time */ } },
         details: kept.details(),

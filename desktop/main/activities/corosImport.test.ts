@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseActivities } from "@/server/hub/activities";
 import { TrainingHub } from "@/server/hub/client";
 import { LocalStore } from "../localStore";
-import { CorosImport } from "./corosImport";
+import { CorosImport, hubDay } from "./corosImport";
 import { ActivityRules } from "./duplicates";
 
 const FIT = readFileSync(path.join(__dirname, "..", "watch", "engine", "fixtures", "sport-record-synthetic.fit"));
@@ -27,13 +27,21 @@ function setup(options: { list?: unknown[]; localMode?: boolean; signedIn?: bool
   store.attachRules(new ActivityRules(store, { fitFolder, ledger: path.join(folder, "activity-merges.json") }));
   if (options.signedIn !== false) store.write([{ collection: "hub.session", id: "me", body: SESSION }]);
   const calls: string[] = [];
+  /** Each list COROS was asked for, as [startDay, endDay]. */
+  const queries: [string, string][] = [];
   const state = { list: options.list ?? [listed()], fit: options.fit ?? "ok", localMode: options.localMode ?? false, nowMs: (UNIX + 86_400) * 1000 };
   const fetchImpl = (async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = new URL(String(input));
     calls.push(url.pathname);
     if (url.hostname === "oss.coros.com") return state.fit === "ok" ? new Response(FIT) : new Response("gone", { status: 404 });
     if (options.expired && init?.headers && new Headers(init.headers).get("accesstoken") !== "token-2") return Response.json({ result: "0101", message: "token expired" });
-    if (url.pathname === "/activity/query") return Response.json({ result: "0000", data: { dataList: state.list } });
+    if (url.pathname === "/activity/query") {
+      // COROS lists only what started between the two days, on this computer's calendar.
+      const from = url.searchParams.get("startDay")!, to = url.searchParams.get("endDay")!;
+      queries.push([from, to]);
+      const inRange = (state.list as { startTime: number }[]).filter((a) => { const day = hubDay(new Date(a.startTime * 1000)); return day >= from && day <= to; });
+      return Response.json({ result: "0000", data: { dataList: inRange } });
+    }
     if (url.pathname === "/activity/detail/download") return Response.json({ result: "0000", data: { fileUrl: "https://oss.coros.com/a.fit" } });
     return Response.json({ result: "9999" });
   }) as typeof fetch;
@@ -41,7 +49,8 @@ function setup(options: { list?: unknown[]; localMode?: boolean; signedIn?: bool
     store: () => store, localMode: () => state.localMode, fitFolder, stateFile: path.join(folder, "coros-import.json"),
     hub: new TrainingHub(fetchImpl), fetch: fetchImpl, now: () => new Date(state.nowMs), ...(options.detail ? { detail: options.detail } : {}), ...(options.log ? { log: options.log } : {}), ...(options.renew ? { renew: options.renew } : {}),
   });
-  return { store, importer, calls, fitFolder, state };
+  const forward = () => queries.filter(([, to]) => to === hubDay(new Date(state.nowMs))).length;
+  return { store, importer, calls, queries, forward, fitFolder, state };
 }
 
 describe("activities from the COROS account", () => {
@@ -189,9 +198,9 @@ describe("the import's status", () => {
 
 describe("checks besides the timer", () => {
   it("asks COROS again only once two minutes have passed since the last check", async () => {
-    const { importer, calls, state } = setup();
+    const { importer, forward, state } = setup();
     await importer.runIfStale(120_000);
-    const asked = () => calls.filter((c) => c === "/activity/query").length;
+    const asked = forward;
     expect(asked()).toBe(1);
     state.nowMs += 60_000;
     await importer.runIfStale(120_000);
@@ -203,19 +212,63 @@ describe("checks besides the timer", () => {
   });
 
   it("joins a check already going rather than starting a second", async () => {
-    const { importer, calls } = setup();
+    const { importer, forward } = setup();
     const [a, b] = await Promise.all([importer.run(), importer.runIfStale(120_000)]);
     expect(a).toBe(b);
-    expect(calls.filter((c) => c === "/activity/query")).toHaveLength(1);
+    expect(forward()).toBe(1);
   });
 
   it("takes the two minutes from the page's request, and still runs at once without it", async () => {
-    const { importer, calls } = setup();
+    const { importer, forward } = setup();
     const post = (q = "") => importer.answer(new Request(`clink://app/api/desktop/coros-import${q}`, { method: "POST" }));
     await post("?ifOlderThan=120");
     await post("?ifOlderThan=120");
-    expect(calls.filter((c) => c === "/activity/query")).toHaveLength(1);
+    expect(forward()).toBe(1);
     await post();
-    expect(calls.filter((c) => c === "/activity/query")).toHaveLength(2);
+    expect(forward()).toBe(2);
+  });
+});
+
+describe("older history", () => {
+  const DAY = 86_400;
+  // One run a week for `weeks` weeks, the newest `fromDaysAgo` days before the import's clock.
+  const weekly = (weeks: number, fromDaysAgo: number, now: number) =>
+    Array.from({ length: weeks }, (_, i) => listed({ labelId: `9000${i}`, startTime: now - (fromDaysAgo + i * 7) * DAY }));
+
+  it("goes back past the first 30 days until two empty years, newest first, 50 a run", async () => {
+    const now = UNIX + DAY;
+    // Recent run, then 120 weekly runs going back from 40 days ago (about 2.4 years), then nothing.
+    const list = [listed(), ...weekly(120, 40, now)];
+    const { store, importer, state } = setup({ list });
+    const first = await importer.run();
+    expect(first).toMatchObject({ state: "idle", added: 50, history: "filling" });
+    // The newest of the old ones came first.
+    expect(store.get("activity", "90000")).toBeDefined();
+    expect(store.get("activity", "900048")).toBeDefined();
+    expect(store.get("activity", "900049")).toBeUndefined();
+    let runs = 1, status = first;
+    while (status.history === "filling" && runs < 20) { state.nowMs += 3 * 60_000; status = await importer.run(); runs++; }
+    expect(status.history).toBe("done");
+    expect(store.list("activity").map((a) => a.id).sort()).toEqual(list.map((a) => a.labelId).sort());
+    expect(store.get("activity.detail", "9000119")).toBeDefined();
+  });
+
+  it("picks up where it stopped after a restart, and asks nothing once it is all in", async () => {
+    const now = UNIX + DAY;
+    const list = [listed(), ...weekly(60, 40, now)];
+    const { importer, store, state, queries, fitFolder } = setup({ list });
+    await importer.run();
+    // A new importer on the same state file carries on.
+    const again = new CorosImport({ store: () => store, localMode: () => false, fitFolder, stateFile: (importer as unknown as { host: { stateFile: string } }).host.stateFile,
+      hub: (importer as unknown as { hub: TrainingHub }).hub, fetch: (importer as unknown as { fetchImpl: typeof fetch }).fetchImpl, now: () => new Date(state.nowMs) });
+    expect(again.current().history).toBe("filling");
+    let status = await again.run();
+    for (let i = 0; i < 10 && status.history === "filling"; i++) status = await again.run();
+    expect(status.history).toBe("done");
+    expect(store.list("activity")).toHaveLength(61);
+    const asked = queries.length;
+    await again.run();
+    // Only the usual list of the last days.
+    expect(queries.length).toBe(asked + 1);
   });
 });

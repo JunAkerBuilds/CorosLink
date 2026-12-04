@@ -45,8 +45,10 @@ export function opencodeConfig(major: number, system: string, bridge: { url: str
 export class OpenCodeAccount implements AccountProvider {
   readonly canSignOut = false;
   readonly programName = "opencode";
+  seen?: (model: string) => void;
   private major: number | null = null;
   private listed: { at: number; models: string[] } | null = null;
+  private listing: Promise<string[]> | null = null;
   /** `chosen`: the path the athlete gave under Program, if any. */
   constructor(private readonly folder: string, private readonly chosen: () => string | null = () => null) {}
 
@@ -59,8 +61,9 @@ export class OpenCodeAccount implements AccountProvider {
   private async version(program: string): Promise<number> {
     if (this.major !== null) return this.major;
     const out = await runProgram(program, ["--version"], { env: programEnv() });
-    this.major = Number(/(\d+)\.\d+/.exec(out?.stdout ?? "")?.[1] ?? 2);
-    return this.major;
+    const detected = Number(/(\d+)\.\d+/.exec(out?.stdout ?? "")?.[1] ?? 2);
+    if (out && out.code === 0) this.major = detected;
+    return detected;
   }
 
   async status() {
@@ -104,21 +107,39 @@ export class OpenCodeAccount implements AccountProvider {
    * Puts the session on C-LINK's Coach agent; a session on any other agent would have OpenCode's own tools. 2.x starts
    * the session before it has read the answer's configuration, and says it has with a later update.
    */
-  private static async onCoachAgent(agent: AcpAgent, session: Record<string, unknown>, sessionId: string): Promise<void> {
+  private static async onCoachAgent(agent: AcpAgent, session: Record<string, unknown>, sessionId: string, signal?: AbortSignal): Promise<void> {
     const mode = (o: unknown) => ((o as { configOptions?: { id?: string; currentValue?: unknown }[] })?.configOptions ?? []).find((c) => c.id === "mode")?.currentValue;
     if (mode(session) !== COACH_AGENT) {
       const earlier = agent.onUpdate;
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 8_000);
-        agent.onUpdate = (u) => { earlier(u); if (u.sessionUpdate === "config_option_update" && JSON.stringify(u).includes(COACH_AGENT)) { clearTimeout(timer); resolve(); } };
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, 8_000);
+        if (signal?.aborted) { done(); return; }
+        signal?.addEventListener("abort", done, { once: true });
+        void agent.done.then(done);
+        agent.onUpdate = (u) => { earlier(u); if (u.sessionUpdate === "config_option_update" && JSON.stringify(u).includes(COACH_AGENT)) done(); };
       }).finally(() => { agent.onUpdate = earlier; });
     }
+    if (signal?.aborted) throw new CoachModelError("unreachable", t("Stopped."));
     await agent.request("session/set_config_option", { sessionId, configId: "mode", value: COACH_AGENT })
       .catch(() => agent.request("session/set_mode", { sessionId, modeId: COACH_AGENT }))
       .catch(() => { throw new CoachModelError("refused_request", t("This OpenCode didn't load C-LINK's Coach setup. Update OpenCode and try again.")); });
   }
 
   async models(): Promise<string[]> {
+    if (this.listed && Date.now() - this.listed.at < 10 * 60_000) return this.listed.models;
+    this.listing ??= this.listModels().finally(() => { this.listing = null; });
+    return this.listing;
+  }
+
+  private async listModels(): Promise<string[]> {
     if (this.listed && Date.now() - this.listed.at < 10 * 60_000) return this.listed.models;
     const { agent, cwd, stop } = await this.launch("", null);
     const timer = setTimeout(() => agent.close(), 60_000);
@@ -130,6 +151,8 @@ export class OpenCodeAccount implements AccountProvider {
       // 2.x follows its answer with the models its configuration gives.
       await new Promise((r) => setTimeout(r, 800));
       const found = sessionModels(latest ?? session);
+      // A new session runs on OpenCode's own default: the picker shows it for "".
+      if (found.current) this.seen?.(found.current);
       const models = ["", ...found.models.map((m) => m.value)];
       this.listed = { at: Date.now(), models };
       return models;
@@ -142,9 +165,10 @@ export class OpenCodeAccount implements AccountProvider {
   }
 
   private async answer(model: string, ask: AgentAsk) {
+    if (ask.signal.aborted) throw new CoachModelError("unreachable", t("Stopped."));
     const { agent, cwd, stop, log } = await this.launch(ask.system, ask.bridge);
     try {
-      return await acpAnswer(agent, ask, { name: "OpenCode", cwd, model, bridgeInSession: false, log: () => log.join("\n"), started: (session, id) => OpenCodeAccount.onCoachAgent(agent, session, id) });
+      return await acpAnswer(agent, ask, { name: "OpenCode", cwd, model, bridgeInSession: false, log: () => log.join("\n"), started: (session, id) => OpenCodeAccount.onCoachAgent(agent, session, id, ask.signal) });
     } finally {
       await stop();
     }

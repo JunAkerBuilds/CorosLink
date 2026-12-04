@@ -56,7 +56,7 @@ function usualFolders(): string[] {
     const { APPDATA, LOCALAPPDATA, NVM_SYMLINK, ProgramFiles } = process.env;
     return [
       ...(APPDATA ? [path.join(APPDATA, "npm")] : []), path.join(home, ".local", "bin"), path.join(home, ".claude", "local"),
-      ...(LOCALAPPDATA ? [path.join(LOCALAPPDATA, "Programs", "Claude"), path.join(LOCALAPPDATA, "Claude")] : []), path.join(home, ".bun", "bin"),
+      ...(LOCALAPPDATA ? [path.join(LOCALAPPDATA, "agy", "bin"), path.join(LOCALAPPDATA, "Programs", "Claude"), path.join(LOCALAPPDATA, "Claude")] : []), path.join(home, ".bun", "bin"),
       path.join(home, ".opencode", "bin"), ...(LOCALAPPDATA ? [path.join(LOCALAPPDATA, "pnpm")] : []),
       ...(NVM_SYMLINK ? [NVM_SYMLINK] : []), ...(ProgramFiles ? [path.join(ProgramFiles, "nodejs")] : []),
     ];

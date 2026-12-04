@@ -62,6 +62,7 @@ describe("local store, speaking the sync API", () => {
     const store = open();
     store.seed([{ collection: "health.day", id: "2026-11-20", body: { hrv: 61 } }]);
     expect((await call(store, "GET", "/api/v1/me/sync/status")).body).toMatchObject({ items: 1, cursor: 1 });
+    expect(store.versions("health.day")).toEqual([{ id: "2026-11-20", version: 1 }]);
     expect((await call(store, "GET", "/api/v1/me/sync/items?key=health.day/2026-11-20")).body.items).toHaveLength(1);
     expect((await call(store, "GET", "/api/v1/me/sync", undefined, "clink_local_other")).status).toBe(401);
     const bad = await call(store, "POST", "/api/v1/me/sync", { changes: [{ collection: "ok", id: "1", body: {} }, { collection: "Bad!", id: "2", body: {} }] });

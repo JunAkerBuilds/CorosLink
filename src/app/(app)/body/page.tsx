@@ -23,7 +23,7 @@ import { parseDay, signed, thousands } from "@/lib/format";
 import { parseAmount } from "@/lib/fuel";
 import { locale, msg, t, tx } from "@/lib/i18n";
 import { bodyHeight, bodyHeightFromInput, bodyHeightIn, bodyHeightUnit, imperial, weightFromInput, weightIn, weightUnit } from "@/lib/units";
-import { Dialog } from "../fuel/Dialog";
+import { Dialog } from "@/components/ui/Dialog";
 import "./body.css";
 
 const HUE: Record<Hue, string> = {

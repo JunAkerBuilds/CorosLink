@@ -124,12 +124,14 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
     messages.push({ role: "assistant", content: turn.content });
     const results: { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean }[] = [];
     for (const call of calls) {
+      if (run.signal?.aborted) break;
       const label = words(call.name) ?? t("Working");
       // A call cut off at the output limit is never run: its input is not what the model meant to send.
       const result: ToolResult = turn.stop === "max_tokens"
         ? { text: "Error: this call was cut off at the output limit, so it wasn't run. Send it again, shorter.", isError: true as const }
         : extraNames.has(call.name) ? await run.extra!.run(call.name, call.input, run.signal)
         : await runTool(call.name, call.input, run.tools);
+      if (run.signal?.aborted) break;
       results.push({ type: "tool_result", tool_use_id: call.id, content: result.text, ...(result.isError ? { is_error: true } : {}) });
       if (result.isError) failures.set(call.name, result.text.replace(/^Error: /, ""));
       else failures.delete(call.name);
@@ -143,9 +145,12 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
       }
       if ("source" in result && result.source && !sources.some((s) => s.title === result.source!.title && s.detail === result.source!.detail)) sources.push(result.source);
     }
+    if (run.signal?.aborted) break;
     messages.push({ role: "user", content: results });
     working(true);
   }
+
+  if (run.signal?.aborted) return { blocks, sources: sources.slice(0, 6), tokens, rounds };
 
   // A card the model tried for and never got: say so on a card rather than leave a gap.
   for (const [name, why] of failures) {

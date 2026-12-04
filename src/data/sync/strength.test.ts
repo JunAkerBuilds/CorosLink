@@ -83,6 +83,13 @@ describe("one workout", () => {
     expect(plank.previous).toBeUndefined();
     // A first time is not a record.
     expect(workoutDetail(w, [w], {}).records).toBe(0);
+    // On the activity's page each done set says when it ended, from the activity's start.
+    const start = w.start - 60;
+    const timed = workoutDetail(w, [w], {}, undefined, start);
+    expect(timed.exercises.flatMap((x) => x.sets.map((s) => s.endS))).toEqual(
+      (w.entries ?? []).flatMap((e) => (e.sets ?? []).filter((s) => s.doneAt != null).map((s) => s.doneAt! - start)),
+    );
+    expect(d.exercises[0].sets[0].endS).toBeUndefined();
   });
 
   it("lists every exercise and done set for the opened row, warm-ups included", () => {
@@ -294,8 +301,22 @@ describe("suggestion and the whole screen", () => {
     expect(suggestionCard({ title: "Pull day", exercises: [{ name: "Barbell row" }] }).text).toBe("1 exercise: Barbell row.");
   });
 
+  it("knows which muscles the suggested exercises work, from their names", () => {
+    const push = suggestionCard(seedView.suggestion).muscles;
+    expect(push.map((m) => m.key).slice(0, 3).sort()).toEqual(["chest", "shoulders", "triceps"]);
+    expect(push.find((m) => m.key === "abs")).toBeDefined();
+    expect(push.find((m) => m.key === "quads")).toBeUndefined();
+    // Sets the phone gave count; three each otherwise.
+    const pull = suggestionCard({ title: "Pull day", exercises: [{ name: "Barbell row", sets: 4 }, { name: "Pull-up" }] }).muscles;
+    expect(pull[0]).toEqual({ key: "lats", sets: 7 });
+    // An exercise nothing knows lights nothing; one of the athlete's own is found by its name.
+    expect(suggestionCard({ title: "Odd day", exercises: [{ name: "Mystery move" }] }).muscles).toEqual([]);
+    expect(suggestionCard({ title: "Chest", exercises: [{ name: "Garage press" }] }, { "bench-press-dumbbell": "Garage press" }).muscles[0].key).toBe("chest");
+    expect(suggestionCard({ title: "Legs", exercises: [{ name: "Box squats" }] }).muscles.map((m) => m.key)).toContain("quads");
+  });
+
   it("keeps the card's shell with one short line when there is no suggestion", () => {
-    expect(suggestionCard(undefined)).toMatchObject({ title: "No suggestion yet", text: "" });
+    expect(suggestionCard(undefined)).toMatchObject({ title: "No suggestion yet", text: "", muscles: [] });
   });
 
   it("is an honest empty screen with no gym items", () => {
@@ -304,6 +325,23 @@ describe("suggestion and the whole screen", () => {
     expect(s.lifts).toEqual([]);
     expect(s.workouts).toEqual([]);
     expect(s.ranges.every((r) => r.totals.every((v) => v === 0) && r.change === "")).toBe(true);
+  });
+
+  it("counts the strength workouts only the watch logged, and opens them as activities", () => {
+    const gym = workout(at(11, 17), [["bench", [set(80, 5), set(80, 5)]]], 60, "Push");
+    const watch: NativeGymWorkout = {
+      id: "481503510744039526", name: "Leg Day – Supersets", start: dateToRef(at(11, 19)), end: dateToRef(at(11, 19)) + 4679,
+      entries: [{ id: "a", exerciseID: "watch-29", sets: [set(5, 5), set(5, 3), set(undefined, 12)] }],
+    };
+    const s = strengthFromItems([gym], seedView, NOW, undefined, { workouts: [watch], names: { "watch-29": "Whole body" } });
+    expect(s.workouts.map((w) => [w.name, w.source, w.sets, w.liftedKg, w.top])).toEqual([
+      ["Leg Day – Supersets", "watch", 3, 40, "Whole body 5 kg × 5"],
+      ["Push", undefined, 2, 800, "bench 80 kg × 5"],
+    ]);
+    expect(s.ranges.find((r) => r.key === "4w")).toMatchObject({ workouts: 2, sets: 5 });
+    expect(s.ranges.find((r) => r.key === "4w")!.hours).toBeCloseTo(1 + 4679 / 3600, 9);
+    // The watch's exercise categories are too broad to follow a lift by.
+    expect(s.lifts.map((l) => l.name)).toEqual(["bench"]);
   });
 
   it("builds the seeded screen newest first", () => {

@@ -4,16 +4,16 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { PetalDial } from "@/components/viz/PetalDial";
 import { PetalFan, PetalRow } from "@/components/viz/PetalFan";
 import { Button, Card, OriginBadge, Segmented, CountUp } from "@/components/ui";
-import { loadBody } from "@/data/body";
+import { GOAL_LABEL, loadBody, type BodyProfile } from "@/data/body";
 import { useLoaded } from "@/data/core";
 import {
   addSyncedFood, changeSyncedAmount, copySyncedDay, loadFuel, MEAL_KEYS, removeSyncedFood,
   type DayBurn, type DayLog, type FuelData, type LoggedFood, type MealKey, type Targets,
 } from "@/data/fuel";
-import { NO_MEASUREMENTS, ownMeasurements } from "@/data/local/body";
+import { NO_EDIT, NO_MEASUREMENTS, ownMeasurements, profileEdit } from "@/data/local/body";
 import { fuelDays, NO_DAYS, useToday } from "@/data/local/fuel";
 import { useStore } from "@/data/local/store";
-import { mergeMeasurements, scaleWeight } from "@/lib/body";
+import { daysBetween, goalProgress, mergeMeasurements, oneOrTwo, rangeStart, resample, series, spark, trend, weeksToGoal, within, type Entry } from "@/lib/body";
 import { parseDay, signed, thousands } from "@/lib/format";
 import {
   addFood, burnedKcal, changeAmount, copyFoods, dayTotals, daysEnding, dial, DIAL_PETALS, emptyDay, FAN_PETALS, foodCount, foodLabel, foodNutrients,
@@ -22,6 +22,7 @@ import {
 import { EstimateDialog } from "./EstimateDialog";
 import { locale, msg, t, tx } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
+import { weightIn, weightUnit } from "@/lib/units";
 import { FoodDialog, MEAL_NAME, type FoodDialogState } from "./FoodDialog";
 import "./fuel.css";
 
@@ -65,6 +66,7 @@ function Fuel({ data, synced }: { data: FuelData; synced: boolean }) {
   const saved = useStore(fuelDays, NO_DAYS);
   const body = useLoaded(loadBody);
   const ownWeights = useStore(ownMeasurements, NO_MEASUREMENTS);
+  const ownProfile = useStore(profileEdit, NO_EDIT);
   const [picked, setPicked] = useState<string | null>(null);
   const [range, setRange] = useState<RangeKey>("day");
   const [dialog, setDialog] = useState<FoodDialogState | null>(null);
@@ -101,9 +103,9 @@ function Fuel({ data, synced }: { data: FuelData; synced: boolean }) {
   const title = range === "week" ? t("7 days") : range === "month" ? t("30 days") : isToday ? t("Today") : day === shiftDay(today, -1) ? t("Yesterday") : weekday(day, "long");
   const dateText = range === "day" ? shortDate(day) : `${monthDay(days[0])} – ${monthDay(day)}`;
 
-  const weight = body.status === "ready"
-    ? mergeMeasurements(body.data.measurements, body.origin === "synced" ? body.data.own ?? [] : ownWeights).at(-1)?.weightKg
-    : undefined;
+  const weighIns = body.status === "ready" ? mergeMeasurements(body.data.measurements, body.origin === "synced" ? body.data.own ?? [] : ownWeights) : [];
+  const profile = body.status === "ready" ? { ...body.data.profile, ...(body.origin === "synced" ? NO_EDIT : ownProfile) } : null;
+  const coachShown = data.coach != null && data.coach.day === day && saved[day] == null;
   const note = data.notes[day];
   const copyDisabled = isToday ? foodCount(logOf(yesterday)) === 0 : foodCount(log) === 0;
 
@@ -187,17 +189,14 @@ function Fuel({ data, synced }: { data: FuelData; synced: boolean }) {
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "stretch", gap: 20 }}>
         <EatenBurned rows={rows} today={today} />
         <section aria-label={t("Body and goal")} style={{ flex: "1 1 320px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
-          <Link className="card fuel-side" href="/body" style={{ borderRadius: 18 }}>
-            <span style={{ fontWeight: 600 }}>{t("Body and goal")}</span>
-            <span className="muted">{[weight == null ? null : scaleWeight(weight), targets ? `${thousands(targets.kcal)} kcal` : null].filter(Boolean).join(" · ")}</span>
-          </Link>
+          <BodyGoal entries={weighIns} profile={profile} targetKcal={targets?.kcal ?? null} today={today} grow={!coachShown} />
           {data.tastes == null ? null : (
             <div className="card fuel-side" style={{ borderRadius: 18 }}>
               <span style={{ fontWeight: 600 }}>{t("Your tastes")}</span>
               <span className="muted">{data.tastes}</span>
             </div>
           )}
-          {data.coach && data.coach.day === day && saved[day] == null ? (
+          {coachShown && data.coach ? (
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8, padding: "16px 18px", borderRadius: 18, background: "rgba(240,176,44,0.10)", border: "1px solid rgba(240,176,44,0.22)" }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: "var(--h-amber-ink)" }}>{t("Coach on fuel")}</span>
               <span style={{ fontSize: 14, lineHeight: "21px" }}>{data.coach.text}</span>
@@ -217,6 +216,58 @@ function Fuel({ data, synced }: { data: FuelData; synced: boolean }) {
           onRemove={(meal, id) => (synced ? sync(removeSyncedFood(id)) : edit(day, (l) => removeFood(l, meal, id)))} />
       ) : null}
     </main>
+  );
+}
+
+/** Weight with its last three months, the way to the goal weight, and the day's calorie target; opens Body. */
+function BodyGoal({ entries, profile, targetKcal, today, grow }: { entries: Entry[]; profile: BodyProfile | null; targetKcal: number | null; today: string; grow: boolean }) {
+  const latest = entries.at(-1);
+  const end = latest && latest.day > today ? latest.day : today;
+  const points = within(series(entries, "weight", 0), rangeStart("3M", end), end).map((p) => ({ day: p.day, value: weightIn(p.value) }));
+  const unit = weightUnit();
+  const goal = profile?.goalWeightKg == null ? null : weightIn(profile.goalWeightKg);
+  const first = points[0], last = points.at(-1);
+  const change = trend(points);
+  const line = spark(resample(points.map((p) => p.value), 30), 300, 64, 8);
+  const gap = last && goal != null ? Math.abs(last.value - goal) : null;
+  const weeks = first && last && change != null && goal != null ? weeksToGoal(last.value, goal, change, daysBetween(first.day, last.day)) : null;
+  const weeksAt = weeks == null ? null : Math.max(1, Math.round(weeks));
+  const progress = first && last && goal != null ? goalProgress(first.value, last.value, goal) : 0;
+  const words = goal == null ? t("No goal weight yet")
+    : gap == null ? t("No weight measured yet")
+    : gap < 0.05 ? t("Goal reached")
+    : `${t("{weight} to go", { weight: `${gap.toFixed(1)} ${unit}` })}${weeksAt == null ? "" : ` · ${weeksAt === 1 ? t("about 1 week at this pace") : t("about {n} weeks at this pace", { n: weeksAt })}`}`;
+  const plan = [profile?.goal ? t(GOAL_LABEL[profile.goal]) : null, targetKcal == null ? null : t("Target {n} kcal", { n: thousands(targetKcal) })].filter(Boolean).join(" · ");
+  return (
+    <Link className="card fuel-body" href="/body" style={{ flexGrow: grow ? 1 : 0 }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+        <h2 className="h2">{t("Body and goal")}</h2>
+        <svg className="go" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.4, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M9 5l7 7-7 7" /></svg>
+      </div>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12 }}>
+        <span className="num" style={{ fontSize: 34, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.01em" }}>
+          <CountUp text={last ? oneOrTwo(last.value) : "—"} /> <span className="muted" style={{ font: "500 14px var(--font-inter), Inter, sans-serif" }}>{unit}</span>
+        </span>
+        {change == null ? null : <span style={{ fontSize: 13, fontWeight: 600, color: "var(--mint-grey)" }}>{`${signed(change, 1)} ${unit} · 3M`}</span>}
+      </div>
+      {line ? (
+        <svg aria-hidden="true" width="100%" height="64" viewBox="0 0 300 64" preserveAspectRatio="none" style={{ display: "block", overflow: "visible" }}>
+          <path d={line.area} style={{ fill: "rgba(83,203,161,0.14)" }} />
+          <path d={line.line} fill="none" style={{ stroke: "var(--h-mint)", strokeWidth: 2.2, strokeLinejoin: "round", strokeLinecap: "round", vectorEffect: "non-scaling-stroke" }} />
+        </svg>
+      ) : null}
+      <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8, paddingTop: 14, borderTop: "1px solid rgba(var(--fg-rgb), 0.09)" }}>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+          <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Goal")}</span>
+          <span className="num" style={{ fontSize: 16, fontWeight: 800, color: "var(--h-amber-soft-ink)" }}>{goal == null ? "—" : `${oneOrTwo(goal)} ${unit}`}</span>
+        </div>
+        <div aria-hidden="true" style={{ height: 6, borderRadius: 999, background: "rgba(var(--fg-rgb), 0.1)" }}>
+          <div className="cl-bar" style={{ width: `${Math.round(progress * 100)}%`, height: 6, borderRadius: 999, background: "var(--h-gold)" }} />
+        </div>
+        <span className="soft" style={{ fontSize: 13 }}>{words}</span>
+        {plan ? <span className="muted" style={{ fontSize: 12 }}>{plan}</span> : null}
+      </div>
+    </Link>
   );
 }
 

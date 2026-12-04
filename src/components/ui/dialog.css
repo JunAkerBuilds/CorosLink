@@ -1,9 +1,10 @@
-/* A modal dialog for the desk-logging forms on Fuel and Body. */
+/* A modal dialog (components/ui/Dialog): the desk-logging forms on Fuel and Body, the set editor. */
 .dlg {
   width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; overflow: auto;
   border: 1px solid var(--tip-border); border-radius: 22px;
   background: var(--tip-bg); box-shadow: var(--tip-shadow); color: var(--fg);
 }
+.dlg-wide { width: min(680px, calc(100vw - 32px)); }
 .dlg::backdrop { background: rgba(21, 21, 21, 0.55); backdrop-filter: blur(4px); }
 .dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 0; }
 .dlg-head h2 { margin: 0; font-size: 18px; font-weight: 700; }

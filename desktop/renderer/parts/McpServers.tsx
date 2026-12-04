@@ -8,6 +8,7 @@ import {
   type McpServerInput, type McpServerView, type McpStatus,
 } from "../mcp";
 import { t } from "@/lib/i18n";
+import { COROS_REGIONS, corosMcpUrl, corosRegion, type CorosRegion } from "../../main/ai/corosMcp";
 
 const said = (e: unknown) => (e instanceof Error ? e.message : t("That didn't work."));
 
@@ -33,6 +34,10 @@ export function McpServers({ status, onChange }: { status: McpStatus | null; onC
   };
   const servers = status?.servers ?? [];
   const taken = new Set(servers.map((s) => s.target));
+  // COROS runs one server per account region; any of them counts as added.
+  const hasCoros = servers.some((s) => s.transport === "http" && corosRegion(s.target) !== null);
+  const [corosOpen, setCorosOpen] = useState(false);
+  const [corosAt, setCorosAt] = useState<CorosRegion>("us");
 
   return (
     <>
@@ -56,10 +61,15 @@ export function McpServers({ status, onChange }: { status: McpStatus | null; onC
       {servers.length ? servers.map((s) => <Server key={s.id} s={s} busy={busy} run={run} />)
         : !adding ? <p className="cs-empty">{t("None yet. Add a server to give Coach more tools.")}</p> : null}
 
-      {MCP_PRESETS.some((p) => !taken.has(p.url)) ? (
+      {!hasCoros || MCP_PRESETS.some((p) => !taken.has(p.url)) ? (
         <div className="cs-mcp-presets">
           <span className="cs-field">{t("Quick add")}</span>
           <div className="cs-line">
+            {!hasCoros && !corosOpen ? (
+              <button type="button" className="cs-mcp-preset" disabled={!!busy} onClick={() => setCorosOpen(true)}>
+                <strong>+ COROS</strong><span>{t("Activities, sleep and health")}</span>
+              </button>
+            ) : null}
             {MCP_PRESETS.filter((p) => !taken.has(p.url)).map((p) => (
               <button key={p.url} type="button" className="cs-mcp-preset" disabled={!!busy}
                 onClick={() => run(`preset-${p.name}`, () => addMcp({ name: p.name, transport: "http", url: p.url, auth: "oauth" }))}>
@@ -67,6 +77,17 @@ export function McpServers({ status, onChange }: { status: McpStatus | null; onC
               </button>
             ))}
           </div>
+          {!hasCoros && corosOpen ? (
+            <div className="cs-line">
+              <strong>COROS</strong>
+              <Segmented label={t("Region")} small value={corosAt} onChange={setCorosAt} options={COROS_REGIONS.map((r) => ({ value: r, label: r.toUpperCase() }))} />
+              <Button variant="primary" disabled={!!busy}
+                onClick={() => run("preset-COROS", () => addMcp({ name: "COROS", transport: "http", url: corosMcpUrl(corosAt), auth: "oauth" }), () => setCorosOpen(false))}>
+                {busy === "preset-COROS" ? t("Adding…") : t("Add")}
+              </Button>
+              <Button variant="plain" onClick={() => setCorosOpen(false)}>{t("Cancel")}</Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <p className="cs-note">{t("Tools stay off until you turn them on. Coach sends them what it needs to answer.")}</p>

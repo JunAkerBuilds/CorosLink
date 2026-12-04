@@ -61,6 +61,12 @@
   color: var(--fg); text-decoration: none;
 }
 a.fuel-side:hover { color: var(--fg); filter: brightness(1.03); }
+.fuel-body {
+  display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border-radius: 18px; color: var(--fg); text-decoration: none;
+}
+.fuel-body .go { color: var(--muted); transition: transform 160ms ease, color 160ms ease; }
+a.fuel-body:hover { color: var(--fg); filter: brightness(1.03); }
+a.fuel-body:hover .go { color: var(--fg); transform: translateX(2px); }
 
 .fuel-chart { position: relative; border-radius: 10px; }
 .fuel-chart > .tip { position: absolute; top: -6px; transform: translateX(-50%); white-space: nowrap; z-index: 5; }

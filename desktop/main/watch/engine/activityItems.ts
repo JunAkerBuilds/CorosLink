@@ -77,6 +77,7 @@ export function activityDetailBody(recording: ActivityRecording, sport: Sport, t
   if (recording.sets?.length) {
     members.sets = recording.sets.map((s) => object({
       startS: rounded(s.start, 10), durationS: rounded(s.seconds, 10), reps: s.reps, weightKg: s.weightKg === undefined ? undefined : rounded(s.weightKg, 1000), category: s.category,
+      name: s.name, phase: s.phase, superset: s.superset,
     }));
   }
 

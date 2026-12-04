@@ -13,6 +13,8 @@
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import type { ActivityDetailBody } from "@/data/sync/native";
+import { untouched, watchOrder } from "@/data/sync/strengthCorrections";
 import type { LocalStore } from "../localStore";
 import { activityDetailBody } from "../watch/engine/activityItems";
 import { recordingFromFit } from "../watch/engine/activityRecording";
@@ -23,6 +25,7 @@ export const SAME_START_S = 120;
 const FIT_ID = /^[A-Za-z0-9._-]{1,80}$/;
 
 type Body = Record<string, unknown>;
+type Sets = ActivityDetailBody["sets"];
 export interface Change { collection: string; id: string; body?: object; deleted?: true }
 export interface Copy { id: string; body: Body; detail?: Body }
 
@@ -130,6 +133,52 @@ export interface RulesHost {
   log?: (line: string) => void;
 }
 
+/**
+ * How a FIT file's strength sets are read (activityRecording's `setsFrom`): 2 counts every set that isn't a rest, as a
+ * phone does; 1 counted only those marked active. Sets read under an older rule are read again once (`fillSets`).
+ */
+export const SETS_RULE = 2;
+
+/**
+ * Whether `next` is `had` read again under a newer rule: every set of `had` (by its start) and more. Sets from
+ * elsewhere (COROS's, a phone's under the same rule) aren't.
+ */
+export function widens(had: unknown, next: unknown): boolean {
+  const before = watchOrder(had as Sets), after = watchOrder(next as Sets);
+  if (after.length <= before.length) return false;
+  const starts = new Set(after.map((s) => s.startS));
+  return before.every((s) => starts.has(s.startS));
+}
+
+/**
+ * A correction made over `had` laid over `next` instead: each set keeps its own fix, found by its start, and a set
+ * only `next` has comes in as the watch logged it, where it was done. Null when the correction wasn't made over `had`
+ * (a phone's, counted as `next` already is).
+ */
+export function remapCorrection(correction: unknown, had: unknown, next: unknown): Body | null {
+  const c = correction as { sets?: unknown; count?: unknown } | null;
+  const before = watchOrder(had as Sets), after = watchOrder(next as Sets);
+  if (!c || !Array.isArray(c.sets) || c.count !== before.length) return null;
+  const indexAt = new Map(after.map((s, k) => [s.startS, k]));
+  const moved = before.map((s) => indexAt.get(s.startS));
+  if (moved.some((k) => k === undefined)) return null;
+  const logged = untouched(next as Sets);
+  const taken = new Set(moved);
+  const fresh = after.map((_, k) => k).filter((k) => !taken.has(k));
+  const sets: unknown[] = [];
+  for (const fix of c.sets as unknown[]) {
+    const source = (fix as { source?: unknown } | null)?.source;
+    // A set added by hand stays where it was; a fix for no set of the old reading never applied, and still doesn't.
+    if (source === undefined) { sets.push(fix); continue; }
+    if (!Number.isInteger(source) || (source as number) < 0 || (source as number) >= moved.length) continue;
+    const k = moved[source as number]!;
+    while (fresh.length && fresh[0] < k) sets.push(logged[fresh.shift()!]);
+    sets.push({ ...(fix as Body), source: k });
+  }
+  for (const k of fresh) sets.push(logged[k]);
+  return { ...(correction as Body), sets, count: after.length };
+}
+
 /** The rule, run by the store (LocalStore.attachRules) and once at launch. */
 export class ActivityRules {
   private aliases: Record<string, string>;
@@ -137,6 +186,9 @@ export class ActivityRules {
   /** Strength workouts whose FIT file holds no sets: never read again (kept beside the ledger). */
   private readonly noSets = new Set<string>();
   private readonly noSetsFile: string;
+  /** The SETS_RULE the sets here were read under (kept beside the ledger; 0 before it was kept). */
+  private setsRule = 0;
+  private readonly setsRuleFile: string;
 
   constructor(private readonly store: LocalStore, private readonly host: RulesHost) {
     try { this.aliases = JSON.parse(readFileSync(host.ledger, "utf8")) as Record<string, string>; } catch { this.aliases = {}; }
@@ -145,6 +197,8 @@ export class ActivityRules {
       const ids = JSON.parse(readFileSync(this.noSetsFile, "utf8")) as unknown;
       if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") this.noSets.add(id);
     } catch { /* none yet */ }
+    this.setsRuleFile = path.join(path.dirname(host.ledger), "activity-sets-rule.json");
+    try { this.setsRule = num(JSON.parse(readFileSync(this.setsRuleFile, "utf8"))) ?? 0; } catch { /* none yet */ }
   }
 
   private saveNoSets(): void {
@@ -161,26 +215,48 @@ export class ActivityRules {
     return file && existsSync(file) ? file : null;
   }
 
+  /** A strength workout whose sets were read under an older SETS_RULE: its FIT file, to read them again. */
+  private rereadFile(a: { id: string; body: Body }): string | null {
+    if (a.body.sport !== "strength" || !filled(this.store.get("activity.detail", a.id)?.sets)) return null;
+    const file = this.fit(a.id);
+    return file && existsSync(file) ? file : null;
+  }
+
   /**
    * Every strength workout whose detail came without the watch's sets (a phone's, or read before C-LINK kept them),
    * once at launch: each FIT file is read and parsed off the main thread (`parse`: the FIT worker), one at a time.
-   * The number of workouts that got their sets.
+   * Under a newer SETS_RULE, once: the workouts found without sets are looked at again, and sets read under the older
+   * rule are read again, a correction made over them moved onto the new ones. The number of workouts that got sets.
    */
   async fillSets(parse: (request: { fit: Uint8Array; sport: string }) => Promise<Body | null>): Promise<number> {
-    let got = 0, none = false;
+    const again = this.setsRule < SETS_RULE;
+    let got = 0, none = again, failed = false;
+    if (again) this.noSets.clear();
     for (const a of this.store.list("activity")) {
-      const file = this.setsFile(a);
+      const file = this.setsFile(a) ?? (again ? this.rereadFile(a) : null);
       if (!file) continue;
       try {
         const sets = (await parse({ fit: await readFile(file), sport: "strength" }))?.sets;
         const had = this.store.get("activity.detail", a.id);
-        if (!filled(sets)) { this.noSets.add(a.id); none = true; }
-        else if (had && !filled(had.sets)) { this.store.write([{ collection: "activity.detail", id: a.id, body: { ...had, sets } }]); got++; }
+        if (had && filled(had.sets)) {
+          if (!widens(had.sets, sets)) continue;
+          const correction = remapCorrection(this.store.get("strength.correction", a.id), had.sets, sets);
+          this.store.write([{ collection: "activity.detail", id: a.id, body: { ...had, sets } }, ...(correction ? [{ collection: "strength.correction", id: a.id, body: correction }] : [])]);
+          got++;
+        } else if (!filled(sets)) { this.noSets.add(a.id); none = true; }
+        else if (had) { this.store.write([{ collection: "activity.detail", id: a.id, body: { ...had, sets } }]); got++; }
       } catch (e) {
+        failed = true;
         this.host.log?.(`Strength sets weren't read from a FIT file (${e instanceof Error ? e.name : "error"})`);
       }
     }
     if (none) this.saveNoSets();
+    // A pass cut short is made again at the next launch; a whole one is kept.
+    if (again && !failed) {
+      this.setsRule = SETS_RULE;
+      const temp = `${this.setsRuleFile}.tmp`;
+      try { writeFileSync(temp, JSON.stringify(SETS_RULE)); renameSync(temp, this.setsRuleFile); } catch { /* read again at the next launch */ }
+    }
     return got;
   }
 
@@ -216,6 +292,7 @@ export class ActivityRules {
    * one, goes to that one instead of making a second.
    */
   prepare(changes: readonly Change[]): Change[] {
+    if (!changes.some((c) => c.collection === "activity" || c.collection === "activity.detail")) return [...changes];
     const live = this.store.list("activity");
     const redirect = new Map<string, string>();
     const out: Change[] = [];

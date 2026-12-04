@@ -25,6 +25,8 @@ export const platformSlots: {
   aiSettingsHref?: string;
   /** In Coach's message box: the host app's own AI, model and power level picker, in place of the read-only label. */
   coachAI?: ComponentType;
+  /** Coach's first screen while no AI is set up: the host app's ways to set one up, in place of one "Set up AI" button. */
+  coachSetup?: ComponentType;
   /** In the dashboard's header, before the weather (the desktop's C-LINK Mobile beta invite while no phone is paired). */
   dashboardNote?: ComponentType;
   /** The host app's Settings page, linked from the account menu. */

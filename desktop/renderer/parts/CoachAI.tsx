@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { listAIModels, pickAI, readAI, readAIEfforts, setAIEffort, setAIModel, type AIStatus, type ProviderView } from "../ai";
 import { msg, t } from "@/lib/i18n";
+import { modelName } from "../modelName";
 import "./coachAI.css";
 
 const EFFORT_NAMES: Record<string, string> = {
@@ -12,15 +13,8 @@ const EFFORT_NAMES: Record<string, string> = {
 };
 /** "xhigh" → "Extra high"; a level this build doesn't know keeps its own name. */
 export const effortName = (level: string) => (EFFORT_NAMES[level] ? t(EFFORT_NAMES[level]) : null) ?? `${level.charAt(0).toUpperCase()}${level.slice(1)}`;
-/** "" → "Default", "gpt-5.5" → "GPT-5.5", "opus" → "Opus". */
-const cap = (w: string) => `${w.charAt(0).toUpperCase()}${w.slice(1)}`;
-/** "" → "Default", "gpt-6.1-sol" → "GPT-6.1 Sol", "gpt-5.4-mini" → "GPT-5.4 Mini", "opus" → "Opus"; anything else as it is. */
-export const modelName = (model: string) => {
-  if (!model) return t("Default");
-  const gpt = /^gpt-([\d.]+)(?:-(.+))?$/i.exec(model);
-  if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].split("-").map(cap).join(" ")}` : ""}`;
-  return /^[a-z]+$/.test(model) ? cap(model) : model;
-};
+/** The model a provider answers with: the picked one, or on "" the account's own default once it has said which. */
+export const modelInUse = (p: Pick<ProviderView, "model" | "defaultModel">) => modelName(p.model || p.defaultModel || "");
 
 const SPARK = <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg>;
 const GAUGE = <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M12 14l4-4" /><path d="M3.3 19a10 10 0 1 1 17.4 0" /></svg>;
@@ -41,6 +35,9 @@ const Tile = ({ p }: { p: ProviderView }) => (
 /** Each AI's models, kept while the app is open so the menu opens on them. */
 const listed = new Map<string, string[]>();
 
+/** Providers whose model list spawns a heavy local agent process — load only on click, never on pointer hover. */
+const HEAVY_MODEL_LIST = new Set(["antigravity", "opencode"]);
+
 /** The menu: AIs on the left, the one under the pointer's models on the right; a model picks both. */
 function ModelMenu({ ready, picked, models, onChoose, close }: {
   ready: ProviderView[]; picked: ProviderView; models: string[]; onChoose: (p: ProviderView, model: string) => void; close: () => void;
@@ -48,7 +45,8 @@ function ModelMenu({ ready, picked, models, onChoose, close }: {
   const [browse, setBrowse] = useState(picked.id);
   const [lists, setLists] = useState<Record<string, string[]>>(() => ({ ...Object.fromEntries(listed), [picked.id]: models }));
   const shown = ready.find((p) => p.id === browse) ?? picked;
-  const look = (p: ProviderView) => {
+  const look = (p: ProviderView, explicit = false) => {
+    if (!explicit && !lists[p.id] && HEAVY_MODEL_LIST.has(p.id)) return;
     setBrowse(p.id);
     if (lists[p.id]) return;
     listAIModels(p.id).then((m) => {
@@ -64,7 +62,7 @@ function ModelMenu({ ready, picked, models, onChoose, close }: {
         <div className="cai-side" role="group" aria-label={t("AI")}>
           {ready.map((p) => (
             <button key={p.id} type="button" className="cai-ai" aria-current={p.id === browse ? true : undefined}
-              onPointerEnter={() => look(p)} onFocus={() => look(p)} onClick={() => look(p)}>
+              onPointerEnter={() => look(p, false)} onFocus={() => look(p, false)} onClick={() => look(p, true)}>
               <Tile p={p} />
               <span><span>{p.name}</span>{p.id === picked.id ? <small>{t("In use")}</small> : null}</span>
             </button>
@@ -78,7 +76,7 @@ function ModelMenu({ ready, picked, models, onChoose, close }: {
             const on = shown.id === picked.id && m === picked.model;
             return (
               <button key={m || "default"} type="button" className="cai-row" aria-pressed={on} onClick={() => { if (!on) onChoose(shown, m); close(); }}>
-                <span title={m || undefined}><span>{modelName(m.includes("/") ? m.slice(m.indexOf("/") + 1) : m)}</span>{m.includes("/") ? <small>{m.slice(0, m.indexOf("/"))}</small> : null}</span>
+                <span title={m || shown.defaultModel || undefined}><span>{modelName(m.includes("/") ? m.slice(m.indexOf("/") + 1) : m)}</span>{m.includes("/") ? <small>{m.slice(0, m.indexOf("/"))}</small> : !m && shown.defaultModel ? <small>{modelName(shown.defaultModel)}</small> : null}</span>
                 {on ? CHECK : null}
               </button>
             );
@@ -160,8 +158,8 @@ export function CoachAI() {
 
   return (
     <>
-      <Pop wide label={t("Coach's AI")} title={`${picked.name} · ${modelName(picked.model)}`}
-        pill={<>{SPARK}<span>{picked.name}<span className="cai-dim"> · {modelName(picked.model)}</span></span>{CHEVRON}</>}>
+      <Pop wide label={t("Coach's AI")} title={`${picked.name} · ${modelInUse(picked)}`}
+        pill={<>{SPARK}<span>{picked.name}<span className="cai-dim"> · {modelInUse(picked)}</span></span>{CHEVRON}</>}>
         {(close) => (
           <ModelMenu ready={ready} picked={picked} models={models} close={close}
             onChoose={(p, m) => run(p.id === picked.id ? setAIModel(p.id, m) : pickAI(p.id, m))} />
@@ -174,7 +172,7 @@ export function CoachAI() {
               <div className="cai-power-head">
                 <span>
                   <strong>{shownEffort}</strong>
-                  <small>{!saved && efforts.default ? `${effortName(efforts.default)} · ` : ""}{picked.name} · {modelName(picked.model)}</small>
+                  <small>{!saved && efforts.default ? `${effortName(efforts.default)} · ` : ""}{picked.name} · {modelInUse(picked)}</small>
                 </span>
                 <button type="button" className="cai-reset" disabled={!saved} onClick={() => run(setAIEffort(picked.id, ""))}>{t("Default")}</button>
               </div>

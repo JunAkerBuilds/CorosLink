@@ -304,9 +304,9 @@ export const SAMPLE_COACH: CoachData = {
   ],
   looking: [
     { label: "Recovery", value: "78" },
-    { label: "Fitness / fatigue / form", value: "54 / 61 / −7" },
+    { key: "load", label: "Fitness / fatigue / form", value: "54 / 61 / −7" },
     { label: "Load this week", value: "253 of 463" },
-    { label: "Sleep, 7-day average", value: "7:17" },
+    { key: "sleep", label: "Sleep, 7-day average", value: "7:17" },
   ],
   goal: { title: "Half marathon in 1:38:00", detail: "Predicted today 1:40:05 · Week 3 of 16" },
   level: { number: 6, fraction: 0.7, line: "Tempo done. Nice work.", next: "Next look: gold band, 2 more weeks in a row" },

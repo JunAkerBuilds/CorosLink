@@ -34,10 +34,12 @@ export class AcpAgent {
 
   private constructor(private readonly child: ChildProcess, private readonly options: AgentOptions) {
     options.trace?.("process", `started pid ${child.pid ?? "none"}`);
+    child.stdin?.on("error", () => { /* child exited while a write was in flight */ });
     child.stdout!.on("data", (d: Buffer) => this.read(d.toString("utf8")));
     let errBuffer = "";
     child.stderr!.on("data", (d: Buffer) => {
       errBuffer += d.toString("utf8");
+      if (errBuffer.length > 64 * 1024) errBuffer = errBuffer.slice(-64 * 1024);
       const lines = errBuffer.split("\n");
       errBuffer = lines.pop() ?? "";
       for (const line of lines) { options.trace?.("stderr", line); options.onStderr?.(line); }
@@ -102,6 +104,13 @@ export class AcpAgent {
       return;
     }
     this.child.kill();
+    const hardKill = setTimeout(() => {
+      if (this.child.exitCode === null && this.child.signalCode === null) {
+        try { this.child.kill("SIGKILL"); } catch { /* already gone */ }
+      }
+    }, 3_000);
+    hardKill.unref();
+    this.child.once("exit", () => clearTimeout(hardKill));
   }
 
   /** Still running and not being stopped: one kept between answers can take another. */
@@ -266,14 +275,21 @@ export async function acpAnswer(agent: AcpAgent, ask: AgentAsk, options: {
     // Like coding apps: a kept agent is asked to stop this answer and stays for the next one (a new start costs a
     // minute on a small Windows PC). Only one that doesn't stop in time is ended.
     if (sessionId) agent.notify("session/cancel", { sessionId });
-    cancelling = setTimeout(() => agent.close(), CANCEL_MS);
+    cancelling ??= setTimeout(() => agent.close(), CANCEL_MS);
   };
+  if (ask.signal.aborted) {
+    if (!options.keep) agent.close();
+    throw new CoachModelError("unreachable", t("Stopped."));
+  }
   ask.signal.addEventListener("abort", stop, { once: true });
   agent.onUpdate = (u) => {
-    awake();
+    if (toolCalls <= MAX_TOOL_CALLS) awake();
     if (u.sessionUpdate === "tool_call") {
       options.step?.("tool");
-      if (++toolCalls > MAX_TOOL_CALLS && sessionId) agent.notify("session/cancel", { sessionId });
+      if (++toolCalls > MAX_TOOL_CALLS && sessionId) {
+        agent.notify("session/cancel", { sessionId });
+        cancelling ??= setTimeout(() => agent.close(), CANCEL_MS);
+      }
     }
     const content = u.content as { type?: string; text?: unknown } | undefined;
     if (u.sessionUpdate === "agent_thought_chunk" && content?.type === "text" && content.text) ask.onThinking?.();

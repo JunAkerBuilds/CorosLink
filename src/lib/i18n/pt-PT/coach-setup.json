@@ -1,0 +1,22 @@
+{
+  "How did Tuesday’s intervals go?": "Como correram as séries de terça?",
+  "Am I running my easy days too hard?": "Estou a fazer os meus dias leves demasiado rápido?",
+  "Am I building fitness or overdoing it?": "Estou a ganhar forma ou a exagerar?",
+  "How are my lifts coming along?": "Como estão a evoluir os meus exercícios?",
+  "Choose an AI for Coach": "Escolha uma IA para o Coach",
+  "C-LINK is free and open source, and has no AI of its own. Coach talks through one you choose and reads your training here, on this computer. You can switch any time in Coach settings.": "O C-LINK é gratuito e de código aberto, e não tem IA própria. O Coach fala através da IA que escolher e lê o seu treino aqui, neste computador. Pode mudar quando quiser nas Definições do Coach.",
+  "Then ask things like": "Depois pergunte coisas como",
+  "Sign in with an account you have": "Iniciar sessão com uma conta que já tem",
+  "No key to copy.": "Nenhuma chave para copiar.",
+  "Use an API key": "Usar uma chave de API",
+  "Encrypted on this computer and sent only to that provider.": "Encriptada neste computador e enviada apenas para esse fornecedor.",
+  "Run a model on this computer": "Executar um modelo neste computador",
+  "Coach answers with a model running on this computer.": "O Coach responde com um modelo a correr neste computador.",
+  "Ways to set up Coach": "Formas de configurar o Coach",
+  "Naming…": "A dar nome…",
+  "Reads your training, sleep, gym and food": "Lê o seu treino, sono, ginásio e alimentação",
+  "Form is fitness minus fatigue.": "Forma é condição física menos fadiga.",
+  "Conversation list width": "Largura da lista de conversas",
+  "Side panel width": "Largura do painel lateral",
+  "Delete “{title}”": "Eliminar “{title}”"
+}

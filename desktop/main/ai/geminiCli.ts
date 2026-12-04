@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import type { CoachModel } from "@/lib/coach/loop";
 import { CoachModelError } from "@/server/coach/anthropic";
-import { AcpAgent, acpFailure, acpAnswer, allowCoachTools } from "./acp";
+import { AcpAgent, acpFailure, acpAnswer, allowCoachTools, sessionModels } from "./acp";
 import { agentModel, type AgentAsk } from "./agent";
 import { BRIDGE_NAME } from "./bridge";
 import { locateProgram, programEnv, runProgram } from "./cli";
@@ -52,6 +52,7 @@ export function geminiSignIn(home = geminiHome(), env: NodeJS.ProcessEnv = proce
 export class GeminiCliAccount implements AccountProvider {
   readonly canSignOut = false;
   readonly programName = "gemini";
+  seen?: (model: string) => void;
   private acpFlag: string | null = null;
   /** `chosen`: the path the athlete gave under Program, if any. */
   constructor(private readonly folder: string, private readonly chosen: () => string | null = () => null) {}
@@ -66,8 +67,9 @@ export class GeminiCliAccount implements AccountProvider {
   private async flag(program: string): Promise<string> {
     if (this.acpFlag) return this.acpFlag;
     const help = await runProgram(program, ["--help"], { env: programEnv() });
-    this.acpFlag = /(^|\s)--acp\b/m.test(help?.stdout ?? "") ? "--acp" : "--experimental-acp";
-    return this.acpFlag;
+    const detected = /(^|\s)--acp\b/m.test(help?.stdout ?? "") ? "--acp" : "--experimental-acp";
+    if (help && help.code === 0) this.acpFlag = detected;
+    return detected;
   }
 
   async status() {
@@ -109,19 +111,23 @@ export class GeminiCliAccount implements AccountProvider {
   }
 
   private async answer(model: string, ask: AgentAsk) {
+    if (ask.signal.aborted) throw new CoachModelError("unreachable", t("Stopped."));
     const program = await this.program();
+    if (ask.signal.aborted) throw new CoachModelError("unreachable", t("Stopped."));
     const cwd = await this.workspace();
     const promptFile = path.join(this.folder, "gemini-coach", `${randomUUID()}.md`);
     await writeFile(promptFile, ask.system, { mode: 0o600 });
     const log: string[] = [];
     try {
       const args = [await this.flag(program), "--allowed-mcp-server-names", BRIDGE_NAME, "--extensions", "none", ...(model ? ["--model", model] : [])];
+      if (ask.signal.aborted) throw new CoachModelError("unreachable", t("Stopped."));
       const agent = startGemini(program, args, {
         cwd, env: programEnv({ GEMINI_SYSTEM_MD: promptFile }), onPermission: allowCoachTools,
         onStderr: (line) => { log.push(line); if (log.length > 30) log.shift(); },
       });
-      // The model is chosen on the command line.
-      return await acpAnswer(agent, ask, { name: "Gemini CLI", cwd, model: "", log: () => log.join("\n") });
+      // The model is chosen on the command line. On the account's default, the session says which model that is.
+      const started = model ? undefined : async (session: unknown) => { const current = sessionModels(session).current; if (current) this.seen?.(current); };
+      return await acpAnswer(agent, ask, { name: "Gemini CLI", cwd, model: "", log: () => log.join("\n"), started });
     } finally {
       await rm(promptFile, { force: true });
     }

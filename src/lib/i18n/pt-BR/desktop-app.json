@@ -665,6 +665,7 @@
   "Activities and routes": "Atividades e rotas",
   "Gym workouts · Hevy Pro": "Treinos de academia · Hevy Pro",
   "Training and recovery": "Treino e recuperação",
+  "Activities, sleep and health": "Atividades, sono e saúde",
   "1 tool": "1 ferramenta",
   "{n} tools": "{n} ferramentas",
   "Sign in needed": "É preciso entrar",
@@ -839,6 +840,7 @@
   "A ChatGPT window opens to sign in. Coach uses your ChatGPT plan.": "Uma janela do ChatGPT se abre para entrar. O Coach usa seu plano do ChatGPT.",
   "Claude Code is installed. Signing in opens Claude in your browser; Coach uses your Claude plan.": "O Claude Code está instalado. Entrar abre o Claude no seu navegador; o Coach usa seu plano do Claude.",
   "Install Claude Code on this {computer}, then come back and check again. C-LINK signs you in after that.": "Instale o Claude Code neste {computer}, depois volte e verifique de novo. Em seguida, o C-LINK faz o seu login.",
+  "Antigravity CLI is installed. Signing in opens Google in your browser.": "O Antigravity CLI está instalado. Entrar abre o Google no seu navegador.",
   "Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.": "Entrar baixa o Antigravity do Google e depois abre o Google no seu navegador. A primeira inicialização pode levar um minuto.",
   "Get a {provider} key": "Obter uma chave do {provider}",
   "Install Ollama or LM Studio, download a model in it and keep it open, then find its models.": "Instale o Ollama ou o LM Studio, baixe um modelo nele e deixe-o aberto; depois procure os modelos.",
@@ -903,5 +905,6 @@
   "C-LINK has taken its place. Clean it up?": "O C-LINK tomou o lugar dele. Limpar?",
   "Its data hasn't been brought over yet.": "Os dados dele ainda não foram trazidos.",
   "They go to the {bin}, so you can put them back.": "Eles vão para a {bin}, então você pode restaurá-los.",
-  "Bring it over first": "Trazer primeiro"
+  "Bring it over first": "Trazer primeiro",
+  "Default ({model})": "Padrão ({model})"
 }

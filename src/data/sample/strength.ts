@@ -9,6 +9,8 @@ export const SAMPLE_STRENGTH: Strength = {
     title: "Push day",
     text: "Chest, shoulders and triceps are ready. Six exercises, about 50 minutes, built from what you lifted in the last six months. Plan it here and log it in the app at the gym.",
     figureAlt: "The muscle figure's torso, close up, with chest, shoulders and triceps lit in ember",
+    // Bench press, overhead press and triceps pushdown, three sets each.
+    muscles: [{ key: "chest", sets: 3 }, { key: "shoulders", sets: 4.5 }, { key: "triceps", sets: 4.5 }],
   },
   muscles: [
     m("Chest", "Ready", 12, "ready"), m("Shoulders", "Ready", 15, "ready"), m("Triceps", "Ready", 14, "ready"),
@@ -63,6 +65,7 @@ export function sampleStrength(): Strength {
       title: t("Push day"),
       text: t("Chest, shoulders and triceps are ready. Six exercises, about 50 minutes, built from what you lifted in the last six months. Plan it here and log it in the app at the gym."),
       figureAlt: t("The muscle figure's torso, close up, with chest, shoulders and triceps lit in ember"),
+      muscles: s.suggestion.muscles,
     },
     muscles: s.muscles.map((x) => ({ ...x, note: note(x.note) })),
     ranges: s.ranges.map((r) => ({ ...r, label: t(r.label) })),

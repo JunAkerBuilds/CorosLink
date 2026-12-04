@@ -1,0 +1,21 @@
+{
+  "C-LINK couldn't save what COROS sent. Try again.": "C-LINK n'a pas pu enregistrer ce que COROS a envoyé. Réessayez.",
+  "COROS MCP couldn't be reached. Check your connection and try again.": "Impossible de joindre COROS MCP. Vérifiez votre connexion et réessayez.",
+  "COROS MCP wants you to sign in again.": "COROS MCP vous demande de vous reconnecter.",
+  "COROS answered in a form C-LINK can't read yet.": "COROS a répondu dans un format que C-LINK ne sait pas encore lire.",
+  "COROS health": "Santé COROS",
+  "COROS turned the request away. C-LINK tries again later.": "COROS a refusé la requête. C-LINK réessaiera plus tard.",
+  "Connect COROS MCP": "Connecter COROS MCP",
+  "For when you use the COROS app and no C-LINK phone. Sign in with your COROS account.": "Si vous utilisez l'application COROS sans téléphone C-LINK. Connectez-vous avec votre compte COROS.",
+  "Last read": "Dernière lecture",
+  "Nights and days": "Nuits et jours",
+  "Not allowed.": "Non autorisé.",
+  "Not in Local mode: the watch syncs here itself.": "Indisponible en Mode local : la montre se synchronise ici directement.",
+  "Pick your COROS account's region.": "Choisissez la région de votre compte COROS.",
+  "Read now": "Lire maintenant",
+  "Sign in to COROS MCP": "Se connecter à COROS MCP",
+  "Sleep, HRV, resting heart rate and steps from COROS MCP": "Sommeil, VFC, fréquence cardiaque au repos et pas depuis COROS MCP",
+  "Turn on COROS MCP": "Activer COROS MCP",
+  "Use the COROS app? Read your sleep and daily health from COROS MCP.": "Vous utilisez l'application COROS ? Récupérez votre sommeil et votre santé quotidienne depuis COROS MCP.",
+  "{nights} nights, {days} days": "{nights} nuits, {days} jours"
+}

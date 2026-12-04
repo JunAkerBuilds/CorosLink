@@ -83,4 +83,37 @@ describe("Coach through a chat-completions API", () => {
     });
     expect(first).toEqual([{ type: "text", text: "Read this" }, { type: "file", file: files[0] }]);
   });
+
+  it("finishes on [DONE] even when a keep-alive SSE stream stays open", async () => {
+    let cancelled = false;
+    const model = chatCompletionsModel(openRouter("m"), async () => new Response(new ReadableStream({
+      start(c) {
+        const enc = new TextEncoder();
+        c.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: "Hello" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`));
+        // Intentionally never calls c.close() to simulate keep-alive servers.
+      },
+      cancel() { cancelled = true; },
+    }), { status: 200 }));
+    const turn = await model.turn({ rules: "", context: "", messages: [{ role: "user", content: "hi" }], tools: [], allowTools: false, onText: () => {} });
+    expect(turn.text).toBe("Hello");
+    expect(cancelled).toBe(true);
+  });
+
+  it("does not emit a fallback done event when aborted mid-loop", async () => {
+    const ac = new AbortController();
+    const events: string[] = [];
+    await runCoach({
+      model: {
+        async turn() {
+          ac.abort();
+          return { content: "x", text: "", calls: [{ id: "c1", name: "read_profile", input: {} }], stop: "tools", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+      rules: "", context: "", history: [{ role: "user", content: "hi" }],
+      tools: { items: {} as never, clock: { nowMs: 0, offsetMin: 0 }, entries: [], hubNote: null, hub: null, browser: [], newId: () => "x", asked: false },
+      signal: ac.signal,
+      emit: (e) => events.push(e.t),
+    });
+    expect(events).not.toContain("done");
+  });
 });

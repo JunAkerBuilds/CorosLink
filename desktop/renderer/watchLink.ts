@@ -54,9 +54,41 @@ async function call(path: string, body?: object): Promise<WatchStatus> {
 
 // One status for every part of the page; whoever reads or changes it updates the rest.
 let current: WatchStatus | null = null;
+let currentJson = "";
 const listeners = new Set<() => void>();
-function publish(next: WatchStatus) { current = next; for (const l of listeners) l(); }
+function publish(next: WatchStatus) {
+  const json = JSON.stringify(next);
+  if (json === currentJson) return;
+  currentJson = json;
+  current = next;
+  for (const l of listeners) l();
+}
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+
+let pollUsers = 0;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollRate = 0;
+let pollInFlight = false;
+
+function pollOnce(): void {
+  if (pollInFlight || (typeof document !== "undefined" && document.hidden)) return;
+  pollInFlight = true;
+  void readWatchLink().catch(() => undefined).finally(() => { pollInFlight = false; });
+}
+
+function syncPoll(): void {
+  const hidden = typeof document !== "undefined" && document.hidden;
+  const want = pollUsers > 0 && !hidden ? (current?.busy ? 1000 : 5000) : 0;
+  if (want === pollRate) return;
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  pollRate = want;
+  if (want > 0) pollTimer = setInterval(pollOnce, want);
+}
+
+function onVisibility(): void {
+  syncPoll();
+  if (pollUsers > 0 && !document.hidden) pollOnce();
+}
 
 export const readWatchLink = () => call("");
 export const watchSignIn = (email: string, password: string, region: Region, takeOver = false) => call("/signin", { email, password, region, takeOver });
@@ -80,12 +112,19 @@ export function useWatchLink(): WatchStatus | null {
   const status = useSyncExternalStore(subscribe, () => current);
   const busy = !!status?.busy;
   useEffect(() => {
-    let live = true;
-    const read = () => { if (live) readWatchLink().catch(() => undefined); };
-    read();
-    const timer = setInterval(read, busy ? 1000 : 5000);
-    return () => { live = false; clearInterval(timer); };
-  }, [busy]);
+    pollUsers += 1;
+    if (pollUsers === 1) {
+      document.addEventListener("visibilitychange", onVisibility);
+      pollOnce();
+    }
+    syncPoll();
+    return () => {
+      pollUsers = Math.max(0, pollUsers - 1);
+      if (pollUsers === 0) document.removeEventListener("visibilitychange", onVisibility);
+      syncPoll();
+    };
+  }, []);
+  useEffect(() => { syncPoll(); }, [busy]);
   return status;
 }
 

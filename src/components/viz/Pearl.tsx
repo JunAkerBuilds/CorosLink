@@ -70,25 +70,49 @@ const D0 = blobPath(0);
 function AuraBlob() {
   const raw = useId().replace(/:/g, "");
   const id = (name: string) => `${raw}-${name}`;
+  const svg = useRef<SVGSVGElement>(null);
   const shape = useRef<SVGPathElement>(null);
 
   useEffect(() => {
     if (typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let frame = 0;
+    let visible = true;
+    let lastDraw = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const ph = (((now - start) / 1000) / LOOP) * 2 * Math.PI;
-      shape.current?.setAttribute("d", blobPath(ph));
+      if (!visible || document.hidden) { frame = 0; return; }
+      if (now - lastDraw >= 50) {
+        lastDraw = now;
+        const ph = (((now - start) / 1000) / LOOP) * 2 * Math.PI;
+        shape.current?.setAttribute("d", blobPath(ph));
+      }
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    const sync = () => {
+      if (visible && !document.hidden) {
+        if (!frame) frame = requestAnimationFrame(tick);
+      } else if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    };
+    const io = typeof IntersectionObserver !== "undefined" && svg.current
+      ? new IntersectionObserver((entries) => { visible = entries.at(-1)?.isIntersecting ?? true; sync(); })
+      : null;
+    if (io && svg.current) io.observe(svg.current);
+    document.addEventListener("visibilitychange", sync);
+    sync();
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      io?.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
 
   const ref = (name: string) => `url(#${id(name)})`;
   const halo = (scale: number) => `translate(125 125) scale(${scale}) translate(-125 -125)`;
   return (
-    <svg aria-hidden="true" viewBox="-70 -70 390 390"
+    <svg ref={svg} aria-hidden="true" viewBox="-70 -70 390 390"
       style={{ position: "absolute", left: "-4.47%", top: "-19.41%", width: "108.94%", aspectRatio: "1", overflow: "visible", pointerEvents: "none" }}>
       <defs>
         <path id={id("shape")} ref={shape} d={D0} />

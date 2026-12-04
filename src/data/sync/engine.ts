@@ -114,15 +114,18 @@ interface StatusAnswer { items: number; bytes: number; updatedAt: string | null;
 async function pass(): Promise<void> {
   const viewer = status.viewer;
   if (!viewer) return;
-  setStatus({ syncing: true });
   try {
     const remote = await call<StatusAnswer>("/api/sync/status");
     if (status.viewer?.id !== viewer.id) return;
+    const needsWork = remote.cursor !== state.cursor || Object.keys(state.unsent).length > 0;
+    if (needsWork) setStatus({ syncing: true });
     let changed = false;
+    let dirty = false;
     if (remote.cursor < state.cursor) {
       // The store was wiped (or restored from a backup): forget what was cached and read it all again from 0.
       state = { ...emptyState(), unsent: state.unsent };
       changed = true;
+      dirty = true;
     }
     while (remote.cursor > state.cursor) {
       const page = await call<PullPage>(`/api/sync?since=${state.cursor}&limit=500`);
@@ -131,6 +134,7 @@ async function pass(): Promise<void> {
         // The same from a GET: a cursor lower than the saved one means the store was wiped meanwhile.
         state = { ...emptyState(), unsent: state.unsent };
         changed = true;
+        dirty = true;
         continue;
       }
       if (page.hub) window.dispatchEvent(new Event("clink:hub"));
@@ -139,6 +143,7 @@ async function pass(): Promise<void> {
       const applied = applyPull(state, page);
       state = applied.state;
       changed = changed || applied.changed;
+      dirty = true;
       if (!page.more || state.cursor === before) break;
     }
     const waiting = Object.values(state.unsent);
@@ -152,12 +157,18 @@ async function pass(): Promise<void> {
       });
       if (status.viewer?.id !== viewer.id) return;
       state = applyPushed(state, batch, answer.results ?? []);
+      dirty = true;
       // Changed elsewhere since this browser read it: another pass reads that change, merges and sends again.
       if (answer.results?.some((r) => r.conflict)) again = true;
     }
     if (changed) revision += 1;
-    saveSoon();
-    setStatus({ syncing: false, error: null, lastSyncedAt: Date.now(), serverItems: waiting.length ? null : remote.items });
+    if (dirty) saveSoon();
+    const nextServerItems = waiting.length ? null : remote.items;
+    const now = Date.now();
+    const minuteChanged = status.lastSyncedAt === null || Math.floor(status.lastSyncedAt / 60_000) !== Math.floor(now / 60_000);
+    if (dirty || status.syncing || status.error !== null || minuteChanged || status.serverItems !== nextServerItems) {
+      setStatus({ syncing: false, error: null, lastSyncedAt: now, serverItems: nextServerItems });
+    }
     if (waiting.length) void call<StatusAnswer>("/api/sync/status").then((s) => setStatus({ serverItems: s.items }), () => {});
   } catch (error) {
     if (error instanceof SyncError && error.status === 401) {

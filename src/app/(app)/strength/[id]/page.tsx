@@ -1,23 +1,17 @@
 "use client";
-// One gym workout on its own page: the phone's, or one read from Hevy. Opened from the Strength table.
+// One gym workout on its own page: the phone's, or one read from Hevy. Opened from the Strength table. One the watch
+// recorded too opens as its activity, which is the same page with heart rate, rests and muscles.
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { CountUp } from "@/components/ui";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { ExerciseList, WorkoutHero } from "@/components/strength/WorkoutParts";
 import { useLoaded } from "@/data/core";
 import { useHevy } from "@/data/hevy";
-import { loadGymWorkout, type GymExerciseDetail, type GymSetDetail, type GymWorkoutDetail } from "@/data/strength";
-import type { NativeGymSetKind } from "@/data/sync/native";
-import { liftNumber, liftWeight } from "@/data/sync/strength";
+import { loadGymWorkout, type GymWorkoutDetail } from "@/data/strength";
 import { clock, thousands } from "@/lib/format";
-import { msg, t } from "@/lib/i18n";
-import { weightIn, weightTotal, weightUnit } from "@/lib/units";
+import { t } from "@/lib/i18n";
+import { weightIn, weightUnit } from "@/lib/units";
 import "../strength.css";
-
-const SET_KIND: Partial<Record<NativeGymSetKind, string>> = {
-  warmUp: msg("Warm-up"), drop: msg("Drop set"), failure: msg("To failure"), restPause: msg("Rest-pause"), cluster: msg("Cluster"),
-};
-/** The letter on a set's number: W for a warm-up, D for a drop set, F to failure. */
-const SET_MARK: Partial<Record<NativeGymSetKind, string>> = { warmUp: "W", drop: "D", failure: "F" };
 
 export default function GymWorkoutPage() {
   const { id } = useParams<{ id: string }>();
@@ -39,136 +33,23 @@ export default function GymWorkoutPage() {
 }
 
 function WorkoutScreen({ workout: w }: { workout: GymWorkoutDetail }) {
-  const unit = weightUnit();
-  const lifted = weightIn(w.liftedKg);
+  const router = useRouter();
+  // A session the watch recorded too has its page with the activity: heart rate, rests, muscles.
+  useEffect(() => { if (w.activityId) router.replace(`/activities/${encodeURIComponent(w.activityId)}`); }, [w.activityId, router]);
+  if (w.activityId) return <main className="page sg-page"><div className="skeleton" style={{ minHeight: 420 }} /></main>;
   return (
     <main className="page sg-page sg-wo">
-      <section aria-label={w.name} className="sg-wo-hero">
-        {/* eslint-disable @next/next/no-img-element */}
-        <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" data-glow />
-        <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" data-glow />
-        <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" />
-        <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" />
-        {/* eslint-enable @next/next/no-img-element */}
-        <div className="sg-wo-top">
-          <Link href="/strength" className="sg-back">← {t("Strength")}</Link>
-          <span className="sg-wo-when">
-            {w.date} · {w.startTime}
-            {w.source === "hevy" ? <span className="sg-src">Hevy</span> : null}
-          </span>
-          <h1>{w.name}</h1>
-          {w.records ? <span className="sg-wo-records">{w.records === 1 ? t("1 new best") : t("{n} new bests", { n: w.records })}</span> : null}
-        </div>
-        <div className="sg-wo-figures">
-          <div className="sg-wo-lifted">
-            <span className="num"><CountUp text={thousands(Math.round(lifted))} /> <small>{unit}</small></span>
-            <span>{t("Weight lifted")}</span>
-          </div>
-          <div className="sg-wo-stats">
-            <div className="sg-stat"><b className="num">{clock(w.seconds)}</b><span>{t("Time")}</span></div>
-            <span aria-hidden="true" className="sg-hair" />
-            <div className="sg-stat"><b className="num">{thousands(w.sets)}</b><span>{t("Sets")}</span></div>
-            <span aria-hidden="true" className="sg-hair" />
-            <div className="sg-stat"><b className="num">{thousands(w.reps)}</b><span>{t("Reps")}</span></div>
-            <span aria-hidden="true" className="sg-hair" />
-            <div className="sg-stat"><b className="num">{thousands(w.exercises.length)}</b><span>{t("Exercises")}</span></div>
-          </div>
-        </div>
-      </section>
-
-      {w.liftedKg > 0 ? <VolumeSplit workout={w} /> : null}
-
+      <WorkoutHero
+        back={{ href: "/strength", label: t("Strength") }} when={`${w.date} · ${w.startTime}`} tag={w.source === "hevy" ? "Hevy" : undefined}
+        name={w.name} records={w.records}
+        big={{ value: thousands(Math.round(weightIn(w.liftedKg))), unit: weightUnit(), label: t("Weight lifted") }}
+        stats={[
+          { label: t("Time"), value: clock(w.seconds) }, { label: t("Sets"), value: thousands(w.sets) },
+          { label: t("Reps"), value: thousands(w.reps) }, { label: t("Exercises"), value: thousands(w.exercises.length) },
+        ]}
+      />
       <h2 className="sg-h2">{t("Exercises")}</h2>
-      <div className="sg-wo-list">
-        {w.exercises.map((x, i) => <ExerciseCard key={i} n={i + 1} exercise={x} />)}
-      </div>
+      <ExerciseList exercises={w.exercises} />
     </main>
   );
 }
-
-/** Where the weight went: each exercise's share of the workout's volume, heaviest first. */
-function VolumeSplit({ workout: w }: { workout: GymWorkoutDetail }) {
-  const rows = w.exercises.filter((x) => x.volumeKg > 0).sort((a, b) => b.volumeKg - a.volumeKg);
-  const top = rows[0]?.volumeKg ?? 1;
-  return (
-    <section aria-label={t("Where the weight went")} className="sg-card sg-wo-split">
-      <h2>{t("Where the weight went")}</h2>
-      <ul>
-        {rows.map((x, i) => (
-          <li key={i}>
-            <span className="sg-clip" title={x.name}>{x.name}</span>
-            <span className="sg-wo-bar" aria-hidden="true"><i style={{ width: `${(x.volumeKg / top) * 100}%` }} data-first={i === 0 ? "" : undefined} /></span>
-            <span className="num">{weightTotal(Math.round(x.volumeKg))}</span>
-            <span className="num muted">{Math.round((x.volumeKg / w.liftedKg) * 100)}%</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function ExerciseCard({ n, exercise: x }: { n: number; exercise: GymExerciseDetail }) {
-  const change = x.best && x.previous ? x.best.weightKg - x.previous.weightKg : null;
-  const moreReps = x.best?.reps != null && x.previous?.reps != null ? x.best.reps - x.previous.reps : 0;
-  const rpe = x.sets.some((s) => s.rpe != null);
-  return (
-    <section aria-label={x.name} className="sg-card sg-ex">
-      <header>
-        <span className="sg-ex-n num" aria-hidden="true">{n}</span>
-        <div className="sg-ex-title">
-          <h3>{x.name}</h3>
-          <span>
-            {x.best ? <>{t("Best")} <b className="num">{bestText(x.best)}</b></> : null}
-            {x.superset != null ? <span className="sg-ex-tag">{t("Superset")}</span> : null}
-            {x.record ? <span className="sg-ex-tag" data-record="">{t("New best")}</span> : null}
-          </span>
-        </div>
-        {x.volumeKg > 0 ? <span className="sg-ex-vol num">{weightTotal(Math.round(x.volumeKg))}</span> : null}
-      </header>
-
-      <div role="table" aria-label={t("Sets in {name}", { name: x.name })} className="sg-sets" data-rpe={rpe ? "" : undefined}>
-        <div role="row" className="sg-set sg-set-head">
-          <span role="columnheader">{t("Set")}</span>
-          <span role="columnheader">{t("Weight")}</span>
-          <span role="columnheader">{t("Reps")}</span>
-          <span role="columnheader" className="sg-right">{t("Volume")}</span>
-          {rpe ? <span role="columnheader" className="sg-right">{t("RPE")}</span> : null}
-        </div>
-        {numbered(x.sets).map(({ set, label }, k) => (
-          <div role="row" key={k} className="sg-set" data-kind={set.kind} data-best={set.best ? "" : undefined}>
-            <span role="cell" className="num" title={SET_KIND[set.kind] ? t(SET_KIND[set.kind]!) : undefined}>
-              <span className="sg-set-n">{label}</span>
-              {SET_KIND[set.kind] ? <span className="sr-only"> {t(SET_KIND[set.kind]!)}</span> : null}
-            </span>
-            <span role="cell" className="num">{(set.weightKg ?? 0) > 0 ? <>{liftNumber(set.weightKg!)} <small>{weightUnit()}</small></> : set.seconds ? clock(set.seconds) : "—"}</span>
-            <span role="cell" className="num">{set.reps ?? "—"}</span>
-            <span role="cell" className="num sg-right soft">{set.volumeKg > 0 ? weightTotal(Math.round(set.volumeKg)) : ""}</span>
-            {rpe ? <span role="cell" className="num sg-right soft">{set.rpe ?? ""}</span> : null}
-          </div>
-        ))}
-      </div>
-
-      {x.previous ? (
-        <footer>
-          <span>{t("Last time, {date}", { date: x.previous.date })}</span>
-          <b className="num">{bestText(x.previous)}</b>
-          {change ? <span className="num" data-up={change > 0 ? "" : undefined} data-down={change < 0 ? "" : undefined}>{signedWeight(change)}</span>
-            : moreReps ? <span className="num" data-up={moreReps > 0 ? "" : undefined} data-down={moreReps < 0 ? "" : undefined}>{moreReps > 0 ? t("+{n} reps", { n: moreReps }) : t("−{n} reps", { n: -moreReps })}</span>
-            : <span className="muted">{t("Same as last time")}</span>}
-        </footer>
-      ) : null}
-    </section>
-  );
-}
-
-/** Working sets are numbered 1, 2, 3…; a warm-up, drop set or set to failure shows its letter instead. */
-function numbered(sets: GymSetDetail[]): { set: GymSetDetail; label: string }[] {
-  let n = 0;
-  return sets.map((set) => ({ set, label: SET_MARK[set.kind] ?? String(++n) }));
-}
-
-/** "80 kg × 3" or "80 kg". */
-const bestText = (b: { weightKg: number; reps?: number }): string => (b.reps != null ? `${liftWeight(b.weightKg)} × ${b.reps}` : liftWeight(b.weightKg));
-
-/** "+2.5 kg", "−5 kg". */
-const signedWeight = (kg: number): string => `${kg > 0 ? "+" : "−"}${liftWeight(Math.abs(kg))}`;

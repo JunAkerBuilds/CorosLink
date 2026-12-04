@@ -663,6 +663,7 @@
   "Activities and routes": "Atividades e percursos",
   "Gym workouts · Hevy Pro": "Treinos de ginásio · Hevy Pro",
   "Training and recovery": "Treino e recuperação",
+  "Activities, sleep and health": "Atividades, sono e saúde",
   "1 tool": "1 ferramenta",
   "{n} tools": "{n} ferramentas",
   "Sign in needed": "É preciso iniciar sessão",
@@ -839,6 +840,7 @@
   "A ChatGPT window opens to sign in. Coach uses your ChatGPT plan.": "Abre-se uma janela do ChatGPT para iniciar sessão. O Coach usa o teu plano do ChatGPT.",
   "Claude Code is installed. Signing in opens Claude in your browser; Coach uses your Claude plan.": "O Claude Code está instalado. Iniciar sessão abre o Claude no teu navegador; o Coach usa o teu plano do Claude.",
   "Install Claude Code on this {computer}, then come back and check again. C-LINK signs you in after that.": "Instala o Claude Code neste {computer}, depois volta e verifica de novo. A seguir, o C-LINK inicia a tua sessão.",
+  "Antigravity CLI is installed. Signing in opens Google in your browser.": "O Antigravity CLI está instalado. Iniciar sessão abre a Google no teu navegador.",
   "Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.": "Iniciar sessão transfere o Antigravity da Google e depois abre a Google no teu navegador. O primeiro arranque pode demorar um minuto.",
   "Get a {provider} key": "Obter uma chave do {provider}",
   "Install Ollama or LM Studio, download a model in it and keep it open, then find its models.": "Instala o Ollama ou o LM Studio, transfere um modelo nele e deixa-o aberto; depois procura os modelos.",
@@ -903,5 +905,6 @@
   "C-LINK has taken its place. Clean it up?": "O C-LINK ocupou o seu lugar. Limpar?",
   "Its data hasn't been brought over yet.": "Os seus dados ainda não foram trazidos.",
   "They go to the {bin}, so you can put them back.": "Vão para o {bin}, por isso pode recuperá-los.",
-  "Bring it over first": "Trazer primeiro"
+  "Bring it over first": "Trazer primeiro",
+  "Default ({model})": "Predefinição ({model})"
 }

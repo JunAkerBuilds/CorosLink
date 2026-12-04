@@ -665,6 +665,7 @@
   "Activities and routes": "活动和路线",
   "Gym workouts · Hevy Pro": "健身训练 · Hevy Pro",
   "Training and recovery": "训练与恢复",
+  "Activities, sleep and health": "活动、睡眠和健康",
   "1 tool": "1 个工具",
   "{n} tools": "{n} 个工具",
   "Sign in needed": "需要登录",
@@ -839,6 +840,7 @@
   "A ChatGPT window opens to sign in. Coach uses your ChatGPT plan.": "将打开 ChatGPT 窗口进行登录。Coach 使用你的 ChatGPT 套餐。",
   "Claude Code is installed. Signing in opens Claude in your browser; Coach uses your Claude plan.": "Claude Code 已安装。登录时会在浏览器中打开 Claude;Coach 使用你的 Claude 套餐。",
   "Install Claude Code on this {computer}, then come back and check again. C-LINK signs you in after that.": "请在这台{computer}上安装 Claude Code,然后回来重新检查。之后 C-LINK 会帮你登录。",
+  "Antigravity CLI is installed. Signing in opens Google in your browser.": "Antigravity CLI 已安装。登录时会在浏览器中打开 Google。",
   "Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.": "登录时会从 Google 下载 Antigravity,然后在浏览器中打开 Google。首次启动可能需要一分钟。",
   "Get a {provider} key": "获取 {provider} 密钥",
   "Install Ollama or LM Studio, download a model in it and keep it open, then find its models.": "安装 Ollama 或 LM Studio,在其中下载一个模型并保持打开,然后查找它的模型。",
@@ -903,5 +905,6 @@
   "C-LINK has taken its place. Clean it up?": "C-LINK 已取代它。要清理吗？",
   "Its data hasn't been brought over yet.": "它的数据尚未转移过来。",
   "They go to the {bin}, so you can put them back.": "它们会移到{bin}，可以恢复。",
-  "Bring it over first": "先转移过来"
+  "Bring it over first": "先转移过来",
+  "Default ({model})": "默认（{model}）"
 }

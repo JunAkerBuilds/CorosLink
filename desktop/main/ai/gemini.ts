@@ -126,6 +126,8 @@ export function geminiModel(key: string, model: string, fetchImpl: Fetch = (...a
       } catch (error) {
         if (request.signal?.aborted) throw error;
         throw new CoachModelError("unreachable", t("Gemini's answer was cut off. Try again."));
+      } finally {
+        await reader.cancel().catch(() => {});
       }
 
       // Each call gets an id of its own when Gemini sends none, so its result can be matched to it.

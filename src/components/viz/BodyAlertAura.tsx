@@ -55,6 +55,7 @@ export function BodyAlertAura({ look, strain, nightsLearned = 0, size = 300, lab
   children?: ReactNode;
 }) {
   const id = useId().replace(/:/g, "");
+  const svg = useRef<SVGSVGElement>(null);
   const shape = useRef<SVGPathElement>(null), far = useRef<SVGPathElement>(null), near = useRef<SVGPathElement>(null);
   const swirl = useRef<SVGGElement>(null), motes = useRef<SVGGElement>(null);
   const tint = look === "off" ? "var(--dim)" : `var(--h-${LOOK_HUE[look]})`;
@@ -63,22 +64,47 @@ export function BodyAlertAura({ look, strain, nightsLearned = 0, size = 300, lab
   useEffect(() => {
     const z = Object.fromEntries(key.split(",").map((v, i) => [SIGNALS[i], v === "" ? undefined : Number(v)])) as Partial<Record<SignalName, number>>;
     const still = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const circles = motes.current ? [...motes.current.querySelectorAll("circle")] : [];
     let frame = 0;
+    let visible = true;
+    let lastDraw = 0;
     const draw = (ms: number) => {
-      const t = still ? 0 : ms / 1000;
-      shape.current?.setAttribute("d", auraPath(z, R, t));
-      far.current?.setAttribute("d", auraPath(z, R * 1.35, t * 0.6, 1.6, 48));
-      near.current?.setAttribute("d", auraPath(z, R * 1.06, t * 0.9, 1.3, 48));
-      swirl.current?.setAttribute("transform", `rotate(${((t * 0.25 * 180) / Math.PI) % 360} ${C} ${C})`);
-      motes.current?.querySelectorAll("circle").forEach((el, i) => {
-        const m = MOTES[i], th = m.seed + t * m.speed;
-        el.setAttribute("cx", (C + m.orbit * Math.cos(th)).toFixed(1));
-        el.setAttribute("cy", (C + m.orbit * Math.sin(th) * 0.92).toFixed(1));
-      });
+      if (!still && (!visible || document.hidden)) { frame = 0; return; }
+      if (still || ms - lastDraw >= 50) {
+        lastDraw = ms;
+        const t = still ? 0 : ms / 1000;
+        shape.current?.setAttribute("d", auraPath(z, R, t));
+        far.current?.setAttribute("d", auraPath(z, R * 1.35, t * 0.6, 1.6, 48));
+        near.current?.setAttribute("d", auraPath(z, R * 1.06, t * 0.9, 1.3, 48));
+        swirl.current?.setAttribute("transform", `rotate(${((t * 0.25 * 180) / Math.PI) % 360} ${C} ${C})`);
+        for (let i = 0; i < circles.length; i++) {
+          const m = MOTES[i], th = m.seed + t * m.speed;
+          circles[i].setAttribute("cx", (C + m.orbit * Math.cos(th)).toFixed(1));
+          circles[i].setAttribute("cy", (C + m.orbit * Math.sin(th) * 0.92).toFixed(1));
+        }
+      }
       if (!still) frame = requestAnimationFrame(draw);
     };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    const sync = () => {
+      if (still) { if (!frame) frame = requestAnimationFrame(draw); return; }
+      if (visible && !document.hidden) {
+        if (!frame) frame = requestAnimationFrame(draw);
+      } else if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    };
+    const io = !still && typeof IntersectionObserver !== "undefined" && svg.current
+      ? new IntersectionObserver((entries) => { visible = entries.at(-1)?.isIntersecting ?? true; sync(); })
+      : null;
+    if (io && svg.current) io.observe(svg.current);
+    if (!still) document.addEventListener("visibilitychange", sync);
+    sync();
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      io?.disconnect();
+      if (!still) document.removeEventListener("visibilitychange", sync);
+    };
   }, [key]);
 
   const lit = { x: C - R * 0.32, y: C - R * 0.4 };
@@ -88,7 +114,7 @@ export function BodyAlertAura({ look, strain, nightsLearned = 0, size = 300, lab
   return (
     <div className="ba-aura" style={{ position: "relative", width: size, height: size, flex: "none" }}>
       <style>{CSS}</style>
-      <svg role="img" aria-label={label} className="no-wipe" width={size} height={size} viewBox="0 0 300 300" style={{ overflow: "visible", display: "block" }}>
+      <svg ref={svg} role="img" aria-label={label} className="no-wipe" width={size} height={size} viewBox="0 0 300 300" style={{ overflow: "visible", display: "block" }}>
         <defs>
           <path id={`${id}s`} ref={shape} d={auraPath(strain, R, 0)} />
           <clipPath id={`${id}c`}><use href={`#${id}s`} /></clipPath>

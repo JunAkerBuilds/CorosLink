@@ -124,7 +124,7 @@
 .ix-s5-copy { position: absolute; inset: 64px 64px 88px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 28px; }
 .ix-mark5 { position: relative; height: 96px; }
 .ix-mark5::before { inset: -24px -30px -44px; }
-.ix[data-scene="6"] .ix-h { font-size: calc(170px * var(--fit, 1)); }
+.ix[data-scene="6"] .ix-h { font-size: calc(170px * var(--fit, 1)); margin-bottom: 0.16em; } /* room for the descender ("go.") under the tight line height */
 .ix-ctas { display: flex; gap: 14px; align-items: center; }
 .ix-fine { font-size: 15px; font-weight: 600; color: var(--soft); }
 

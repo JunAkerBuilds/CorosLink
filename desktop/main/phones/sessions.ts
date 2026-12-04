@@ -56,6 +56,7 @@ export class PhoneSessions {
     this.db = new DatabaseSync(file);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
       CREATE TABLE IF NOT EXISTS phones (
         id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, jkt TEXT NOT NULL, label TEXT NOT NULL,
         created_at TEXT NOT NULL, last_used_at TEXT NOT NULL, expires_at TEXT NOT NULL

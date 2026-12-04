@@ -18,6 +18,8 @@ export interface ProviderView {
   canCancelSignIn?: boolean;
   /** The saved power level; "" is the model's own default. */
   effort: string;
+  /** A sign-in account's own default model (picked as ""), as last seen; absent until the account has said. */
+  defaultModel?: string;
 }
 
 export interface AIStatus { picked: string | null; localUrl: string | null; providers: ProviderView[] }

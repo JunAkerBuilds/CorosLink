@@ -127,15 +127,33 @@ export function applyPushed(state: SyncState, sent: Unsent[], results: PushResul
   return { ...state, items, unsent };
 }
 
+const itemsByCollection = new WeakMap<Record<string, StoredItem>, Map<string, [string, StoredItem][]>>();
+
+function bucketOf(items: Record<string, StoredItem>): Map<string, [string, StoredItem][]> {
+  let map = itemsByCollection.get(items);
+  if (map) return map;
+  map = new Map();
+  for (const key in items) {
+    const item = items[key];
+    let list = map.get(item.collection);
+    if (!list) { list = []; map.set(item.collection, list); }
+    list.push([key, item]);
+  }
+  itemsByCollection.set(items, map);
+  return map;
+}
+
 /** What a screen sees: the server's items with the unsent edits laid over them. */
 export function visible(state: SyncState, collection: string): StoredItem[] {
   const out: StoredItem[] = [];
-  const prefix = `${collection}/`;
-  for (const key in state.items) {
-    if (!key.startsWith(prefix) || state.items[key].collection !== collection) continue;
-    const edit = state.unsent[key];
-    if (edit?.deleted) continue;
-    out.push(edit ? { ...state.items[key], body: edit.body } : state.items[key]);
+  const entries = bucketOf(state.items).get(collection);
+  if (entries) {
+    for (let i = 0; i < entries.length; i++) {
+      const [key, item] = entries[i];
+      const edit = state.unsent[key];
+      if (edit?.deleted) continue;
+      out.push(edit ? { ...item, body: edit.body } : item);
+    }
   }
   for (const key in state.unsent) {
     const edit = state.unsent[key];

@@ -1,0 +1,22 @@
+{
+  "How did Tuesday’s intervals go?": "Comment se sont passés les fractionnés de mardi ?",
+  "Am I running my easy days too hard?": "Est-ce que je cours mes sorties faciles trop vite ?",
+  "Am I building fitness or overdoing it?": "Est-ce que je progresse ou est-ce que j’en fais trop ?",
+  "How are my lifts coming along?": "Où en sont mes charges en musculation ?",
+  "Choose an AI for Coach": "Choisissez une IA pour Coach",
+  "C-LINK is free and open source, and has no AI of its own. Coach talks through one you choose and reads your training here, on this computer. You can switch any time in Coach settings.": "C-LINK est gratuit et open source, et n’a pas d’IA à lui. Coach passe par celle que vous choisissez et lit votre entraînement ici, sur cet ordinateur. Vous pouvez en changer à tout moment dans Réglages de Coach.",
+  "Then ask things like": "Ensuite, demandez par exemple",
+  "Sign in with an account you have": "Se connecter avec un compte existant",
+  "No key to copy.": "Aucune clé à copier.",
+  "Use an API key": "Utiliser une clé d’API",
+  "Encrypted on this computer and sent only to that provider.": "Chiffrée sur cet ordinateur et envoyée uniquement à ce fournisseur.",
+  "Run a model on this computer": "Faire tourner un modèle sur cet ordinateur",
+  "Coach answers with a model running on this computer.": "Coach répond avec un modèle qui tourne sur cet ordinateur.",
+  "Ways to set up Coach": "Façons de configurer Coach",
+  "Naming…": "Nommage…",
+  "Reads your training, sleep, gym and food": "Lit votre entraînement, votre sommeil, la musculation et l’alimentation",
+  "Form is fitness minus fatigue.": "L’état de forme, c’est la forme moins la fatigue.",
+  "Conversation list width": "Largeur de la liste des conversations",
+  "Side panel width": "Largeur du panneau latéral",
+  "Delete “{title}”": "Supprimer « {title} »"
+}

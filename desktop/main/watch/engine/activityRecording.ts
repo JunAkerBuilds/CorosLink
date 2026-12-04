@@ -6,12 +6,14 @@
 // MARK: FIT decoding
 
 /** FIT's message numbers read here. */
-export const FIT_RECORD = 20, FIT_LAP = 19, FIT_LENGTH = 101, FIT_SET = 225;
+export const FIT_RECORD = 20, FIT_LAP = 19, FIT_LENGTH = 101, FIT_SET = 225, FIT_WORKOUT_STEP = 27;
 
 export interface FitMessage {
   global: number;
   /** Field number → raw integer value, FIT's "no value" markers dropped. */
   fields: Map<number, number>;
+  /** Field number → text, for string fields. */
+  texts?: Map<number, string>;
   /** Seconds since the FIT epoch, from field 253 or a compressed-time header. */
   timestamp?: number;
 }
@@ -75,18 +77,24 @@ export function fitMessages(data: Uint8Array, types: Set<number>): FitMessage[] 
     const wanted = types.has(definition.global);
     let at = start;
     const fields = new Map<number, number>();
+    let texts: Map<number, string> | undefined;
     let time = timestamp;
     for (const field of definition.fields) {
       if (field.number === 253 && field.size === 4) {
         const raw = readNumber(at, 4, definition.bigEndian);
         if (raw !== 0xffff_ffff) { time = raw; lastTimestamp = raw; }
+      } else if (wanted && (field.baseType & 0x1f) === 0x07) {
+        const bytes = data.subarray(at, at + field.size);
+        const zero = bytes.indexOf(0);
+        const text = new TextDecoder().decode(zero < 0 ? bytes : bytes.subarray(0, zero));
+        if (text) (texts ??= new Map()).set(field.number, text);
       } else if (wanted) {
         const parsed = value(field, at, definition.bigEndian);
         if (parsed !== undefined) fields.set(field.number, parsed);
       }
       at += field.size;
     }
-    if (wanted) out.push({ global: definition.global, fields, timestamp: time });
+    if (wanted) out.push({ global: definition.global, fields, timestamp: time, ...(texts ? { texts } : {}) });
     return start + size;
   };
 
@@ -192,6 +200,12 @@ export interface RecordingSet {
   weightKg?: number;
   /** FIT's exercise_category (29 is total body). */
   category?: number;
+  /** The planned exercise's name, from the set's workout step (wkt_step_name). */
+  name?: string;
+  /** Done as the plan's warm-up or cool-down (its step's intensity). */
+  phase?: "warmUp" | "coolDown";
+  /** The superset its step is in, from 1 in the file's order: steps a repeat step covers, two or more of them. */
+  superset?: number;
 }
 
 export interface ActivityRecording {
@@ -255,7 +269,7 @@ function firstLengthStart(messages: FitMessage[]): number | undefined {
 
 /** From a FIT activity file; null when it holds no samples. */
 export function recordingFromFit(data: Uint8Array): ActivityRecording | null {
-  const messages = fitMessages(data, new Set([FIT_RECORD, FIT_LAP, FIT_LENGTH, FIT_SET]));
+  const messages = fitMessages(data, new Set([FIT_RECORD, FIT_LAP, FIT_LENGTH, FIT_SET, FIT_WORKOUT_STEP]));
   const records = messages.filter((m) => m.global === FIT_RECORD && m.timestamp !== undefined);
   const first = records[0]?.timestamp ?? firstLengthStart(messages);
   if (first === undefined) return null;
@@ -302,22 +316,44 @@ export function recordingFromFit(data: Uint8Array): ActivityRecording | null {
 }
 
 /**
- * The working sets of FIT `set` messages: duration (0, ms), repetitions (3), weight (4, 1/16 kg), set_type (5, 1 is
- * active), start_time (6) and exercise_category (7). A set's timestamp is its field 254, not 253.
+ * The working sets of FIT `set` messages: duration (0, ms), repetitions (3), weight (4, 1/16 kg), set_type (5, 0 is
+ * rest), start_time (6), exercise_category (7) and the workout step (11), whose name (0) is the planned exercise's and
+ * whose intensity (7: 2 warm-up, 3 cool-down) its phase. A step repeating two or more steps before it (duration_type
+ * 1 = 6, from the step in duration_value 2) makes them a superset. A set's timestamp is its field 254, not 253. Every set that
+ * isn't a rest is a working one, as a phone counts them: a correction to the sets holds only while both count the same.
  */
 export function setsFrom(messages: FitMessage[], first: number): RecordingSet[] {
-  return messages.filter((m) => m.global === FIT_SET && m.fields.get(5) === 1).flatMap((set): RecordingSet[] => {
+  const steps = new Map<number, { name?: string; phase?: RecordingSet["phase"]; superset?: number }>();
+  let supersets = 0;
+  for (const step of messages) {
+    const index = step.fields.get(254);
+    if (step.global !== FIT_WORKOUT_STEP || index === undefined) continue;
+    const from = step.fields.get(2);
+    if (step.fields.get(1) === 6 && from !== undefined) {
+      if (index - from < 2) continue;
+      supersets += 1;
+      for (let k = from; k < index; k++) { const covered = steps.get(k); if (covered) covered.superset = supersets; }
+      continue;
+    }
+    const intensity = step.fields.get(7);
+    steps.set(index, { name: step.texts?.get(0), phase: intensity === 2 ? "warmUp" : intensity === 3 ? "coolDown" : undefined });
+  }
+  return messages.filter((m) => m.global === FIT_SET && m.fields.get(5) !== 0).flatMap((set): RecordingSet[] => {
     const f = (n: number) => set.fields.get(n);
     const seconds = f(0) === undefined ? undefined : f(0)! / 1000;
     const end = f(254);
     const at = f(6) ?? (end !== undefined && seconds !== undefined ? end - seconds : undefined);
     if (at === undefined || seconds === undefined || !(seconds > 0)) return [];
     const reps = f(3), weight = f(4), category = f(7);
+    const step = f(11) === undefined ? undefined : steps.get(f(11)!);
     return [{
       start: Math.max(0, at - first), seconds,
       ...(reps !== undefined && reps > 0 ? { reps } : {}),
       ...(weight !== undefined && weight > 0 ? { weightKg: weight / 16 } : {}),
       ...(category !== undefined && category < 0xfff0 ? { category } : {}),
+      ...(step?.name ? { name: step.name } : {}),
+      ...(step?.phase ? { phase: step.phase } : {}),
+      ...(step?.superset ? { superset: step.superset } : {}),
     }];
   });
 }

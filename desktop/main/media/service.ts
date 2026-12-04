@@ -83,6 +83,15 @@ export class MediaService {
       const b = this.books.bySource("podcast", `${show}:${episode}`);
       return b ? { id: b.id, status: b.status, progress: b.progress?.progress ?? null } : null;
     };
+    this.services.podcastBooks = () => {
+      const map = new Map<string, { id: string; status: string; progress: number | null }>();
+      for (const b of this.books.list()) {
+        if (b.source.kind === "podcast" && b.status !== "failed" && !map.has(b.source.id)) {
+          map.set(b.source.id, { id: b.id, status: b.status, progress: b.progress?.progress ?? null });
+        }
+      }
+      return map;
+    };
   }
 
   /** Downloads waiting to go to the watch, in the order they finished. */

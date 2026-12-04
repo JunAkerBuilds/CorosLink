@@ -147,8 +147,25 @@ a.ad-foot { display: block; font-weight: 600; text-decoration: none; color: var(
 .ad-figure { flex: 1 1 380px; max-width: 460px; min-width: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .ad-fig-scale { display: flex; align-items: center; gap: 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
 .ad-fig-scale i { width: 120px; height: 6px; border-radius: 999px; background: var(--ad-fig-scale); }
-.ad-muscles { align-self: stretch; display: flex; flex-direction: column; gap: 8px; }
-.ad-muscle { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 40px; gap: 10px; align-items: center; font-size: 13px; }
+.ad-muscles { align-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px 44px; padding: 4px 0 2px; }
+.ad-muscles-card { gap: 18px !important; padding: 22px 26px !important; }
+.ad-muscles-card .ad-note-line { padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.ad-legend { list-style: none; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--soft); }
+.ad-legend li { display: inline-flex; align-items: center; gap: 8px; }
+.ad-legend li > span { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 11px; font-weight: 800; }
+.ad-effort { display: flex; flex-direction: column; }
+.ad-effort-score { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 0 20px 20px; }
+.ad-effort-score > .num { font-size: 48px; font-weight: 900; line-height: 1; }
+.ad-effort-score .ad-text { font-size: 13px; line-height: 19px; }
+.ad-effort-week { border-top: 1px solid var(--line); }
+.ad-effort-week h3 { margin: 0; padding: 14px 20px 0; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.ad-effort-week .ad-stat { border-top: 0; padding-top: 6px; padding-bottom: 14px; }
+.ad-effort-week .ad-stat > small { display: none; }
+.ad-effort .ad-stat + .ad-stat { border-left: 1px solid var(--line); }
+.ad-muscle { display: grid; grid-template-columns: 108px minmax(0, 1fr) 30px; gap: 14px; align-items: center; font-size: 14px; }
+.ad-muscle > span:first-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; line-height: 1.15; }
+.ad-muscle > span:first-child b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ad-muscle > span:first-child small { font-size: 12px; color: var(--muted); }
 .ad-exercises { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 16px; }
 .ad-ex-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 10px; }
 .ad-ex-head h3 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; min-width: 0; }

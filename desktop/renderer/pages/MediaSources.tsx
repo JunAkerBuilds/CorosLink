@@ -26,10 +26,12 @@ export function useDownloads(): [DownloadJob[], (jobs: DownloadJob[]) => void] {
   const busy = jobs.some((j) => j.state === "waiting" || j.state === "working");
   useEffect(() => {
     let live = true;
-    const read = () => readDownloads().then((d) => { if (live) setJobs(d.jobs); }, () => {});
-    void read();
+    const read = () => { if (!document.hidden) void readDownloads().then((d) => { if (live) setJobs(d.jobs); }, () => {}); };
+    read();
     const timer = setInterval(read, busy ? 1000 : 4000);
-    return () => { live = false; clearInterval(timer); };
+    const onVis = () => { if (!document.hidden) read(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { live = false; clearInterval(timer); document.removeEventListener("visibilitychange", onVis); };
   }, [busy]);
   return [jobs, setJobs];
 }

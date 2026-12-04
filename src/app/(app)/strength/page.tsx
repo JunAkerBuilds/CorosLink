@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Button, LinkButton, OriginBadge, Segmented, CountUp } from "@/components/ui";
 import { TurntableFigure } from "@/components/viz/TurntableFigure";
 import { BARS_H, BARS_W, liftCurve, pillBars } from "@/components/strength/charts";
@@ -12,7 +12,11 @@ import { clock, thousands } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
 import { weightIn, weightTotal, weightUnit } from "@/lib/units";
 import { liftNumber } from "@/data/sync/strength";
+import { readinessPaint, suggestionPaint } from "@/lib/muscleFigure";
+import { muscleTitle } from "@/data/sync/activities";
 import "./strength.css";
+
+const MuscleFigure3D = lazy(() => import("@/components/viz/MuscleFigure3D"));
 
 const STATE_INK: Record<MuscleState, string> = {
   ready: "var(--h-mint-bright-ink)",
@@ -52,16 +56,35 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
     ? (last > first ? t("Weight lifted each month for {n} months, rising from {first} to {last} thousand {unit}", barsVars) : t("Weight lifted each month for {n} months, from {first} to {last} thousand {unit}", barsVars))
     : (last > first ? t("Weight lifted each week for {n} weeks, rising from {first} to {last} thousand {unit}", barsVars) : t("Weight lifted each week for {n} weeks, from {first} to {last} thousand {unit}", barsVars));
 
+  /* eslint-disable @next/next/no-img-element */
+  const drawnTorso = (
+    <>
+      <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" data-glow />
+      <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" data-glow />
+      <img alt={data.suggestion.figureAlt} src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" />
+      <img alt={data.suggestion.figureAlt} src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" />
+    </>
+  );
+  /* eslint-enable @next/next/no-img-element */
+
   return (
     <main className="page sg-page">
       <div className="sg-pair">
         <section aria-label={t("Suggested workout")} className="sg-hero">
-          {/* eslint-disable @next/next/no-img-element */}
-          <img aria-hidden="true" alt="" src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" data-glow />
-          <img aria-hidden="true" alt="" src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" data-glow />
-          <img alt={data.suggestion.figureAlt} src="/img/figure-push-light.webp" className="sg-hero-fig" data-look="light" />
-          <img alt={data.suggestion.figureAlt} src="/img/figure-push-dark.webp" className="sg-hero-fig" data-look="dark" />
-          {/* eslint-enable @next/next/no-img-element */}
+          {/* The suggested exercises' own muscles on the 3D figure; the drawn torso when they aren't known. */}
+          {data.suggestion.muscles.length ? (
+            <div className="sg-hero-3d">
+              <Suspense fallback={null}>
+                <MuscleFigure3D
+                  paint={suggestionPaint(data.suggestion.muscles)}
+                  label={t("The muscle figure coloured by how hard each muscle worked: {muscles}.", {
+                    muscles: data.suggestion.muscles.slice(0, 4).map((m) => muscleTitle(m.key).toLowerCase()).join(", "),
+                  })}
+                  fallback={drawnTorso}
+                />
+              </Suspense>
+            </div>
+          ) : drawnTorso}
           <OriginBadge origin={origin} className="sg-origin" />
           <div className="sg-hero-text">
             <span>{t("Suggested next")}</span>
@@ -86,11 +109,23 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
 
         <section aria-label={t("Muscles right now")} className="sg-card sg-muscles">
           <div className="sg-turn">
-            <TurntableFigure
-              light="/img/figure-turn-light.webp"
-              dark="/img/figure-turn-dark.webp"
-              label={t("The muscle figure coloured by state: mint ready, violet recovering, amber overdue.")}
-            />
+            {/* Each muscle's own state on the 3D figure; the drawn one if the computer can't show it. */}
+            <div className="sg-fig3d">
+              <Suspense fallback={null}>
+                <MuscleFigure3D
+                  paint={readinessPaint(data.muscles, true)}
+                  lightPaint={readinessPaint(data.muscles, false)}
+                  label={t("The muscle figure coloured by state: mint ready, violet recovering, amber overdue.")}
+                  fallback={(
+                    <TurntableFigure
+                      light="/img/figure-turn-light.webp"
+                      dark="/img/figure-turn-dark.webp"
+                      label={t("The muscle figure coloured by state: mint ready, violet recovering, amber overdue.")}
+                    />
+                  )}
+                />
+              </Suspense>
+            </div>
             <span>{t("Move across to turn")}</span>
           </div>
           <div className="sg-list">
@@ -196,10 +231,11 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
   );
 }
 
-/** A row of the workouts table. One with sets (from Hevy or the phone) opens the workout's own page. */
+/** A row of the workouts table. One with sets (from Hevy or the phone) opens the workout's own page; one the watch alone logged opens its activity. */
 function WorkoutRow({ workout: w }: { workout: GymWorkout }) {
-  const href = w.id && w.exercises?.length ? `/strength/${encodeURIComponent(w.id)}` : null;
-  const name = <><b>{w.name}</b>{w.source === "hevy" ? <span className="sg-src">Hevy</span> : null}</>;
+  const href = !w.id ? null : w.source === "watch" ? `/activities/${encodeURIComponent(w.id)}`
+    : w.activityId ? `/activities/${encodeURIComponent(w.activityId)}` : w.exercises?.length ? `/strength/${encodeURIComponent(w.id)}` : null;
+  const name = <><b>{w.name}</b>{w.source === "hevy" ? <span className="sg-src">Hevy</span> : w.source === "watch" ? <span className="sg-src">{t("Watch")}</span> : null}</>;
   return (
     <div role="row" className="sg-cols sg-row" data-opens={href ? "" : undefined}>
       <span role="cell" className="muted">{w.date}</span>

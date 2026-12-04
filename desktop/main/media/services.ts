@@ -42,6 +42,8 @@ export class MusicServices {
 
   /** The audiobook split from a podcast episode, if there is one (service.ts sets it). */
   bookOf: (show: string, episode: string) => { id: string; status: string; progress: number | null } | null = () => null;
+  /** All podcast audiobooks keyed by `show:episode`, so listing a show scans disk once instead of per episode. */
+  podcastBooks?: () => Map<string, { id: string; status: string; progress: number | null }>;
 
   /** The services' settings and sign-ins (the move from CorosLink sets Spotify's Client ID). */
   readonly vault: ServiceVault;
@@ -165,14 +167,17 @@ export class MusicServices {
     if (method === "GET" && route === "/podcasts/search") return { shows: (await this.podcasts.search(q("q"))).map((s) => ({ ...s, artwork: artPath(s.artwork) })) };
     if (method === "GET" && route === "/podcasts/show") {
       const show = await this.podcasts.show(q("id"), Math.max(0, Number(q("offset")) || 0));
-      const jobs = this.downloads.list();
+      const jobs = [...this.downloads.list()].reverse();
+      const tracks = this.library.list();
+      const booksByEpisode = this.podcastBooks?.();
       return {
         show: {
           ...show, feed: undefined, artwork: artPath(show.artwork), page: show.page.map(({ url: _u, ...e }) => {
             const prefix = `podcast:${show.id}:${e.id}`;
-            const inLibrary = !!this.library.list().find((t) => t.origin?.startsWith(prefix));
-            const job = [...jobs].reverse().find((j) => j.origin.startsWith(prefix));
-            return { ...e, artwork: artPath(e.artwork), inLibrary, job: job ? { state: job.state, progress: job.progress, error: job.error ?? null } : null, book: this.bookOf(show.id, e.id) };
+            const inLibrary = tracks.some((t) => t.origin?.startsWith(prefix));
+            const job = jobs.find((j) => j.origin.startsWith(prefix));
+            const book = booksByEpisode ? (booksByEpisode.get(`${show.id}:${e.id}`) ?? null) : this.bookOf(show.id, e.id);
+            return { ...e, artwork: artPath(e.artwork), inLibrary, job: job ? { state: job.state, progress: job.progress, error: job.error ?? null } : null, book };
           }),
         },
       };

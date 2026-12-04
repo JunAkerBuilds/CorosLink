@@ -665,6 +665,7 @@
   "Activities and routes": "Aktivitäten und Routen",
   "Gym workouts · Hevy Pro": "Gym-Trainings · Hevy Pro",
   "Training and recovery": "Training und Erholung",
+  "Activities, sleep and health": "Aktivitäten, Schlaf und Gesundheit",
   "1 tool": "1 Tool",
   "{n} tools": "{n} Tools",
   "Sign in needed": "Anmeldung nötig",
@@ -839,6 +840,7 @@
   "A ChatGPT window opens to sign in. Coach uses your ChatGPT plan.": "Zum Anmelden öffnet sich ein ChatGPT-Fenster. Coach nutzt dein ChatGPT-Abo.",
   "Claude Code is installed. Signing in opens Claude in your browser; Coach uses your Claude plan.": "Claude Code ist installiert. Die Anmeldung öffnet Claude in deinem Browser; Coach nutzt dein Claude-Abo.",
   "Install Claude Code on this {computer}, then come back and check again. C-LINK signs you in after that.": "Installiere Claude Code auf diesem {computer}, komm dann zurück und prüfe erneut. Danach meldet C-LINK dich an.",
+  "Antigravity CLI is installed. Signing in opens Google in your browser.": "Antigravity CLI ist installiert. Die Anmeldung öffnet Google in deinem Browser.",
   "Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.": "Bei der Anmeldung wird Antigravity von Google geladen, dann öffnet sich Google in deinem Browser. Der erste Start kann eine Minute dauern.",
   "Get a {provider} key": "{provider}-Schlüssel holen",
   "Install Ollama or LM Studio, download a model in it and keep it open, then find its models.": "Installiere Ollama oder LM Studio, lade darin ein Modell und lass es geöffnet. Such dann nach seinen Modellen.",
@@ -903,5 +905,6 @@
   "C-LINK has taken its place. Clean it up?": "C-LINK hat seinen Platz eingenommen. Aufräumen?",
   "Its data hasn't been brought over yet.": "Seine Daten wurden noch nicht übernommen.",
   "They go to the {bin}, so you can put them back.": "Sie kommen in den {bin}, du kannst sie also zurückholen.",
-  "Bring it over first": "Erst übernehmen"
+  "Bring it over first": "Erst übernehmen",
+  "Default ({model})": "Standard ({model})"
 }

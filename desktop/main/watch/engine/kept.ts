@@ -2,7 +2,7 @@
 // as the CorosKit helper kept it (its `Kept`), so either reads what the other left: the watch's files as last read (the
 // next read only fetches what's new), the health and battery history, the details already sent, the weather last sent
 // and the FIT file of each workout. JSON is in Swift JSONEncoder's shape (Dates as seconds since 2001).
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fromRefSeconds, refSeconds } from "./native";
 
@@ -48,6 +48,8 @@ export class Kept {
   writeJSON(file: string, value: unknown): void { this.write(file, JSON.stringify(value)); }
 
   fitFile(watchActivityId: string): string { return path.join(this.fitFolder, `${watchActivityId}.fit`); }
+
+  hasFit(watchActivityId: string): boolean { return existsSync(this.fitFile(watchActivityId)); }
 
   battery(): BatteryReading[] {
     const raw = this.readJSON<{ at: number; percent: number }[]>(this.batteryFile);

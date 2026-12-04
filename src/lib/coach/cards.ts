@@ -1,14 +1,15 @@
 // Coach's answer cards, built from the athlete's own items. Pure. The model picks the card and writes its
 // one-line read; every number on the card comes from here, never from the model.
-import type { CardStat, CoachHue, CompareCard, FuelCard, PlanCheckCard, PlanDayState, RecapCard, TodayCard, TrendCard } from "@/data/coach";
+import type { CardStat, CoachHue, CompareCard, FuelCard, PlanCheckCard, PlanDayState, RecapCard, TodayCard, TrainingTrendCard, TrendCard } from "@/data/coach";
 import { targetsFor, usableProfile } from "@/data/sync/fuel";
 import { restingKcal } from "@/data/sync/fuelTargets";
 import { calendarDayKey, type ActivityDetailBody, type NativeActivity } from "@/data/sync/native";
 import { clock as clockText, signed } from "@/lib/format";
 import { msg, t, tx } from "@/lib/i18n";
-import { distanceIn, distanceStep, distanceUnit, imperial, paceIn, paceUnitLabel } from "@/lib/units";
+import { distanceIn, distanceStep, distanceUnit, imperial, paceIn, paceUnitLabel, speedIn, speedUnit, swimUnit, YARD_M } from "@/lib/units";
+import { CARD_TRENDS, trendSeries, type CardTrend, type TrendSeries } from "./analysis";
 import {
-  dayLabel, dayOfRef, familyOf, finite, localParts, mondayOfDay, quoted, refMs, shiftDay, shownDay, shownDayMonth, shownSport, shownWeekday, timeLabel, today,
+  dayLabel, dayOfRef, familyOf, finite, localParts, mondayOfDay, quoted, refMs, shiftDay, shownDay, shownDayMonth, shownMonthYear, shownSport, shownWeekday, timeLabel, today,
   type AthleteItems, type Clock,
 } from "./items";
 import {
@@ -47,18 +48,19 @@ export function kmSplits(a: NativeActivity, d: ActivityDetailBody | undefined, s
     if (!(v > 0.2)) { if (s.axis === "time") time += s.x[i] - s.x[i - 1]; continue; }
     const dx = s.axis === "distance" ? s.x[i] - s.x[i - 1] : v * (s.x[i] - s.x[i - 1]);
     const dt = s.axis === "distance" ? dx / v : s.x[i] - s.x[i - 1];
-    if (!(dx > 0) || !(dt > 0)) continue;
+    if (!Number.isFinite(dx) || !Number.isFinite(dt) || !(dx > 0) || !(dt > 0)) continue;
     let left = dx, used = 0;
-    while (dist + left >= (out.length + 1) * step) {
+    while (out.length < 120 && dist + left >= (out.length + 1) * step) {
       const need = (out.length + 1) * step - dist, part = (need / dx) * dt;
       out.push(Math.round((time + used + part - mark) * 100) / 100);
       mark = time + used + part;
       dist += need; left -= need; used += part;
     }
+    if (out.length >= 120) break;
     dist += left;
     time += dt;
   }
-  return out.slice(0, 120);
+  return out;
 }
 
 /** The route drawn into the recap card's box (viewBox 60 60 660 340). Empty when there is no route. */
@@ -156,9 +158,13 @@ const TREND_METRICS: readonly HealthMetric[] = ["hrv", "resting_hr", "sleep", "s
 /** The trend metrics' names for the screen; METRIC_WORDS stays English for the model. */
 const TREND_NAMES: Partial<Record<HealthMetric, string>> = { hrv: msg("Overnight HRV"), resting_hr: msg("Resting heart rate"), sleep: msg("Sleep"), sleep_score: msg("Sleep score") };
 
-export function trendCard(items: AthleteItems, clock: Clock, id: string, input: { metric?: unknown; title?: unknown; read?: unknown; mark_date?: unknown }): Built<TrendCard> {
+export interface TrendCardInput { metric?: unknown; title?: unknown; read?: unknown; mark_date?: unknown; sport?: unknown; start_date?: unknown; end_date?: unknown; days?: unknown; group_by?: unknown; at_hr?: unknown; min_minutes?: unknown }
+
+export function trendCard(items: AthleteItems, clock: Clock, id: string, input: TrendCardInput): Built<TrendCard> {
+  const training = CARD_TRENDS.find((m) => m === input.metric);
+  if (training) return trainingTrendCard(items, clock, id, training, input);
   const metric = TREND_METRICS.find((m) => m === input.metric);
-  if (!metric) return { error: "metric must be hrv, resting_hr, sleep or sleep_score." };
+  if (!metric) return { error: `metric must be hrv, resting_hr, sleep, sleep_score, ${CARD_TRENDS.join(", ")}.` };
   const series = metricSeries(items, clock, metric, 90);
   const values = series.map((s) => s.value), usual = usualRange(values);
   if (values.length < 5 || !usual) return { error: `the phone has sent fewer than five days of ${METRIC_WORDS[metric].name.toLowerCase()}, too few for a trend card.` };
@@ -169,6 +175,55 @@ export function trendCard(items: AthleteItems, clock: Clock, id: string, input: 
       kind: "trend", id, eyebrow: name, title: quoted(input.title, 80) || t("{metric}, {value} last", { metric: name, value: `${values[values.length - 1]}${w.unit ? ` ${w.unit}` : ""}` }),
       unit: w.unit, values, lastDay, usual, markBack: markAt >= 0 ? series.length - 1 - markAt : undefined, metric: name,
       href: "/health", hrefLabel: t("Open Health"), read: quoted(input.read, 240) || undefined,
+    },
+  };
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const SPORT_NAMES: Record<string, string> = { run: msg("Runs"), ride: msg("Rides"), swim: msg("Swims"), strength: msg("Strength"), other: msg("Other") };
+
+/** How a training trend reads on the card: its name, the value in the unit shown, and which way is better. */
+function trainingScale(s: TrendSeries): { name: string; unit: string; value: (v: number) => number; shown: (v: number) => string; change: (d: number) => string; higherIsBetter: boolean | null; invert: boolean } {
+  const two = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
+  if (s.metric === "efficiency") {
+    const hr = s.atHr ?? 0;
+    if (s.family === "ride") {
+      return { name: t("Speed at {hr} bpm", { hr }), unit: speedUnit(), value: (v) => speedIn(v * 3.6), shown: two, change: (d) => `${signed(d, 2)} ${speedUnit()}`, higherIsBetter: true, invert: false };
+    }
+    const swim = s.family === "swim", per = swim ? (imperial() ? 100 * YARD_M : 100) : null;
+    return {
+      name: t("Pace at {hr} bpm", { hr }), unit: swim ? `/100 ${swimUnit()}` : paceUnitLabel(),
+      value: (v) => (per ? per / v : paceIn(1000 / v)), shown: (v) => clockText(v, 2), change: (d) => `${signed(d, 2)} s`, higherIsBetter: false, invert: true,
+    };
+  }
+  if (s.metric === "decoupling") return { name: t("Heart rate drift"), unit: "%", value: (v) => v, shown: two, change: (d) => t("{n} points", { n: signed(d, 2) }), higherIsBetter: false, invert: false };
+  if (s.metric === "cadence") {
+    const unit = s.family === "ride" ? "rpm" : s.family === "swim" ? t("strokes/min") : "spm";
+    return { name: t("Cadence"), unit, value: (v) => v, shown: (v) => (Math.round(v * 10) / 10).toFixed(1), change: (d) => `${signed(d, 1)} ${unit}`, higherIsBetter: null, invert: false };
+  }
+  return { name: s.family === "run" ? t("Long run") : t("Longest session"), unit: distanceUnit(), value: distanceIn, shown: two, change: (d) => `${signed(d, 2)} ${distanceUnit()}`, higherIsBetter: true, invert: false };
+}
+
+/** A read_trend metric per week, month or year, oldest first: no usual range, the first and last value and the change. */
+function trainingTrendCard(items: AthleteItems, clock: Clock, id: string, metric: CardTrend, input: TrendCardInput): Built<TrainingTrendCard> {
+  const s = trendSeries(items, clock, { metric, sport: str(input.sport), start_date: str(input.start_date), end_date: str(input.end_date), days: num(input.days), group_by: str(input.group_by), at_hr: num(input.at_hr), min_minutes: num(input.min_minutes) });
+  if ("error" in s) return s;
+  if (s.points.length < 2) return { error: `only one ${s.group} from ${s.span} has ${metric} numbers, too few for a trend card. Pick a longer range or group by week.` };
+  const k = trainingScale(s), values = s.points.map((p) => k.value(p.v));
+  const first = values[0], last = values[values.length - 1], d = last - first;
+  const better = k.higherIsBetter === null || d === 0 ? undefined : k.higherIsBetter ? d > 0 : d < 0;
+  const sport = input.sport === "all" ? t("All sports") : t(SPORT_NAMES[s.family] ?? SPORT_NAMES.other);
+  const by = s.group === "week" ? t("by week") : s.group === "month" ? t("by month") : t("by year");
+  return {
+    card: {
+      kind: "trend", id, eyebrow: `${k.name} · ${sport} · ${by}`, metric: k.name, unit: k.unit, values,
+      title: quoted(input.title, 80) || t("{metric}, {value} last", { metric: k.name, value: `${k.shown(last)} ${k.unit}` }),
+      training: {
+        periods: s.points.map((p) => (s.group === "week" ? shownDayMonth(p.key) : s.group === "month" ? shownMonthYear(p.key) : p.key)),
+        group: s.group, shown: values.map(k.shown), change: k.change(d), ...(better === undefined ? {} : { better }), ...(k.invert ? { invert: true } : {}),
+      },
+      href: "/", hrefLabel: t("Open Training"), read: quoted(input.read, 240) || undefined,
     },
   };
 }

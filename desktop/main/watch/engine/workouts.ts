@@ -9,6 +9,7 @@ import { summaryActivity, workoutSummary, type ActivitySummary } from "./workout
 
 /** What the engine keeps between syncs: the FIT files by watch activity id, and the ids whose detail was sent. */
 export interface KeptWorkouts {
+  hasFit?(id: string): boolean;
   readFit(id: string): Uint8Array | null;
   writeFit(id: string, bytes: Uint8Array): void;
   /** Ids already sent as `activity.detail`; the caller saves `details` from the result. */
@@ -37,6 +38,8 @@ export function workoutItems(file: Uint8Array, kept: KeptWorkouts, thresholdHR?:
   for (const session of decoded.sessions) {
     const summary = summaryActivity(workoutSummary(session));
     summaries.push(summary);
+    // Already sent its detail and its FIT file is already on disk: no need to read the FIT file into memory.
+    if (details.has(summary.id) && kept.hasFit?.(session.watchActivityId)) continue;
     let fit = kept.readFit(session.watchActivityId);
     if (!fit) {
       try {

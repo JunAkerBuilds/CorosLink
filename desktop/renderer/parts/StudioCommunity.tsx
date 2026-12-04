@@ -245,13 +245,24 @@ export function CommunityTab({ target, opening, onOpen }: {
   );
 }
 
-/** One download per face per session, kept as a Blob so each play can start from its first frame. */
+/** One download per face per session (LRU-capped), kept as a Blob so each play can start from its first frame. */
+const MAX_ANIMATIONS = 28;
 const animations = new Map<string, Promise<Blob | null>>();
 const loadAnimation = (face: CommunityFace) => {
   let p = animations.get(face.id);
-  if (!p) {
-    p = fetch(communityAnimation(face)).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+  if (p) {
+    animations.delete(face.id);
     animations.set(face.id, p);
+    return p;
+  }
+  p = fetch(communityAnimation(face))
+    .then((r) => (r.ok ? r.blob() : null))
+    .catch(() => null)
+    .then((blob) => { if (!blob) animations.delete(face.id); return blob; });
+  animations.set(face.id, p);
+  if (animations.size > MAX_ANIMATIONS) {
+    const oldest = animations.keys().next().value;
+    if (oldest !== undefined) animations.delete(oldest);
   }
   return p;
 };

@@ -44,12 +44,16 @@ export default function CorosMaps({ watch, readWatch }: { watch: MapsWatch | nul
   const active = Boolean(status?.jobs.some((j) => j.state === "downloading") || status?.install?.state === "copying" || status?.install?.state === "checking");
   useEffect(() => {
     let live = true;
-    const read = () => packages().then((s) => live && setStatus(s), () => {});
-    void read();
+    const read = () => { if (!document.hidden) void packages().then((s) => live && setStatus(s), () => {}); };
+    read();
     const timer = setInterval(read, active ? 1000 : 10_000);
-    return () => { live = false; clearInterval(timer); };
+    const onVis = () => { if (!document.hidden) read(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { live = false; clearInterval(timer); document.removeEventListener("visibilitychange", onVis); };
   }, [active, refresh]);
 
+  const regionNames = useMemo(() => new Map((list?.regions ?? []).map((r) => [r.id, r.name])), [list]);
+  const jobByPackage = useMemo(() => new Map((status?.jobs ?? []).map((j) => [j.packageId, j])), [status]);
   const continents = useMemo(() => [...new Set(list?.regions.map((r) => r.continent) ?? [])].sort(), [list]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -74,7 +78,7 @@ export default function CorosMaps({ watch, readWatch }: { watch: MapsWatch | nul
 
   const cell = (region: MapRegion, pkg: MapPackage | undefined) => {
     if (!pkg) return <td className="mp-cell-none">–</td>;
-    const job = status?.jobs.find((j) => j.packageId === pkg.id);
+    const job = jobByPackage.get(pkg.id);
     const low = free != null && pkg.sizeBytes > free;
     return (
       <td>
@@ -199,7 +203,7 @@ export default function CorosMaps({ watch, readWatch }: { watch: MapsWatch | nul
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
-                    <th scope="row"><b>{r.name}</b>{r.parent && <small>{list.regions.find((p) => p.id === r.parent)?.name ?? r.parent}</small>}</th>
+                    <th scope="row"><b>{r.name}</b>{r.parent && <small>{regionNames.get(r.parent) ?? r.parent}</small>}</th>
                     {layers.topo && cell(r, r.topo)}
                     {layers.landscape && cell(r, r.landscape)}
                   </tr>

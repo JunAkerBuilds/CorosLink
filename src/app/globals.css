@@ -745,16 +745,13 @@ main svg.no-wipe { animation: none; }
 
 /* Fuel's calorie dial */
 @keyframes cl-petal { from { opacity: 0; transform: scale(0.5) rotate(-14deg); } 60% { opacity: 1; } }
-@keyframes cl-petal-glow {
-  0%, 100% { filter: drop-shadow(0 0 5px rgba(216, 155, 34, 0.4)); }
-  50% { filter: drop-shadow(0 0 11px rgba(216, 155, 34, 0.7)); }
-}
 .cl-petal { transform-box: view-box; transform-origin: 150px 150px; animation: cl-petal 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
-.cl-petals { animation: cl-petal-glow 3.4s ease-in-out 2.2s infinite; }
+.cl-petals { filter: drop-shadow(0 0 7px rgba(216, 155, 34, 0.5)); }
 /* Fan and row petals grow from their base. */
 @keyframes cl-sprout { from { opacity: 0; transform: scale(0.3); } 70% { opacity: 1; } }
 .cl-sprout { transform-box: view-box; animation: cl-sprout 0.55s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
-.watch-link i { animation: cl-ping 2.4s ease-out infinite; }
+.watch-link i { box-shadow: 0 0 0 3px rgba(var(--ping), 0.2); }
+.watch-link:hover i { animation: cl-ping 1.8s ease-out 1; }
 
 /* Rings drawn as circles with a dash array fill from empty. */
 .cl-ring { animation: cl-ring 1.5s cubic-bezier(0.3, 0.7, 0.2, 1) 0.45s both; }
@@ -833,7 +830,7 @@ main .card:hover { transform: translateY(-3px); }
 }
 .cd-head img { width: 44px; height: 44px; object-fit: contain; }
 .cd-morph[data-open] .cd-head { opacity: 0; transform: scale(0.4) rotate(-20deg); pointer-events: none; }
-.cd-bob { animation: cd-bob 3.2s ease-in-out infinite; }
+.cd-morph:not([data-open]):hover .cd-bob, .cd-morph[data-busy] .cd-bob, .cd-morph[data-open] .cd-hello .cd-bob { animation: cd-bob 3.2s ease-in-out infinite; }
 @keyframes cd-bob { 50% { transform: translateY(-3px) rotate(-3deg); } }
 .cd-badge {
   position: fixed; right: 16px; bottom: 68px; z-index: 861; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box;
@@ -864,10 +861,11 @@ main .card:hover { transform: translateY(-3px); }
 .cd-coach { display: flex; gap: 8px; align-items: flex-start; }
 .cd-coach > img { flex: none; width: 26px; height: 26px; object-fit: contain; }
 .cd-run { flex: none; display: block; width: 26px; height: 26px; overflow: hidden; }
+.cd-morph:not([data-open]) .cd-run img, .cd-morph:not([data-open]) .cd-ell::after { animation-play-state: paused; }
 .cd-run img { display: block; height: 100%; width: auto; max-width: none; animation: cd-strip 0.59s steps(16) infinite; }
 @keyframes cd-strip { to { transform: translateX(-100%); } }
-.cd-ell::after { content: "…"; display: inline-block; width: 1.2em; overflow: hidden; vertical-align: bottom; animation: cd-ell 1.2s steps(4) infinite; }
-@keyframes cd-ell { from { width: 0; } to { width: 1.2em; } }
+.cd-ell::after { content: "…"; display: inline-block; width: 1.2em; vertical-align: bottom; animation: cd-ell 1.2s steps(4) infinite; }
+@keyframes cd-ell { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 .cd-bubble { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 4px 16px 16px 16px; background: rgba(var(--fg-rgb), 0.05); font-size: 14px; line-height: 21px; }
 .cd-bubble p { margin: 0; }
 .cd-you { align-self: flex-end; max-width: 85%; margin: 0; padding: 9px 12px; border-radius: 14px 14px 4px 14px; background: color-mix(in srgb, var(--h-mint) 16%, transparent); font-size: 13px; line-height: 19px; white-space: pre-wrap; }

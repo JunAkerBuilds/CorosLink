@@ -16,10 +16,25 @@ import { t } from "@/lib/i18n";
 const SIGN_IN_MS = 5 * 60_000;
 /** How long a refresh's answer is handed to a refresh of the same token that comes just after. */
 const REFRESH_KEEP_MS = 30_000;
+/** Bounds a hung OAuth refresh so it can never deadlock an MCP server indefinitely. */
+const REFRESH_TIMEOUT_MS = 20_000;
 
 interface Answer { status: number; statusText: string; headers: [string, string][]; body: ArrayBuffer }
 /** Refreshes in flight or just answered, by token endpoint and refresh token. */
 const refreshes = new Map<string, Promise<Answer>>();
+
+function raceSignal<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
+      (e) => { signal.removeEventListener("abort", onAbort); reject(e); },
+    );
+  });
+}
 
 /**
  * `fetch` for MCP servers and their sign-in: refreshes of the same refresh token share one request and its answer.
@@ -36,7 +51,9 @@ export function sharingRefreshes(base: typeof fetch = (...args) => fetch(...args
     const key = `${input instanceof Request ? input.url : String(input)}\n${token}`;
     let answer = refreshes.get(key);
     if (!answer) {
-      const asked = base(input, init).then(async (r): Promise<Answer> => ({ status: r.status, statusText: r.statusText, headers: [...r.headers], body: await r.arrayBuffer() }));
+      // Decouple the shared refresh from any individual caller's AbortSignal, but cap it so a stalled socket can't hang forever.
+      const sharedInit: RequestInit = { ...init, signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) };
+      const asked = base(input, sharedInit).then(async (r): Promise<Answer> => ({ status: r.status, statusText: r.statusText, headers: [...r.headers], body: await r.arrayBuffer() }));
       answer = asked;
       refreshes.set(key, asked);
       asked.then(
@@ -48,7 +65,7 @@ export function sharingRefreshes(base: typeof fetch = (...args) => fetch(...args
         () => { if (refreshes.get(key) === asked) refreshes.delete(key); },
       );
     }
-    const r = await answer;
+    const r = await raceSignal(answer, init?.signal);
     return new Response(r.body.byteLength ? r.body.slice(0) : null, { status: r.status, statusText: r.statusText, headers: r.headers });
   };
 }

@@ -12,6 +12,7 @@ import {
   AIProblem, cancelSignInAI, connectAI, detectLocalAI, forgetAI, listAIModels, openSignInPageAI, pickAI, readAI, readAIProvider, setAIModel, setAIProgram, signInAI, testAI,
   type AIStatus, type ProviderView,
 } from "../ai";
+import { modelName } from "../modelName";
 import { readMcp, type McpStatus } from "../mcp";
 import { McpServers } from "../parts/McpServers";
 import { ThisComputer } from "../parts/ThisComputer";
@@ -44,6 +45,8 @@ const GROUPS = [
   { group: "computer", title: msg("On this computer") },
 ] as const;
 
+/** The "" choice: "Default", with the model it is once the account has said ("Default (Opus 4.7)"). */
+const defaultLabel = (p: Pick<ProviderView, "defaultModel">) => (p.defaultModel ? t("Default ({model})", { model: modelName(p.defaultModel) }) : t("Default"));
 const said = (error: unknown) => (error instanceof AIProblem || error instanceof Error ? error.message : t("That didn't work."));
 const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString(language() === "en" ? undefined : locale(), { day: "numeric", month: "short" }) : "");
 
@@ -133,7 +136,7 @@ export default function CoachSettings() {
               {picked ? (
                 <Select aria-label={t("Model")} className="cs-now-model" value={picked.model}
                   onChange={(e) => void setAIModel(picked.id, e.target.value).then(setStatus, (err: unknown) => setProblem(said(err)))}>
-                  {pickedChoices.map((m) => <option key={m} value={m}>{m || t("Default")}</option>)}
+                  {pickedChoices.map((m) => <option key={m} value={m}>{m || defaultLabel(picked)}</option>)}
                 </Select>
               ) : null}
               <button type="button" className="cs-now-link" onClick={() => setSection(picked?.id ?? "claude-code")}>{picked ? t("Provider settings") : t("Pick one")}</button>
@@ -341,7 +344,7 @@ function ProviderPage({ p, picked, localUrl, onChange, onProvider }: { p: Provid
         {p.ready ? (
           <label className="cs-field">{t("Model")}
             <Select value={p.model} disabled={!!busy} onChange={(e) => run("model", () => setAIModel(p.id, e.target.value), onChange)}>
-              {choices.map((m) => <option key={m} value={m}>{m || t("Default")}</option>)}
+              {choices.map((m) => <option key={m} value={m}>{m || defaultLabel(p)}</option>)}
             </Select>
           </label>
         ) : null}

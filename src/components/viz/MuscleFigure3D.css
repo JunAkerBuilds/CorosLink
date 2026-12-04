@@ -1,0 +1,21 @@
+/* The 3D muscle figure fills its box; it fades in once drawn. */
+.mf3 {
+  position: absolute;
+  inset: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  outline-offset: -2px;
+}
+.mf3 canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.mf3[data-ready] canvas { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .mf3 canvas { transition: none; }
+}

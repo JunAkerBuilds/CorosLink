@@ -2,9 +2,13 @@
 // Gzipped JSON; with a passphrase, sealed with AES-256-GCM under a scrypt key (N=2^17, r=8, p=1). Sign-ins, AI keys
 // and phone pairings live elsewhere and are never in it.
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from "node:crypto";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gunzip, gzip } from "node:zlib";
 import { t } from "@/lib/i18n";
 import type { Seed } from "./localStore";
+
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
 
 const FORMAT = "clink-backup";
 const SEALED = Buffer.from("CLBK1\n");
@@ -23,7 +27,7 @@ const keyFor = (passphrase: string, salt: Buffer) => new Promise<Buffer>((resolv
   scrypt(passphrase.normalize("NFKC"), salt, 32, SCRYPT, (error, key) => (error ? reject(error) : resolve(key))));
 
 export async function packBackup(items: readonly Seed[], passphrase = "", now = new Date()): Promise<Buffer> {
-  const plain = gzipSync(JSON.stringify({ format: FORMAT, version: 1, createdAt: now.toISOString(), items }));
+  const plain = await gzipAsync(JSON.stringify({ format: FORMAT, version: 1, createdAt: now.toISOString(), items }));
   if (!passphrase) return plain;
   if (passphrase.length < MIN_PASSPHRASE) throw new BackupProblem(t("The passphrase needs at least {n} characters.", { n: MIN_PASSPHRASE }), "passphrase");
   const salt = randomBytes(16), nonce = randomBytes(12);
@@ -50,7 +54,7 @@ export async function unpackBackup(file: Buffer, passphrase = ""): Promise<{ ite
     }
   }
   let parsed: { format?: unknown; items?: unknown; createdAt?: unknown };
-  try { parsed = JSON.parse(gunzipSync(plain, { maxOutputLength: MAX_UNPACKED }).toString("utf8")) as typeof parsed; } catch { throw new BackupProblem(t("This isn't a C-LINK backup."), "format"); }
+  try { parsed = JSON.parse((await gunzipAsync(plain, { maxOutputLength: MAX_UNPACKED })).toString("utf8")) as typeof parsed; } catch { throw new BackupProblem(t("This isn't a C-LINK backup."), "format"); }
   if (parsed.format !== FORMAT || !Array.isArray(parsed.items)) throw new BackupProblem(t("This isn't a C-LINK backup."), "format");
   const items = parsed.items.filter((i): i is Seed => typeof i?.collection === "string" && typeof i?.id === "string" && typeof i?.body === "object" && i.body !== null);
   return { items, createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : "" };

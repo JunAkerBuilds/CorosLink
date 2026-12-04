@@ -1,8 +1,8 @@
 // The main process: one window showing the app from the private `clink://app` origin. The same origin answers
 // the web app's /api routes here, so the screens and their server code run unchanged.
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { copyFile, mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, readFile, stat } from "node:fs/promises";
 import { url as inspectorUrl } from "node:inspector";
 import path from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, Notification, protocol, safeStorage, session, shell, type MenuItemConstructorOptions } from "electron";
@@ -171,15 +171,19 @@ const CSP = [
 ].join("; ");
 
 /** A file of the built screens, or index.html for any path that isn't a file (the router takes it from there). */
-function serveFile(pathname: string): Response {
+async function serveFile(pathname: string): Promise<Response> {
   const resolved = path.normalize(path.join(RENDERER, decodeURIComponent(pathname)));
   const inside = resolved.startsWith(RENDERER + path.sep);
-  const file = inside && existsSync(resolved) && path.extname(resolved) ? resolved : path.join(RENDERER, "index.html");
+  let file = path.join(RENDERER, "index.html");
+  if (inside && path.extname(resolved)) {
+    const info = await stat(resolved).catch(() => null);
+    if (info?.isFile()) file = resolved;
+  }
   const type = CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream";
   const headers: Record<string, string> = { "Content-Type": type };
   if (type.startsWith("text/html")) Object.assign(headers, { "Content-Security-Policy": CSP, "Document-Policy": DOCUMENT_POLICY });
   else headers["Cache-Control"] = "public, max-age=31536000, immutable";
-  return new Response(readFileSync(file), { headers });
+  return new Response(await readFile(file), { headers });
 }
 
 /** In development the screens come from the Vite server (with hot reload); index.html gets the CSP like the build. */
@@ -217,6 +221,8 @@ function createWindow(): void {
     },
   });
   window.once("ready-to-show", () => window?.show());
+  const current = window;
+  current.on("closed", () => { if (window === current) window = null; });
   window.webContents.on("console-message", (event) => { if (event.level === "error") errors.add("screen", event.message); });
   window.webContents.on("render-process-gone", (_event, details) => {
     errors.add("screen", `The window stopped: ${details.reason}`);
@@ -358,6 +364,9 @@ void app.whenReady().then(async () => {
   // Everything stays on this computer: the app's own store answers the sync API, and the app is always signed in
   // to it. There is no C-LINK account and no C-LINK cloud.
   const store = new LocalStore(path.join(data, "clink.db"));
+  // Checkpoint WAL on will-quit (safe if async stops still write) and close only on final quit.
+  app.once("will-quit", () => store.checkpoint());
+  app.once("quit", () => { try { store.close(); } catch { /* already closed */ } });
   // One workout, one activity: a run read from the watch and the same run from the phone become one (activities/
   // duplicates.ts), on every write and once over everything here at launch.
   const activityRules = new ActivityRules(store, { fitFolder: path.join(data, "watch", "fit"), ledger: path.join(data, "activity-merges.json"), log: (line) => errors.add("app", line) });
@@ -395,7 +404,11 @@ void app.whenReady().then(async () => {
   const vault = new AIVault(data, keychain);
   // An AI program that can't start, or doesn't answer, says so in Error logs.
   setProgramLog((line) => errors.add("app", line));
-  const antigravity = new AntigravityAccount(data, { openExternal: (url) => void shell.openExternal(url), log: (line) => errors.add("app", line) });
+  const antigravity = new AntigravityAccount(
+    data,
+    { openExternal: (url) => void shell.openExternal(url), log: (line) => errors.add("app", line) },
+    () => vault.current.programs.antigravity ?? null,
+  );
   const ai = new AIService(vault, {
     chatgpt: new ChatGPTAccount({
       load: () => vault.secret("chatgpt"),

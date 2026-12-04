@@ -1,0 +1,17 @@
+/* The ways to set up Coach's AI, on Coach's first screen (CoachSetup.tsx). */
+.cset { width: 100%; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.cset-way {
+  display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-radius: 16px;
+  border: 1px solid var(--line); background: var(--card-bg); box-shadow: var(--card-shadow);
+  color: var(--fg); text-decoration: none; transition: border-color 0.2s, transform 0.2s;
+}
+.cset-way:hover { border-color: color-mix(in srgb, var(--h-mint) 55%, transparent); transform: translateY(-1px); }
+.cset-way:focus-visible { outline: 2px solid var(--h-mint); outline-offset: 2px; }
+.cset-tile { flex: none; width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+.cset-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cset-text > strong { font-size: 15px; font-weight: 700; }
+.cset-text > span { font-size: 13px; line-height: 19px; color: var(--muted); }
+.cset-text > .cset-names { font-size: 12.5px; color: var(--soft); overflow-wrap: anywhere; }
+.cset-go { flex: none; color: var(--muted); transition: transform 0.2s; }
+.cset-way:hover .cset-go { transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) { .cset-way, .cset-go { transition: none; } .cset-way:hover { transform: none; } }

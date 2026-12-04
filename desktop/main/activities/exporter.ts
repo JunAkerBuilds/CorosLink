@@ -143,6 +143,10 @@ export class ActivityExport {
     return body ? exportActivity(id, body) : null;
   }
 
+  private hasKeptFit(id: string): boolean {
+    return FIT_ID.test(id) && existsSync(path.join(this.host.fitFolder, `${id}.fit`));
+  }
+
   private keptFit(id: string): Uint8Array | null {
     if (!FIT_ID.test(id)) return null;
     try { return new Uint8Array(readFileSync(path.join(this.host.fitFolder, `${id}.fit`))); } catch { return null; }
@@ -264,7 +268,7 @@ export class ActivityExport {
         if (!a) { this.batch.missing++; this.batch.done++; continue; }
         const target = path.join(folder, backupName(a, format));
         if (existsSync(target)) { this.batch.skipped++; this.batch.done++; continue; }
-        const askedCoros = this.corosKnows(a) && (formatInfo(format).fromCoros || !this.keptFit(a.id));
+        const askedCoros = this.corosKnows(a) && (formatInfo(format).fromCoros || !this.hasKeptFit(a.id));
         const made = await this.make(a, format);
         if ("problem" in made) this.batch.missing++;
         else {

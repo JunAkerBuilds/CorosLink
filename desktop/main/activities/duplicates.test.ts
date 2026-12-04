@@ -6,7 +6,7 @@ import { LocalStore } from "../localStore";
 import { decodeSportRecord } from "../watch/engine/sportRecord";
 import { workoutItems } from "../watch/engine/workouts";
 import { activityBody, summaryActivity, workoutSummary } from "../watch/engine/workoutSummary";
-import { ActivityRules, detailFromFit, duplicateGroups, keeper, sameWorkout } from "./duplicates";
+import { ActivityRules, detailFromFit, duplicateGroups, keeper, remapCorrection, sameWorkout, widens } from "./duplicates";
 
 const FIXTURES = path.join(__dirname, "..", "watch", "engine", "fixtures");
 
@@ -136,6 +136,64 @@ describe("one workout, one activity", () => {
     expect(await rules.fillSets(parse)).toBe(0);
     expect(store.cursor).toBe(cursor);
     expect(parse).toHaveBeenCalledTimes(1);
+  });
+
+  // Sets used to be read only when marked active; a set the watch left without a type was dropped, and a workout whose
+  // sets all were was remembered as having none. Read under the phone's rule now, those are read again once, and a
+  // correction made over the old reading follows each set to its new place.
+  it("reads strength sets again once under the newer rule, moving a correction with them", async () => {
+    const { folder, fitFolder, store } = setup();
+    const le = (value: number, n: number) => Array.from({ length: n }, (_, i) => (value >> (8 * i)) & 0xff);
+    const at = 1_100_000_000;
+    const fitOf = (sets: { start: number; reps: number; type: number }[]) => {
+      // One record, then sets: 254 timestamp, 0 duration ms, 3 reps, 5 type, 6 start, 7 category (28, squat).
+      const body = [0x40, 0, 0, ...le(20, 2), 2, 253, 4, 0x86, 3, 1, 0x02, 0x00, ...le(at, 4), 90,
+        0x41, 0, 0, ...le(225, 2), 6, 254, 4, 0x86, 0, 4, 0x86, 3, 2, 0x84, 5, 1, 0x00, 6, 4, 0x86, 7, 2, 0x84,
+        ...sets.flatMap((s) => [0x01, ...le(at + s.start + 30, 4), ...le(30_000, 4), ...le(s.reps, 2), s.type, ...le(at + s.start, 4), ...le(28, 2)])];
+      return Uint8Array.from([14, 0x20, 0, 0, ...le(body.length, 4), ...Buffer.from(".FIT"), 0, 0, ...body, 0, 0]);
+    };
+    const gym = (id: string, start: number) => ({ id, name: "Strength", sport: "strength", sportCode: 402, start, durationSeconds: 1200 });
+    // `typed`: a set with no type (0xff), then an active one; `untyped`: only a set with no type.
+    const typed = gym("482000000000000011", START), untyped = gym("482000000000000012", START + 86_400);
+    writeFileSync(path.join(fitFolder, `${typed.id}.fit`), fitOf([{ start: 1, reps: 8, type: 0xff }, { start: 100, reps: 10, type: 1 }]));
+    writeFileSync(path.join(fitFolder, `${untyped.id}.fit`), fitOf([{ start: 5, reps: 6, type: 0xff }]));
+    // As the old rule left them: the typed workout with its active set alone (corrected on this computer: 12 reps, not
+    // 10), the untyped one remembered as having no sets.
+    const old = { startS: 100, durationS: 30, reps: 10, category: 28 };
+    store.attachRules(null);
+    store.seed([
+      { collection: "activity", id: typed.id, body: typed }, { collection: "activity.detail", id: typed.id, body: { ...phoneDetail, sets: [old] } },
+      { collection: "strength.correction", id: typed.id, body: { sets: [{ source: 0, repetitions: 12, exercise: 28 }], count: 1, editedAt: 0 } },
+      { collection: "activity", id: untyped.id, body: untyped }, { collection: "activity.detail", id: untyped.id, body: phoneDetail },
+    ]);
+    writeFileSync(path.join(folder, "activity-no-sets.json"), JSON.stringify([untyped.id]));
+    const rules = new ActivityRules(store, { fitFolder, ledger: path.join(folder, "activity-merges.json") });
+    store.attachRules(rules);
+    const parse = vi.fn(async (request: { fit: Uint8Array; sport: string }) => detailFromFit(request.fit, request.sport));
+    expect(await rules.fillSets(parse)).toBe(2);
+    expect(store.get("activity.detail", typed.id)?.sets).toEqual([{ startS: 1, durationS: 30, reps: 8, category: 28 }, old]);
+    // The 12 reps stay on the set they were typed for, now the second; the set found again comes in as logged.
+    expect(store.get("strength.correction", typed.id)).toEqual({ sets: [{ source: 0, repetitions: 8, exercise: 28 }, { source: 1, repetitions: 12, exercise: 28 }], count: 2, editedAt: 0 });
+    expect(store.get("activity.detail", untyped.id)?.sets).toEqual([{ startS: 5, durationS: 30, reps: 6, category: 28 }]);
+    // Once: the next launch reads nothing again.
+    expect(await new ActivityRules(store, { fitFolder, ledger: path.join(folder, "activity-merges.json") }).fillSets(parse)).toBe(0);
+    expect(parse).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves a correction only when it was made over the old reading", () => {
+    const set = (startS: number, reps: number) => ({ startS, durationS: 30, reps, category: 28 });
+    const had = [set(100, 10), set(200, 10)], next = [set(1, 8), set(100, 10), set(150, 5), set(200, 10)];
+    expect(widens(had, next)).toBe(true);
+    expect(widens(next, next)).toBe(false);
+    expect(widens([set(99, 10)], next)).toBe(false);
+    // A set added by hand after the first stays after it; a fix for no set of the old reading is dropped.
+    const mine = { sets: [{ source: 0, repetitions: 11 }, { repetitions: 3 }, { source: 1, repetitions: 9 }, { source: 7, repetitions: 1 }], count: 2, editedAt: 5 };
+    expect(remapCorrection(mine, had, next)).toEqual({
+      sets: [{ source: 0, repetitions: 8, exercise: 28 }, { source: 1, repetitions: 11 }, { repetitions: 3 }, { source: 2, repetitions: 5, exercise: 28 }, { source: 3, repetitions: 9 }],
+      count: 4, editedAt: 5,
+    });
+    // A phone's, counted under the newer rule already, is left as it is.
+    expect(remapCorrection({ ...mine, count: 4 }, had, next)).toBeNull();
   });
 
   it("cleans up what's already here once, and finds nothing the second time", () => {

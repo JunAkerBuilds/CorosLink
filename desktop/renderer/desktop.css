@@ -29,6 +29,8 @@
 }
 .dev-sample-pill:hover, .dev-sample-pill:focus-visible { background: color-mix(in srgb, var(--h-coral, #f4622d) 88%, #fff); }
 .dev-sample-pill:disabled { opacity: 0.7; cursor: default; }
+/* Coach's side panel starts at the top right, under the pill: its first row moves down out of the way. */
+body:has(.dev-sample-pill) .co-side { padding-top: 48px; }
 
 /* Local-Only Mode on: a chip at the foot of the sidebar that opens Settings → Privacy & local data. */
 .lo-chip {

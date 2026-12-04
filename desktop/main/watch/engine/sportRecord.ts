@@ -7,6 +7,7 @@
 // 1-3 | bits 8-9 << 3, length bits 4-7 | bits 10-15 << 4). Kind 4 is "sport info" (start, pause, resume, lap, summary,
 // lap extension, science summary, protobuf with the gear, planned workout pieces); kind 8 a compressed sample series.
 // Only what has been validated is decoded; anything else is ignored, never guessed.
+import COROS_EXERCISES from "./corosExercises.json";
 
 /** Seconds from the Unix epoch to the watch's (2014-01-01). */
 export const SPORT_EPOCH = 1_388_534_400;
@@ -41,6 +42,7 @@ const DEVICE_SPORT_TYPES: Record<number, number> = {
 };
 /** Run sports, where the step-cadence channel is steps per minute (reported per leg, like FIT). */
 export const RUN_SPORT_TYPES = new Set([100, 101, 102, 103]);
+const STRENGTH_SPORT_TYPE = 402;
 /** Fastest average speed a summary's distance may give, m/s. */
 export const MAX_SUMMARY_SPEED = 100;
 /** Sports whose session summary isn't laid out like a run's (a strength workout's read that way gave 6,239 km). */
@@ -164,6 +166,24 @@ export interface Session {
   samples: Sample[];
   /** The planned workout's name when the activity followed one ("6km Long Run"). */
   workoutName?: string;
+  /** A strength workout's sets as the watch logged them, rests included, in the order they were done. */
+  sets?: StrengthSet[];
+}
+
+/** One set of a strength workout, or the rest after one. */
+export interface StrengthSet {
+  /** Unix seconds, to the hundredth: the end the watch logged less the set's length. */
+  startTs: number;
+  /** Seconds, to the hundredth. */
+  seconds: number;
+  rest: boolean;
+  reps?: number;
+  /** Where in a planned workout it falls: the warm-up, the main part or the cool-down. */
+  phase: "warmUp" | "main" | "coolDown";
+  /** The planned exercise's name ("Reverse Lunge"), when the workout followed a plan that names it. */
+  exercise?: string;
+  /** The plan's superset the exercise is in, numbered from 1 in the plan's order: a group of two or more exercises done in turn. */
+  superset?: number;
 }
 
 export interface SportRecordFile {
@@ -385,6 +405,8 @@ class Draft {
   gear?: Gear;
   /** The planned workout's file, piece by piece; the first copy of each piece is kept. */
   workoutPieces = new Map<number, Uint8Array>();
+  /** Lap records, whole: a strength workout's are its sets, in another layout. */
+  lapRecords: Uint8Array[] = [];
   summary?: Uint8Array;
   series: SeriesSegment[] = [];
 
@@ -482,15 +504,9 @@ function gear(info: Bytes): Gear | null {
  * 39 bytes (20), joined with a space. A name the watch translates itself ("T3001") or a file that isn't whole gives none.
  */
 export function workoutName(pieces: Map<number, Uint8Array>): string | undefined {
-  const parts: Uint8Array[] = [];
-  for (let index = 0; pieces.has(index); index++) parts.push(pieces.get(index)!);
-  const file = Buffer.concat(parts);
-  if (file.length < 16 || file[0] !== 0x48 || file[1] !== 0x46 || file[3] !== 41) return undefined;
-  const size = new Bytes(file).u32(8);
-  if (size <= 0 || 16 + size > file.length) return undefined;
   let fields: ProtoField[];
   try {
-    const summary = protoFields(file.subarray(16, 16 + size)).find((f) => f.number === 1)?.bytes;
+    const summary = programLite(pieces)?.find((f) => f.number === 1)?.bytes;
     if (!summary) return undefined;
     fields = protoFields(summary);
   } catch {
@@ -504,6 +520,87 @@ export function workoutName(pieces: Map<number, Uint8Array>): string | undefined
   const name = (tail === "" ? head : `${head} ${tail}`).trim();
   if (name === "" || /^T\p{Nd}{4,9}$/u.test(name)) return undefined;
   return name;
+}
+
+/** The planned workout file's `ProgramLite` fields, from its pieces joined in order; none when the file isn't whole. */
+function programLite(pieces: Map<number, Uint8Array>): ProtoField[] | undefined {
+  const parts: Uint8Array[] = [];
+  for (let index = 0; pieces.has(index); index++) parts.push(pieces.get(index)!);
+  const file = Buffer.concat(parts);
+  if (file.length < 16 || file[0] !== 0x48 || file[1] !== 0x46 || file[3] !== 41) return undefined;
+  const size = new Bytes(file).u32(8);
+  if (size <= 0 || 16 + size > file.length) return undefined;
+  try {
+    return protoFields(file.subarray(16, 16 + size));
+  } catch {
+    return undefined;
+  }
+}
+
+const LIBRARY_CODE = /^[TS]\p{Nd}{3,9}$/u;
+
+/** A planned exercise: its name and the superset it's in, when it's in one. */
+export interface PlannedExercise { name?: string; superset?: number }
+
+/**
+ * The planned workout's exercises by id: `ProgramLite`'s entries (field 2) with their id (1), name (3) and the group they
+ * sit in (21, the group's own id). A name from COROS's library is a code the watch translates itself ("T1226"): its
+ * English name, or none for a code not known here. A group of two or more exercises is a superset, numbered from 1 in
+ * the plan's order; a group of one is just that exercise's sets.
+ */
+export function workoutExercises(pieces: Map<number, Uint8Array>): Map<bigint, PlannedExercise> {
+  const entries: { id: bigint; name?: string; group?: bigint }[] = [];
+  for (const field of programLite(pieces) ?? []) {
+    if (field.number !== 2 || !field.bytes) continue;
+    let inner: ProtoField[];
+    try { inner = protoFields(field.bytes); } catch { continue; }
+    const id = inner.find((f) => f.number === 1)?.varint;
+    if (id === undefined || entries.some((e) => e.id === id)) continue;
+    const nameBytes = inner.find((f) => f.number === 3)?.bytes;
+    const written = nameBytes ? utf8(nameBytes).trim() : "";
+    const name = LIBRARY_CODE.test(written) ? (COROS_EXERCISES as Record<string, string | undefined>)[written] : written || undefined;
+    entries.push({ id, ...(name ? { name } : {}), group: inner.find((f) => f.number === 21)?.varint });
+  }
+  const sizes = new Map<bigint, number>();
+  for (const e of entries) if (e.group !== undefined) sizes.set(e.group, (sizes.get(e.group) ?? 0) + 1);
+  const supersets = new Map<bigint, number>();
+  for (const e of entries) if (e.group !== undefined && sizes.get(e.group)! >= 2 && !supersets.has(e.group)) supersets.set(e.group, supersets.size + 1);
+  const planned = new Map<bigint, PlannedExercise>();
+  for (const e of entries) {
+    const superset = e.group === undefined ? undefined : supersets.get(e.group);
+    if (e.name || superset) planned.set(e.id, { ...(e.name ? { name: e.name } : {}), ...(superset ? { superset } : {}) });
+  }
+  return planned;
+}
+
+const SET_REST = 0x40;
+const PHASES = { 1: "warmUp", 2: "main", 3: "coolDown" } as const;
+
+/**
+ * A strength workout's sets from its lap records, which hold them in their own layout: kind (1; bit 0 set for an
+ * exercise's running totals, not a set), flags (2; 0x40 a rest, bits 2-3 the plan's phase), the end (3, u32), the set's
+ * number (7, u16, from 1), its length (9, u32, 1/100 s), the planned exercise's id (25, u64) and the reps (33, u16).
+ * A rest takes the exercise it follows, so it can be in a superset too.
+ * Sets ending outside the workout are left out, as is a record read twice.
+ */
+export function strengthSets(records: readonly Uint8Array[], startTs: number, stopTs: number, exercises: Map<bigint, PlannedExercise>): StrengthSet[] {
+  const byNumber = new Map<number, StrengthSet>();
+  for (const body of records) {
+    if (body.length < 35 || (body[1] & 0x01) !== 0) continue;
+    const b = new Bytes(body.subarray(3));
+    const endTs = unixTs(b.u32(0)), number = b.u16(4), seconds = b.u32(6) / 100;
+    if (endTs < startTs || endTs > stopTs + 60 || !(seconds > 0) || byNumber.has(number)) continue;
+    const id = Buffer.from(body.buffer, body.byteOffset + 25, 8).readBigUInt64LE(0);
+    const reps = b.u16(30), planned = exercises.get(id);
+    byNumber.set(number, {
+      startTs: jsRound((endTs - seconds) * 100) / 100, seconds, rest: (body[2] & SET_REST) !== 0,
+      ...(reps > 0 ? { reps } : {}),
+      phase: PHASES[((body[2] >> 2) & 3) as 1 | 2 | 3] ?? "main",
+      ...(planned?.name ? { exercise: planned.name } : {}),
+      ...(planned?.superset ? { superset: planned.superset } : {}),
+    });
+  }
+  return [...byNumber.entries()].sort((a, b) => a[0] - b[0]).map(([, set]) => set);
 }
 
 /** The floored mean of the samples that have a value, as COROS reports running dynamics. */
@@ -662,6 +759,7 @@ function build(draft: Draft): Session | null {
   });
 
   const avgPower = fits ? optional(summary.u16(45)) : averageOfPresent(recorded(Channel.power, 0));
+  const sets = sportType === STRENGTH_SPORT_TYPE ? strengthSets(draft.lapRecords, draft.startTs, stop.ts, workoutExercises(draft.workoutPieces)) : [];
   const ratioAverage = averageOfPresent(recorded(Channel.dynamics, 4));
   return {
     watchActivityId: `coros-${draft.startTs}-${draft.deviceSportType}`, sportType, deviceSportType: draft.deviceSportType,
@@ -687,6 +785,7 @@ function build(draft: Draft): Session | null {
     },
     training: draft.training, gear: draft.gear, activeWindows: windows, laps, samples,
     workoutName: workoutName(draft.workoutPieces),
+    ...(sets.length ? { sets } : {}),
   };
 }
 
@@ -718,6 +817,7 @@ export function decodeSportRecord(data: Uint8Array, visit?: (session: Session) =
         } else if (type === INFO_RESUME) {
           current.resumes.push(ts);
         } else if (type === INFO_LAP) {
+          current.lapRecords.push(record.body);
           const l = lap(info);
           if (l && !current.laps.some((x) => x.index === l.index)) current.laps.push(l);
         } else if (type === INFO_LAP_EXTENSION) {

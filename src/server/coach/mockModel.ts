@@ -140,7 +140,13 @@ function firstCalls(question: string, context: string): { name: string; input: u
   if (/\b(remember|my goal|training for)\b/.test(q)) return [{ name: "remember_fact", input: { fact: question.slice(0, 200) } }];
   if (/\b(which|not sure|help me choose|ask me)\b/.test(q)) return [{ name: "request_coach_input", input: { question: "What matters most this week?", choices: [{ label: "Hit the long run", description: "Keep Saturday, ease the days around it." }, { label: "Recover first", description: "Two easy days before anything hard." }] } }];
   if (/\b(eat|food|fuel|dinner|lunch|breakfast|protein|calorie)/.test(q)) return [{ name: "show_fuel", input: { read: "Protein is the gap; dinner can close it.", meal: { slot: "dinner", name: "Salmon rice bowl with edamame", kcal: 720, protein_g: 46, carbs_g: 82, fat_g: 22 } } }];
+  if (/\b(lifts?|1rm|one-rep|getting stronger)\b/.test(q)) return [{ name: "show_lift_progress", input: { read: "Your lifts as logged." } }];
+  if (/\b(best efforts?|personal bests?|pbs?|fastest)\b/.test(q)) return [{ name: "show_best_efforts", input: { read: "Your fastest efforts this year beside your all-time bests." } }];
+  if (/\b(muscles?|sore)\b/.test(q) && !/\bworkout\b/.test(q)) return [{ name: "show_muscles", input: { read: "Train what is ready; give the rest another day." } }];
+  if (/\b(zones?|80\/20|too hard|easy days)\b/.test(q)) return [{ name: "show_zones", input: { read: "How your time splits between easy, middle and hard." } }];
+  if (/\b(efficien|aerobic|cadence|drift)/.test(q)) return [{ name: "show_trend", input: { metric: /cadence/.test(q) ? "cadence" : /drift/.test(q) ? "decoupling" : "efficiency", group_by: "week", days: 84, read: "Week by week over the last twelve." } }];
   if (/\b(hrv|sleep|recover|resting)/.test(q)) return [{ name: "show_trend", input: { metric: /sleep/.test(q) ? "sleep" : /resting/.test(q) ? "resting_hr" : "hrv", read: "Inside your usual range." } }];
+  if (/\b(fitness|fatigue|form|overdoing)\b/.test(q)) return [{ name: "show_load", input: { read: "Fitness is building with the load ratio where it was." } }];
   if (/\b(plan|week|compliance|on track)\b/.test(q)) return [{ name: "get_plan_compliance", input: { read: "The week as recorded." } }];
   if (/\b(today|ready|how do i look)\b/.test(q)) return [{ name: "show_today", input: { read: "Nothing here argues against training today." } }];
   return [{ name: "read_activities", input: { days: 14 } }];

@@ -115,6 +115,7 @@ function browse(o: Browse, parent: () => BrowserWindow | null): Browser {
     if (!host.isDestroyed()) {
       host.contentView.removeChildView(view);
       host.webContents.off("did-start-navigation", pageLeft);
+      host.off("closed", close);
     }
     if (!wc.isDestroyed()) wc.close();
     o.closed();

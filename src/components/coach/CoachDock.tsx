@@ -74,44 +74,107 @@ export function CoachDock() {
   const [skippedOn, setSkipped] = useState<{ path: string; texts: readonly string[] }>({ path: "", texts: [] });
   const skipped = skippedOn.path === pathname ? skippedOn.texts : [];
   const abort = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+  const deltaBuf = useRef("");
+  const flushRaf = useRef<number | null>(null);
+  const scrollRaf = useRef<number | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = live !== null;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (flushRaf.current !== null) cancelAnimationFrame(flushRaf.current);
+      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    };
+  }, []);
 
   // Studio has its own full-width editor; the dock button sat on top of it.
   const hidden = pathname.startsWith("/coach") || pathname.startsWith("/welcome") || pathname.startsWith("/setup") || pathname.startsWith("/studio");
   const findings = (page?.findings ?? []).filter((f) => !skipped.includes(f.text));
   const change = page?.change ?? null;
   const changing = changeMode && change !== null;
-  useEffect(() => { bottom.current?.scrollIntoView({ block: "nearest" }); }, [lines.length, live?.text, live?.blocks.length, live?.stages?.length]);
+  useEffect(() => {
+    if (!open) return;
+    if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      bottom.current?.scrollIntoView({ block: "nearest" });
+    });
+  }, [open, lines.length, live?.text, live?.blocks.length, live?.stages?.length]);
 
   const show = (next: boolean) => { setOpen(next); keepOpen(next); if (next) requestAnimationFrame(() => box.current?.focus()); };
   const add = (line: Line) => setLines((l) => [...l, line]);
 
   const ask = (text: string) => {
     const question = text.trim();
-    if (!question || busy) return;
+    if (!question || busy || inFlight.current) return;
+    inFlight.current = true;
     setDraft("");
     add({ id: lineId(), kind: "you", text: question });
     const controller = new AbortController();
     abort.current = controller;
+    deltaBuf.current = "";
+    if (flushRaf.current !== null) { cancelAnimationFrame(flushRaf.current); flushRaf.current = null; }
     setLive({ text: "", blocks: [], working: { kind: "working", id: "working", title: t("Coach is on it"), steps: [{ text: t("Reading this page"), done: false }] } });
+    const flushText = () => {
+      if (flushRaf.current !== null) { cancelAnimationFrame(flushRaf.current); flushRaf.current = null; }
+      const chunk = deltaBuf.current;
+      if (!chunk) return;
+      deltaBuf.current = "";
+      setLive((l) => l && { ...l, text: l.text + chunk });
+    };
     sendToCoach(conversation, question, {
       signal: controller.signal, page: pageText(page), ...(page?.plan ? { openPlan: page.plan.plan } : {}),
       onEvent: (event) => {
-        if (event.t === "text") setLive((l) => l && { ...l, text: l.text + event.delta });
-        else if (event.t === "reset") setLive((l) => l && { ...l, text: "" });
-        else if (event.t === "working") setLive((l) => l && { ...l, working: event.card });
-        else if (event.t === "block") setLive((l) => {
-          if (!l) return l;
-          const b = event.block, at = b.kind === "text" ? -1 : l.blocks.findIndex((x) => x.kind !== "text" && x.id === b.id);
-          if (at >= 0) return { ...l, blocks: l.blocks.map((x, i) => (i === at ? b : x)) };
-          return { ...l, blocks: [...l.blocks, ...(l.text.trim() ? [{ kind: "text" as const, text: l.text.trim() }] : []), b], text: "" };
-        });
+        if (!mounted.current || abort.current !== controller) return;
+        if (event.t === "text") {
+          deltaBuf.current += event.delta;
+          if (flushRaf.current === null) {
+            flushRaf.current = requestAnimationFrame(() => {
+              flushRaf.current = null;
+              if (!mounted.current || abort.current !== controller) return;
+              flushText();
+            });
+          }
+        } else if (event.t === "reset") {
+          deltaBuf.current = "";
+          if (flushRaf.current !== null) { cancelAnimationFrame(flushRaf.current); flushRaf.current = null; }
+          setLive((l) => l && { ...l, text: "" });
+        } else if (event.t === "working") {
+          setLive((l) => l && { ...l, working: event.card });
+        } else if (event.t === "block") {
+          const pending = deltaBuf.current;
+          deltaBuf.current = "";
+          if (flushRaf.current !== null) { cancelAnimationFrame(flushRaf.current); flushRaf.current = null; }
+          setLive((l) => {
+            if (!l) return l;
+            const combined = l.text + pending;
+            const b = event.block, at = b.kind === "text" ? -1 : l.blocks.findIndex((x) => x.kind !== "text" && x.id === b.id);
+            if (at >= 0) return { ...l, text: combined, blocks: l.blocks.map((x, i) => (i === at ? b : x)) };
+            return { ...l, blocks: [...l.blocks, ...(combined.trim() ? [{ kind: "text" as const, text: combined.trim() }] : []), b], text: "" };
+          });
+        }
       },
     }).then(
-      (reply) => { setLive(null); if (reply.from === "coach") add({ id: lineId(), kind: "coach", blocks: reply.blocks }); },
+      (reply) => {
+        if (abort.current !== controller) return;
+        deltaBuf.current = "";
+        if (flushRaf.current !== null) { cancelAnimationFrame(flushRaf.current); flushRaf.current = null; }
+        inFlight.current = false;
+        if (!mounted.current) return;
+        setLive(null);
+        if (reply.from === "coach") add({ id: lineId(), kind: "coach", blocks: reply.blocks });
+      },
       (e: unknown) => {
+        if (abort.current !== controller) return;
+        deltaBuf.current = "";
+        if (flushRaf.current !== null) { cancelAnimationFrame(flushRaf.current); flushRaf.current = null; }
+        inFlight.current = false;
+        if (!mounted.current) return;
         setLive(null);
         const key = e instanceof CoachError && e.code === "no_key";
         add({ id: lineId(), kind: "problem", text: key ? t("Coach needs an AI key before it can answer.") : e instanceof Error ? e.message : t("Coach couldn’t answer."), key });
@@ -121,16 +184,17 @@ export function CoachDock() {
 
   const doChange = (text: string) => {
     const words = text.trim();
-    if (!words || busy || !change) return;
+    if (!words || busy || inFlight.current || !change) return;
+    inFlight.current = true;
     setDraft("");
     add({ id: lineId(), kind: "you", text: words, change: true });
     const controller = new AbortController();
     abort.current = controller;
     setLive({ text: "", blocks: [], working: null, stages: [t("Asking Coach")] });
-    const onStage = (stage: string) => setLive((l) => l && { ...l, stages: [...(l.stages ?? []).filter((s) => s !== stage), stage] });
+    const onStage = (stage: string) => { if (mounted.current) setLive((l) => l && { ...l, stages: [...(l.stages ?? []).filter((s) => s !== stage), stage] }); };
     change.run(words, { signal: controller.signal, onStage }).then(
-      (done) => { setLive(null); add({ id: lineId(), kind: "changed", ...done, path: pathname }); },
-      (e: unknown) => { setLive(null); if (!controller.signal.aborted) add({ id: lineId(), kind: "problem", text: e instanceof Error ? e.message : t("Coach couldn’t change it.") }); },
+      (done) => { inFlight.current = false; if (!mounted.current) return; setLive(null); add({ id: lineId(), kind: "changed", ...done, path: pathname }); },
+      (e: unknown) => { inFlight.current = false; if (!mounted.current) return; setLive(null); if (!controller.signal.aborted) add({ id: lineId(), kind: "problem", text: e instanceof Error ? e.message : t("Coach couldn’t change it.") }); },
     );
   };
 
@@ -151,10 +215,9 @@ export function CoachDock() {
 
   const thread: ThreadApi = useMemo(() => ({
     conversationId: conversation, busy,
-    send: (text) => ask(text),
+    send: (text) => latestAsk.current.ask(text),
     retry: () => undefined,
     stop: () => abort.current?.abort(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [conversation, busy]);
 
   if (hidden) return null;
