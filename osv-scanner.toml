@@ -1,0 +1,10 @@
+# Advisories the dependency scan (release.yml, osv-scanner on package-lock.json) leaves out, each with its reason and
+# a date to look again. Anything not listed here fails a release.
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-03-01
+reason = """glob 7.2.3, a build tool only (under electron-builder: @electron/asar and rimraf), never shipped in the \
+app. The advisory is an `ignore` pattern being skipped when the root path contains braces; neither caller passes \
+`ignore`. The fix is glob 14.0.6, which drops the callback API @electron/asar 3 calls, so it can't be forced by an \
+override. Remove this when electron-builder no longer brings glob 7."""
