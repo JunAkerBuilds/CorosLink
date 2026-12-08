@@ -709,6 +709,7 @@ void app.whenReady().then(async () => {
   // Its COROS account (official faces, saved faces) keeps its session sealed with the keychain (watchface/corosAccount.ts).
   const studio = new WatchfaceStudio(data, {
     watch,
+    log: (line) => errors.add("app", line),
     appVersion: app.getVersion(),
     account: new CorosAccount(path.join(data, "studio"), { sealer: keychain, secure: keychainSecure }),
     pickFolder: async () => {

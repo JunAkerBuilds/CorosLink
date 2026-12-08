@@ -19,6 +19,7 @@ C-LINK betas, and to anyone who downloads them from the release page. Each secti
 - Music: a song with accents in its name is no longer copied to the watch twice.
 - Studio: faces with the default slot icons are accepted on APEX 4 and similar watches.
 - Waking the computer is no longer logged as a freeze.
+- Studio: an export error names the sprite or file it refused, and a failed build is written to Error logs.
 
 ## [0.2.0-clink.13] - 2026-12-03
 

@@ -252,6 +252,30 @@ export interface StudioOptions {
   googleFonts?: GoogleFonts;
   /** The watch paired to this computer in Local mode (watch/service.ts), for Send → Watch; none means it can't install. */
   watch?: FaceWatch;
+  /** Error logs (Settings → Error logs): a build that fails says what was being built. */
+  log?: (line: string) => void;
+}
+
+/**
+ * What a failed build was working on, for Error logs: the watch, the template, and where its new sprites and layout
+ * changes point. Folders only (no pictures, no file contents), and short enough to fit one log line.
+ */
+export function buildFailureLine(name: string, watch: { label: string; firmwareType?: string }, template: { id?: string; app?: string }, input: WatchfaceBuildInput, error: unknown): string {
+  const sprites = Array.isArray(input.assetReplacements) ? input.assetReplacements : [];
+  const folders = new Map<string, number>();
+  for (const sprite of sprites) {
+    if (!sprite?.create || typeof sprite.path !== "string") continue;
+    // The folder inside a resolution: "watchface_260x260/icon/coroslink_x.png" → "icon".
+    const folder = sprite.path.split("/").slice(1, -1).join("/") || "(top)";
+    folders.set(folder, (folders.get(folder) ?? 0) + 1);
+  }
+  const created = [...folders].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([folder, n]) => `${folder.slice(0, 40)} ×${n}`).join(", ");
+  const configs = Array.isArray(input.configOverrides) ? input.configOverrides.length : 0;
+  const texts = Array.isArray(input.configTextReplacements) ? input.configTextReplacements.length : 0;
+  const reason = (error instanceof Error ? error.message : String(error)).slice(0, 260);
+  return `Studio: building "${name.slice(0, 60)}" for ${watch.label}${watch.firmwareType ? ` (${watch.firmwareType})` : ""} failed: ${reason}`
+    + ` Template ${template.id ?? "?"}${template.app ? ` (${template.app})` : ""}; ${sprites.length} sprites, ${[...folders.values()].reduce((a, b) => a + b, 0)} new${created ? ` in ${created}` : ""};`
+    + ` ${configs} layout files, ${texts} config texts.`;
 }
 
 /** What Studio needs of the paired watch to install a face over Bluetooth. */
@@ -296,12 +320,14 @@ export class WatchfaceStudio {
   private readonly folders = new PickedFolders();
   private readonly pickFolder?: () => Promise<string | null>;
   private readonly watch?: FaceWatch;
+  private readonly log?: (line: string) => void;
   /** Read starters by path and mtime, so opening a face doesn't read its starter once per request. */
   private starters = new Map<string, { mtimeMs: number; bytes: Buffer }>();
 
   constructor(data: string, options: StudioOptions = {}) {
     this.root = path.join(data, "studio");
     this.appVersion = options.appVersion;
+    this.log = options.log;
     this.fetch = options.fetch ?? ((...args) => globalThis.fetch(...args));
     this.now = options.now ?? Date.now;
     this.archiveWorker = options.archiveWorker ?? ARCHIVE_WORKER;
@@ -718,14 +744,21 @@ export class WatchfaceStudio {
     const watch = watchModel === undefined || watchModel === null ? own : typeof watchModel === "string" ? getWatchfaceTarget(watchModel) : undefined;
     if (!watch || (watchModel != null && watch.model !== watchModel)) throw new StudioProblem(t("Choose a supported watch."), "badInput");
     const starter = await this.starter(id);
-    const native = buildsFromNativeLayout(inspectTemplate(starter), watch, own);
+    const info = inspectTemplate(starter);
+    const native = buildsFromNativeLayout(info, watch, own);
     if (!native && watch.model !== own.model) throw new StudioProblem(t("Convert this face for {watch} first.", { watch: watch.label }), "badInput");
     let carrier;
     try { carrier = native ? await this.converter.nativeCarrier(starter, watch) : undefined; } catch (e) {
       throw new StudioProblem(e instanceof Error ? e.message : t("The face couldn't be built for that watch."), "convert");
     }
-    const archive = await buildInWorker(starter, { ...input, firmwareType: watch.firmwareType, watchModel: watch.model }, this.archiveWorker,
-      carrier ? { target: watch, carrier } : undefined);
+    let archive: Buffer;
+    try {
+      archive = await buildInWorker(starter, { ...input, firmwareType: watch.firmwareType, watchModel: watch.model }, this.archiveWorker,
+        carrier ? { target: watch, carrier } : undefined);
+    } catch (e) {
+      this.log?.(buildFailureLine(stored.name, watch, { id: stored.sourceTemplateId, app: info.name }, input, e));
+      throw e;
+    }
     return { archive, watch, name: stored.name };
   }
 

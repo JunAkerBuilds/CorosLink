@@ -89,6 +89,11 @@ function creatorImage(dataUrl: unknown, label: "background" | "preview"): RgbaIm
   return shrinkImage(image, CREATOR_CANVAS_SIZE, CREATOR_CANVAS_SIZE);
 }
 
+/** A path as an error names it: quoted, and cut so a long or odd one can't flood the message. */
+function named(filePath: unknown): string {
+  return JSON.stringify(String(filePath).replace(/[\u0000-\u001f]/g, "?").slice(0, 160));
+}
+
 function decodeSpriteReplacements(replacements: CorosWatchfaceAssetReplacement[] | undefined): Map<string, DecodedSprite> {
   const decoded = new Map<string, DecodedSprite>();
   if (replacements === undefined) return decoded;
@@ -99,14 +104,14 @@ function decodeSpriteReplacements(replacements: CorosWatchfaceAssetReplacement[]
       throw new Error("Sprite replacements must be PNG images with template paths.");
     }
     if (replacement.create && !CREATED_STUDIO_SPRITE_PATTERN.test(replacement.path) && !CREATED_STUDIO_ICON_PATTERN.test(replacement.path)) {
-      throw new Error("New sprites must use a watchface resolution studio folder.");
+      throw new Error(`New sprites must use a watchface resolution studio folder. Refused: ${named(replacement.path)}.`);
     }
-    if (decoded.has(replacement.path)) throw new Error("Sprite replacements contain a duplicated template path.");
+    if (decoded.has(replacement.path)) throw new Error(`Sprite replacements contain a duplicated template path: ${named(replacement.path)}.`);
     const data = Buffer.from(replacement.dataUrl.slice("data:image/png;base64,".length), "base64");
     totalBytes += data.length;
-    if (data.length === 0 || data.length > MAX_SPRITE_BYTES || totalBytes > MAX_TOTAL_SPRITE_BYTES) throw new Error("A sprite replacement is empty or too large.");
+    if (data.length === 0 || data.length > MAX_SPRITE_BYTES || totalBytes > MAX_TOTAL_SPRITE_BYTES) throw new Error(`A sprite replacement is empty or too large: ${named(replacement.path)} (${data.length} bytes, ${totalBytes} in all).`);
     let size: { width: number; height: number };
-    try { size = pngSize(data); } catch { throw new Error("A sprite replacement could not be decoded as an image."); }
+    try { size = pngSize(data); } catch { throw new Error(`A sprite replacement could not be decoded as an image: ${named(replacement.path)}.`); }
     decoded.set(replacement.path, { data, ...size, create: replacement.create === true, allowDimensionOverride: replacement.allowDimensionOverride === true });
   }
   return decoded;
@@ -216,7 +221,7 @@ function rewriteTemplateArchive(
   const sourceEntries = new Set(sourcePaths);
   for (const file of sourcePaths) for (let i = file.indexOf("/"); i > 0; i = file.indexOf("/", i + 1)) sourceEntries.add(file.slice(0, i));
   for (const configPath of configTextReplacements.keys()) {
-    if (!sourcePaths.has(configPath)) throw new Error("A config text replacement targets a file the template does not have.");
+    if (!sourcePaths.has(configPath)) throw new Error(`A config text replacement targets a file the template does not have: ${named(configPath)}.`);
   }
   const configEntries = originalSourceFiles.filter((e) => /(^|\/)(?:AODconfig|config)\.txt$/i.test(e.path));
   if (watchfaceIdOverride !== undefined) {
@@ -275,12 +280,12 @@ function rewriteTemplateArchive(
   }
 
   for (const [spritePath, sprite] of spriteReplacements) {
-    if (sprite.create && !sourcePaths.has(`${spritePath.split("/", 1)[0]}/config.txt`)) throw new Error("A new studio sprite targets a resolution the template does not have.");
-    if (!sprite.create && !sourcePaths.has(spritePath)) throw new Error("A sprite replacement does not exist in the starter template.");
-    if (replacements.has(spritePath) || spritePath.toLowerCase().endsWith("/custom_bg.png")) throw new Error("Sprite replacements may not target the background or preview images.");
+    if (sprite.create && !sourcePaths.has(`${spritePath.split("/", 1)[0]}/config.txt`)) throw new Error(`A new studio sprite targets a resolution the template does not have: ${named(spritePath)}.`);
+    if (!sprite.create && !sourcePaths.has(spritePath)) throw new Error(`A sprite replacement does not exist in the starter template: ${named(spritePath)}.`);
+    if (replacements.has(spritePath) || spritePath.toLowerCase().endsWith("/custom_bg.png")) throw new Error(`Sprite replacements may not target the background or preview images: ${named(spritePath)}.`);
   }
   for (const configPath of configOverrides.keys()) {
-    if (!sourcePaths.has(configPath)) throw new Error("A layout override targets a config file the template does not have.");
+    if (!sourcePaths.has(configPath)) throw new Error(`A layout override targets a config file the template does not have: ${named(configPath)}.`);
   }
 
   const entries: Entry[] = sourceFiles.map((entry) => {

@@ -43,7 +43,7 @@ function template(): Buffer {
 const PACE_PRO = getWatchfaceTarget("pace-pro")!;
 const TEMPLATE_ID = templatesFor(PACE_PRO).themes[0].id!;
 
-function studio(extra: { pickFolder?: () => Promise<string | null>; phone?: PhoneSend } = {}) {
+function studio(extra: { pickFolder?: () => Promise<string | null>; phone?: PhoneSend; log?: (line: string) => void } = {}) {
   const starter = template();
   const fetched: string[] = [];
   const root = mkdtempSync(path.join(tmpdir(), "studio-"));
@@ -185,7 +185,7 @@ describe("template asset paths", () => {
     expect(() => buildWatchfaceArchive(mip, {
       backgroundDataUrl: dataUrl(png(800, 800)),
       assetReplacements: [{ path: "watchface_260x260/icon/other.png", dataUrl: dataUrl(png(16, 16)), create: true }],
-    })).toThrow(/New sprites must use a watchface resolution studio folder/);
+    })).toThrow(/New sprites must use a watchface resolution studio folder\. Refused: "watchface_260x260\/icon\/other\.png"/);
   });
 });
 
@@ -301,6 +301,33 @@ describe("Studio projects", () => {
     const bytes = Buffer.from(await bin.arrayBuffer());
     expect(bytes.toString("latin1", 0, 4)).toBe("614A");
     expect(JSON.parse(decodeURIComponent(bin.headers.get("x-clink-warnings")!))).toBeInstanceOf(Array);
+  });
+
+  it("a refused sprite is named in the answer, and Error logs say what was being built", async () => {
+    const lines: string[] = [];
+    const { s } = studio({ log: (line) => lines.push(line) });
+    const made = (await jsonOf<{ project: ProjectSummary }>(await call(s, "POST", "/projects", { watch: "pace-pro", templateId: TEMPLATE_ID, name: "GYAKUSOU", design: design() }))).project;
+    const refused = await call(s, "POST", `/projects/${made.projectId}/export/final`, {
+      backgroundDataUrl: dataUrl(png(800, 800)),
+      assetReplacements: [
+        { path: "watchface_416x416/studio/ok/00.png", dataUrl: dataUrl(png(8, 8)), create: true },
+        { path: "watchface_416x416/icon/other.png", dataUrl: dataUrl(png(8, 8)), create: true },
+      ],
+      configOverrides: [{ path: "watchface_416x416/config.txt", values: { time_minute_high_pos: "{230,160}" } }],
+    });
+    expect(refused.ok).toBe(false);
+    expect((await jsonOf<{ error: { message: string } }>(refused)).error.message).toContain("Refused: \"watchface_416x416/icon/other.png\"");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("Studio: building \"" + made.name + "\" for PACE Pro");
+    expect(lines[0]).toContain("Refused: \"watchface_416x416/icon/other.png\"");
+    expect(lines[0]).toMatch(/Template \d+ \(\w+\); 2 sprites/);
+    expect(lines[0]).toContain("2 sprites, 2 new in ");
+    expect(lines[0]).toContain("icon ×1");
+    expect(lines[0]).toContain("1 layout files");
+    // A build that works writes nothing.
+    const fine = await call(s, "POST", `/projects/${made.projectId}/export/final`, { backgroundDataUrl: dataUrl(png(800, 800)) });
+    expect(fine.ok).toBe(true);
+    expect(lines).toHaveLength(1);
   });
 
   it("sends from one prepared build: compiled BIN, iPhone code, folders, no install without a watch", async () => {
