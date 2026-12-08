@@ -23,6 +23,8 @@ import {
 import { watchfaceEditorLayerIsListed } from "./watchfaceEditorVisibility";
 
 const PLACEMENT_EPSILON = 1e-6;
+/** Fixed clock time for automation placement scenes so analog hand bounds don't drift across calls as the clock ticks. */
+const ANALOG_PLACEMENT_DATE = new Date(2000, 0, 1, 0, 0, 0);
 
 export interface WatchfacePlacementLayer {
   id: string;
@@ -75,7 +77,8 @@ function movementKeyForLayer(layer: ReturnType<typeof deriveEditorLayers>[number
 export function resolveWatchfacePlacementScene(
   details: CorosWatchfaceTemplateDetails,
   design: CorosWatchfaceDesignState,
-  mode: WatchfacePreviewMode = "current"
+  mode: WatchfacePreviewMode = "current",
+  options: { previewDate?: Date } = {}
 ): WatchfacePlacementScene {
   const modeDetails = detailsForCompositionMode(
     applyConfigTextEditsToDetails(details, design.configTextEdits),
@@ -90,7 +93,9 @@ export function resolveWatchfacePlacementScene(
       "The placement scene has invalid native dimensions."
     );
   }
-  const nativeLayers = deriveEditorLayers(modeDetails, design)
+  const nativeLayers = deriveEditorLayers(modeDetails, design, {
+    previewDate: options.previewDate ?? ANALOG_PLACEMENT_DATE
+  })
     .filter((layer) => watchfaceEditorLayerIsListed(layer, mode, design))
     .map((layer) => ({
       id: layer.id,

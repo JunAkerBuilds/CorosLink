@@ -6,11 +6,12 @@ import type {
   ViewBodyBody, ViewStrengthBody, ViewTrainingBody, WatchStateBody,
 } from "@/data/sync/native";
 import { calendarDayKey, REF_EPOCH_UNIX, type FeelCheckBody } from "@/data/sync/native";
+import { bestsFromVersioned, computeBests, mergeBests } from "@/data/sync/bests";
 import { localTraining } from "@/data/sync/trainingLocal";
 import { dayKey } from "@/lib/format";
 import { msg, t, tx } from "@/lib/i18n";
 
-export interface Row { collection: string; id: string; body: unknown }
+export interface Row { collection: string; id: string; body: unknown; version?: number }
 
 export interface AthleteItems {
   activities: NativeActivity[];
@@ -40,17 +41,32 @@ const isBag = (v: unknown): v is Record<string, unknown> => typeof v === "object
  * With no phone's training view among them, the one this computer works out stands in (`localTraining`), so Coach
  * reads the same fitness, load and readiness the Dashboard shows.
  */
-export function athleteItems(rows: readonly Row[], now = new Date()): AthleteItems {
+export function athleteItems(rows: readonly Row[], now = new Date(), options?: { viewerId?: string }): AthleteItems {
   const out: AthleteItems = {
     activities: [], details: {}, days: [], nights: [], energy: {}, fuelEntries: [], gymWorkouts: [], routines: [], planned: [],
     measurements: [], memory: [], briefs: [],
   };
+  const versionedActivities: { id: string; version: number; body: NativeActivity }[] = [];
+  const versionedDetails = new Map<string, { version: number; body: ActivityDetailBody }>();
+  let allVersioned = Boolean(options?.viewerId);
   for (const row of rows) {
     const b = row.body;
     if (!isBag(b)) continue;
     switch (row.collection) {
-      case "activity": out.activities.push({ ...(b as unknown as NativeActivity), id: row.id }); break;
-      case "activity.detail": out.details[row.id] = b as ActivityDetailBody; break;
+      case "activity": {
+        const act = { ...(b as unknown as NativeActivity), id: row.id };
+        out.activities.push(act);
+        if (typeof row.version === "number") versionedActivities.push({ id: row.id, version: row.version, body: act });
+        else allVersioned = false;
+        break;
+      }
+      case "activity.detail": {
+        const detail = b as ActivityDetailBody;
+        out.details[row.id] = detail;
+        if (typeof row.version === "number") versionedDetails.set(row.id, { version: row.version, body: detail });
+        else allVersioned = false;
+        break;
+      }
       case "health.day": out.days.push(b as unknown as NativeDayVitals); break;
       case "health.night": out.nights.push(b as unknown as NativeSleepNight); break;
       case "energy.day": out.energy[row.id] = b as EnergyDayBody; break;
@@ -74,9 +90,15 @@ export function athleteItems(rows: readonly Row[], now = new Date()): AthleteIte
   out.nights = out.nights.filter((d) => dayOf(d)).sort((a, b) => (dayOf(a) < dayOf(b) ? -1 : 1));
   out.activities = out.activities.filter((a) => typeof a.start === "number").sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
   out.gymWorkouts.sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
+  const computedBests = allVersioned && options?.viewerId
+    ? bestsFromVersioned(options.viewerId, versionedActivities, versionedDetails, now)
+    : computeBests(out.activities, out.details, now);
   if (!out.training) {
     const feel = rows.find((r) => r.collection === "feel.check" && r.id === dayKey(now) && isBag(r.body))?.body as FeelCheckBody | undefined;
-    out.training = localTraining({ activities: out.activities, days: out.days, nights: out.nights, feel }, now);
+    out.training = localTraining({ activities: out.activities, details: out.details, days: out.days, nights: out.nights, feel }, now, computedBests);
+  } else if (computedBests.length) {
+    const merged = mergeBests(out.training.bests, computedBests);
+    if (merged.length) out.training = { ...out.training, bests: merged };
   }
   return out;
 }

@@ -2,13 +2,13 @@
 // writes the Media page makes (copy a track in, delete one, fix a capital .MP3, eject). One write at a time, and
 // every write forgets the cached status so the next read sees it.
 import { execFile } from "node:child_process";
-import { once } from "node:events";
-import { createReadStream, createWriteStream, existsSync, statfsSync, statSync } from "node:fs";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { existsSync, statfsSync, statSync } from "node:fs";
+import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
-import { lowercaseMp3, readMp3, safeName, withFile, type Mp3Info } from "./mp3";
+import { fileKey, lowercaseMp3, readMp3, safeName, withFile, type Mp3Info } from "./mp3";
 import { t } from "@/lib/i18n";
 
 const run = promisify(execFile);
@@ -85,22 +85,32 @@ async function walk(root: string, keep: (name: string) => boolean): Promise<stri
 
 /** Copies with a stream so the main process stays responsive on slow watch storage; a failed copy leaves nothing behind. */
 export async function copyFile(source: string, target: string, progress?: (copied: number) => void): Promise<void> {
-  const input = createReadStream(source);
-  const output = createWriteStream(target, { flags: "wx" });
+  const input = await open(source, "r");
+  let output: Awaited<ReturnType<typeof open>>;
+  try {
+    output = await open(target, "wx");
+  } catch (error) {
+    await input.close().catch(() => undefined);
+    throw error;
+  }
   let copied = 0;
   try {
-    for await (const chunk of input) {
-      const buffer = chunk as Buffer;
-      if (!output.write(buffer)) await once(output, "drain");
-      copied += buffer.length;
-      progress?.(copied);
-    }
-    output.end();
-    await once(output, "finish");
+    await pipeline(
+      input.createReadStream(),
+      async function* (chunks) {
+        for await (const chunk of chunks) {
+          const buffer = chunk as Buffer;
+          yield buffer;
+          copied += buffer.length;
+          progress?.(copied);
+        }
+      },
+      output.createWriteStream(),
+    );
   } catch (error) {
-    input.destroy();
-    output.destroy();
-    await rm(target, { force: true });
+    await input.close().catch(() => undefined);
+    await output.close().catch(() => undefined);
+    await rm(target, { force: true }).catch(() => undefined);
     throw error;
   }
 }
@@ -119,12 +129,13 @@ export async function clearAppleDouble(music: string): Promise<number> {
   return removed;
 }
 
-/** A free name in the folder: "Name.mp3", then "Name (1).mp3"… Compared without case, as FAT does. */
-export async function freeName(folder: string, name: string): Promise<string> {
-  const taken = new Set((await readdir(folder).catch(() => [] as string[])).map((n) => n.toLowerCase()));
+/** A free name in the folder: "Name.mp3", then "Name (1).mp3"… Compared without case or Unicode form, as FAT and macOS do. */
+export async function freeName(folder: string, name: string, skip?: ReadonlySet<string>): Promise<string> {
+  const taken = new Set((await readdir(folder).catch(() => [] as string[])).map(fileKey));
+  if (skip) for (const n of skip) taken.add(fileKey(n));
   const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
   let candidate = name;
-  for (let i = 1; taken.has(candidate.toLowerCase()); i++) candidate = `${base} (${i})${ext}`;
+  for (let i = 1; taken.has(fileKey(candidate)); i++) candidate = `${base} (${i})${ext}`;
   return candidate;
 }
 
@@ -263,9 +274,20 @@ export class WatchDrive {
       const { music } = await this.mounted();
       if (!/\.mp3$/i.test(name)) throw new WatchProblem(t("The watch plays MP3 files only."), "notMp3");
       await mkdir(music, { recursive: true });
-      const target = await freeName(music, lowercaseMp3(safeName(name)));
+      const baseName = lowercaseMp3(safeName(name));
+      const tried = new Set<string>();
+      let target = "";
       try {
-        await copyFile(source, path.join(music, target), progress);
+        for (let attempt = 0; ; attempt++) {
+          target = await freeName(music, baseName, tried);
+          try {
+            await copyFile(source, path.join(music, target), progress);
+            break;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException)?.code !== "EEXIST" || attempt >= 16) throw error;
+            tried.add(target);
+          }
+        }
         await clearAppleDouble(music);
       } finally {
         this.invalidate();
@@ -305,8 +327,8 @@ export class WatchDrive {
       if (!isTrack(name)) throw new WatchProblem(t("Only MP3s on the watch can be renamed."), "notMp3");
       if (fixed === name) return name;
       const dir = path.dirname(source);
-      const others = (await readdir(dir)).filter((n) => n !== name).map((n) => n.toLowerCase());
-      if (others.includes(fixed.toLowerCase())) throw new WatchProblem(t("Another file on the watch is already called {name}.", { name: fixed }), "taken");
+      const others = (await readdir(dir)).filter((n) => n.normalize("NFC") !== name.normalize("NFC")).map(fileKey);
+      if (others.includes(fileKey(fixed))) throw new WatchProblem(t("Another file on the watch is already called {name}.", { name: fixed }), "taken");
       const temp = path.join(dir, `${fixed}.rename-${process.pid}`);
       try {
         await rename(source, temp);

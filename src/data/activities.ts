@@ -6,6 +6,7 @@ import { addMinutes, weatherFrom, weatherUrl } from "@/lib/openMeteo";
 import { SAMPLE_ACTIVITIES, sampleActivityDetail } from "@/data/sample/activities";
 import { syncView } from "@/data/sync";
 import { syncNow } from "@/data/sync/engine";
+import { trainingOfAsync } from "@/data/sync/trainingLocal";
 import {
   activitiesFromItems, activityFromNative, detailFromBody, exerciseNames, gymWorkoutFromWatch, matchGymWorkout, strengthFromGym, strengthFromWatch,
 } from "@/data/sync/activities";
@@ -255,7 +256,7 @@ export async function getActivity(id: string): Promise<Loaded<ActivityDetail | n
   }
   const detail = detailFromBody(activity, recording, {
     all: activitiesFromItems(view.all("activity")),
-    training: view.get("view.training", "me"),
+    training: await trainingOfAsync(view),
     gym: gym && body.start != null ? { workout: gym, start: body.start, names } : undefined,
     correction, names, setScores,
   });

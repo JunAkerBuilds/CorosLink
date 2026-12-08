@@ -287,7 +287,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       return { text: readCalendar(items, clock, ctx.entries, { from: str(input.start_date), to: str(input.end_date) }, ctx.hubNote), source: { title: t("Calendar"), detail: t("Planned and done"), href: "/calendar" } };
     case "read_fuel": {
       const day = isDay(input.date) ? input.date : today(clock);
-      return { text: readFuel(items, clock, { day }, fuelTargetsOn(items, day)), source: { title: t("Fuel"), detail: shownDay(day), href: "/fuel" } };
+      return { text: readFuel(items, clock, { day }, fuelTargetsOn(items, day, clock)), source: { title: t("Fuel"), detail: shownDay(day), href: "/fuel" } };
     }
     case "list_saved_workouts": {
       const query = (str(input.query) ?? "").trim().toLowerCase();

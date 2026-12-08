@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, stat } from "node:fs/promises";
 import { url as inspectorUrl } from "node:inspector";
 import path from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, Notification, protocol, safeStorage, session, shell, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, Notification, powerMonitor, protocol, safeStorage, session, shell, type MenuItemConstructorOptions } from "electron";
 import { readAccount, setLocalAccountServer, signInLocally } from "@/server/local/http";
 import { setMapTokenSource } from "@/server/local/mapToken";
 import { sampleServer } from "./sampleExit";
@@ -51,7 +51,7 @@ import { CATALOG_ORIGIN } from "./watchface/community";
 import { release } from "node:os";
 import { USAGE_PATH, UsageCheckIn } from "./usage";
 import { ReportSender } from "./reports";
-import { goneNote, gpuSummary } from "./gpuInfo";
+import { goneNote, GpuContextLossGate, gpuSummary } from "./gpuInfo";
 import { applyLanguage } from "./language";
 import { t } from "@/lib/i18n";
 import { FirstRun } from "./setup";
@@ -71,6 +71,7 @@ import { formatInfo } from "./activities/exportFormats";
 import { smokeWatchmakerEngine } from "./smokeStudioWatchmaker";
 import { simulatedPacePro } from "./smokeActivityScreens";
 import { answerWindow, frameOptions, windowBackground } from "./windowChrome";
+import { opensWindowOnActivate } from "./reopen";
 
 const ORIGIN = "clink://app";
 // Set by `npm run dev`: the Vite server for the screens. Never in a shipped app: whatever it serves would be the app,
@@ -118,6 +119,8 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let window: BrowserWindow | null = null;
+// Startup has run and opened the first window: only from then on does a Dock click open one (reopen.ts).
+let started = false;
 /** "A phone wants to connect" notifications still showing. */
 const phoneNotes = new Set<Notification>();
 
@@ -141,13 +144,23 @@ process.on("unhandledRejection", (reason) => {
   consoleError("Unhandled rejection:", reason);
   errors.add("app", `Unhandled rejection: ${text}`);
 });
-// The graphics, read once ready (gpuInfo.ts): a GPU crash report says which card, driver and display server it was.
+// The graphics, kept current via `gpu-info-update` (gpuInfo.ts) and also read once `getGPUInfo("basic")` resolves
+// as a fallback in case `gpu-info-update` already fired earlier and doesn't repeat.
+let gpuBasic: unknown = null;
 let gpu: string | null = null;
+const refreshGpu = () => {
+  if (!gpuBasic) return;
+  let features: Record<string, string> = {};
+  try { features = app.getGPUFeatureStatus() as unknown as Record<string, string>; } catch { /* not ready yet */ }
+  gpu = gpuSummary(gpuBasic, features, process.env, process.platform);
+};
+app.on("gpu-info-update", refreshGpu);
+const gpuGate = new GpuContextLossGate();
 app.on("child-process-gone", (_event, details) => {
   if (details.reason === "clean-exit" || details.reason === "killed") return;
   const note = goneNote(details, gpu);
   errors.add("app", `A ${note.replace(" process: ", " process stopped: ")}`);
-  reporter?.crashed(note);
+  if (gpuGate.shouldReportGone(details)) reporter?.crashed(note);
 });
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -336,7 +349,7 @@ app.on("second-instance", (_event, argv) => {
 
 void app.whenReady().then(async () => {
   void app.getGPUInfo("basic")
-    .then((info) => { gpu = gpuSummary(info, app.getGPUFeatureStatus() as unknown as Record<string, string>, process.env, process.platform); })
+    .then((info) => { gpuBasic = info; refreshGpu(); })
     .catch(() => { /* the report goes without it */ });
   // The keychain's name is fixed by now; menus and dialogs say C-LINK.
   if (KEYCHAIN) app.setName(SHOWN_NAME);
@@ -354,9 +367,20 @@ void app.whenReady().then(async () => {
   // closed in is logged now and reported once reports can go (below).
   const hangs = watchForHangs({
     folder: data, script: path.join(__dirname, "hangWatch.cjs"),
-    log: (line) => errors.add("app", line), report: (note) => reporter?.crashed(note), debugging: inspectorUrl() !== undefined,
+    log: (line) => errors.add("app", line),
+    report: (note, hang) => gpuGate.reportHang(hang.stack, () => reporter?.crashed(note)),
+    debugging: inspectorUrl() !== undefined,
   });
-  onQuit(() => hangs.stop());
+  const onSuspend = () => hangs.suspend();
+  const onResume = () => hangs.resume();
+  powerMonitor.on("suspend", onSuspend);
+  powerMonitor.on("resume", onResume);
+  onQuit(() => {
+    powerMonitor.off("suspend", onSuspend);
+    powerMonitor.off("resume", onResume);
+    hangs.stop();
+    gpuGate.flushPendingHangs();
+  });
   // The shipped app always seals with its own secret; a development build may be handed one.
   if (app.isPackaged || !process.env.CLINK_COOKIE_SECRET) process.env.CLINK_COOKIE_SECRET = await cookieSecret(path.join(data, "secret.bin"));
   const jar = await CookieJar.open(path.join(data, "cookies.bin"), keychain);
@@ -843,6 +867,7 @@ void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(allowed.has(permission)));
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowed.has(permission));
 
+  started = true;
   createWindow();
 });
 
@@ -870,5 +895,5 @@ app.on("window-all-closed", () => {
 });
 
 app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  if (opensWindowOnActivate(started, BrowserWindow.getAllWindows().length)) createWindow();
 });

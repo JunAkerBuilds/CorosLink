@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.13";
+export const RELEASE = "0.2.0-clink.14";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -60,55 +60,27 @@ export const ICON = {
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
 export const FEATURES: Feature[] = [
   {
-    id: "strength-page", icon: ICON.weight, tint: "amber", open: "/strength",
-    title: msg("One page for a strength workout"),
-    detail: msg("Your watch's workouts are on the Strength tab, and each workout shows the muscles it worked on a 3D figure."),
+    id: "fuel-targets", icon: ICON.ruler, tint: "mint", open: "/fuel",
+    title: msg("Set your Fuel targets here"),
+    detail: msg("Your body, goal and macros can be set on this computer, not only in the phone app."),
     points: [
-      { icon: ICON.watch, text: msg("Workouts logged only on the watch count, and their sets can be edited here") },
-      { icon: ICON.tick, text: msg("A planned workout keeps its exercises and supersets") },
-      { icon: ICON.sparkle, text: msg("Turn the figure to see how hard each muscle worked") },
-    ],
-  },
-  {
-    id: "coach-cards", icon: ICON.chart, tint: "mint", open: "/coach",
-    title: msg("Coach answers with cards"),
-    detail: msg("Ask about your training and Coach draws the answer from your own data."),
-    points: [
-      { icon: ICON.chart, text: msg("Fitness, fatigue and form, zones week by week, and your trends") },
-      { icon: ICON.trophy, text: msg("Best efforts, lift progress and a race outlook") },
-      { icon: ICON.route, text: msg("Every run on the same route, and the reps of one session") },
-    ],
-  },
-  {
-    id: "coach-setup", icon: ICON.chat, tint: "blue", open: "/coach",
-    title: msg("Coach is easier to start"),
-    detail: msg("C-LINK has no AI of its own. Coach now shows the ways to give it one."),
-    points: [
-      { icon: ICON.tick, text: msg("Sign in with an account, use an API key, or run a model on this computer") },
-      { icon: ICON.sparkle, text: msg("Default names the model your account actually uses") },
-      { icon: ICON.window, text: msg("Drag the conversation list and side panel wider") },
-    ],
-  },
-  {
-    id: "french", icon: ICON.globe, tint: "violet", open: "/settings",
-    title: msg("C-LINK in French"),
-    detail: msg("Choose Français under Language & units."),
-    points: [
-      { icon: ICON.tick, text: msg("Every screen, Coach and the intro") },
+      { icon: ICON.tick, text: msg("Lose, maintain, gain, or a daily target of your own") },
+      { icon: ICON.chart, text: msg("Macros in grams, grams per kilo or percent") },
+      { icon: ICON.swap, text: msg("Move a logged food to another meal") },
     ],
   },
 ];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Activities: older COROS history comes in, going back through your account"),
-  msg("Strength: warm-up, cool-down and rest sets no longer count as working sets"),
-  msg("Coach: a new conversation's title no longer gives up after 15 seconds"),
-  msg("Coach: a question asked while it's answering waits its turn"),
-  msg("Antigravity runs on your own agy CLI when it's installed, with no download"),
-  msg("A second Escape asks before closing a dialog with unsaved changes"),
-  msg("Lighter on your computer: hidden screens stop checking for changes"),
-  msg("Fuel: Body and goal shows your weight trend and progress to the goal"),
+  msg("Dashboard and Sports open faster: best efforts are worked out in the background"),
+  msg("Dashboard: a personal best opens its activity"),
+  msg("Map areas download again after COROS moved its map page"),
+  msg("A Dock click while C-LINK is still starting no longer crashes it"),
+  msg("Updates: a bullet in the release notes stays whole"),
+  msg("Music: a song with accents in its name is no longer copied to the watch twice"),
+  msg("Studio: faces with the default slot icons are accepted on APEX 4 and similar watches"),
+  msg("Waking the computer is no longer logged as a freeze"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

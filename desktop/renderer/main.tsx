@@ -29,6 +29,7 @@ import { CorosHealthEmpty, CorosHealthRow } from "./parts/CorosHealth";
 import { ThisComputer } from "./parts/ThisComputer";
 import { WatchLink } from "./parts/WatchLink";
 import { startAutomationInbox } from "./studioAutomationInbox";
+import { installBestsWorker } from "./bestsWorker";
 import { msg } from "@/lib/i18n";
 import { loadLanguage } from "@/lib/i18n/load";
 import { tellLanguage } from "./settings";
@@ -97,6 +98,8 @@ platformSlots.nav = [
 
 // Requests from the watch-face MCP server and Watchmaker reach the open Studio editor through this (studioAutomationInbox.ts).
 startAutomationInbox();
+// Cold personal-best scans over large activity histories run off the screen thread in a Web Worker.
+installBestsWorker();
 
 // The language's words load before the first paint (src/lib/i18n/load.ts); the main process hears which it is.
 void loadLanguage().then((lang) => {

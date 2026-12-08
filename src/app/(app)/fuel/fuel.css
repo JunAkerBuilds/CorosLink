@@ -74,6 +74,20 @@ a.fuel-body:hover .go { color: var(--fg); transform: translateX(2px); }
 
 /* Food dialog */
 .fuel-results { list-style: none; margin: 0; padding: 4px; max-height: 232px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; }
+.fuel-list-row { display: flex; align-items: center; gap: 4px; }
+.fuel-list-row .fuel-pick { flex: 1; min-width: 0; }
+.fuel-own-del {
+  flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); font-size: 16px; line-height: 1;
+}
+.fuel-own-del:hover { background: rgba(244, 63, 94, 0.14); color: var(--h-rose-ink); }
+.fuel-servings { display: flex; flex-wrap: wrap; gap: 6px; }
+.fuel-serving-chip {
+  height: 30px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; color: var(--fg); font-size: 12px; font-weight: 600;
+}
+.fuel-serving-chip:hover { background: var(--hover); }
+.fuel-serving-chip[aria-pressed="true"] { background: rgba(83, 203, 161, 0.16); border-color: rgba(83, 203, 161, 0.45); color: var(--h-mint-ink); }
 .fuel-pick {
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; width: 100%; min-height: 36px; padding: 8px 10px; border: 0; border-radius: 10px;
   background: transparent; color: var(--fg); font-size: 13px; font-weight: 600; text-align: left;
@@ -85,6 +99,9 @@ a.fuel-body:hover .go { color: var(--fg); transform: translateX(2px); }
 .fuel-preview strong { font-size: 20px; font-weight: 800; color: var(--fg); }
 .fuel-fieldset { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
 .fuel-fieldset legend { padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.fuel-summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--soft); user-select: none; }
+.fuel-macro-grid { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.fuel-macro-row { display: grid; grid-template-columns: 76px 1fr 128px; align-items: center; gap: 8px; }
 
 @media (max-width: 720px) {
   .fuel-title h1 { font-size: 24px; }

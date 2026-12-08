@@ -17,6 +17,10 @@ describe("best efforts", () => {
   });
   it("builds times from a distance recording, holding speed through stops", () => {
     expect(timesFromDistance([0, 100, 200, 300], [null, 4, 0, 5])).toEqual([0, 25, 50, 70]);
+    // A stop on the first step uses the first moving speed instead of reading as zero seconds.
+    expect(timesFromDistance([0, 50, 100], [0, 0, 5])).toEqual([0, 10, 20]);
+    expect(timesFromDistance([0, 100], [0, null])).toBeNull();
+    expect(timesFromDistance([0, 50, 100], [0.25, 0.25, 0.25], 0.2)).toEqual([0, 200, 400]);
     expect(timesFromDistance([0], [1])).toBeNull();
   });
 });

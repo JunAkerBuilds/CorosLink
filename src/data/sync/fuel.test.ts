@@ -3,9 +3,9 @@ import { FOODS } from "@/data/sample/foods";
 import { dayTotals, foodNutrients } from "@/lib/fuel";
 import { seedItems } from "@/data/sampleSeed";
 import {
-  copyEntries, dayBurns, dayLogs, entryDay, entryTime, foodList, fuelFromItems, loggedFood, nativeListFood, newEntry, targetsFor, withAmount,
+  activeKcalByDay, buildFuelProfile, copyEntries, dayBurns, dayLogs, entryDay, entryTime, foodList, fuelFromItems, loggedFood, nativeListFood, newEntry, targetsFor, withAmount, withEdit,
 } from "./fuel";
-import { dateToRef, refToDate, type NativeDayVitals, type NativeFoodEntry, type NativeFoodItem, type NativeFuelProfile } from "./native";
+import { dateToRef, refToDate, type NativeActivity, type NativeDayVitals, type NativeFoodEntry, type NativeFoodItem, type NativeFuelProfile, type WatchStateBody } from "./native";
 
 const NOW = new Date(2026, 10, 20, 14, 10);
 const seed = seedItems(NOW);
@@ -96,6 +96,17 @@ describe("the screen → entries", () => {
     expect(entry).toMatchObject({ source: "manual", grams: 200 });
     expect(phoneKcal(entry)).toBe(92);
   });
+  it("stores AI meal estimates as estimate:<id> with source estimate and never writes to fuel.food", () => {
+    const { entry, food } = add({
+      origin: { from: "estimate" },
+      food: { id: "x", name: "Grilled chicken", unit: "g", amount: 150, per: { kcal: 165, protein: 31, carbs: 0, fat: 3.6, fiber: 0, sugar: 0, satFat: 1, sodium: 74, cholesterol: 85 } },
+    });
+    expect(food).toBeUndefined();
+    expect(entry).toMatchObject({ id: "E-1", meal: "lunch", source: "estimate", version: 1, grams: 150 });
+    expect(entry.item).toMatchObject({ id: "estimate:I-1", name: "Grilled chicken", servings: [{ label: "", grams: 150 }] });
+    expect(phoneKcal(entry)).toBeCloseTo(247.5, 9);
+    expect(foodNutrients(loggedFood(entry)).kcal).toBeCloseTo(247.5, 9);
+  });
   it("times a food added to another day at the meal's hour, never in the future", () => {
     expect(entryTime("2026-11-20", "dinner", NOW)).toEqual(NOW);
     expect(entryTime("2026-11-18", "dinner", NOW)).toEqual(new Date(2026, 10, 18, 19, 0));
@@ -111,6 +122,8 @@ describe("the screen → entries", () => {
     expect(withAmount(yoghurt, 0)).toBeNull();
     const quick = entries.find((e) => e.item.id.startsWith("quick:"))!;
     expect(withAmount(quick, 2)!.grams).toBe(200); // two servings of a 100 g "serving"
+    const moved = withEdit(yoghurt, { amount: 180, meal: "breakfast" })!;
+    expect(moved).toEqual({ ...yoghurt, meal: "breakfast", grams: 180, version: yoghurt.version + 1 });
   });
   it("copies a day as the phone does: same clock times, never after now", () => {
     const at = (h: number, m = 0) => dateToRef(new Date(2026, 10, 19, h, m));
@@ -129,11 +142,31 @@ describe("the screen → entries", () => {
 });
 
 describe("targets and burn", () => {
-  it("splits a day's calories into the profile's resting and what is above it", () => {
+  it("adds active calories directly on top of resting energy", () => {
     const cal = (day: number, calories?: number): NativeDayVitals => ({ day: { year: 2026, month: 11, day }, ...(calories == null ? {} : { calories }) });
-    expect(dayBurns([cal(18, 2480), cal(19, 1500), cal(20)], 1647)).toEqual({
+    expect(dayBurns([cal(18, 833), cal(19, 386), cal(20, -20), cal(21)], 1647)).toEqual({
       "2026-11-18": { resting: 1647, active: 833 },
-      "2026-11-19": { resting: 1647, active: 0 },
+      "2026-11-19": { resting: 1647, active: 386 },
+      "2026-11-20": { resting: 1647, active: 0 },
+    });
+  });
+  it("picks up live watch today calories and uses activity calories when daily readings are missing or stale", () => {
+    const cal = (day: number, calories?: number): NativeDayVitals => ({ day: { year: 2026, month: 11, day }, ...(calories == null ? {} : { calories }) });
+    const watch: WatchStateBody = { syncedAt: dateToRef(new Date(2026, 10, 20, 14, 10)), today: { calories: 520 } };
+    const activities: NativeActivity[] = [
+      { id: "a1", name: "Run", sport: "run", start: dateToRef(new Date(2026, 10, 19, 8, 0)), calories: 450 },
+      { id: "a2", name: "Walk", sport: "walk", start: dateToRef(new Date(2026, 10, 19, 17, 0)), calories: 150 },
+      // Day 18 already has a higher watch daily reading (386), so its workout isn't double-counted.
+      { id: "a3", name: "Run", sport: "run", start: dateToRef(new Date(2026, 10, 18, 9, 0)), calories: 300 },
+      // Day 17 only has a stale early-morning daily reading (40), so its imported workouts take over.
+      { id: "a4", name: "Tempo", sport: "run", start: dateToRef(new Date(2026, 10, 17, 7, 30)), calories: 650 },
+      { id: "a5", name: "Strength", sport: "strength", start: dateToRef(new Date(2026, 10, 17, 18, 0)), calories: 250 },
+    ];
+    expect(activeKcalByDay([cal(17, 40), cal(18, 386), cal(20, 410)], { watch, activities })).toEqual({
+      "2026-11-17": 900,
+      "2026-11-18": 386,
+      "2026-11-19": 600,
+      "2026-11-20": 520,
     });
   });
   it("gives the phone's limits and leaves sugar and cholesterol out", () => {
@@ -144,7 +177,7 @@ describe("targets and burn", () => {
     expect(t.sugar).toBeUndefined();
     expect(t.cholesterol).toBeUndefined();
   });
-  it("builds the screen from the seed with per-day targets and nothing from the sample", () => {
+  it("builds the screen from the seed with per-day targets that include active calories", () => {
     const data = fuelFromItems({ entries, ownFoods, profile, bodyRestingKcal: 1694, days, builtIn: FOODS }, NOW);
     expect(data.sampleDay).toBe("2026-11-20");
     expect(data.targets!.kcal).toBe(1647);
@@ -159,13 +192,29 @@ describe("targets and burn", () => {
       expect(b.resting).toBe(1647);
       expect(data.targetsByDay![day].kcal).toBe(Math.max(1647, 1647 + b.active - 400));
     }
+    expect(Object.values(data.burn).some((b) => b.active > 400)).toBe(true);
+    expect(Object.values(data.targetsByDay!).some((t) => t.kcal > 1647)).toBe(true);
     expect(data.foods.slice(0, FOODS.length)).toEqual(FOODS);
     expect(data.foods.slice(FOODS.length).map((f) => f.name)).toEqual(["Home granola", "Recovery shake"]);
-    expect(data.foods.at(-1)).toMatchObject({ liquid: true, per100: { kcal: 76 } });
+    expect(data.foods.at(-1)).toMatchObject({ liquid: true, brand: "Kitchen", own: true, servings: [{ label: "bottle", grams: 330 }], per100: { kcal: 76 } });
+    expect(data.profile).toEqual(profile);
+  });
+  it("builds and normalises a fuel.profile while preserving phone-owned fields", () => {
+    const fresh = buildFuelProfile(undefined, { weightKg: 70, heightCm: 175, age: 32, sex: "female", goal: "custom", customKcal: 900, macros: { protein: { unit: "perKg", value: 1.84 }, fiber: { unit: "per1000Kcal", value: 14 } } });
+    expect(fresh).toEqual({
+      weightKg: 70, heightCm: 175, age: 32, sex: "female", goal: "custom", customKcal: 1000,
+      macros: { protein: { unit: "perKg", value: 1.8 }, fiber: { unit: "per1000Kcal", value: 14 } },
+    });
+    const edited = buildFuelProfile({ ...profile, weightKg: 72.4375, heightCm: 177.84, usesWeighIns: true }, { weightKg: 72.4375, heightCm: 177.84, age: 40, sex: "male", goal: "maintain" });
+    expect(edited).toEqual({ weightKg: 72.4375, heightCm: 177.84, age: 40, sex: "male", goal: "maintain", usesWeighIns: true });
+    expect("customKcal" in edited!).toBe(false);
+    expect("macros" in edited!).toBe(false);
+    expect(buildFuelProfile(undefined, { weightKg: 0, heightCm: 175, age: 30, sex: "male", goal: "maintain" })).toBeNull();
   });
   it("has no targets without a profile, but still the log", () => {
     const data = fuelFromItems({ entries, ownFoods: [], profile: undefined, bodyRestingKcal: undefined, days, builtIn: FOODS }, NOW);
     expect(data.targets).toBeNull();
+    expect(data.profile).toBeNull();
     expect(data.burn).toEqual({});
     expect(Object.keys(data.logs).length).toBeGreaterThan(0);
   });

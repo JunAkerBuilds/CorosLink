@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { compactStack, hangLine, hangNote, readHang, StallClock, stackFromText, watchForHangs, windowHangLine, writeHang } from "./hangWatch";
+import { compactStack, hangLine, hangNote, HangSpan, readHang, StallClock, stackFromText, SUSPEND_COUNT_SLOT, SUSPENDED_SLOT, watchForHangs, windowHangLine, writeHang } from "./hangWatch";
 
 const folder = () => mkdtempSync(path.join(tmpdir(), "clink-hangs-"));
 const hangFile = (data: string) => path.join(data, "logs", "hang.json");
@@ -22,6 +22,38 @@ describe("telling a hang from a pause", () => {
     expect(clock.stalled(31_000, 1_000)).toBe(0);
     expect(clock.stalled(32_000, 1_000)).toBe(1_000);
     expect(clock.stalled(33_000, 32_500)).toBe(500);
+  });
+
+  it("leaves out time while suspended via powerMonitor, including a brief sleep between looks", () => {
+    const clock = new StallClock();
+    clock.step(1_000, 1_000, false, 0);
+    expect(clock.step(2_000, 1_000, true, 1)).toEqual({ stalled: 0, slept: true, wokeAt: 2_000 });
+    expect(clock.step(3_000, 1_000, false, 1)).toEqual({ stalled: 0, slept: true, wokeAt: 3_000 });
+    expect(clock.step(4_000, 1_000, false, 1)).toEqual({ stalled: 1_000, slept: false, wokeAt: 3_000 });
+    // Suspended and resumed inside one tick: suspendCount moved from 1 to 2, so the gap is excluded.
+    expect(clock.step(5_000, 1_000, false, 2)).toEqual({ stalled: 0, slept: true, wokeAt: 5_000 });
+  });
+
+  it("does not add sleep time to a hang that was already open", () => {
+    const clock = new StallClock();
+    clock.step(1_000, 1_000);
+    clock.step(5_000, 1_000);
+    // Hung since 1_000 (4 s so far), then the computer slept for 60 s and woke at 65_000.
+    const span = new HangSpan(4_000, 1_000);
+    const onWake = clock.step(65_000, 64_800);
+    expect(span.tick(4_000, 65_000, 64_800, 1_000, onWake, false)).toEqual({ ms: 4_000, over: true });
+
+    // Still stuck after waking: only post-wake stall time is added, never the 60 s sleep.
+    const clock2 = new StallClock();
+    clock2.step(1_000, 1_000);
+    clock2.step(5_000, 1_000);
+    const span2 = new HangSpan(4_000, 1_000);
+    const wakeStillStuck = clock2.step(65_000, 1_000);
+    expect(span2.tick(4_000, 65_000, 1_000, 1_000, wakeStillStuck, false)).toEqual({ ms: 4_000, over: false });
+    const afterWake = clock2.step(66_000, 1_000);
+    expect(span2.tick(4_000, 66_000, 1_000, 1_000, afterWake, false)).toEqual({ ms: 5_000, over: false });
+    const recovered = clock2.step(67_000, 66_500);
+    expect(span2.tick(5_000, 67_000, 66_500, 1_000, recovered, false)).toEqual({ ms: 5_500, over: true });
   });
 });
 
@@ -87,10 +119,10 @@ describe("what a hang leaves in the log", () => {
       parentPort.postMessage("over");
       setInterval(() => {}, 1000);
     `);
-    const lines: string[] = [], reports: string[] = [];
-    const watch = watchForHangs({ folder: data, script, log: (line) => lines.push(line), report: (note) => reports.push(note) });
+    const lines: string[] = [], reports: Array<{ note: string; stack: string | null }> = [];
+    const watch = watchForHangs({ folder: data, script, log: (line) => lines.push(line), report: (note, hang) => reports.push({ note, stack: hang.stack }) });
     await vi.waitFor(() => expect(lines).toEqual(["The app didn't respond for 16.0 s. It was running: spin (main.cjs:1:9)"]));
-    expect(reports).toEqual(["App stopped responding: spin (main.cjs:1:9)"]);
+    expect(reports).toEqual([{ note: "App stopped responding: spin (main.cjs:1:9)", stack: "spin (main.cjs:1:9)" }]);
     expect(existsSync(hangFile(data))).toBe(false);
     watch.stop();
   });
@@ -106,6 +138,28 @@ describe("what a hang leaves in the log", () => {
     watch.stop();
     expect(lines).toEqual(["The app didn't respond for 3.5 s. Its stack couldn't be read."]);
     expect(readHang(hangFile(data))).toBeNull();
+  });
+
+  it("writes suspend and resume state into shared memory for the worker", async () => {
+    const data = folder();
+    const seen = path.join(data, "seen");
+    const script = path.join(data, "worker.cjs");
+    writeFileSync(script, `
+      const fs = require("node:fs");
+      const { workerData } = require("node:worker_threads");
+      const slots = new BigInt64Array(workerData.beat);
+      const timer = setInterval(() => {
+        if (Atomics.load(slots, ${SUSPEND_COUNT_SLOT}) === 1n && Atomics.load(slots, ${SUSPENDED_SLOT}) === 0n) {
+          clearInterval(timer);
+          fs.writeFileSync(${JSON.stringify(seen)}, "ok");
+        }
+      }, 10);
+    `);
+    const watch = watchForHangs({ folder: data, script, log: () => {}, report: () => {} });
+    watch.suspend();
+    watch.resume();
+    await vi.waitFor(() => expect(existsSync(seen)).toBe(true));
+    watch.stop();
   });
 
   it("ignores a hang file it can't read", () => {

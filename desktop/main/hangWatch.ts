@@ -31,18 +31,74 @@ const MAX_STACK = 420;
 /** A hang as the worker writes it down: when it began (wall clock), how long it has lasted, and the stack. */
 export interface HangRecord { at: number; ms: number; stack: string | null }
 
+/** Shared memory slots between the main thread and hangWorker.ts (BigInt64Array). */
+export const BEAT_SLOT = 0;
+export const SUSPENDED_SLOT = 1;
+export const SUSPEND_COUNT_SLOT = 2;
+
 /** Milliseconds on the clock both threads share: monotonic, and (on a Mac) stopped while the computer sleeps. */
 export const clock = (): number => Number(process.hrtime.bigint() / 1_000_000n);
 
-/** How long the main thread hasn't beaten, leaving out time the computer slept (seen as a gap in the worker's looks). */
+export interface StallStep {
+  /** Uninterrupted silence since the main thread's last beat or the last wake, whichever is newer. */
+  stalled: number;
+  /** True while the computer is suspended or on the first tick after a suspend/sleep gap. */
+  slept: boolean;
+  /** Timestamp of the most recent wake (or -Infinity before any sleep). */
+  wokeAt: number;
+}
+
+/** How long the main thread hasn't beaten, leaving out time the computer slept (via `powerMonitor` or a gap in looks). */
 export class StallClock {
   private lastLook: number | null = null;
   private wokeAt = Number.NEGATIVE_INFINITY;
+  private wasSuspended = false;
+  private lastSuspendCount = 0;
 
-  stalled(now: number, beat: number): number {
-    if (this.lastLook !== null && now - this.lastLook > SUSPEND_GAP_MS) this.wokeAt = now;
+  step(now: number, beat: number, suspended = false, suspendCount = 0): StallStep {
+    const gap = this.lastLook !== null && now - this.lastLook > SUSPEND_GAP_MS;
+    const counted = suspendCount !== this.lastSuspendCount;
     this.lastLook = now;
-    return Math.max(0, now - Math.max(beat, this.wokeAt));
+    this.lastSuspendCount = suspendCount;
+    if (suspended) {
+      this.wasSuspended = true;
+      this.wokeAt = now;
+      return { stalled: 0, slept: true, wokeAt: this.wokeAt };
+    }
+    const slept = gap || this.wasSuspended || counted;
+    if (slept) {
+      this.wasSuspended = false;
+      this.wokeAt = now;
+    }
+    return { stalled: Math.max(0, now - Math.max(beat, this.wokeAt)), slept, wokeAt: this.wokeAt };
+  }
+
+  stalled(now: number, beat: number, suspended = false, suspendCount = 0): number {
+    return this.step(now, beat, suspended, suspendCount).stalled;
+  }
+}
+
+/** Tracks one open hang's duration without adding any sleep gaps that happen before the main thread recovers. */
+export class HangSpan {
+  private baseMs: number;
+  private anchor: number;
+
+  constructor(initialMs: number, anchor: number, sleptBeforeStart = false) {
+    this.baseMs = sleptBeforeStart ? initialMs : 0;
+    this.anchor = anchor;
+  }
+
+  tick(currentMs: number, now: number, lastBeat: number, stuckAt: number, step: StallStep, suspended: boolean): { ms: number; over: boolean } {
+    if (step.slept) {
+      this.baseMs = currentMs;
+      this.anchor = step.wokeAt;
+    }
+    if (lastBeat !== stuckAt) {
+      const extra = suspended ? 0 : Math.max(0, lastBeat - this.anchor);
+      return { ms: Math.max(currentMs, this.baseMs + extra), over: true };
+    }
+    if (suspended || step.slept) return { ms: currentMs, over: false };
+    return { ms: Math.max(currentMs, this.baseMs + Math.max(0, now - this.anchor)), over: false };
   }
 }
 
@@ -121,7 +177,7 @@ export interface HangWatchHost {
   script: string;
   log: (line: string) => void;
   /** A crash report, for a long hang the app came out of. One it never came out of is `closedStuck`. */
-  report: (note: string) => void;
+  report: (note: string, hang: HangRecord) => void;
   /** A debugger is attached (development): hangs are logged, but the main thread isn't paused to read its stack. */
   debugging?: boolean;
 }
@@ -129,6 +185,10 @@ export interface HangWatchHost {
 export interface HangWatch {
   /** The hang the last run was closed in, already logged here; the caller reports it once reports can go. */
   closedStuck: HangRecord | null;
+  /** Pauses hang detection while the computer sleeps (`powerMonitor` `suspend`). */
+  suspend(): void;
+  /** Resumes hang detection once the computer wakes (`powerMonitor` `resume`). */
+  resume(): void;
   stop(): void;
 }
 
@@ -138,7 +198,8 @@ export function watchForHangs(host: HangWatchHost): HangWatch {
   const closedStuck = readHang(file);
   if (closedStuck) host.log(hangLine(closedStuck, false));
   rmSync(file, { force: true });
-  if (!existsSync(host.script)) return { closedStuck, stop: () => {} };
+  const noop = { closedStuck, suspend: () => {}, resume: () => {}, stop: () => {} };
+  if (!existsSync(host.script)) return noop;
 
   // The worker says when a hang is over; the hang itself is read from the file, so there's one account of it.
   const settle = () => {
@@ -146,26 +207,34 @@ export function watchForHangs(host: HangWatchHost): HangWatch {
     if (!hang) return;
     rmSync(file, { force: true });
     host.log(hangLine(hang, true));
-    if (hang.ms >= REPORT_AFTER_MS) host.report(hangNote("App", hang.stack));
+    if (hang.ms >= REPORT_AFTER_MS) host.report(hangNote("App", hang.stack), hang);
   };
-  const beat = new BigInt64Array(new SharedArrayBuffer(8));
-  const tick = () => { Atomics.store(beat, 0, BigInt(clock())); };
+  const shared = new BigInt64Array(new SharedArrayBuffer(24));
+  const tick = () => { Atomics.store(shared, BEAT_SLOT, BigInt(clock())); };
   tick();
   const timer = setInterval(tick, BEAT_MS);
   timer.unref();
   let worker: Worker;
   try {
-    worker = new Worker(host.script, { workerData: { beat: beat.buffer, file, debugging: !!host.debugging } });
+    worker = new Worker(host.script, { workerData: { beat: shared.buffer, file, debugging: !!host.debugging } });
   } catch (error) {
     clearInterval(timer);
     host.log(`Hangs aren't being watched: ${error instanceof Error ? error.message : String(error)}`);
-    return { closedStuck, stop: () => {} };
+    return noop;
   }
   worker.unref();
   worker.on("message", settle);
   worker.on("error", (error) => host.log(`Hangs aren't being watched any more: ${error.message}`));
   return {
     closedStuck,
+    suspend: () => {
+      Atomics.store(shared, SUSPENDED_SLOT, 1n);
+      Atomics.add(shared, SUSPEND_COUNT_SLOT, 1n);
+    },
+    resume: () => {
+      tick();
+      Atomics.store(shared, SUSPENDED_SLOT, 0n);
+    },
     // Quitting means the main thread runs again: a hang still written down is one it came out of.
     stop: () => { clearInterval(timer); void worker.terminate(); settle(); },
   };

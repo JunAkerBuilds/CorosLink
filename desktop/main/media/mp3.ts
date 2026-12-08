@@ -156,5 +156,8 @@ export const bufferReader = (b: Buffer): ReadAt => async (offset, length) => b.s
 export const lowercaseMp3 = (name: string): string => (/\.mp3$/i.test(name) ? `${name.slice(0, -4)}.mp3` : name);
 
 /** A name that's safe on the watch's FAT drive and on this computer. */
-export const safeName = (name: string): string => name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_").replace(/^\.+/, "").trim() || "Track.mp3";
+export const safeName = (name: string): string => name.normalize("NFC").replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_").replace(/^\.+/, "").trim() || "Track.mp3";
+
+/** Canonical comparison key for FAT and macOS drives: ignores case and NFC/NFD composition. */
+export const fileKey = (name: string): string => name.normalize("NFC").toLowerCase();
 

@@ -223,5 +223,18 @@
   "Antigravity runs on your own agy CLI when it's installed, with no download": "Antigravity usa tu propia CLI agy cuando está instalada, sin descargas",
   "A second Escape asks before closing a dialog with unsaved changes": "Un segundo Escape pregunta antes de cerrar un diálogo con cambios sin guardar",
   "Lighter on your computer: hidden screens stop checking for changes": "Más ligero para tu ordenador: las pantallas ocultas dejan de buscar cambios",
-  "Fuel: Body and goal shows your weight trend and progress to the goal": "Nutrición: Cuerpo y objetivo muestra tu tendencia de peso y el progreso hacia el objetivo"
+  "Fuel: Body and goal shows your weight trend and progress to the goal": "Nutrición: Cuerpo y objetivo muestra tu tendencia de peso y el progreso hacia el objetivo",
+  "Set your Fuel targets here": "Fija aquí tus objetivos de Nutrición",
+  "Your body, goal and macros can be set on this computer, not only in the phone app.": "Tu cuerpo, tu objetivo y tus macros se pueden ajustar en este ordenador, no solo en la app del teléfono.",
+  "Lose, maintain, gain, or a daily target of your own": "Perder, mantener, ganar o un objetivo diario propio",
+  "Macros in grams, grams per kilo or percent": "Macros en gramos, gramos por kilo o porcentaje",
+  "Move a logged food to another meal": "Mueve un alimento registrado a otra comida",
+  "Dashboard and Sports open faster: best efforts are worked out in the background": "Panel y Deportes abren más rápido: las mejores marcas se calculan en segundo plano",
+  "Dashboard: a personal best opens its activity": "Panel: una mejor marca abre su actividad",
+  "Map areas download again after COROS moved its map page": "Las zonas de mapa vuelven a descargarse después de que COROS moviera su página de mapas",
+  "A Dock click while C-LINK is still starting no longer crashes it": "Un clic en el Dock mientras C-LINK aún se inicia ya no lo cierra",
+  "Updates: a bullet in the release notes stays whole": "Actualizaciones: una viñeta de las notas de la versión se mantiene entera",
+  "Music: a song with accents in its name is no longer copied to the watch twice": "Música: una canción con acentos en el nombre ya no se copia dos veces al reloj",
+  "Studio: faces with the default slot icons are accepted on APEX 4 and similar watches": "Studio: las esferas con los iconos de ranura predeterminados se aceptan en el APEX 4 y relojes similares",
+  "Waking the computer is no longer logged as a freeze": "Reactivar el ordenador ya no se registra como un bloqueo"
 }

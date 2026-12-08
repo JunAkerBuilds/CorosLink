@@ -42,7 +42,7 @@ describe("watch.state → the page", () => {
     expect(w.storage).toEqual({ usedGb: 11.2, totalGb: 32 });
     expect(w.firmware).toEqual({ version: "3.2108.0", state: "" }); // nothing says whether it is up to date
     expect(w.goals.map((g) => [g.key, g.goal, g.done, g.soFar])).toEqual([
-      ["calories", 600, 400, "400 kcal so far today"],
+      ["calories", 600, 715, "715 kcal so far today"],
       ["exercise", 45, 81, "81 min so far today"],
       ["steps", 10000, 7303, "7,303 so far today"],
     ]);

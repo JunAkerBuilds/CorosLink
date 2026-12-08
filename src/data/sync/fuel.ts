@@ -1,11 +1,13 @@
 // Fuel from synced items: the phone's food log (`fuel.entry`), own foods (`fuel.food`), profile (`fuel.profile`)
 // and the day's calories (`health.day`) into the Fuel screen's types, and the screen's edits back into native
 // FoodEntry items the phone's decoder accepts. Pure: items and `now` in, values out.
-import type { DayBurn, DayLog, FoodItem, FuelData, LoggedFood, MealKey, Nutrients, Targets } from "@/data/fuel";
-import { fuelTargets, restingKcal } from "./fuelTargets";
+import type { DayBurn, DayLog, FoodItem, FoodServing, FuelData, LoggedFood, MealKey, Nutrients, Targets } from "@/data/fuel";
+import { customTarget, fuelTargets, restingKcal, snapped, type FuelNutrient } from "./fuelTargets";
 import {
   calendarDayKey, dateToRef, refToDate,
-  type NativeDayVitals, type NativeFoodEntry, type NativeFoodItem, type NativeFoodSource, type NativeFuelProfile, type NativeNutrition,
+  type NativeActivity, type NativeDayVitals, type NativeFoodEntry, type NativeFoodItem, type NativeFoodSource,
+  type NativeFuelGoal, type NativeFuelMacros, type NativeFuelProfile, type NativeFuelSex, type NativeMacroUnit,
+  type NativeNutrition, type RefDate, type WatchStateBody,
 } from "./native";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -93,11 +95,26 @@ export function nativeListFood(food: FoodItem): NativeFoodItem {
   return item;
 }
 
+/** Named servings with a positive weight, for picking portions in the food dialog. */
+function namedServings(raw: NativeFoodItem["servings"] | undefined): FoodServing[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((s) => s && typeof s.label === "string" && s.label.trim() !== "" && typeof s.grams === "number" && isFinite(s.grams) && s.grams > 0)
+    .map((s) => ({ label: s.label.trim(), grams: s.grams }));
+}
+
 /** The dialog's food list: the built-in foods, then the person's own (`fuel.food`, ids "custom:…"). */
 export function foodList(builtIn: readonly FoodItem[], own: readonly NativeFoodItem[]): FoodItem[] {
   const mine = own
     .filter((f) => f && typeof f.id === "string" && typeof f.name === "string")
-    .map((f): FoodItem => ({ id: f.id, name: f.name, liquid: f.liquid === true, per100: nutrientsOf(f.per100g) }))
+    .map((f): FoodItem => {
+      const servings = namedServings(f.servings);
+      const brand = typeof f.brand === "string" && f.brand.trim() ? f.brand.trim() : undefined;
+      return {
+        id: f.id, name: f.name, liquid: f.liquid === true, per100: nutrientsOf(f.per100g), own: true,
+        ...(brand ? { brand } : {}), ...(servings.length ? { servings } : {}),
+      };
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
   return [...builtIn, ...mine];
 }
@@ -119,6 +136,8 @@ export function entryTime(day: string, meal: MealKey, now: Date): Date {
 export type FoodOrigin =
   /** Picked from the dialog's list: the native item it stands for (a built-in food or one of the person's own). */
   | { from: "list"; item: NativeFoodItem }
+  /** Estimated by AI from words or a photo: stored as "estimate:<UUID>" with source "estimate", never added to `fuel.food`. */
+  | { from: "estimate" }
   /** Typed in with its own numbers. */
   | { from: "own" };
 
@@ -129,9 +148,10 @@ export interface NewEntry {
 }
 
 /**
- * A food added on the screen as a native FoodEntry. A list food keeps its item and logs the grams or ml typed. Typed-in
- * numbers per 100 g/ml make an own food ("custom:<UUID>", its serving the amount logged). Typed-in numbers per serving
- * have no weight: they are stored as the phone stores totals ("quick:<UUID>", a 100 g "serving", 100 g × the count),
+ * A food added on the screen as a native FoodEntry. A list food keeps its item and logs the grams or ml typed.
+ * An AI estimate is stored as "estimate:<UUID>" with `source: "estimate"` and never written to `fuel.food`.
+ * Typed-in numbers per 100 g/ml make an own food ("custom:<UUID>", its serving the amount logged). Typed-in numbers
+ * per serving have no weight: they are stored as the phone stores totals ("quick:<UUID>", a 100 g "serving", 100 g × the count),
  * so the phone shows the same calories.
  */
 export function newEntry(args: { id: string; itemId: string; day: string; meal: MealKey; food: LoggedFood; origin: FoodOrigin; now: Date }): NewEntry {
@@ -140,6 +160,13 @@ export function newEntry(args: { id: string; itemId: string; day: string; meal: 
   if (origin.from === "list" && food.unit !== "serving") {
     const source: NativeFoodSource = origin.item.id.startsWith("custom:") ? "manual" : "search";
     return { entry: { ...base, item: origin.item, grams: food.amount, source } };
+  }
+  if (origin.from === "estimate") {
+    const grams = food.unit === "serving" ? 100 * food.amount : food.amount;
+    const serving = food.unit === "serving" ? 100 : food.amount;
+    const item: NativeFoodItem = { id: `estimate:${itemId}`, name: food.name, per100g: nativeNutrition(food.per), servings: [{ label: "", grams: serving }] };
+    if (food.unit === "ml") item.liquid = true;
+    return { entry: { ...base, item, grams, source: "estimate" } };
   }
   if (food.unit === "serving") {
     const item: NativeFoodItem = { id: `quick:${itemId}`, name: food.name, per100g: nativeNutrition(food.per), servings: [{ label: "", grams: 100 }] };
@@ -150,10 +177,16 @@ export function newEntry(args: { id: string; itemId: string; day: string; meal: 
   return { entry: { ...base, item, grams: food.amount, source: "manual" }, food: item };
 }
 
+/** An entry with a new amount and/or meal slot, one version on. Everything else stays as the phone wrote it. Null when the amount isn't above zero. */
+export function withEdit(entry: NativeFoodEntry, next: { amount: number; meal?: MealKey }): NativeFoodEntry | null {
+  if (!(next.amount > 0) || !isFinite(next.amount)) return null;
+  const meal = next.meal && MEALS.includes(next.meal) ? next.meal : entry.meal;
+  return { ...entry, meal, grams: gramsFor(entry, next.amount), version: num(entry.version) + 1 };
+}
+
 /** An entry with a new amount, one version on. Everything else stays as the phone wrote it. Null when the amount isn't above zero. */
 export function withAmount(entry: NativeFoodEntry, amount: number): NativeFoodEntry | null {
-  if (!(amount > 0) || !isFinite(amount)) return null;
-  return { ...entry, grams: gramsFor(entry, amount), version: num(entry.version) + 1 };
+  return withEdit(entry, { amount });
 }
 
 /**
@@ -183,9 +216,49 @@ export function copyEntries(entries: readonly NativeFoodEntry[], day: string, no
 
 // MARK: Targets and burn
 
+const FUEL_GOALS: readonly NativeFuelGoal[] = ["lose", "maintain", "gain", "custom"];
+const FUEL_SEXES: readonly NativeFuelSex[] = ["male", "female", "unspecified"];
+const MACRO_UNITS: readonly NativeMacroUnit[] = ["grams", "perKg", "percent", "per1000Kcal"];
+const MACRO_KEYS: readonly FuelNutrient[] = ["protein", "carbs", "fat", "fiber"];
+
 /** Whether a synced profile holds the numbers the targets need. */
 export function usableProfile(profile: NativeFuelProfile | undefined): profile is NativeFuelProfile {
   return profile != null && profile.weightKg > 0 && profile.heightCm > 0 && typeof profile.age === "number" && isFinite(profile.age);
+}
+
+/**
+ * Builds a phone-compatible `fuel.profile` body from desktop edits, snapping any custom macro targets and clamping
+ * `customKcal` onto the phone's rules while preserving unknown fields from `existing`. Null when required numbers are invalid.
+ */
+export function buildFuelProfile(existing: NativeFuelProfile | undefined, input: NativeFuelProfile): NativeFuelProfile | null {
+  if (!(input.weightKg > 0) || !isFinite(input.weightKg) || !(input.heightCm > 0) || !isFinite(input.heightCm)) return null;
+  if (!isFinite(input.age) || input.age < 1 || input.age > 120) return null;
+  const goal: NativeFuelGoal = FUEL_GOALS.includes(input.goal) ? input.goal : "maintain";
+  const sex: NativeFuelSex = FUEL_SEXES.includes(input.sex) ? input.sex : "unspecified";
+  const out: NativeFuelProfile = {
+    ...(existing ?? {}),
+    weightKg: input.weightKg,
+    heightCm: input.heightCm,
+    age: Math.round(input.age),
+    sex,
+    goal,
+  };
+  if (goal === "custom") {
+    out.customKcal = Math.round(customTarget({ customKcal: input.customKcal ?? existing?.customKcal }));
+  } else {
+    delete out.customKcal;
+  }
+  if (typeof input.usesWeighIns === "boolean") out.usesWeighIns = input.usesWeighIns;
+  const macros: NativeFuelMacros = {};
+  for (const key of MACRO_KEYS) {
+    const m = input.macros?.[key];
+    if (m && MACRO_UNITS.includes(m.unit) && typeof m.value === "number" && isFinite(m.value)) {
+      macros[key] = { unit: m.unit, value: snapped(m.value, key, m.unit) };
+    }
+  }
+  if (Object.keys(macros).length) out.macros = macros;
+  else delete out.macros;
+  return out;
 }
 
 /** The phone's targets for a day with `activeKcal`, in the screen's units. Sugar and cholesterol have no limit on the phone. */
@@ -194,15 +267,55 @@ export function targetsFor(profile: NativeFuelProfile, activeKcal: number): Targ
   return { kcal: t.kcal, protein: t.proteinG, carbs: t.carbsG, fat: t.fatG, fiber: t.fiberG, satFat: t.saturatedFatG ?? undefined, sodium: t.sodiumMg };
 }
 
+export interface DayBurnExtras {
+  watch?: WatchStateBody;
+  activities?: readonly NativeActivity[];
+  /** Converts a RefDate to YYYY-MM-DD in the athlete's local time zone; defaults to this runtime's local calendar. */
+  dayOfRef?: (ref: RefDate) => string;
+}
+
 /**
- * A day's calories split as Fuel's targets count them: `resting` for the whole day, and what the watch counted
- * above it as active (never below zero). Only for days the watch counted calories on.
+ * Active kilocalories burned on each day with energy data:
+ * 1. `health.day.calories` from the watch, paired phone or COROS MCP (already active kcal).
+ * 2. `watch.state.today.calories` for the watch's last sync day when newer/higher than `health.day`.
+ * 3. Sum of positive `activity.calories` when a day has no daily reading yet or when recorded workouts exceed a stale daily reading.
  */
-export function dayBurns(days: readonly NativeDayVitals[], resting: number): Record<string, DayBurn> {
-  const out: Record<string, DayBurn> = {};
+export function activeKcalByDay(days: readonly NativeDayVitals[], extras?: DayBurnExtras): Record<string, number> {
+  const out: Record<string, number> = {};
+  const toDay = extras?.dayOfRef ?? ((ref: RefDate) => localDay(refToDate(ref)));
   for (const v of days) {
     if (!v?.day || typeof v.calories !== "number" || !isFinite(v.calories)) continue;
-    out[calendarDayKey(v.day)] = { resting, active: Math.max(0, v.calories - resting) };
+    out[calendarDayKey(v.day)] = Math.max(0, v.calories);
+  }
+  const watch = extras?.watch;
+  if (watch && typeof watch.syncedAt === "number" && isFinite(watch.syncedAt) && typeof watch.today?.calories === "number" && isFinite(watch.today.calories)) {
+    const day = toDay(watch.syncedAt);
+    const active = Math.max(0, watch.today.calories);
+    out[day] = out[day] == null ? active : Math.max(out[day], active);
+  }
+  if (extras?.activities?.length) {
+    const byDay: Record<string, number> = {};
+    for (const a of extras.activities) {
+      if (typeof a?.start !== "number" || !isFinite(a.start) || typeof a.calories !== "number" || !isFinite(a.calories) || a.calories <= 0) continue;
+      const day = toDay(a.start);
+      byDay[day] = (byDay[day] ?? 0) + a.calories;
+    }
+    for (const [day, sum] of Object.entries(byDay)) {
+      const active = Math.round(sum);
+      if (active > 0) out[day] = out[day] == null ? active : Math.max(out[day], active);
+    }
+  }
+  return out;
+}
+
+/**
+ * A day's calories split as Fuel's targets count them: `resting` for the whole day, plus active calories on top.
+ * Only for days with active calorie data.
+ */
+export function dayBurns(days: readonly NativeDayVitals[], resting: number, extras?: DayBurnExtras): Record<string, DayBurn> {
+  const out: Record<string, DayBurn> = {};
+  for (const [day, active] of Object.entries(activeKcalByDay(days, extras))) {
+    out[day] = { resting, active };
   }
   return out;
 }
@@ -214,6 +327,8 @@ export interface FuelItems {
   /** kcal a day at rest from `view.body`, used for the burn split only when there is no profile to work it out from. */
   bodyRestingKcal: number | undefined;
   days: readonly NativeDayVitals[];
+  watch?: WatchStateBody;
+  activities?: readonly NativeActivity[];
   builtIn: readonly FoodItem[];
 }
 
@@ -221,12 +336,13 @@ export interface FuelItems {
 export function fuelFromItems(items: FuelItems, now: Date): FuelData {
   const profile = usableProfile(items.profile) ? items.profile : undefined;
   const resting = profile ? restingKcal(profile) : typeof items.bodyRestingKcal === "number" ? Math.round(items.bodyRestingKcal) : null;
-  const burn = resting == null ? {} : dayBurns(items.days, resting);
+  const burn = resting == null ? {} : dayBurns(items.days, resting, { watch: items.watch, activities: items.activities });
   const targetsByDay: Record<string, Targets> = {};
   if (profile) for (const [day, b] of Object.entries(burn)) targetsByDay[day] = targetsFor(profile, b.active);
   return {
     sampleDay: localDay(now),
     targets: profile ? targetsFor(profile, 0) : null,
+    profile: profile ?? null,
     targetsByDay,
     logs: dayLogs(items.entries),
     burn,

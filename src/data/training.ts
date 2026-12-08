@@ -11,7 +11,7 @@ import { buildDashboard, latestActivity, type ScheduledWorkout } from "@/data/sy
 import { cleanWorkouts } from "@/data/local/workouts";
 import { occurrences } from "@/lib/calendar";
 import { syncView } from "@/data/sync";
-import { trainingOf } from "@/data/sync/trainingLocal";
+import { trainingOf, trainingOfAsync } from "@/data/sync/trainingLocal";
 import type { Sport } from "@/lib/workout";
 import type { Sport as SportFamily } from "@/data/activities";
 
@@ -70,8 +70,8 @@ export const WIDGETS = [
 ] as const;
 export type WidgetKey = (typeof WIDGETS)[number]["key"];
 
-/** Widgets only the phone fills (from its recordings and settings): with no phone, they stay off the board. */
-export const PHONE_ONLY: readonly WidgetKey[] = ["intensity", "thresholds", "bests", "goal"];
+/** Widgets only the phone fills (from its settings and COROS's own models): with no phone, they stay off the board. */
+export const PHONE_ONLY: readonly WidgetKey[] = ["intensity", "thresholds", "goal"];
 
 /** A share of time: easy/moderate/hard or one sport. */
 export interface TimeShare { label: string; hue: HueName; percent: number; minutes: number }
@@ -142,7 +142,7 @@ export interface Dashboard {
   hrv: { status: string; days: number[]; usual: [number, number] } | null;
   mix: { parts: TimeShare[] };
   thresholds: { status?: string; vo2max: number | null; scale: Scale | null; paceSecPerKm: number | null; heartRate: number | null; races: RacePrediction[] } | null;
-  bests: { name: string; seconds: number; date: string | null; isNew: boolean }[];
+  bests: { name: string; seconds: number; date: string | null; isNew: boolean; sport?: string; activityId?: string }[];
   /** Days of this month with something done, and days with something planned. */
   month: { month: string; done: number[]; planned: number[] };
 }
@@ -183,7 +183,7 @@ export async function loadDashboard(coros: readonly ScheduledWorkout[] = lastCor
     latestDetail: latest ? view.get("activity.detail", latest.id) : undefined,
     days: view.all("health.day").map((i) => i.body),
     nights: view.all("health.night").map((i) => i.body),
-    training: trainingOf(view, now),
+    training: await trainingOfAsync(view, now),
     planned: view.all("gym.planned").map((i) => i.body),
     routines: view.all("gym.routine").map((i) => i.body),
     feel: view.get("feel.check", dayKey(now)),
@@ -328,8 +328,8 @@ export async function loadCalendar(): Promise<Loaded<CalendarData>> {
   const activities = view.all("activity").map((i) => i.body);
   const entries = syncedEntries(activities, view.all("gym.planned").map((i) => i.body), view.all("gym.routine").map((i) => i.body), now);
   // Base Fitness is the fitness line (the long-term average of daily load), as on the Dashboard; Load Ratio is its acute ÷ chronic.
-  // The phone's, or this computer's own when no phone has synced one.
-  const training = trainingOf(view, now);
+  // The phone's, or this computer's own when no phone has synced one. Calendar doesn't show bests, so skip scanning recordings.
+  const training = trainingOf(view, now, { bests: false });
   const fitness = training?.fitness?.fitness;
   const baseFitness = fitness?.length ? fitness[fitness.length - 1] : undefined;
   const loadRatio = training?.load?.ratio;

@@ -542,7 +542,7 @@ function lookingAt(view: SyncView): CoachData["looking"] {
   const out: CoachData["looking"] = [];
   const activities = view.all("activity").length, nights = view.all("health.night").length, gym = view.all("gym.workout").length, foods = view.all("fuel.entry").length;
   if (activities) out.push({ key: "activities", label: t("Activities"), value: String(activities) });
-  const f = trainingOf(view)?.fitness;
+  const f = trainingOf(view, new Date(), { bests: false })?.fitness;
   if (f?.fitness?.length && f.fatigue?.length === f.fitness.length) {
     const fit = f.fitness[f.fitness.length - 1], fat = f.fatigue[f.fatigue.length - 1], form = Math.round((fit - fat) * 10) / 10;
     out.push({ key: "load", label: t("Fitness / fatigue / form"), value: `${fit} / ${fat} / ${form < 0 ? `−${Math.abs(form)}` : `+${form}`}` });

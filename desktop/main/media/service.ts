@@ -15,7 +15,7 @@ import { findTool } from "./tools";
 import { Library, type LibraryTrack } from "./library";
 import { MusicServices, type ServicesHost } from "./services";
 import { SourceProblem } from "./sources";
-import { lowercaseMp3 } from "./mp3";
+import { fileKey, lowercaseMp3 } from "./mp3";
 import { WatchDrive, WatchProblem, type WatchStatus, type WatchTrack } from "./watchDrive";
 import { t } from "@/lib/i18n";
 
@@ -47,8 +47,8 @@ const HEADROOM = 50 * 1024 * 1024;
 
 /** The watch track a library track is, by the name it was sent as (or its own) and its size. */
 export function findOnWatch(track: LibraryTrack, watch: readonly WatchTrack[]): WatchTrack | undefined {
-  const names = [track.sentAs, lowercaseMp3(track.file)].filter(Boolean).map((n) => n!.toLowerCase());
-  return watch.find((w) => w.bytes === track.bytes && names.includes(lowercaseMp3(w.name).toLowerCase()));
+  const names = [track.sentAs, lowercaseMp3(track.file)].filter(Boolean).map((n) => fileKey(lowercaseMp3(n!)));
+  return watch.find((w) => w.bytes === track.bytes && names.includes(fileKey(lowercaseMp3(w.name))));
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });

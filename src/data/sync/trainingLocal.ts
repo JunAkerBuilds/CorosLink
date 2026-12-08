@@ -1,15 +1,19 @@
 // The training view worked out on this computer, for people with no phone paired: the phone normally sends it
-// (`view.training`), and without one the Dashboard's fitness, load and readiness would wait for a sync that never
-// comes. Same models as the phone's CorosKit, from what the computer has: activities and the watch's days and nights.
-// What needs the phone's recordings or its settings (VO2max, thresholds, bests, the weekly goal) stays out.
+// (`view.training`), and without one the Dashboard's fitness, load, readiness and personal bests would wait for a
+// sync that never comes. Same models as the phone's CorosKit, from what the computer has: activities, their
+// recordings, and the watch's days and nights. Personal bests are also merged with any the phone sent so older
+// history and new activities on this computer always keep them current.
+// What needs the phone's settings or COROS's own models (VO2max, thresholds, the weekly goal) stays out.
 import { addDays } from "@/lib/calendar";
 import { feelAdjustment } from "@/lib/feel";
 import { dayKey } from "@/lib/format";
-import { calendarDayKey, refToDate, type FeelCheckBody, type NativeActivity, type NativeDayVitals, type NativeSleepNight, type ViewTrainingBody } from "./native";
+import { bestsFromView, bestsFromViewAsync, computeBests, mergeBests, type BestRecord } from "./bests";
+import { calendarDayKey, refToDate, type ActivityDetailBody, type FeelCheckBody, type NativeActivity, type NativeDayVitals, type NativeSleepNight, type ViewTrainingBody } from "./native";
 import type { SyncView } from "./engine";
 
 export interface LocalTrainingItems {
   activities: readonly NativeActivity[];
+  details?: ReadonlyMap<string, ActivityDetailBody> | Readonly<Record<string, ActivityDetailBody>>;
   days: readonly NativeDayVitals[];
   nights: readonly NativeSleepNight[];
   /** Today's feel check, which moves readiness as it does on the phone. */
@@ -239,22 +243,55 @@ export function readinessOf(days: readonly NativeDayVitals[], nights: readonly N
 /* ───────────── The view ───────────── */
 
 /** Everything the computer can work out of the training view, or undefined when it has nothing to go on. */
-export function localTraining(items: LocalTrainingItems, now: Date): ViewTrainingBody | undefined {
+export function localTraining(items: LocalTrainingItems, now: Date, precomputedBests?: BestRecord[]): ViewTrainingBody | undefined {
   const fitness = fitnessOf(items.activities, now);
   const load = loadOf(items.activities, items.days, now);
   const readiness = readinessOf(items.days, items.nights, items.feel, now);
-  if (!fitness && !load && !readiness) return undefined;
-  return { ...(fitness ? { fitness } : {}), ...(load ? { load } : {}), ...(readiness ? { readiness } : {}) };
+  const bests = precomputedBests ?? computeBests(items.activities, items.details, now);
+  if (!fitness && !load && !readiness && !bests.length) return undefined;
+  return { ...(fitness ? { fitness } : {}), ...(load ? { load } : {}), ...(readiness ? { readiness } : {}), ...(bests.length ? { bests } : {}) };
 }
 
-/** The phone's training view when one has synced here; otherwise the one this computer works out. */
-export function trainingOf(view: SyncView, now = new Date()): ViewTrainingBody | undefined {
-  return view.get("view.training", "me") ?? localTraining({
+export interface TrainingOptions {
+  /** Compute and merge personal bests from activity recordings (default true). Set false when only fitness, load or readiness is needed. */
+  bests?: boolean;
+}
+
+function trainingWithoutBests(view: SyncView, now: Date): ViewTrainingBody | undefined {
+  const phone = view.get("view.training", "me");
+  if (phone) return phone;
+  return localTraining({
     activities: view.all("activity").map((i) => i.body),
     days: view.all("health.day").map((i) => i.body),
     nights: view.all("health.night").map((i) => i.body),
     feel: view.get("feel.check", dayKey(now)),
-  }, now);
+  }, now, []);
+}
+
+function trainingWithBests(view: SyncView, computedBests: BestRecord[], now: Date): ViewTrainingBody | undefined {
+  const phone = view.get("view.training", "me");
+  if (phone) {
+    const merged = mergeBests(phone.bests, computedBests);
+    return merged.length ? { ...phone, bests: merged } : phone;
+  }
+  return localTraining({
+    activities: view.all("activity").map((i) => i.body),
+    days: view.all("health.day").map((i) => i.body),
+    nights: view.all("health.night").map((i) => i.body),
+    feel: view.get("feel.check", dayKey(now)),
+  }, now, computedBests);
+}
+
+/** The phone's training view with this computer's personal bests merged in; or the local view when no phone synced one. */
+export function trainingOf(view: SyncView, now = new Date(), options?: TrainingOptions): ViewTrainingBody | undefined {
+  if (options?.bests === false) return trainingWithoutBests(view, now);
+  return trainingWithBests(view, bestsFromView(view, now), now);
+}
+
+/** Async `trainingOf`: runs cold scans of large activity histories off the screen thread (or in yielding chunks). */
+export async function trainingOfAsync(view: SyncView, now = new Date(), options?: TrainingOptions): Promise<ViewTrainingBody | undefined> {
+  if (options?.bests === false) return trainingWithoutBests(view, now);
+  return trainingWithBests(view, await bestsFromViewAsync(view, now), now);
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;

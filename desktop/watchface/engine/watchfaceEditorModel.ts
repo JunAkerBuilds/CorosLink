@@ -317,6 +317,8 @@ export interface DeriveEditorLayersOptions {
    * boxes null, for a caller that only wants a shown layer's box.
    */
   hiddenBounds?: boolean;
+  /** Clock time for analog hand bounds; defaults to now so editor hit targets match the drawn hands. */
+  previewDate?: Date;
 }
 
 /**
@@ -786,7 +788,7 @@ export function deriveEditorLayers(
           : null;
     const analogPreviewLayer =
       analogLayoutGroupId && resolution
-        ? getWatchfaceAnalogPreviewLayers(resolution, new Date(), {
+        ? getWatchfaceAnalogPreviewLayers(resolution, options.previewDate ?? new Date(), {
             overrides: design.configAssetOverrides
           }).find(
             (layer) => layer.configKey === reference.configKey

@@ -12,7 +12,7 @@
 // - Sleep HRV (querySleepHrv): each night's average, on the day it ended. Never a health check's HRV or a timed sample.
 // - Resting heart rate (queryRestingHeartRate), the day's average heart rate (queryAvgHeartRate), training load
 //   (queryTrainingLoadAssessment), and steps, exercise minutes, average stress and the night's heart rate
-//   (queryDailyHealthData). COROS's daily "Calories" are active calories, not the whole day's the field holds: left out.
+//   (queryDailyHealthData). COROS's daily "Calories" are active calories, matching health.day.calories from the watch.
 //
 // Rules: a value COROS didn't measure stays out, never zero (COROS writes 0 ms, 0 bpm, score 0 or -1 for those); only
 // values under a day count, never an undated summary or a timed sample; an answer that says "no data" is an empty
@@ -286,8 +286,8 @@ function dayPart(kind: Exclude<HealthKind, "sleep">, rec: Rec): DayPart {
   const stress = average(first(rec, "averagestress", "avgstress", "stress"));
   return {
     steps: positive(num(first(rec, "steps", "step", "stepcount", "stepscount", "totalsteps", "dailysteps"))),
-    // Only a figure named as the whole day's: COROS's plain "Calories" are active calories.
-    calories: positive(num(first(rec, "totalcalories"))),
+    // COROS's daily "Calories" are active kilocalories, matching health.day.calories from the watch and phone.
+    calories: positive(num(first(rec, "calories", "activecalories", "activekcal", "caloriesburned", "kcal"))),
     exerciseMinutes: positive(minutes(first(rec, "exercise", "exerciseminutes", "exercisetime"))),
     stress: stress !== undefined && stress > 0 && stress <= 100 ? stress : undefined,
   };

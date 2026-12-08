@@ -18,17 +18,23 @@ export const RUN_EFFORTS: readonly { name: string; metres: number }[] = [
 
 /**
  * Seconds at each sample, from a recording drawn over distance: each step takes its distance at the speed
- * recorded there (the last speed above 0.3 m/s when the watch read a stop).
+ * recorded there (the last speed above `minSpeed` when the watch read a stop, starting from the first moving
+ * sample so a stop at the start doesn't read as zero seconds). Null when no sample has a moving speed.
  */
-export function timesFromDistance(metres: readonly number[], speedMps: readonly (number | null)[]): number[] | null {
+export function timesFromDistance(metres: readonly number[], speedMps: readonly (number | null)[], minSpeed = 0.3): number[] | null {
   if (metres.length < 2 || speedMps.length < metres.length) return null;
-  const t = [0];
   let v = 0;
+  for (let i = 0; i < metres.length; i++) {
+    const s = speedMps[i];
+    if (s != null && Number.isFinite(s) && s > minSpeed) { v = s; break; }
+  }
+  if (v <= 0) return null;
+  const t = [0];
   for (let i = 1; i < metres.length; i++) {
     const s = speedMps[i];
-    if (s != null && Number.isFinite(s) && s > 0.3) v = s;
+    if (s != null && Number.isFinite(s) && s > minSpeed) v = s;
     const dx = metres[i] - metres[i - 1];
-    if (!(dx >= 0) || v <= 0) { t.push(t[i - 1]); continue; }
+    if (!(dx >= 0)) { t.push(t[i - 1]); continue; }
     t.push(t[i - 1] + dx / v);
   }
   return t;

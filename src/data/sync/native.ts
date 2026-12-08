@@ -203,7 +203,7 @@ export interface ActivityDetailBody {
 export interface NativeDayVitals {
   day: CalendarDay;
   steps?: number;
-  /** kcal for the whole day. */
+  /** Active kcal counted by the watch for the day (added to resting energy for Fuel targets). */
   calories?: number;
   restingHR?: number;
   averageHR?: number;

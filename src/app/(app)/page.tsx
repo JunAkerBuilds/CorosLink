@@ -9,6 +9,7 @@ import { useLoaded } from "@/data/core";
 import { setFeel } from "@/data/feel";
 import { createStore, useStore } from "@/data/local/store";
 import { loadCorosAhead, loadDashboard, PHONE_ONLY, sliceSeries, WIDGETS, type Dashboard, type HueName, type Scale, type TimeShare, type WidgetKey } from "@/data/training";
+import { bestFamily } from "@/data/sync/bests";
 import { addDays, dayMonth, longDay, shortDay } from "@/lib/calendar";
 import { linePath, sparkPath } from "@/lib/chart";
 import { boardOrder, columnBars, dayTime, HEAT_STEP, heatCell, heatIndexAt, heatPaths, hMin, hoursClock, monthCells, openingLine, placeShown } from "@/lib/dashboard";
@@ -714,18 +715,32 @@ function Thresholds({ t: th }: { t: Dashboard["thresholds"] }) {
 }
 
 function Bests({ b }: { b: Dashboard["bests"] }) {
+  const dupNames = new Set(b.filter((x, i) => b.findIndex((y) => y.name === x.name) !== i).map((x) => x.name));
+  const rowStyle = { gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: 12, minHeight: 44, alignItems: "baseline", paddingTop: 11, paddingBottom: 11 } as const;
   return (
     <Card aria-label={t("Personal bests")} className="db-card db-w4">
       <Head title={t("Personal bests")}><Link href="/activities">{t("All activities")}</Link></Head>
       {b.length ? null : <Empty shape="rows" />}
       <div className="db-rows db-foot" style={{ display: "flex", flexDirection: "column" }}>
-        {b.map((x) => (
-          <div key={x.name} className="row" style={{ gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: 12, minHeight: 44, alignItems: "baseline", paddingTop: 11, paddingBottom: 11 }}>
-            <span style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 500, minWidth: 0 }}>{x.name}{x.isNew ? <span className="db-new">{t("New")}</span> : null}</span>
-            <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{x.date ? dateWords(x.date) : ""}</span>
-            <CountUp text={clock(x.seconds, 2)} style={{ minWidth: 84, textAlign: "right", fontSize: 17, fontWeight: 700, letterSpacing: "-0.02em" }} />
-          </div>
-        ))}
+        {b.map((x, k) => {
+          const family = bestFamily(x.sport);
+          const sportLabel = family === "swim" ? "Swim" : family === "ride" ? "Ride" : family === "run" ? "Run" : null;
+          const inner = (
+            <>
+              <span style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 500, minWidth: 0 }}>
+                {x.name}
+                {dupNames.has(x.name) && sportLabel ? <span className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{tx("sport", sportLabel)}</span> : null}
+                {x.isNew ? <span className="db-new">{t("New")}</span> : null}
+              </span>
+              <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{x.date ? dateWords(x.date) : ""}</span>
+              <CountUp text={clock(x.seconds, 2)} style={{ minWidth: 84, textAlign: "right", fontSize: 17, fontWeight: 700, letterSpacing: "-0.02em" }} />
+            </>
+          );
+          const key = `${x.sport ?? ""}-${x.name}-${k}`;
+          return x.activityId
+            ? <Link key={key} href={`/activities/${encodeURIComponent(x.activityId)}`} className="row" style={{ ...rowStyle, color: "inherit", textDecoration: "none" }}>{inner}</Link>
+            : <div key={key} className="row" style={rowStyle}>{inner}</div>;
+        })}
       </div>
     </Card>
   );

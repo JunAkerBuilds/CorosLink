@@ -33,8 +33,10 @@ async function pull(token: string): Promise<Row[] | Response> {
     const response = await upstream(`/api/v1/me/sync?since=${since}&limit=500`, { token });
     if (response.status === 401) return notReady();
     if (!response.ok) return fail(502, "sync_unavailable", t("The data on this computer couldn't be read, so Coach can't answer yet."));
-    const body = (await response.json()) as { items?: { collection: string; id: string; deleted?: boolean; body?: unknown }[]; cursor?: number; more?: boolean };
-    for (const item of body.items ?? []) if (!item.deleted) rows.push({ collection: item.collection, id: item.id, body: item.body });
+    const body = (await response.json()) as { items?: { collection: string; id: string; deleted?: boolean; version?: number; body?: unknown }[]; cursor?: number; more?: boolean };
+    for (const item of body.items ?? []) {
+      if (!item.deleted) rows.push({ collection: item.collection, id: item.id, body: item.body, ...(typeof item.version === "number" ? { version: item.version } : {}) });
+    }
     if (!body.more || typeof body.cursor !== "number" || body.cursor <= since) break;
     since = body.cursor;
   }
@@ -60,7 +62,7 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   const rows = await pull(account.token);
   if (rows instanceof Response) return rows;
-  const items = athleteItems(rows, new Date(asked.clock.nowMs));
+  const items = athleteItems(rows, new Date(asked.clock.nowMs), { viewerId: account.viewer.id });
   // The Training Hub session the athlete shares between phone and web, when their account holds one. It is used
   // here for reads only (the calendar, zones, the exercise list, the library) and goes no further than this route.
   const session = sharedSession(rows);

@@ -171,10 +171,20 @@ export function removeFood(log: DayLog, meal: MealKey, id: string): DayLog {
   return withMeal(log, meal, log.meals[meal].filter((f) => f.id !== id));
 }
 
+/** Changes a logged food's amount and optionally moves it to another meal. An amount that isn't above zero leaves the log as it was. */
+export function editFood(log: DayLog, meal: MealKey, id: string, next: { amount: number; meal?: MealKey }): DayLog {
+  if (!(next.amount > 0) || !isFinite(next.amount)) return log;
+  const target = next.meal ?? meal;
+  const item = log.meals[meal].find((f) => f.id === id);
+  if (!item) return log;
+  const updated = { ...item, amount: next.amount };
+  if (target === meal) return withMeal(log, meal, log.meals[meal].map((f) => (f.id === id ? updated : f)));
+  return { ...log, meals: { ...log.meals, [meal]: log.meals[meal].filter((f) => f.id !== id), [target]: [...log.meals[target], updated] } };
+}
+
 /** Changes a logged food's amount. An amount that isn't above zero leaves the log as it was. */
 export function changeAmount(log: DayLog, meal: MealKey, id: string, amount: number): DayLog {
-  if (!(amount > 0) || !isFinite(amount)) return log;
-  return withMeal(log, meal, log.meals[meal].map((f) => (f.id === id ? { ...f, amount } : f)));
+  return editFood(log, meal, id, { amount });
 }
 
 /** Adds every food of `from` to the same meals of `into`, each under a fresh id. */

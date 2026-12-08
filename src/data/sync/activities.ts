@@ -7,6 +7,7 @@ import { maxHrFor, muscleWork, relativeEffort, weekShare } from "@/lib/activityD
 import { bestEfforts, timesFromDistance } from "@/lib/bestEfforts";
 import { clock } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
+import { bestFamily } from "./bests";
 import { projectRoute, SPORT_TITLE } from "./geo";
 import gymMuscles from "./gymMuscles.json";
 import gymExercises from "./gymExercises.json";
@@ -209,7 +210,7 @@ export function effortsFor(activity: Activity, body: ActivityDetailBody | undefi
   if (raw.axis === "time") { tm = raw.x; d = streams?.distance ?? null; }
   else { d = raw.x; tm = Array.isArray(raw.speedMps) ? timesFromDistance(raw.x, raw.speedMps) : null; }
   if (!tm || !d) return [];
-  const bests = (view?.bests ?? []).filter((b) => b != null && finite(b.seconds) && finite(b.meters) && b.meters > 0);
+  const bests = (view?.bests ?? []).filter((b) => b != null && bestFamily(b.sport) === "run" && finite(b.seconds) && finite(b.meters) && b.meters > 0);
   return bestEfforts(tm, d).map((e) => {
     const pb = bests.find((b) => Math.abs(b.meters - e.metres) <= e.metres * 0.01);
     const mine = pb?.activityId === activity.id;

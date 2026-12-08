@@ -223,5 +223,18 @@
   "Antigravity runs on your own agy CLI when it's installed, with no download": "Antigravity utilise votre propre CLI agy quand elle est installée, sans téléchargement",
   "A second Escape asks before closing a dialog with unsaved changes": "Un second Échap demande avant de fermer une fenêtre avec des modifications non enregistrées",
   "Lighter on your computer: hidden screens stop checking for changes": "Plus léger pour votre ordinateur : les écrans masqués ne cherchent plus de changements",
-  "Fuel: Body and goal shows your weight trend and progress to the goal": "Nutrition : Corps et objectif montre l’évolution de votre poids et la progression vers l’objectif"
+  "Fuel: Body and goal shows your weight trend and progress to the goal": "Nutrition : Corps et objectif montre l’évolution de votre poids et la progression vers l’objectif",
+  "Set your Fuel targets here": "Réglez vos objectifs Nutrition ici",
+  "Your body, goal and macros can be set on this computer, not only in the phone app.": "Votre corps, votre objectif et vos macros se règlent sur cet ordinateur, plus seulement dans l’app du téléphone.",
+  "Lose, maintain, gain, or a daily target of your own": "Perdre, maintenir, prendre, ou un objectif quotidien à vous",
+  "Macros in grams, grams per kilo or percent": "Macros en grammes, en grammes par kilo ou en pourcentage",
+  "Move a logged food to another meal": "Déplacez un aliment enregistré vers un autre repas",
+  "Dashboard and Sports open faster: best efforts are worked out in the background": "Tableau de bord et Sports s’ouvrent plus vite : les meilleurs efforts sont calculés en arrière-plan",
+  "Dashboard: a personal best opens its activity": "Tableau de bord : un record personnel ouvre son activité",
+  "Map areas download again after COROS moved its map page": "Les zones de carte se téléchargent de nouveau après le déplacement de la page de cartes de COROS",
+  "A Dock click while C-LINK is still starting no longer crashes it": "Un clic dans le Dock pendant le démarrage de C-LINK ne le fait plus planter",
+  "Updates: a bullet in the release notes stays whole": "Mises à jour : une puce des notes de version reste entière",
+  "Music: a song with accents in its name is no longer copied to the watch twice": "Musique : un morceau avec des accents dans son nom n’est plus copié deux fois sur la montre",
+  "Studio: faces with the default slot icons are accepted on APEX 4 and similar watches": "Studio : les cadrans avec les icônes d’emplacement par défaut sont acceptés sur l’APEX 4 et les montres similaires",
+  "Waking the computer is no longer logged as a freeze": "La sortie de veille de l’ordinateur n’est plus consignée comme un blocage"
 }

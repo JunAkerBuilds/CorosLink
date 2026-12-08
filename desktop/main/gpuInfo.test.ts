@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { goneNote, gpuSummary } from "./gpuInfo";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { goneNote, GPU_CONTEXT_LOST_EXIT, GPU_CONTEXT_LOST_HANG_DELAY_MS, GPU_CONTEXT_LOST_HANG_GRACE_MS, GPU_CONTEXT_LOST_WINDOW_MS, GpuContextLossGate, gpuSummary, isGpuContextLost } from "./gpuInfo";
 
 const info = { gpuDevice: [
   { vendorId: 0x8086, deviceId: 0x9bc4, active: false, driverVendor: "Mesa", driverVersion: "24.2.8" },
@@ -30,5 +30,74 @@ describe("goneNote", () => {
       .toBe("GPU process: abnormal-exit (exit 139) · GPU 0x10de:0x1f95");
     expect(goneNote({ type: "Utility", reason: "crashed", exitCode: 0 }, "GPU 0x10de:0x1f95")).toBe("Utility process: crashed");
     expect(goneNote({ type: "GPU", reason: "oom" }, null)).toBe("GPU process: oom");
+  });
+
+  it("labels Chromium's exit 34 on the GPU process as context lost", () => {
+    expect(isGpuContextLost({ type: "GPU", exitCode: GPU_CONTEXT_LOST_EXIT })).toBe(true);
+    expect(isGpuContextLost({ type: "Utility", exitCode: GPU_CONTEXT_LOST_EXIT })).toBe(false);
+    expect(goneNote({ type: "GPU", reason: "crashed", exitCode: GPU_CONTEXT_LOST_EXIT }, "GPU 0x10de:0x2882 32.0.16.1088 · 3 GPUs"))
+      .toBe("GPU process: context lost (exit 34) · GPU 0x10de:0x2882 32.0.16.1088 · 3 GPUs");
+    expect(goneNote({ type: "Utility", reason: "crashed", exitCode: GPU_CONTEXT_LOST_EXIT }, "GPU 0x10de:0x2882"))
+      .toBe("Utility process: crashed (exit 34)");
+  });
+});
+
+describe("GpuContextLossGate", () => {
+  it("reports non-34 and non-GPU exits right away, and GPU context loss only when it repeats", () => {
+    let at = 10_000;
+    const gate = new GpuContextLossGate(() => at);
+    expect(gate.shouldReportGone({ type: "GPU", exitCode: 139 })).toBe(true);
+    expect(gate.shouldReportGone({ type: "Utility", exitCode: GPU_CONTEXT_LOST_EXIT })).toBe(true);
+    expect(gate.shouldReportGone({ type: "GPU", exitCode: GPU_CONTEXT_LOST_EXIT })).toBe(false);
+    at += 30_000;
+    expect(gate.shouldReportGone({ type: "GPU", exitCode: GPU_CONTEXT_LOST_EXIT })).toBe(true);
+    at += GPU_CONTEXT_LOST_WINDOW_MS + 1;
+    expect(gate.shouldReportGone({ type: "GPU", exitCode: GPU_CONTEXT_LOST_EXIT })).toBe(false);
+  });
+
+  it("recognises an immediately following stack-less hang as the GPU context loss, never a JS hang", () => {
+    let at = 10_000;
+    const gate = new GpuContextLossGate(() => at);
+    expect(gate.isContextLossHang(null)).toBe(false);
+    gate.shouldReportGone({ type: "GPU", exitCode: GPU_CONTEXT_LOST_EXIT });
+    at += 1_000;
+    expect(gate.isContextLossHang(null)).toBe(true);
+    expect(gate.isContextLossHang("spin (main.cjs:1:9)")).toBe(false);
+    at += GPU_CONTEXT_LOST_HANG_GRACE_MS;
+    expect(gate.isContextLossHang(null)).toBe(false);
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it("gates a stack-less hang even when the worker message lands before child-process-gone", () => {
+    vi.useFakeTimers();
+    const sent: string[] = [];
+    const gate = new GpuContextLossGate(() => Date.now());
+
+    // JS-stack hangs are reported immediately, never delayed.
+    gate.reportHang("spin (main.cjs:1:9)", () => sent.push("js"));
+    expect(sent).toEqual(["js"]);
+
+    // Stack-less hang arrives first, followed 200 ms later by GPU exit 34: suppressed.
+    gate.reportHang(null, () => sent.push("raced"));
+    vi.advanceTimersByTime(200);
+    expect(gate.shouldReportGone({ type: "GPU", exitCode: GPU_CONTEXT_LOST_EXIT })).toBe(false);
+    vi.advanceTimersByTime(GPU_CONTEXT_LOST_HANG_DELAY_MS);
+    expect(sent).toEqual(["js"]);
+
+    // Outside the grace window, a genuine stack-less hang with no GPU exit is reported after the delay.
+    vi.advanceTimersByTime(GPU_CONTEXT_LOST_HANG_GRACE_MS + 1);
+    gate.reportHang(null, () => sent.push("real-native"));
+    expect(sent).toEqual(["js"]);
+    vi.advanceTimersByTime(GPU_CONTEXT_LOST_HANG_DELAY_MS);
+    expect(sent).toEqual(["js", "real-native"]);
+
+    // A native stall settled at quit is flushed immediately rather than dropped.
+    gate.reportHang(null, () => sent.push("at-quit"));
+    expect(sent).toEqual(["js", "real-native"]);
+    gate.flushPendingHangs();
+    expect(sent).toEqual(["js", "real-native", "at-quit"]);
+    vi.advanceTimersByTime(GPU_CONTEXT_LOST_HANG_DELAY_MS);
+    expect(sent).toEqual(["js", "real-native", "at-quit"]);
   });
 });

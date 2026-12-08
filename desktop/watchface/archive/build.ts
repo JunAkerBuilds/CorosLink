@@ -35,6 +35,11 @@ const MAX_SPRITE_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL_SPRITE_BYTES = 20 * 1024 * 1024;
 const CREATED_STUDIO_SPRITE_PATTERN =
   /^watchface_(\d{3,4})x\1\/(?:studio\/[a-z0-9_-]{1,64}|cl_[a-z0-9_]{1,32}|weather2?)\/\d{2}\.png$/i;
+// Studio's default selectable-slot icons live under icon/coroslink_*.png on non-AOD (MIP) faces, where
+// retargetWatchfaceCompositionToCurrent does not move them into studio/. Kept separate from OWNED_STUDIO_SPRITE_PATTERN
+// so folder-level deduplication (shareIdenticalStudioSprites) never treats the shared icon/ folder as Studio-owned.
+const CREATED_STUDIO_ICON_PATTERN =
+  /^watchface_(\d{3,4})x\1\/icon\/coroslink_[a-z0-9_-]{1,64}\.png$/i;
 // Only these namespaces belong to Studio. Official assets (including weather) may have firmware references outside
 // the editable layout configs.
 const OWNED_STUDIO_SPRITE_PATTERN =
@@ -93,7 +98,9 @@ function decodeSpriteReplacements(replacements: CorosWatchfaceAssetReplacement[]
     if (!replacement || typeof replacement.path !== "string" || typeof replacement.dataUrl !== "string" || !replacement.dataUrl.startsWith("data:image/png;base64,")) {
       throw new Error("Sprite replacements must be PNG images with template paths.");
     }
-    if (replacement.create && !CREATED_STUDIO_SPRITE_PATTERN.test(replacement.path)) throw new Error("New sprites must use a watchface resolution studio folder.");
+    if (replacement.create && !CREATED_STUDIO_SPRITE_PATTERN.test(replacement.path) && !CREATED_STUDIO_ICON_PATTERN.test(replacement.path)) {
+      throw new Error("New sprites must use a watchface resolution studio folder.");
+    }
     if (decoded.has(replacement.path)) throw new Error("Sprite replacements contain a duplicated template path.");
     const data = Buffer.from(replacement.dataUrl.slice("data:image/png;base64,".length), "base64");
     totalBytes += data.length;
@@ -439,7 +446,7 @@ export function removeUnreferencedStudioSprites(entries: Entry[]): Entry[] {
     }
   }
   return entries.filter((entry) => {
-    if (!OWNED_STUDIO_SPRITE_PATTERN.test(entry.name)) return true;
+    if (!OWNED_STUDIO_SPRITE_PATTERN.test(entry.name) && !CREATED_STUDIO_ICON_PATTERN.test(entry.name)) return true;
     let candidate = entry.name.toLowerCase();
     while (candidate.includes("/")) {
       if (references.has(candidate)) return true;

@@ -524,7 +524,11 @@ export function buildDashboard(items: DashboardItems, now: Date): Dashboard {
   const newSince = addDays(today, -14);
   const bests: Dashboard["bests"] = (tb?.bests ?? []).filter((b) => b.seconds > 0).map((b) => {
     const date = b.at != null ? dayKey(refToDate(b.at)) : null;
-    return { name: b.name, seconds: b.seconds, date, isNew: date != null && date >= newSince && date <= today };
+    return {
+      name: b.name, seconds: b.seconds, date, isNew: date != null && date >= newSince && date <= today,
+      ...(b.sport ? { sport: b.sport } : {}),
+      ...(b.activityId ? { activityId: b.activityId } : {}),
+    };
   });
 
   /* This month. */

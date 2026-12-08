@@ -58,14 +58,27 @@ export function versionLabel(version: string): string {
   return m ? `${m[1]} beta ${m[2]}` : version;
 }
 
+/**
+ * One note as lines of text. HTML (what GitHub gives) keeps only the breaks its blocks make: a line wrapped in the
+ * release's source arrives as a <br> and a newline, and neither starts a new line here, so a bullet stays whole.
+ */
+function noteLines(note: string): string {
+  if (!/<[a-z][^>]*>/i.test(note)) return note;
+  return note
+    .replace(/\s+/g, " ").replace(/<br\s*\/?>/gi, " ")
+    .replace(/<h\d[^>]*>/gi, "\n\n").replace(/<\/(p|h\d)>/gi, "\n\n").replace(/<\/(li|ul|ol)>/gi, "\n").replace(/<li[^>]*>/gi, "\n• ")
+    .replace(/<[^>]+>/g, "").replace(/ {2,}/g, " ").replace(/ ?\n ?/g, "\n")
+    // A heading sits on its list.
+    .replace(/\n{2,}•/g, "\n•");
+}
+
 /** Release notes as plain text: electron-updater gives HTML, or one entry per version. */
 export function notesText(notes: unknown): string {
   const raw = Array.isArray(notes)
-    ? notes.map((n) => (n && typeof n === "object" && "note" in n ? String((n as { note: unknown }).note ?? "") : "")).join("\n\n")
-    : typeof notes === "string" ? notes : "";
+    ? notes.map((n) => (n && typeof n === "object" && "note" in n ? noteLines(String((n as { note: unknown }).note ?? "")).trim() : "")).join("\n\n")
+    : typeof notes === "string" ? noteLines(notes) : "";
   return raw
-    .replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|h\d)>/gi, "\n").replace(/<li>/gi, "• ")
-    .replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&")
     .replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_NOTES);
 }
 

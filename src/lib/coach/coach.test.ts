@@ -355,6 +355,17 @@ describe("answer cards", () => {
     expect(fuel.card.leftKcal).toBe(Math.max(0, fuel.card.targetKcal - fuel.card.eatenKcal));
     expect(fuel.card.meal).toMatchObject({ slot: "Dinner", kcal: 720, day: "2026-11-20", detail: "720 kcal · 46 g protein · 82 g carbs · 22 g fat" });
     expect(fuelCard(items, clock, "f", { meal: { slot: "brunch", name: "x", kcal: 1, protein_g: 1, carbs_g: 1, fat_g: 1 } })).toHaveProperty("error");
+
+    // Active calories in health.day.calories are added on top of resting energy (never resting subtracted from them).
+    const activeItems = athleteItems([
+      { collection: "fuel.profile", id: "me", body: { weightKg: 72.4, heightCm: 178, age: 39, sex: "male", goal: "maintain" } },
+      { collection: "health.day", id: "2026-11-20", body: { day: { year: 2026, month: 11, day: 20 }, calories: 600 } },
+    ], NOW);
+    const activeCard = fuelCard(activeItems, clock, "f-active", {});
+    if (!("card" in activeCard)) throw new Error(activeCard.error);
+    expect(activeCard.card.targetKcal).toBe(2247); // 1647 resting + 600 active
+    expect(activeCard.card.burnedKcal).toBe(2247);
+    expect(readFuel(activeItems, clock, {}, null)).toContain("Burned 2247 kcal (1647 resting + 600 active).");
   });
 });
 

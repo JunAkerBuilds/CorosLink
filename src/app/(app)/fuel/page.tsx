@@ -7,7 +7,7 @@ import { Button, Card, OriginBadge, Segmented, CountUp } from "@/components/ui";
 import { GOAL_LABEL, loadBody, type BodyProfile } from "@/data/body";
 import { useLoaded } from "@/data/core";
 import {
-  addSyncedFood, changeSyncedAmount, copySyncedDay, loadFuel, MEAL_KEYS, removeSyncedFood,
+  addSyncedFood, changeSyncedFood, copySyncedDay, loadFuel, MEAL_KEYS, removeSyncedFood, removeSyncedOwnFood, saveSyncedFuelProfile,
   type DayBurn, type DayLog, type FuelData, type LoggedFood, type MealKey, type Targets,
 } from "@/data/fuel";
 import { NO_EDIT, NO_MEASUREMENTS, ownMeasurements, profileEdit } from "@/data/local/body";
@@ -16,10 +16,11 @@ import { useStore } from "@/data/local/store";
 import { daysBetween, goalProgress, mergeMeasurements, oneOrTwo, rangeStart, resample, series, spark, trend, weeksToGoal, within, type Entry } from "@/lib/body";
 import { parseDay, signed, thousands } from "@/lib/format";
 import {
-  addFood, burnedKcal, changeAmount, copyFoods, dayTotals, daysEnding, dial, DIAL_PETALS, emptyDay, FAN_PETALS, foodCount, foodLabel, foodNutrients,
+  addFood, burnedKcal, copyFoods, dayTotals, daysEnding, dial, DIAL_PETALS, editFood, emptyDay, FAN_PETALS, foodCount, foodLabel, foodNutrients,
   macroPercents, mealTargetKcal, mealTotals, mean, petalsLit, remaining, removeFood, ROW_PETALS, shiftDay, trim,
 } from "@/lib/fuel";
 import { EstimateDialog } from "./EstimateDialog";
+import { FuelProfileDialog } from "./FuelProfileDialog";
 import { locale, msg, t, tx } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
 import { weightIn, weightUnit } from "@/lib/units";
@@ -71,6 +72,7 @@ function Fuel({ data, synced }: { data: FuelData; synced: boolean }) {
   const [range, setRange] = useState<RangeKey>("day");
   const [dialog, setDialog] = useState<FoodDialogState | null>(null);
   const [estimate, setEstimate] = useState<{ meal: MealKey; withPhoto: boolean } | null>(null);
+  const [profileDialog, setProfileDialog] = useState(false);
   const [notWired, setNotWired] = useState<string | null>(null);
 
   const day = picked ?? today;
@@ -127,6 +129,7 @@ function Fuel({ data, synced }: { data: FuelData; synced: boolean }) {
         </div>
         <div className="actions" style={{ gap: 14 }}>
           <OriginBadge origin={origin} />
+          {synced && data.targets != null ? <Button onClick={() => setProfileDialog(true)}>{t("Targets")}</Button> : null}
           <Segmented label={t("Range")} value={range} onChange={setRange} options={[{ value: "day", label: t("Day") }, { value: "week", label: t("Week") }, { value: "month", label: t("Month") }]} />
           <div className="fuel-bar">
             <button type="button" className="add" onClick={() => setDialog({ kind: "add", meal: mealForNow(isToday) })}>{t("+ Add food")}</button>
@@ -144,7 +147,12 @@ function Fuel({ data, synced }: { data: FuelData; synced: boolean }) {
         </p>
       ) : null}
 
-      {synced && data.targets == null ? <p className="notice" style={{ margin: 0 }}>{t("Set up Fuel in the phone app to see your targets.")}</p> : null}
+      {synced && data.targets == null ? (
+        <div className="notice" style={{ margin: 0, justifyContent: "space-between", gap: 12 }}>
+          <span>{t("Set up your Fuel profile to see daily calorie and macro targets.")}</span>
+          <Button variant="primary" onClick={() => setProfileDialog(true)}>{t("Set up Fuel")}</Button>
+        </div>
+      ) : null}
 
       {range === "day" ? (
         <>
@@ -207,13 +215,18 @@ function Fuel({ data, synced }: { data: FuelData; synced: boolean }) {
 
       {estimate ? (
         <EstimateDialog meal={estimate.meal} withPhoto={estimate.withPhoto} onClose={() => setEstimate(null)}
-          onAdd={(meal, food) => (synced ? sync(addSyncedFood(day, meal, food, { from: "own" })) : edit(day, (l) => addFood(l, meal, food)))} />
+          onAdd={(meal, food) => (synced ? sync(addSyncedFood(day, meal, food, { from: "estimate" })) : edit(day, (l) => addFood(l, meal, food)))} />
       ) : null}
       {dialog ? (
         <FoodDialog state={dialog} foods={data.foods} newId={newId} onClose={() => setDialog(null)}
           onAdd={(meal, food, added) => (synced ? sync(addSyncedFood(day, meal, food, added)) : edit(day, (l) => addFood(l, meal, food)))}
-          onChange={(meal, id, amount) => (synced ? sync(changeSyncedAmount(id, amount)) : edit(day, (l) => changeAmount(l, meal, id, amount)))}
-          onRemove={(meal, id) => (synced ? sync(removeSyncedFood(id)) : edit(day, (l) => removeFood(l, meal, id)))} />
+          onChange={(fromMeal, id, next) => (synced ? sync(changeSyncedFood(id, next)) : edit(day, (l) => editFood(l, fromMeal, id, next)))}
+          onRemove={(meal, id) => (synced ? sync(removeSyncedFood(id)) : edit(day, (l) => removeFood(l, meal, id)))}
+          onRemoveOwnFood={synced ? (foodId) => sync(removeSyncedOwnFood(foodId)) : undefined} />
+      ) : null}
+      {profileDialog ? (
+        <FuelProfileDialog profile={data.profile ?? null} fallbackWeightKg={weighIns.at(-1)?.weightKg ?? null} activeKcal={burn?.active ?? 0}
+          onSave={(next) => sync(saveSyncedFuelProfile(next))} onClose={() => setProfileDialog(false)} />
       ) : null}
     </main>
   );

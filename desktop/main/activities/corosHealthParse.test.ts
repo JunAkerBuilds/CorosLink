@@ -133,7 +133,7 @@ describe("COROS sleep HRV, resting heart rate and daily figures", () => {
     expect(Object.fromEntries(Object.entries(days).map(([k, v]) => [k, v.restingHR]))).toEqual({ "2026-10-20": 52, "2026-10-23": 50 });
   });
 
-  it("read the daily answer: steps, exercise and stress, never active calories as the day's, nothing from a day of zeros", () => {
+  it("read the daily answer: steps, active calories, exercise and stress, nothing from a day of zeros", () => {
     const text = [
       "Daily Health Data — Last 7 days | Resting HR: 50 bpm | HRV Baseline: 40 ms",
       "Note: sleep entries are dated by their wake-up day.",
@@ -149,7 +149,7 @@ describe("COROS sleep HRV, resting heart rate and daily figures", () => {
       "Steps: 0 | Calories: 0 kcal | Exercise: 0 min",
     ].join("\n");
     const parsed = parseHealthAnswers([{ kind: "daily", text: JSON.stringify(text) }]);
-    expect(parsed.days).toEqual({ "2026-10-20": { day: { year: 2026, month: 10, day: 20 }, steps: 8512, exerciseMinutes: 35, stress: 31 } });
+    expect(parsed.days).toEqual({ "2026-10-20": { day: { year: 2026, month: 10, day: 20 }, steps: 8512, calories: 540, exerciseMinutes: 35, stress: 31 } });
     expect(parsed.unread).toEqual([]);
     // With the overview's night, the summary's exact stage minutes and heart rate replace the ones worked out from shares.
     const both = parseHealthAnswers([{ kind: "sleep", text: OVERVIEW }, { kind: "daily", text }]);

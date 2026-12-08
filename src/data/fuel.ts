@@ -2,8 +2,8 @@ import { fromSample, fromSynced, type Loaded } from "@/data/core";
 import { FUEL_SAMPLE } from "@/data/sample/fuel";
 import { FOODS } from "@/data/sample/foods";
 import { language, t } from "@/lib/i18n";
-import { newUuid, put, remove, syncView } from "@/data/sync";
-import { copyEntries, entryDay, fuelFromItems, nativeListFood, newEntry, withAmount, type FoodOrigin } from "@/data/sync/fuel";
+import { newUuid, put, remove, syncView, type NativeFuelProfile } from "@/data/sync";
+import { buildFuelProfile, copyEntries, entryDay, fuelFromItems, nativeListFood, newEntry, withEdit, type FoodOrigin } from "@/data/sync/fuel";
 
 /** Energy and nutrients. Grams, except kcal and the two in milligrams. */
 export interface Nutrients {
@@ -26,12 +26,21 @@ export const MEAL_KEYS: readonly MealKey[] = ["breakfast", "lunch", "dinner", "s
 /** How an amount is counted: grams, millilitres (drinks), or whole servings. */
 export type Unit = "g" | "ml" | "serving";
 
-/** A food from the built-in list: values per 100 g, or per 100 ml when `liquid`. */
+export interface FoodServing {
+  label: string;
+  grams: number;
+}
+
+/** A food from the built-in list or the person's own foods: values per 100 g, or per 100 ml when `liquid`. */
 export interface FoodItem {
   id: string;
   name: string;
+  brand?: string;
   liquid: boolean;
   per100: Nutrients;
+  servings?: readonly FoodServing[];
+  /** True when the food comes from the synced `fuel.food` collection (can be removed). */
+  own?: boolean;
 }
 
 /** A food as logged in a meal. `per` holds the values per 100 g/ml, or per one serving. */
@@ -71,8 +80,10 @@ export interface TrainingNote {
 export interface FuelData {
   /** The sample athlete's day the page opens on. */
   sampleDay: string;
-  /** The usual day's targets. Null when signed in and Fuel isn't set up in the phone app yet. */
+  /** The usual day's targets. Null when signed in and Fuel isn't set up yet. */
   targets: Targets | null;
+  /** Signed in: the synced Fuel profile, or null when Fuel isn't set up yet. */
+  profile?: NativeFuelProfile | null;
   /** Signed in: the targets of each day the watch counted calories on (they grow with the day's active calories). */
   targetsByDay?: Record<string, Targets>;
   logs: Record<string, DayLog>;
@@ -96,14 +107,16 @@ export async function loadFuel(): Promise<Loaded<FuelData>> {
     profile: view.get("fuel.profile", "me"),
     bodyRestingKcal: view.get("view.body", "me")?.restingKcal,
     days: view.all("health.day").map((i) => i.body),
+    watch: view.get("watch.state", "me"),
+    activities: view.all("activity").map((i) => i.body),
     builtIn: FOODS,
   }, new Date()));
 }
 
 // MARK: Logging when signed in. Each writes `fuel.entry` items; the screen re-reads through `loadFuel`.
 
-/** Where a food added in the dialog came from: the list (by the food's id there) or typed in. */
-export type AddedFrom = { from: "list"; foodId: string } | { from: "own" };
+/** Where a food added in the dialog came from: the list (by the food's id there), an AI estimate, or typed in. */
+export type AddedFrom = { from: "list"; foodId: string } | { from: "estimate" } | { from: "own" };
 
 async function signedIn() {
   const view = await syncView();
@@ -111,10 +124,10 @@ async function signedIn() {
   return view;
 }
 
-/** Logs a food on `day`. A food typed in by weight or volume is also kept as one of the person's own foods. */
+/** Logs a food on `day`. A food typed in by weight or volume is also kept as one of the person's own foods; estimates are not. */
 export async function addSyncedFood(day: string, meal: MealKey, food: LoggedFood, added: AddedFrom | undefined): Promise<void> {
   const view = await signedIn();
-  let origin: FoodOrigin = { from: "own" };
+  let origin: FoodOrigin = added?.from === "estimate" ? { from: "estimate" } : { from: "own" };
   if (added?.from === "list") {
     const own = view.get("fuel.food", added.foodId);
     const listed = FOODS.find((f) => f.id === added.foodId);
@@ -126,16 +139,34 @@ export async function addSyncedFood(day: string, meal: MealKey, food: LoggedFood
   put("fuel.entry", made.entry.id, made.entry);
 }
 
-export async function changeSyncedAmount(id: string, amount: number): Promise<void> {
+export async function changeSyncedFood(id: string, next: { amount: number; meal?: MealKey }): Promise<void> {
   const view = await signedIn();
   const entry = view.get("fuel.entry", id);
-  const next = entry ? withAmount(entry, amount) : null;
-  if (next) put("fuel.entry", id, next);
+  const updated = entry ? withEdit(entry, next) : null;
+  if (updated) put("fuel.entry", id, updated);
+}
+
+export async function changeSyncedAmount(id: string, amount: number): Promise<void> {
+  return changeSyncedFood(id, { amount });
 }
 
 export async function removeSyncedFood(id: string): Promise<void> {
   await signedIn();
   remove("fuel.entry", id);
+}
+
+/** Removes one of the person's own saved foods (`fuel.food`); past logged entries keep their own copy of the item. */
+export async function removeSyncedOwnFood(id: string): Promise<void> {
+  await signedIn();
+  remove("fuel.food", id);
+}
+
+/** Saves the Fuel profile (`fuel.profile/me`), creating it on desktop when not set up yet and preserving phone fields. */
+export async function saveSyncedFuelProfile(profile: NativeFuelProfile): Promise<void> {
+  const view = await signedIn();
+  const saved = buildFuelProfile(view.get("fuel.profile", "me"), profile);
+  if (!saved) throw new Error(t("Enter your weight, height and age."));
+  put("fuel.profile", "me", saved);
 }
 
 /** Everything eaten on `from`, logged again on `to` ("Same as yesterday", "Copy to today"). */

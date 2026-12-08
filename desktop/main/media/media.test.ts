@@ -1,5 +1,5 @@
 // Media: CorosLink's "Must not regress" rules (docs/replacement-checklist.md §6 and the drive rules of §4) as tests.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { Library } from "./library";
 import { bufferReader, isMp3, lowercaseMp3, readMp3 } from "./mp3";
 import { findOnWatch, MediaService } from "./service";
 import { frame, frames, id3, mp3 } from "./testMp3";
-import { copyFile, corosOnUsb, findFolder, isWatchVolume, modelOf, WatchDrive, WatchProblem } from "./watchDrive";
+import { copyFile, corosOnUsb, findFolder, freeName, isWatchVolume, modelOf, WatchDrive, WatchProblem } from "./watchDrive";
 
 const folder = () => mkdtempSync(path.join(tmpdir(), "clink-media-"));
 
@@ -131,10 +131,32 @@ describe("the watch drive", () => {
     expect(readdirSync(music).sort()).toEqual(["._notes.txt", ".hidden.mp3", "Run.mp3"]);
   });
 
-  it("deletes a partial copy when the copy fails", async () => {
-    const target = path.join(folder(), "half.mp3");
-    await expect(copyFile(path.join(folder(), "missing.mp3"), target)).rejects.toThrow();
+  it("treats NFC and NFD names as the same file (macOS FAT drives return NFD)", async () => {
+    const { music, drive } = fakeWatch();
+    const nfc = "Luis Fonsi - Corazón En La Maleta.mp3";
+    const nfd = nfc.normalize("NFD");
+    writeFileSync(path.join(music, nfd), mp3(1));
+    expect(await freeName(music, nfc)).toBe("Luis Fonsi - Corazón En La Maleta (1).mp3");
+    const source = path.join(folder(), "track.mp3");
+    writeFileSync(source, mp3(1));
+    expect(await drive.copyIn(source, nfc)).toBe("Luis Fonsi - Corazón En La Maleta (1).mp3");
+  });
+
+  it("deletes a partial copy when the copy fails, and leaves an existing file alone on EEXIST", async () => {
+    const dir = folder();
+    const target = path.join(dir, "half.mp3");
+    await expect(copyFile(path.join(dir, "missing.mp3"), target)).rejects.toThrow();
     expect(existsSync(target)).toBe(false);
+
+    const source = path.join(dir, "source.mp3");
+    writeFileSync(source, mp3(2));
+    await expect(copyFile(source, target, () => { throw new Error("disk error"); })).rejects.toThrow("disk error");
+    expect(existsSync(target)).toBe(false);
+
+    const existing = path.join(dir, "keep.mp3");
+    writeFileSync(existing, "original");
+    await expect(copyFile(source, existing)).rejects.toMatchObject({ code: "EEXIST" });
+    expect(readFileSync(existing, "utf8")).toBe("original");
   });
 
   it("renames a capital .MP3 through a temporary name (FAT ignores case-only renames)", async () => {
@@ -211,6 +233,8 @@ describe("the library and sending", () => {
     expect(findOnWatch(track, [w("RUN.MP3")])).toBeTruthy();
     expect(findOnWatch(track, [w("Run.mp3", 99)])).toBeUndefined();
     expect(findOnWatch({ ...track, sentAs: "Run (1).mp3" }, [w("Run (1).mp3")])).toBeTruthy();
+    const accented = { ...track, file: "KAROL G, Tiësto - PROVENZA - REMIX.mp3".normalize("NFC") };
+    expect(findOnWatch(accented, [w(accented.file.normalize("NFD"))])).toBeTruthy();
   });
 
   it("refuses writes that don't come from the app's own pages", async () => {

@@ -202,6 +202,7 @@ function bestsOf(training: ViewTrainingBody | undefined): Best[] {
 }
 
 const isFresh = (b: Best, now: Date) => b.at != null && now.getTime() - b.at.getTime() <= 14 * 86_400_000 && b.at.getTime() <= now.getTime();
+const bestDate = (d: Date | null, now: Date) => (!d ? "" : d.getFullYear() === now.getFullYear() ? dayMonthOf(d) : `${dayMonthOf(d)} ${d.getFullYear()}`);
 
 /* ───────────── Running ───────────── */
 
@@ -307,7 +308,7 @@ function buildRun(c: Context): RunPage {
     sub: null, trend: null,
     predictions: predictions.map((p) => ({ name: p.name, time: clock(p.seconds), change: null, focus: p === tenK })),
     vo2: vo2 != null ? String(Math.round(vo2)) : null, vo2Change: null, sampleTrend: sampleRunTrend(), marks,
-    bests: runBests.map((b) => ({ name: b.name, value: clock(b.seconds, 2), date: b.at ? dayMonthOf(b.at) : "", fresh: isFresh(b, now) })),
+    bests: runBests.map((b) => ({ name: b.name, value: clock(b.seconds, 2), date: bestDate(b.at, now), fresh: isFresh(b, now) })),
   };
 
   /* Durability */
@@ -557,7 +558,7 @@ function buildRide(c: Context): RidePage {
   };
 
   /* Records */
-  const records: RidePage["records"] = bestsOf(c.training).filter((b) => b.family === "ride").map((b) => ({ name: b.name, value: clock(b.seconds, 2), date: b.at ? dayMonthOf(b.at) : "" }));
+  const records: RidePage["records"] = bestsOf(c.training).filter((b) => b.family === "ride").map((b) => ({ name: b.name, value: clock(b.seconds, 2), date: bestDate(b.at, now) }));
   const longest = rides.reduce<SportAct | null>((a, r) => (!a || r.seconds > a.seconds ? r : a), null);
   if (longest && longest.seconds > 0) records.push({ name: t("Longest ride"), value: hoursText(longest.seconds, true), date: dayMonthOf(longest.at) });
   const steepest = rides.reduce<SportAct | null>((a, r) => ((r.climbM ?? 0) > (a?.climbM ?? 0) ? r : a), null);
@@ -661,7 +662,7 @@ function buildSwim(c: Context): SwimPage {
     chip: fresh.length ? chip("attention", fresh.length === 1 ? t("New record") : tx("records", "{n} new", { n: fresh.length })) : null,
     headline: fresh.length === 1 ? t("New record: {name} in {time}", { name: fresh[0].name, time: clock(fresh[0].seconds, 2) }) : fresh.length > 1 ? t("{n} swim records in the last 2 weeks", { n: fresh.length }) : t("Your swim records"),
     sub: fresh.length === 1 && fresh[0].at ? t("On {day} {date}.", { day: weekdayOf(fresh[0].at), date: dayMonthOf(fresh[0].at) }) : null,
-    rows: bests.map((b) => ({ name: b.name, value: clock(b.seconds, 2), date: b.at ? dayMonthOf(b.at) : "", fresh: isFresh(b, now) })),
+    rows: bests.map((b) => ({ name: b.name, value: clock(b.seconds, 2), date: bestDate(b.at, now), fresh: isFresh(b, now) })),
   };
 
   /* Pace per 100 m (or yd, as shown) of each swim of the last 12 weeks, rests included. */

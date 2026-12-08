@@ -127,6 +127,66 @@ describe("template asset paths", () => {
       expect(config).toContain("[weather_unit]=a/b");
     }
   });
+
+  it("accepts Studio's default selectable-slot icons under icon/coroslink_*.png on non-AOD MIP faces (e.g. APEX 4)", () => {
+    const files: { name: string; data: Buffer }[] = [
+      { name: "info.json", data: Buffer.from('{"m_name":"MIP","m_app":"watchface_800x800","m_preview":"watchface_customize.png","o_wf_ver":0,"o_template_id":478947569257513340,"o_diy_version":1}') },
+      { name: "watchface_customize.png", data: png(40, 40, [9, 9, 9, 255]) },
+    ];
+    for (const size of [240, 260, 280, 800]) {
+      const dir = `watchface_${size}x${size}`;
+      files.push({ name: `${dir}/background.png`, data: png(size / 8, size / 8, [0, 0, 0, 255]) });
+      files.push({ name: `${dir}/thmb.png`, data: png(Math.round(size * 0.75), Math.round(size * 0.75), [0, 0, 0, 255]) });
+      files.push({ name: `${dir}/icon/step.png`, data: png(16, 16, [255, 255, 255, 255]) });
+      for (let d = 0; d < 10; d++) files.push({ name: `${dir}/01/${String(d).padStart(2, "0")}.png`, data: png(12, 18) });
+      files.push({ name: `${dir}/config.txt`, data: Buffer.from([
+        "[watchface_id]=0x00000026", "[background_icon_pos]={0,0}", "[background_icon]=background.png", "[bg_color]=0x000000",
+        "[time_hour_high_pos]={40,60}", "[time_hour_high_font]=01",
+        "[rect_control1_pos]={80,160}", "[control_step_icon]=icon\\step.png", "[control_step_font]=01", "[control_step_rect]={20,0,80,20,0}", "",
+      ].join("\r\n")) });
+    }
+    const mip = createStoreZip(files);
+    const out = buildWatchfaceArchive(mip, {
+      backgroundDataUrl: dataUrl(png(800, 800)),
+      watchModel: "apex-4",
+      firmwareType: "COROS W541",
+      configOverrides: [240, 260, 280, 800].map((size) => ({
+        path: `watchface_${size}x${size}/config.txt`,
+        values: {
+          control_elevation_icon: "icon\\coroslink_control_elevation.png",
+          control_colon_icon: "icon\\coroslink_control_colon.png",
+          control_barometer_icon: "icon\\coroslink_barometer.png",
+          control_barometer_icon_pos: "{0,0}",
+          control_barometer_rect: "{20,0,80,20,0}",
+          control_barometer_font: "01",
+          control_barometer_font_color: "0xffffff",
+          control_point_icon: "icon\\coroslink_control_point.png",
+        },
+      })),
+      assetReplacements: [240, 260, 280, 800].flatMap((size) => [
+        { path: `watchface_${size}x${size}/icon/coroslink_control_elevation.png`, dataUrl: dataUrl(png(16, 16)), create: true },
+        { path: `watchface_${size}x${size}/icon/coroslink_control_colon.png`, dataUrl: dataUrl(png(6, 16)), create: true },
+        { path: `watchface_${size}x${size}/icon/coroslink_barometer.png`, dataUrl: dataUrl(png(16, 16)), create: true },
+        { path: `watchface_${size}x${size}/icon/coroslink_control_point.png`, dataUrl: dataUrl(png(6, 16)), create: true },
+        // Unreferenced Studio icon is pruned on export without touching the template's own icon/step.png.
+        { path: `watchface_${size}x${size}/icon/coroslink_control_hr.png`, dataUrl: dataUrl(png(16, 16)), create: true },
+      ]),
+    });
+    const outPaths = new Set(readZip(out).map((e) => e.path));
+    for (const size of [240, 260, 280, 800]) {
+      expect(outPaths.has(`watchface_${size}x${size}/icon/coroslink_control_elevation.png`)).toBe(true);
+      expect(outPaths.has(`watchface_${size}x${size}/icon/coroslink_control_colon.png`)).toBe(true);
+      expect(outPaths.has(`watchface_${size}x${size}/icon/coroslink_barometer.png`)).toBe(true);
+      expect(outPaths.has(`watchface_${size}x${size}/icon/coroslink_control_point.png`)).toBe(true);
+      expect(outPaths.has(`watchface_${size}x${size}/icon/step.png`)).toBe(true);
+      expect(outPaths.has(`watchface_${size}x${size}/icon/coroslink_control_hr.png`)).toBe(false);
+    }
+    // Non-Studio icon paths are still rejected when created.
+    expect(() => buildWatchfaceArchive(mip, {
+      backgroundDataUrl: dataUrl(png(800, 800)),
+      assetReplacements: [{ path: "watchface_260x260/icon/other.png", dataUrl: dataUrl(png(16, 16)), create: true }],
+    })).toThrow(/New sprites must use a watchface resolution studio folder/);
+  });
 });
 
 describe("Studio projects", () => {

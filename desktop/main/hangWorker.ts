@@ -3,44 +3,57 @@
 // hang written down (logs/hang.json) until the heartbeat comes back, then tells the main thread.
 import { Session } from "node:inspector";
 import { parentPort, workerData } from "node:worker_threads";
-import { clock, compactStack, HANG_AFTER_MS, StallClock, WATCH_MS, writeHang, type Frame, type HangRecord } from "./hangWatch";
+import {
+  BEAT_SLOT, clock, compactStack, HANG_AFTER_MS, HangSpan, StallClock, SUSPEND_COUNT_SLOT, SUSPEND_GAP_MS, SUSPENDED_SLOT, WATCH_MS, writeHang,
+  type Frame, type HangRecord,
+} from "./hangWatch";
 
 /** The main thread answers the inspector between two JavaScript steps; one stuck in native code never does. */
 const READ_WITHIN_MS = 2_000;
 const LET_GO_WITHIN_MS = 1_000;
 
 const { beat: shared, file, debugging } = workerData as { beat: SharedArrayBuffer; file: string; debugging: boolean };
-const beat = new BigInt64Array(shared);
-const lastBeat = () => Number(Atomics.load(beat, 0));
+const slots = new BigInt64Array(shared);
+const lastBeat = () => Number(Atomics.load(slots, BEAT_SLOT));
+const isSuspended = () => Atomics.load(slots, SUSPENDED_SLOT) !== 0n;
+const suspendCount = () => Number(Atomics.load(slots, SUSPEND_COUNT_SLOT));
 const stalls = new StallClock();
 let hang: HangRecord | null = null;
+let span: HangSpan | null = null;
 /** The last beat before the hang: it changes the moment the main thread runs again. */
 let stuckAt = 0;
 let reading = false;
+let readSlept = false;
 
 setInterval(() => {
-  const now = clock(), last = lastBeat();
-  const stalled = stalls.stalled(now, last);
-  if (hang) {
-    if (last !== stuckAt) {
-      hang.ms = Math.max(hang.ms, last - stuckAt);
-      writeHang(file, hang);
+  const now = clock(), last = lastBeat(), suspended = isSuspended();
+  const step = stalls.step(now, last, suspended, suspendCount());
+  if (reading && step.slept) readSlept = true;
+  if (hang && span) {
+    const next = span.tick(hang.ms, now, last, stuckAt, step, suspended);
+    hang.ms = next.ms;
+    writeHang(file, hang);
+    if (next.over) {
       hang = null;
+      span = null;
       parentPort?.postMessage("over");
-    } else {
-      hang.ms = Math.max(hang.ms, stalled);
-      writeHang(file, hang);
     }
     return;
   }
-  if (reading || stalled < HANG_AFTER_MS) return;
+  if (reading || suspended || step.stalled < HANG_AFTER_MS) return;
   reading = true;
+  readSlept = false;
   stuckAt = last;
+  const startedAt = now, startedWall = Date.now(), startedStalled = step.stalled, startedSuspends = suspendCount();
   void readMainStack().then((stack) => {
     reading = false;
+    const endNow = clock(), current = lastBeat(), suspendedNow = isSuspended();
+    const slept = readSlept || suspendedNow || suspendCount() !== startedSuspends || endNow - startedAt > READ_WITHIN_MS + SUSPEND_GAP_MS;
     // Running again by the time its stack came back: the stack is of whatever ran next, not of the hang.
-    const still = lastBeat() === stuckAt;
-    hang = { at: Date.now() - stalled, ms: Math.max(stalled, clock() - stuckAt), stack: still ? stack : null };
+    const still = current === stuckAt;
+    const ms = slept ? startedStalled : Math.max(startedStalled, (still ? endNow : current) - stuckAt);
+    hang = { at: startedWall - startedStalled, ms, stack: still && !suspendedNow ? stack : null };
+    span = new HangSpan(ms, slept ? endNow : stuckAt, slept);
     writeHang(file, hang);
   });
 }, WATCH_MS);

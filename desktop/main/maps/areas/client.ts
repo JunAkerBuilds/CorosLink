@@ -9,6 +9,8 @@ import { t } from "@/lib/i18n";
 const HOST = "https://mapstatic.coros.com";
 const ASSETS = "https://map-oss-us.coros.com/coros-map/";
 const ENDPOINT = "/openapi/tileMap/getMapPackage";
+/** Where COROS's web client page has lived, newest first. */
+const PAGES = ["/map", "/"];
 /** Where the watch (and a USB copy) fetches each area file: <host>/tiles_<version>/<layer>/<name>. */
 export const AREA_FILE_HOST = "https://map-oss-us.coros.com/osm";
 const PREVIEW_MS = 10 * 60_000;
@@ -63,9 +65,9 @@ export class MapPackageClient {
 
   private now() { return this.host.now?.() ?? Date.now(); }
 
-  /** Text from COROS, capped at 2 MB, never following redirects. */
+  /** Text from COROS, capped at 2 MB, never following redirects: one is an answer that isn't OK, not a dead connection. */
   private async text(url: string, init?: RequestInit, acceptNotFound = false): Promise<string> {
-    const answer = await (this.host.fetch ?? fetch)(url, { ...init, signal: AbortSignal.timeout(25_000), redirect: "error" })
+    const answer = await (this.host.fetch ?? fetch)(url, { ...init, signal: AbortSignal.timeout(25_000), redirect: "manual" })
       .catch(() => { throw new AreasProblem(t("COROS's map service couldn't be reached. Check the connection."), "network", 502); });
     if (!answer.ok && !(acceptNotFound && answer.status === 404)) throw new AreasProblem(t("COROS's map service answered {status}. Try again later.", { status: answer.status }), "coros", 502);
     const body = Buffer.from(await answer.arrayBuffer());
@@ -75,10 +77,16 @@ export class MapPackageClient {
 
   /** Reads the signing configuration out of COROS's web client as text: the page names its main script, which names its chunks. */
   private async loadSigning(): Promise<Signing> {
-    // The page is a single-page app whose root can answer 404 with the full page; the script reference is what counts.
-    const html = await this.text(`${HOST}/`, undefined, true);
-    const main = /window\.__assetsPath\("(public\/main-[A-Za-z0-9_-]+\.js)"\)/.exec(html)?.[1];
-    if (!main) throw new AreasProblem(t("COROS changed its map service. Update C-LINK and try again."), "coros", 502);
+    // The page is a single-page app that can answer 404 with the full page; the script reference is what counts.
+    // COROS has moved it before (the root now redirects to coros.com), so each known place is tried.
+    let main: string | undefined, failure: unknown;
+    for (const page of PAGES) {
+      try {
+        main = /window\.__assetsPath\("(public\/[a-z]+-[A-Za-z0-9_-]+\.js)"\)/.exec(await this.text(HOST + page, undefined, true))?.[1];
+      } catch (error) { failure ??= error; }
+      if (main) break;
+    }
+    if (!main) throw failure ?? new AreasProblem(t("COROS changed its map service. Update C-LINK and try again."), "coros", 502);
     const source = await this.text(ASSETS + main);
     const direct = readSigning(source);
     if (direct) return direct;

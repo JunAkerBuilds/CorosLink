@@ -223,5 +223,18 @@
   "Antigravity runs on your own agy CLI when it's installed, with no download": "安装了你自己的 agy CLI 时，Antigravity 直接用它运行，无需下载",
   "A second Escape asks before closing a dialog with unsaved changes": "有未保存的更改时，第二次按 Esc 也会先询问再关闭",
   "Lighter on your computer: hidden screens stop checking for changes": "更省电脑资源：隐藏的界面不再检查更新",
-  "Fuel: Body and goal shows your weight trend and progress to the goal": "营养：“身体与目标”显示你的体重趋势和距目标的进度"
+  "Fuel: Body and goal shows your weight trend and progress to the goal": "营养：“身体与目标”显示你的体重趋势和距目标的进度",
+  "Set your Fuel targets here": "在这里设置营养目标",
+  "Your body, goal and macros can be set on this computer, not only in the phone app.": "身体数据、目标和宏量营养素可以在这台电脑上设置，不再只能在手机应用里设置。",
+  "Lose, maintain, gain, or a daily target of your own": "减重、保持、增重，或自定每日目标",
+  "Macros in grams, grams per kilo or percent": "宏量营养素可按克、每公斤克数或百分比设置",
+  "Move a logged food to another meal": "把已记录的食物移到另一餐",
+  "Dashboard and Sports open faster: best efforts are worked out in the background": "概览和运动打开更快：最佳成绩在后台计算",
+  "Dashboard: a personal best opens its activity": "概览：点按个人最佳可打开对应活动",
+  "Map areas download again after COROS moved its map page": "COROS 移动地图页面后，地图区域又能下载了",
+  "A Dock click while C-LINK is still starting no longer crashes it": "C-LINK 仍在启动时点按程序坞图标不再导致崩溃",
+  "Updates: a bullet in the release notes stays whole": "更新：发行说明中的每个条目保持完整",
+  "Music: a song with accents in its name is no longer copied to the watch twice": "音乐：名称带重音符号的歌曲不再被重复拷贝到手表",
+  "Studio: faces with the default slot icons are accepted on APEX 4 and similar watches": "Studio：使用默认槽位图标的表盘可用于 APEX 4 及类似手表",
+  "Waking the computer is no longer logged as a freeze": "唤醒电脑不再被记录为卡顿"
 }

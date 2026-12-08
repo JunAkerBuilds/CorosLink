@@ -3,7 +3,7 @@ import type { DayLog, LoggedFood, Nutrients } from "@/data/fuel";
 import { FUEL_SAMPLE } from "@/data/sample/fuel";
 import { FOODS } from "@/data/sample/foods";
 import {
-  addFood, addNutrients, basisOf, burnedKcal, changeAmount, copyFoods, dayTotals, daysEnding, dial, emptyDay, foodCount,
+  addFood, addNutrients, basisOf, burnedKcal, changeAmount, copyFoods, dayTotals, daysEnding, dial, editFood, emptyDay, foodCount,
   foodLabel, foodNutrients, kcalFromMacros, macroCheck, macroPercents, mealTargetKcal, mealTotals, mean,
   parseAmount, petalsLit, remaining, removeFood, scaleNutrients, searchFoods, shiftDay, trim, ZERO,
 } from "./fuel";
@@ -172,11 +172,14 @@ describe("editing a day", () => {
     expect(removeFood(base, "breakfast", "a").meals.breakfast).toEqual([]);
     expect(removeFood(base, "lunch", "a").meals.breakfast).toHaveLength(1);
   });
-  it("changes an amount and the totals follow", () => {
+  it("changes an amount and optionally moves a food to another meal", () => {
     const next = changeAmount(base, "breakfast", "a", 250);
     expect(mealTotals(next.meals.breakfast).kcal).toBeCloseTo(325);
     expect(changeAmount(base, "breakfast", "a", 0)).toBe(base);
     expect(changeAmount(base, "breakfast", "a", NaN)).toBe(base);
+    const moved = editFood(base, "breakfast", "a", { amount: 150, meal: "dinner" });
+    expect(moved.meals.breakfast).toEqual([]);
+    expect(moved.meals.dinner.map((f) => [f.id, f.amount])).toEqual([["a", 150]]);
   });
   it("copies a day's foods under new ids", () => {
     let k = 0;

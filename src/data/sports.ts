@@ -3,6 +3,7 @@ import { hubCalendar, hubSession } from "./hub";
 import { sampleSportActivities, sampleSports, sampleSportsNow } from "./sample/sports";
 import { syncView } from "./sync";
 import { actFromNative, plannedFromHub, sportsFromItems, type PlannedWorkout } from "./sync/sports";
+import { trainingOfAsync } from "./sync/trainingLocal";
 import type { NativeActivity } from "./sync/native";
 import { detectSports, type Family, type SportAct } from "@/lib/sports";
 import { dayKey } from "@/lib/format";
@@ -164,7 +165,7 @@ export async function loadSports(): Promise<Loaded<Sports>> {
   const data = sportsFromItems({
     activities: view.all("activity").map((i) => i.body),
     details: view.all("activity.detail").map((i) => ({ id: i.id, body: i.body })),
-    training: view.get("view.training", "me"),
+    training: await trainingOfAsync(view, now),
     strength: view.get("view.strength", "me"),
     body: view.get("view.body", "me"),
     gym: view.all("gym.workout").map((i) => i.body),

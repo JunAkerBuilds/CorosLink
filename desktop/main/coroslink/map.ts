@@ -106,7 +106,8 @@ export function healthChanges(rows: readonly HealthRow[], nights: readonly Sleep
     if (!key || !Number.isFinite(r.value)) continue;
     const d = dayOf(key);
     if (r.metric === "steps") d.steps = Math.round(r.value);
-    else if (r.metric === "calories" || r.metric === "total_calories") d.calories = Math.round(r.value);
+    // health.day.calories is active kcal (matching the watch engine, phone and COROS MCP); never map whole-day total_calories here.
+    else if (r.metric === "calories" || r.metric === "active_calories") d.calories = Math.round(r.value);
     else if (r.metric === "resting_hr" || r.metric === "restingHR") d.restingHR = Math.round(r.value);
     else if (r.metric === "hrv") d.hrv = Math.round(r.value);
     else if (r.metric === "active_time" && r.value > 0) d.exerciseMinutes = Math.round(r.value / 60);

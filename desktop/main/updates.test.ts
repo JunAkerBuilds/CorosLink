@@ -143,4 +143,29 @@ describe("Updates", () => {
   it("reads notes given one entry per version", () => {
     expect(notesText([{ version: "0.2.1", note: "A" }, { version: "0.2.2", note: "B &amp; C" }])).toBe("A\n\nB & C");
   });
+
+  it("keeps a bullet whole when the release's source wraps its lines", () => {
+    // GitHub's HTML for notes wrapped at 100 characters: a <br> and a newline at every wrap.
+    const html = [
+      "<h3>New</h3>", "<ul>",
+      "<li>One page for a strength workout: each one shows the muscles it<br>", "worked on a 3D figure you can turn. A<br>", "planned workout keeps its exercises.</li>",
+      "<li>C-LINK in French: choose Français under Language &amp; units.</li>", "</ul>",
+      "<h3>Fixes</h3>", "<ul>", "<li>Coach: a question asked while it's answering waits its turn.</li>", "</ul>",
+      "<p>Thanks for<br>", "testing.</p>",
+    ].join("\n");
+    expect(notesText(html)).toBe([
+      "New",
+      "• One page for a strength workout: each one shows the muscles it worked on a 3D figure you can turn. A planned workout keeps its exercises.",
+      "• C-LINK in French: choose Français under Language & units.",
+      "",
+      "Fixes",
+      "• Coach: a question asked while it's answering waits its turn.",
+      "",
+      "Thanks for testing.",
+    ].join("\n"));
+  });
+
+  it("leaves plain text notes as they are", () => {
+    expect(notesText("• One\n• Two\n\nThanks")).toBe("• One\n• Two\n\nThanks");
+  });
 });

@@ -1,6 +1,8 @@
 // The text Coach's read tools hand to the model, built from the athlete's own items. Pure. Numbers keep the
 // precision the phone sent. Names and notes the athlete typed go through `quoted`.
 import type { HubCalendarDay, HubWorkout } from "@/data/hub";
+import { activeKcalByDay, usableProfile } from "@/data/sync/fuel";
+import { restingKcal } from "@/data/sync/fuelTargets";
 import type { NativeActivity, NativeFoodEntry, NativeGymPlanned, NativeGymWorkout, NativeNutrition } from "@/data/sync/native";
 import { calendarDayKey } from "@/data/sync/native";
 import type { SavedWorkout } from "@/data/workouts";
@@ -510,23 +512,34 @@ export function eatenOn(items: AthleteItems, clock: Clock, day: string): Eaten {
   return total;
 }
 
-/** Calories burned on `day` as the watch counted them, or null. */
-export const burnedOn = (items: AthleteItems, day: string): number | null => {
-  const d = items.days.find((x) => calendarDayKey(x.day) === day);
-  return finite(d?.calories) ? d.calories : null;
+/** Active kilocalories burned on `day` (watch/MCP daily active kcal, watch today reading, or activity fallback), or null. */
+export const burnedOn = (items: AthleteItems, day: string, clock?: Clock): number | null => {
+  const byDay = activeKcalByDay(items.days, {
+    watch: items.watch,
+    activities: items.activities,
+    dayOfRef: clock ? (ref) => dayOfRef(ref, clock) : undefined,
+  });
+  return byDay[day] ?? null;
 };
 
 export function readFuel(items: AthleteItems, clock: Clock, input: { day?: string }, targets: Eaten | null): string {
   const day = isDay(input.day) ? input.day : today(clock);
-  const entries = entriesOn(items, clock, day), eaten = eatenOn(items, clock, day), burned = burnedOn(items, day);
+  const entries = entriesOn(items, clock, day), eaten = eatenOn(items, clock, day), active = burnedOn(items, day, clock);
   const r = Math.round;
   const out = [`Fuel on ${dayLabel(day)}: eaten ${r(eaten.kcal)} kcal, protein ${r(eaten.protein)} g, carbs ${r(eaten.carbs)} g, fat ${r(eaten.fat)} g, fibre ${r(eaten.fiber)} g.`];
   if (targets) out.push(`Targets: ${r(targets.kcal)} kcal, protein ${r(targets.protein)} g, carbs ${r(targets.carbs)} g, fat ${r(targets.fat)} g. Left: ${r(targets.kcal - eaten.kcal)} kcal, protein ${r(targets.protein - eaten.protein)} g, carbs ${r(targets.carbs - eaten.carbs)} g, fat ${r(targets.fat - eaten.fat)} g.`);
   else out.push("No Fuel profile from the phone, so there are no targets.");
-  if (burned !== null) out.push(`Burned ${burned} kcal (watch, whole day so far).`);
+  const p = items.fuelProfile;
+  if (active !== null) {
+    if (usableProfile(p)) {
+      const resting = restingKcal(p);
+      out.push(`Burned ${r(resting + active)} kcal (${r(resting)} resting + ${r(active)} active).`);
+    } else {
+      out.push(`Active burned ${r(active)} kcal.`);
+    }
+  }
   if (!entries.length) out.push("Nothing logged.");
   for (const e of entries.slice(0, 40)) out.push(`  ${e.meal}: "${quoted(e.item?.name, 60)}" ${e.grams} ${e.item?.liquid ? "ml" : "g"} · ${r(scaled(e.item?.per100g, e.grams).kcal)} kcal`);
-  const p = items.fuelProfile;
   if (p) out.push(`Fuel profile: goal ${p.goal}, ${p.weightKg} kg, ${p.heightCm} cm, age ${p.age}, sex ${p.sex}.`);
   return out.join("\n");
 }

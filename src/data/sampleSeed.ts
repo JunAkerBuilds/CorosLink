@@ -135,7 +135,7 @@ export function seedItems(now: Date = new Date()): SeedItem[] {
     add("health.night", k, night);
     const v: NativeDayVitals = {
       day: calDay(date), steps: Math.round((6200 + rnd() * 6400 + (trained ? 3800 : 0)) * partial),
-      calories: Math.round((1680 + (trained ? trained.minutes * 10.5 : 0) + rnd() * 320) * Math.max(partial, 0.3)),
+      calories: Math.round(((trained ? trained.minutes * 10.5 : 0) + 180 + rnd() * 320) * Math.max(partial, 0.3)),
       restingHR: Math.round(49 + (rnd() - 0.5) * 4 - (59 - d) * 0.015), averageHR: Math.round(63 + rnd() * 8),
       hrv: Math.round(57 + (59 - d) * 0.07 + (rnd() - 0.5) * 12), sleepMinutes: night.totalMinutes, sleepScore: night.score,
       stress: Math.round(30 + (rnd() - 0.5) * 16), exerciseMinutes: Math.round(trained?.minutes ?? rnd() * 12),
@@ -301,7 +301,7 @@ export function seedItems(now: Date = new Date()): SeedItem[] {
     battery: { percent: level, readAt: ref(new Date(now.getTime() - 42 * 60_000)) },
     storage: { usedBytes: 11_200_000_000, totalBytes: 32_000_000_000 },
     goals: { calories: 600, exerciseMinutes: 45, steps: 10000 },
-    today: { calories: Math.max(0, (todayVitals.calories ?? 0) - 1200), exerciseMinutes: todayVitals.exerciseMinutes ?? 0, steps: todayVitals.steps ?? 0 },
+    today: { calories: todayVitals.calories ?? 0, exerciseMinutes: todayVitals.exerciseMinutes ?? 0, steps: todayVitals.steps ?? 0 },
     alarms: [{ slot: 0, enabled: true, hour: 6, minute: 15, days: [1, 2, 3, 4, 5] }, { slot: 1, enabled: false, hour: 8, minute: 0, days: [6] }],
     alarmsReadAt: ref(new Date(now.getTime() - 42 * 60_000)), gpsMode: "all", gpsModes: ["standard", "all", "dual"], batteryHistory: battery,
   });

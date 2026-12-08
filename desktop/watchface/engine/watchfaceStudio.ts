@@ -7000,32 +7000,45 @@ async function buildSelectableColonReplacements(
   fontFamily: string,
   typography: WatchfaceTypography,
   loadAssets: WatchfaceAssetLoader
-): Promise<CorosWatchfaceAssetReplacement[]> {
+): Promise<{ replacements: CorosWatchfaceAssetReplacement[]; configOverrides: CorosWatchfaceConfigOverride[] }> {
   const masterWidth = pickPreviewResolution(details)?.width;
   const replacements: CorosWatchfaceAssetReplacement[] = [];
-  for (const resolution of details.resolutions) for (const [configKey, separator] of [["control_colon_icon", ":"], ["control_point_icon", "."]] as const) {
-    const colonValue = resolution.config[configKey]?.trim().replace(/\\/g, "/").replace(/^\.\//, "");
-    const colon = colonValue ? resolution.icons.find((icon) => icon.path === `${resolution.directory}/${colonValue}`) ?? null : null;
-    const digit = controlTemperatureFontFolder(resolution)?.files[0];
-    if (!colonValue || !digit) continue;
-    const textColon = shouldRenderWatchfaceText(
-      separator, style.fontFamily ?? fontFamily, resolveWatchfaceComponentTypography(typography, style)
-    );
-    const colonDataUrl = textColon || !colon ? undefined : (await loadAssets([colon.path]))[0]?.dataUrl;
-    const drawn = await renderSelectableColonSprite(
-      colon, colonDataUrl, digit, style, fontFamily, typography, "#ffffff",
-      masterWidth ? resolution.width / masterWidth : 1, separator
-    );
-    if (drawn) {
-      replacements.push({
-        path: `${resolution.directory}/${colonValue}`,
-        dataUrl: drawn.dataUrl,
-        create: !colon,
-        allowDimensionOverride: true
-      });
+  const configOverrides: CorosWatchfaceConfigOverride[] = [];
+  for (const resolution of details.resolutions) {
+    const values: Record<string, string> = {};
+    for (const [configKey, separator, fallbackPath] of [
+      ["control_colon_icon", ":", CONTROL_COLON_ICON_RELATIVE_PATH],
+      ["control_point_icon", ".", BAROMETER_POINT_ICON_RELATIVE_PATH]
+    ] as const) {
+      const colonValue = resolution.config[configKey]?.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+      const colon = colonValue ? resolution.icons.find((icon) => icon.path === `${resolution.directory}/${colonValue}`) ?? null : null;
+      const digit = controlTemperatureFontFolder(resolution)?.files[0];
+      if (!colonValue || !digit) continue;
+      const textColon = shouldRenderWatchfaceText(
+        separator, style.fontFamily ?? fontFamily, resolveWatchfaceComponentTypography(typography, style)
+      );
+      const colonDataUrl = textColon || !colon ? undefined : (await loadAssets([colon.path]))[0]?.dataUrl;
+      const drawn = await renderSelectableColonSprite(
+        colon, colonDataUrl, digit, style, fontFamily, typography, "#ffffff",
+        masterWidth ? resolution.width / masterWidth : 1, separator
+      );
+      if (drawn) {
+        // Stock templates can name a separator PNG they never shipped; write created sprites to Studio's own path.
+        const relativePath = colon || colonValue === fallbackPath ? colonValue : fallbackPath;
+        if (relativePath !== colonValue) values[configKey] = relativePath.replace(/\//g, "\\");
+        replacements.push({
+          path: `${resolution.directory}/${relativePath}`,
+          dataUrl: drawn.dataUrl,
+          create: !colon,
+          allowDimensionOverride: true
+        });
+      }
+    }
+    if (Object.keys(values).length > 0) {
+      configOverrides.push({ path: `${resolution.directory}/config.txt`, values });
     }
   }
-  return replacements;
+  return { replacements, configOverrides };
 }
 
 /**
@@ -7094,8 +7107,8 @@ export async function buildSelectableMetricSpriteComposition(
     : await loadAssets([...new Set(jobs.map((job) => job.source.path))]);
   const byPath = new Map(assets.map((asset) => [asset.path, asset]));
   if (!style.nativeSize) {
-    return {
-      replacements: await Promise.all(jobs.map(async (job) => {
+    const [digits, colons] = await Promise.all([
+      Promise.all(jobs.map(async (job) => {
         const rendered = rasterized
           ? await renderWatchfaceTextSprite(
               String(job.digit), job.width, job.height, selectedFont,
@@ -7114,11 +7127,12 @@ export async function buildSelectableMetricSpriteComposition(
             rendered, job.width, job.height, style.rotation
           ), spriteTypography.letterSpacing)
         };
-      })).then(async (digits) => [
-        ...digits,
-        ...await buildSelectableColonReplacements(details, style, fontFamily, typography, loadAssets)
-      ]),
-      configOverrides: []
+      })),
+      buildSelectableColonReplacements(details, style, fontFamily, typography, loadAssets)
+    ]);
+    return {
+      replacements: [...digits, ...colons.replacements],
+      configOverrides: colons.configOverrides
     };
   }
 
@@ -7225,8 +7239,9 @@ export async function buildSelectableMetricSpriteComposition(
       });
     }
   }
-  replacements.push(...await buildSelectableColonReplacements(details, style, fontFamily, typography, loadAssets));
-  return { replacements, configOverrides };
+  const colons = await buildSelectableColonReplacements(details, style, fontFamily, typography, loadAssets);
+  replacements.push(...colons.replacements);
+  return { replacements, configOverrides: mergeConfigOverrides(configOverrides, colons.configOverrides) };
 }
 
 /** Generates only selectable-control sprites for callers that do not need geometry. */

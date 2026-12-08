@@ -314,11 +314,11 @@ export function planCheckCard(items: AthleteItems, clock: Clock, id: string, ent
   };
 }
 
-/** The day's targets from the Fuel profile and what the watch counted as burned, or null without a usable profile. */
-export function fuelTargetsOn(items: AthleteItems, day: string): Eaten | null {
+/** The day's targets from the Fuel profile and active calories burned, or null without a usable profile. */
+export function fuelTargetsOn(items: AthleteItems, day: string, clock?: Clock): Eaten | null {
   const p = items.fuelProfile;
   if (!usableProfile(p)) return null;
-  const burned = burnedOn(items, day), goal = targetsFor(p, burned === null ? 0 : Math.max(0, burned - restingKcal(p)));
+  const active = burnedOn(items, day, clock), goal = targetsFor(p, active ?? 0);
   return { kcal: goal.kcal, protein: goal.protein, carbs: goal.carbs, fat: goal.fat, fiber: goal.fiber };
 }
 
@@ -328,9 +328,10 @@ const MEAL_NAMES: Record<MealSlot, string> = { breakfast: msg("Breakfast"), lunc
 export const isMeal = (v: unknown): v is MealSlot => typeof v === "string" && (MEALS as readonly string[]).includes(v);
 
 export function fuelCard(items: AthleteItems, clock: Clock, id: string, input: { title?: unknown; read?: unknown; meal?: unknown }): Built<FuelCard> {
-  const day = today(clock), targets = fuelTargetsOn(items, day);
+  const day = today(clock), targets = fuelTargetsOn(items, day, clock);
   if (!targets) return { error: "there is no Fuel profile from the phone, so there are no targets for the card. Say Fuel isn't set up." };
-  const eaten = eatenOn(items, clock, day), r = Math.round;
+  const eaten = eatenOn(items, clock, day), active = burnedOn(items, day, clock), r = Math.round;
+  const burnedKcal = active === null || !usableProfile(items.fuelProfile) ? null : r(restingKcal(items.fuelProfile) + active);
   const left = (target: number, e: number) => Math.max(0, r(target - e));
   let meal: FuelCard["meal"];
   if (input.meal !== undefined && input.meal !== null) {
@@ -344,7 +345,7 @@ export function fuelCard(items: AthleteItems, clock: Clock, id: string, input: {
   return {
     card: {
       kind: "fuel", id, eyebrow: t("Fuel · today so far"), title: quoted(input.title, 80) || t("{n} kcal left", { n: left(targets.kcal, eaten.kcal) }),
-      leftKcal: left(targets.kcal, eaten.kcal), eatenKcal: r(eaten.kcal), targetKcal: r(targets.kcal), burnedKcal: burnedOn(items, day),
+      leftKcal: left(targets.kcal, eaten.kcal), eatenKcal: r(eaten.kcal), targetKcal: r(targets.kcal), burnedKcal,
       macros: [
         { name: t("Protein"), hue: "rose", grams: r(eaten.protein), leftGrams: left(targets.protein, eaten.protein) },
         { name: t("Carbs"), hue: "mint", grams: r(eaten.carbs), leftGrams: left(targets.carbs, eaten.carbs) },

@@ -41,6 +41,20 @@ describe("COROS's map package service", () => {
     expect(sent).toMatchObject({ action: "check", deviceModel: "W332", app_id: SIGNING.id, list: [{ quadkey: quadkey(tile), O: 0, C: 0 }] });
   });
 
+  it("finds the web client wherever COROS keeps it, and tells a moved page from a dead connection", async () => {
+    // The root redirects to coros.com: the page at /map is read, and the redirect is never followed.
+    const coros = fakeCoros();
+    expect(await new MapPackageClient({ fetch: coros.fetcher }).preview([tile], "W332")).toMatchObject({ fileCount: 2 });
+    expect(coros.calls.some((c) => c.url.includes("//coros.com"))).toBe(false);
+    // The older place, the root, still works.
+    expect(await new MapPackageClient({ fetch: fakeCoros({ rootPage: true }).fetcher }).preview([tile], "W332")).toMatchObject({ fileCount: 2 });
+    // No page anywhere: COROS answered, so it isn't "check the connection".
+    const moved = (async () => new Response(null, { status: 302, headers: { location: "http://coros.com/" } })) as unknown as typeof fetch;
+    await expect(new MapPackageClient({ fetch: moved }).preview([tile], "W332")).rejects.toThrow(/answered 302/);
+    const offline = (async () => { throw new TypeError("fetch failed"); }) as unknown as typeof fetch;
+    await expect(new MapPackageClient({ fetch: offline }).preview([tile], "W332")).rejects.toThrow(/couldn't be reached/);
+  });
+
   it("ties a preview to the watch model it was sized for, for 10 minutes", async () => {
     let now = 1_000_000;
     const client = new MapPackageClient({ fetch: fakeCoros().fetcher, now: () => now });
