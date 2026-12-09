@@ -1084,5 +1084,11 @@
   "Drag to move the digits (Shift: one direction)": "拖动以移动数字（Shift：单方向）",
   "Vertical alignment": "垂直对齐",
   "Set this part to the same height and line it up": "将此部分设为相同高度并对齐",
-  "Match height": "匹配高度"
+  "Match height": "匹配高度",
+  "Claude Code edits the face with Watchmaker's tools and can look things up on the web. It has no shell and can't generate pictures.": "Claude Code 用 Watchmaker 的工具编辑表盘，并可以上网查资料。它没有命令行，也不能生成图片。",
+  "Switch to {name}": "切换到 {name}",
+  "{name} answers. Switch to {other}": "当前由 {name} 回答。切换到 {other}",
+  "Reading a web page": "正在阅读网页",
+  "Claude Code went quiet for too long. What it did stays; send another message to carry on.": "Claude Code 太久没有响应。已完成的修改会保留；再发一条消息即可继续。",
+  "Claude Code works in a temporary folder with its own shell and web access. The shell can't write outside that folder or reach the network, and it can't generate pictures. Its shell work isn't part of Undo.": "Claude Code 在一个临时文件夹中工作，拥有自己的命令行和网络查询。命令行不能写入该文件夹之外，也不能联网，并且它不能生成图片。它在命令行中所做的操作无法撤销。"
 }

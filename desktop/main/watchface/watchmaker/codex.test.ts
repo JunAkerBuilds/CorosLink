@@ -69,6 +69,7 @@ process.stdin.on("data", (d) => {
     const m = JSON.parse(line);
     if (m.method === "initialize") out({ id: m.id, result: { userAgent: "fake" } });
     else if (m.method === "account/read") out({ id: m.id, result: { account: { type: "chatgpt", email: "a@example.com" }, requiresOpenaiAuth: true } });
+    else if (m.method === "model/list") out({ id: m.id, result: m.params.cursor ? { data: [{ model: "gpt-b", isDefault: true }, { model: "gpt-secret", hidden: true }], nextCursor: null } : { data: [{ model: "gpt-a", isDefault: false }], nextCursor: "p2" } });
     else if (m.method === "thread/start") { seen.thread = m.params; mcp = m.params.config["mcp_servers.watchmaker"]; out({ id: m.id, result: { thread: { id: "th1" } } }); }
     else if (m.method === "turn/start") { seen.turn = m.params; out({ id: m.id, result: { turn: { id: "tu1" } } }); save(); scenarios[${JSON.stringify(scenario)}]().catch((e) => { seen.error = String(e); save(); }); }
     else if (m.method === "turn/interrupt") { seen.interrupted = true; save(); out({ id: m.id, result: {} }); note("turn/completed", { threadId: "th1", turn: { id: "tu1", status: "interrupted" } }); }
@@ -100,11 +101,11 @@ function stubTools(assets: AssetStore): WatchmakerTools & { calls: string[] } {
   };
 }
 
-const job = (program: string, folder: string, signal = new AbortController().signal) => {
+const job = (program: string, folder: string, signal = new AbortController().signal, model?: string) => {
   const assets = new AssetStore(path.join(folder, "assets"));
   const tools = stubTools(assets);
   const events: WatchmakerEvent[] = [];
-  return { assets, tools, events, run: () => runCodex({ program, instructions: "RULES", prompt: "Make it blue", pictures: [{ name: "ref.png", bytes: PNG }], tools, assets, emit: (e) => events.push(e), signal }) };
+  return { assets, tools, events, run: () => runCodex({ model, program, instructions: "RULES", prompt: "Make it blue", pictures: [{ name: "ref.png", bytes: PNG }], tools, assets, emit: (e) => events.push(e), signal }) };
 };
 
 describe("Codex engine", () => {
@@ -155,6 +156,15 @@ describe("Codex engine", () => {
     expect(JSON.parse(readFileSync(report, "utf8")).interrupted).toBe(true);
   });
 
+  it("starts the conversation on the picked model, and on Codex's own when none is", async () => {
+    const folder = temp();
+    const report = path.join(folder, "report.json");
+    await job(fakeCodex("work", report), folder, undefined, "gpt-a").run();
+    expect(JSON.parse(readFileSync(report, "utf8")).thread.model).toBe("gpt-a");
+    await job(fakeCodex("work", report), folder).run();
+    expect(JSON.parse(readFileSync(report, "utf8")).thread).not.toHaveProperty("model");
+  });
+
   it("says why a turn failed", async () => {
     const folder = temp();
     await expect(job(fakeCodex("fail", path.join(folder, "r.json")), folder).run()).rejects.toThrow(/usage limit/);
@@ -163,6 +173,6 @@ describe("Codex engine", () => {
   it("says when Codex can't start, and reads the sign-in", async () => {
     const folder = temp();
     await expect(job(path.join(folder, "missing-codex"), folder).run()).rejects.toThrow();
-    expect(await codexAccount(fakeCodex("work", path.join(folder, "r.json")))).toEqual({ ready: true, account: "a@example.com" });
+    expect(await codexAccount(fakeCodex("work", path.join(folder, "r.json")))).toEqual({ ready: true, account: "a@example.com", models: ["gpt-b", "gpt-a"] });
   });
 });

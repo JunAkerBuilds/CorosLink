@@ -34,7 +34,7 @@ import { electronWeb } from "./media/electronWeb";
 import { MediaService } from "./media/service";
 import { WatchfaceStudio } from "./watchface/studio";
 import { StudioAutomation } from "./watchface/automation";
-import { codexEngine, Watchmaker } from "./watchface/watchmaker";
+import { claudeEngine, codexEngine, Watchmaker } from "./watchface/watchmaker";
 import { CorosAccount } from "./watchface/corosAccount";
 import { CoachHub } from "./phones/coachHub";
 import { coachModels } from "./phones/coachModels";
@@ -434,6 +434,8 @@ void app.whenReady().then(async () => {
     { openExternal: (url) => void shell.openExternal(url), log: (line) => errors.add("app", line) },
     () => vault.current.programs.antigravity ?? null,
   );
+  // Coach's Claude Code row; Watchmaker asks it too (where the program is, whether it is signed in).
+  const claudeCode = new ClaudeCodeAccount(data, () => vault.current.programs["claude-code"] ?? null);
   const ai = new AIService(vault, {
     chatgpt: new ChatGPTAccount({
       load: () => vault.secret("chatgpt"),
@@ -447,7 +449,7 @@ void app.whenReady().then(async () => {
         return () => { signIn.removeListener("closed", onClosed); if (!signIn.isDestroyed()) signIn.close(); };
       },
     }),
-    "claude-code": new ClaudeCodeAccount(data, () => vault.current.programs["claude-code"] ?? null),
+    "claude-code": claudeCode,
     "gemini-cli": new GeminiCliAccount(data, () => vault.current.programs["gemini-cli"] ?? null),
     opencode: new OpenCodeAccount(data, () => vault.current.programs.opencode ?? null),
     antigravity,
@@ -815,11 +817,12 @@ void app.whenReady().then(async () => {
     copy: (text) => clipboard.writeText(text),
   });
   void automation.start();
-  // Watchmaker, Studio's AI designer: the athlete's own Codex CLI with its own harness, driving the open face through
-  // the same broker. The smoke doesn't run Codex; a scripted engine stands in (development builds only).
+  // Watchmaker, Studio's AI designer: the athlete's own Codex CLI with its own harness, or their Claude Code with
+  // Watchmaker's tools only, driving the open face through the same broker. The smoke runs neither; a scripted
+  // engine stands in (development builds only).
   const watchmaker = new Watchmaker({
     broker: automation.broker, assets: automation.assets, projectsDir: path.join(studio.root, "projects"),
-    engine: process.env.CLINK_SMOKE_STUDIO_WATCHMAKER && !app.isPackaged ? smokeWatchmakerEngine() : codexEngine(automation.assets),
+    engine: process.env.CLINK_SMOKE_STUDIO_WATCHMAKER && !app.isPackaged ? smokeWatchmakerEngine() : [codexEngine(automation.assets), claudeEngine(automation.assets, claudeCode)],
   });
   onQuit(() => void automation.stop());
   // Local-Only Mode holds for Chromium's own requests too, not only the server code's fetch (dataMode.ts).

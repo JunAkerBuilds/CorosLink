@@ -1,10 +1,13 @@
 // Watchmaker, the inspector's AI tab (main: watchface/watchmaker). A chat that edits the open face live: each applied
 // step is one undo step, and Stop interrupts. Pictures pasted, dropped or attached go with the message as a design
-// reference or a screenshot. It always runs the athlete's own Codex CLI, with Codex's sign-in, model and harness
-// (shell and image generation in a temporary folder), so the bar shows Codex rather than Coach's AI pills.
+// reference or a screenshot. It runs a program the athlete installed, with that program's own sign-in and model:
+// their Codex CLI (its shell and image generation in a temporary folder) or their Claude Code (Watchmaker's tools and
+// the web only). The bar names the one answering and, when both are offered, switches between them.
 // Chats are saved with the face. Loaded on demand.
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
+import { Dropdown } from "@/components/ui";
 import { language, locale, t, tx } from "@/lib/i18n";
+import { modelName } from "../modelName";
 import { Icon } from "./StudioIcon";
 // The chat list menu uses its menu colours.
 import "./coachAI.css";
@@ -20,7 +23,23 @@ export interface ChatMessage {
 }
 interface ChatSummary { id: string; title: string; updatedAt: string; messages: number }
 interface Attachment { dataUrl: string; use: "reference" | "screenshot" }
-interface Status { ready: boolean; label: string; account?: string; problem?: string; running: string[] }
+interface Status {
+  ready: boolean; label: string; account?: string; problem?: string; running: string[];
+  /** The models the answering program offers; the first is used until one is picked. Absent when it offers no choice. */
+  models?: string[];
+  /** With more than one program offered: the one answering, and all of them. */
+  id?: string; engines?: { id: string; label: string; ready: boolean; problem?: string; shell?: boolean; models?: string[] }[];
+  /** The answering program has a shell of its own in a temporary folder. */
+  shell?: boolean;
+}
+
+const PICKED = "studio.watchmaker.engine";
+/** The program picked for Watchmaker on this computer, if any. */
+const pickedEngine = () => { try { return localStorage.getItem(PICKED) ?? ""; } catch { return ""; } };
+const status = () => call<Status>(`?engine=${encodeURIComponent(pickedEngine())}`);
+/** The model picked for a program on this computer; "" when none was picked yet (the program's first then). */
+const modelKey = (engine?: string) => `studio.watchmaker.model.${engine ?? "codex"}`;
+const pickedModel = (engine?: string) => { try { return localStorage.getItem(modelKey(engine)) ?? ""; } catch { return ""; } };
 
 const BASE = "/api/desktop/studio/watchmaker";
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -108,9 +127,19 @@ export default function StudioWatchmaker({ projectId }: { projectId: string }) {
   const [listOpen, setListOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [engine, setEngine] = useState<Status | null>(null);
+  const [model, setModel] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const statusSeq = useRef(0);
 
+  const loadStatus = useCallback(() => {
+    const seq = ++statusSeq.current;
+    return status().then((s) => {
+      if (seq !== statusSeq.current) return null;
+      setEngine(s);
+      return s;
+    });
+  }, []);
   const refresh = useCallback(() => call<{ chats: ChatSummary[] }>(`/chats?project=${projectId}`).then((r) => { setChats(r.chats); return r.chats; }), [projectId]);
   const open = useCallback(async (id: string | null) => {
     setProblem(null); setListOpen(false);
@@ -121,16 +150,16 @@ export default function StudioWatchmaker({ projectId }: { projectId: string }) {
   useEffect(() => {
     let live = true;
     void refresh().then((list) => { if (live && list[0]) void open(list[0].id); }).catch(() => undefined);
-    void call<Status>("").then((s) => { if (live) { setEngine(s); setRunning(s.running.includes(projectId)); } }).catch(() => undefined);
+    void loadStatus().then((s) => { if (live && s) { setModel(pickedModel(s.id)); setRunning(s.running.includes(projectId)); } }).catch(() => undefined);
     return () => { live = false; };
-  }, [projectId, refresh, open]);
+  }, [projectId, refresh, open, loadStatus]);
   useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [messages]);
   // A run this panel didn't start (it was reopened mid-run) is followed by asking until it ends, then the chat reloads.
   const streaming = useRef(false);
   useEffect(() => {
     if (!running || streaming.current) return;
     const timer = setInterval(() => {
-      void call<Status>("").then((s) => {
+      void call<{ running: string[] }>("/running").then((s) => {
         if (s.running.includes(projectId)) return;
         setRunning(false);
         void refresh().then((list) => { if (list[0]) void open(list[0].id); });
@@ -156,6 +185,10 @@ export default function StudioWatchmaker({ projectId }: { projectId: string }) {
   };
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDropping(false); void attach([...e.dataTransfer.files]); };
 
+  // Until one is picked, or when a pick from before is no longer offered, the program's first model.
+  const models = engine?.models ?? [];
+  const chosenModel = models.includes(model) ? model : models[0] ?? "";
+
   const send = async () => {
     const text = draft.trim();
     if ((!text && !attachments.length) || running) return;
@@ -163,7 +196,7 @@ export default function StudioWatchmaker({ projectId }: { projectId: string }) {
     const sentAttachments = attachments;
     setDraft(""); setAttachments([]);
     try {
-      const response = await fetch(`${BASE}/send`, { method: "POST", headers: { "Content-Type": "application/json", "x-clink-hub": "1" }, body: JSON.stringify({ project: projectId, chatId, text, attachments: sentAttachments }) });
+      const response = await fetch(`${BASE}/send`, { method: "POST", headers: { "Content-Type": "application/json", "x-clink-hub": "1" }, body: JSON.stringify({ project: projectId, chatId, text, attachments: sentAttachments, ...(engine?.id ? { engine: engine.id } : {}), ...(chosenModel ? { model: chosenModel } : {}) }) });
       if (!response.ok || !response.body) {
         const json = (await response.json().catch(() => null)) as { message?: string } | null;
         throw new Error(json?.message ?? t("Watchmaker couldn't start."));
@@ -210,6 +243,22 @@ export default function StudioWatchmaker({ projectId }: { projectId: string }) {
     if (id === chatId) void open(null);
   };
 
+  // The next program offered answers from now on; the choice is kept on this computer.
+  const others = engine?.engines ?? [];
+  const next = others.length > 1 ? others[(others.findIndex((e) => e.id === engine?.id) + 1) % others.length] : null;
+  const switchEngine = () => {
+    if (!next) return;
+    try { localStorage.setItem(PICKED, next.id); } catch { /* this run only */ }
+    setProblem(null);
+    setEngine((e) => (e ? { ...e, id: next.id, label: next.label, ready: next.ready, problem: next.problem, shell: next.shell, account: undefined, models: (next.models?.length ?? 0) > 1 ? next.models : undefined } : e));
+    setModel(pickedModel(next.id));
+    void loadStatus().catch(() => undefined);
+  };
+  const pickModel = (value: string) => {
+    try { if (value) localStorage.setItem(modelKey(engine?.id), value); else localStorage.removeItem(modelKey(engine?.id)); } catch { /* this run only */ }
+    setModel(value);
+  };
+
   const title = chats.find((c) => c.id === chatId)?.title ?? t("New chat");
   const workingId = running ? messages.at(-1)?.id : undefined;
 
@@ -245,7 +294,11 @@ export default function StudioWatchmaker({ projectId }: { projectId: string }) {
             <b>{t("What should change?")}</b>
             <p>{t("It edits this face as you watch. Each step can be undone.")}</p>
             {engine && !engine.ready ? <p className="st-wm-error" role="alert">{engine.problem}</p> : null}
-            <p className="st-wm-notice">{t("Codex works in a temporary folder with its own shell, web access and image generation. Its shell work isn't part of Undo.")}</p>
+            <p className="st-wm-notice">{engine?.id === "claude" && engine.shell
+              ? t("Claude Code works in a temporary folder with its own shell and web access. The shell can't write outside that folder or reach the network, and it can't generate pictures. Its shell work isn't part of Undo.")
+              : engine?.id === "claude"
+              ? t("Claude Code edits the face with Watchmaker's tools and can look things up on the web. It has no shell and can't generate pictures.")
+              : t("Codex works in a temporary folder with its own shell, web access and image generation. Its shell work isn't part of Undo.")}</p>
           </div>
         )}
       </div>
@@ -271,9 +324,17 @@ export default function StudioWatchmaker({ projectId }: { projectId: string }) {
         <div className="st-wm-bar">
           <button type="button" className="st-icon-btn" aria-label={t("Attach pictures")} title={t("Attach pictures")} disabled={attachments.length >= MAX_ATTACHMENTS} onClick={() => fileInput.current?.click()}><Icon name="attach" size={16} /></button>
           <input ref={fileInput} type="file" accept={IMAGE_TYPES.join(",")} multiple hidden onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          <span className="st-wm-engine" title={engine?.label ?? "Codex CLI"} data-off={engine && !engine.ready ? true : undefined}>
-            <Icon name="spark" size={12} />{engine?.label ?? "Codex CLI"}
-          </span>
+          {next ? (
+            <button type="button" className="st-wm-engine" title={t("Switch to {name}", { name: next.label })} aria-label={t("{name} answers. Switch to {other}", { name: engine!.label, other: next.label })}
+              data-off={!engine!.ready || undefined} disabled={running} onClick={switchEngine}>
+              <Icon name="spark" size={12} />{engine!.label}<Icon name="chevD" size={11} />
+            </button>
+          ) : (
+            <span className="st-wm-engine" title={engine?.label ?? "Codex CLI"} data-off={engine && !engine.ready ? true : undefined}>
+              <Icon name="spark" size={12} />{engine?.label ?? "Codex CLI"}
+            </span>
+          )}
+          {models.length > 1 ? <Dropdown small className="st-wm-model" label={t("Model")} value={chosenModel} disabled={running} options={models.map((m) => ({ value: m, label: modelName(m) }))} onChange={pickModel} /> : null}
           {running
             ? <button type="button" className="st-wm-send" data-stop aria-label={t("Stop")} title={t("Stop")} onClick={stop}><Icon name="pause" size={15} /></button>
             : <button type="button" className="st-wm-send" aria-label={t("Send")} title={t("Send")} disabled={!draft.trim() && !attachments.length} onClick={() => void send()}><Icon name="send" size={15} /></button>}

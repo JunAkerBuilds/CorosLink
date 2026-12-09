@@ -58,7 +58,18 @@ export const ICON = {
 };
 
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
-export const FEATURES: Feature[] = [];
+export const FEATURES: Feature[] = [
+  {
+    id: "watchmaker-claude", icon: ICON.sparkle, tint: "violet", open: "/studio",
+    title: msg("Watchmaker works with Claude Code"),
+    detail: msg("Studio's AI designer can run on the Claude Code you installed, as well as on Codex."),
+    points: [
+      { icon: ICON.swap, text: msg("Switch between Codex and Claude Code in the AI tab") },
+      { icon: ICON.sparkle, text: msg("Pick the model each one uses") },
+      { icon: ICON.shield, text: msg("On a Mac or Linux, Claude Code gets a shell kept to a temporary folder") },
+    ],
+  },
+];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [

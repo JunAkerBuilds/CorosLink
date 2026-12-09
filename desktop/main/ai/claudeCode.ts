@@ -22,7 +22,9 @@ const LOGIN_MS = 10 * 60_000;
 /** What `claude --effort` takes, lowest first. */
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
-const env = () => programEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_SKIP_PROMPT_HISTORY: "1" }, NOT_SUBSCRIPTION);
+/** The environment every `claude` run here gets: the athlete's subscription, no memory, no prompt history. */
+export const claudeEnv = () => programEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_SKIP_PROMPT_HISTORY: "1" }, NOT_SUBSCRIPTION);
+const env = claudeEnv;
 
 /** The bridge as Claude Code's MCP config. */
 export function claudeMcpConfig(bridge: { url: string; token: string }): string {

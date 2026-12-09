@@ -1084,5 +1084,11 @@
   "Drag to move the digits (Shift: one direction)": "Arraste para mover os dígitos (Shift: uma direção)",
   "Vertical alignment": "Alinhamento vertical",
   "Set this part to the same height and line it up": "Define esta parte com a mesma altura e alinha-a",
-  "Match height": "Igualar altura"
+  "Match height": "Igualar altura",
+  "Claude Code edits the face with Watchmaker's tools and can look things up on the web. It has no shell and can't generate pictures.": "O Claude Code edita o mostrador com as ferramentas do Watchmaker e pode pesquisar na Web. Não tem terminal e não gera imagens.",
+  "Switch to {name}": "Mudar para {name}",
+  "{name} answers. Switch to {other}": "{name} responde. Mudar para {other}",
+  "Reading a web page": "A ler uma página Web",
+  "Claude Code went quiet for too long. What it did stays; send another message to carry on.": "O Claude Code ficou em silêncio durante demasiado tempo. O que fez fica. Envie outra mensagem para continuar.",
+  "Claude Code works in a temporary folder with its own shell and web access. The shell can't write outside that folder or reach the network, and it can't generate pictures. Its shell work isn't part of Undo.": "O Claude Code trabalha numa pasta temporária com o seu próprio terminal e acesso à Web. O terminal não escreve fora dessa pasta nem acede à rede, e não gera imagens. O que faz no terminal não entra no Anular."
 }

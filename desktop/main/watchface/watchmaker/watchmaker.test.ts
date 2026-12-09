@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { AssetStore } from "../automation/assets";
 import { EditorBroker, EditorError } from "../automation/broker";
 import { historyOf, latestReference, Watchmaker, type EngineJob, type WatchmakerEngine } from "./index";
+import { WATCHMAKER_RULES, watchmakerRules } from "./rules";
 import { compactDocument, watchmakerTools } from "./tools";
 import type { ChatMessage } from "./chats";
 
@@ -191,5 +192,86 @@ describe("Watchmaker service", () => {
     release();
     const done = (await reading).at(-1) as { message: ChatMessage };
     expect(done.message.stopped).toBe(true);
+  });
+
+  it("offers Codex and Claude Code: the first that is ready answers, or the one the panel picked, with its own rules", async () => {
+    const broker = new EditorBroker({ readyTimeoutMs: 500 });
+    editorPage(broker);
+    const folder = temp();
+    const codex = scriptedEngine([{ say: "Codex here." }], undefined, false);
+    const claude = scriptedEngine([{ say: "Claude here." }]);
+    const service = new Watchmaker({
+      broker, assets: new AssetStore(path.join(folder, "assets")), projectsDir: path.join(folder, "projects"),
+      engine: [{ ...codex.engine, id: "codex" }, { ...claude.engine, id: "claude", rules: watchmakerRules("claude"), status: async () => ({ ready: true, label: "Claude Code", account: "a@example.com" }) }],
+    });
+    const status = (engine = "") => service.answer(new Request(`clink://app/api/desktop/studio/watchmaker?engine=${engine}`)).then((r) => r!.json()) as Promise<Record<string, unknown>>;
+    // Codex isn't signed in, so Claude Code answers; the list says how each stands, without the account.
+    expect(await status()).toMatchObject({
+      id: "claude", ready: true, label: "Claude Code",
+      engines: [{ id: "codex", label: "Codex CLI", ready: false, problem: "Run codex login in a terminal first." }, { id: "claude", label: "Claude Code", ready: true }],
+    });
+    expect(JSON.stringify((await status()).engines)).not.toMatch(/example\.com/);
+    // A pick is kept even when it isn't ready, so the panel can say what it needs; an unknown pick is passed over.
+    expect(await status("codex")).toMatchObject({ id: "codex", ready: false, problem: /codex login/ });
+    expect(await status("nobody")).toMatchObject({ id: "claude" });
+    expect((await service.answer(post("/send", { project: PROJECT, text: "Hi", engine: "codex" })))!.status).toBe(400);
+
+    const events = await read((await service.answer(post("/send", { project: PROJECT, text: "Make it blue" })))!);
+    expect((events.at(-1) as { message: ChatMessage }).message).toMatchObject({ text: "Claude here.", by: "Claude Code" });
+    expect(codex.jobs).toHaveLength(0);
+    expect(claude.jobs[0].instructions).toMatch(/running as Claude Code/);
+  });
+
+  it("checks only the picked engine on send, keeps its own label on status errors, and serves /running without probing", async () => {
+    const broker = new EditorBroker({ readyTimeoutMs: 500 });
+    editorPage(broker);
+    const folder = temp();
+    let codexChecks = 0, claudeChecks = 0;
+    const codex = scriptedEngine([{ say: "Codex here." }]);
+    const claude = scriptedEngine([{ say: "Claude here." }]);
+    const service = new Watchmaker({
+      broker, assets: new AssetStore(path.join(folder, "assets")), projectsDir: path.join(folder, "projects"),
+      engine: [
+        { ...codex.engine, id: "codex", label: "Codex CLI", status: async () => { codexChecks++; return { ready: false, label: "Codex CLI", problem: "Not signed in." }; } },
+        { ...claude.engine, id: "claude", label: "Claude Code", rules: watchmakerRules("claude"), status: async () => { claudeChecks++; return { ready: true, label: "Claude Code" }; } },
+      ],
+    });
+    const running = await service.answer(new Request("clink://app/api/desktop/studio/watchmaker/running"));
+    expect(await running!.json()).toEqual({ running: [] });
+    expect([codexChecks, claudeChecks]).toEqual([0, 0]);
+
+    const events = await read((await service.answer(post("/send", { project: PROJECT, text: "Hi", engine: "claude" })))!);
+    expect((events.at(-1) as { message: ChatMessage }).message).toMatchObject({ text: "Claude here.", by: "Claude Code" });
+    expect([codexChecks, claudeChecks]).toEqual([0, 1]);
+
+    const broken = new Watchmaker({
+      broker, assets: new AssetStore(path.join(folder, "assets")), projectsDir: path.join(folder, "projects"),
+      engine: [
+        { ...codex.engine, id: "codex", label: "Codex CLI" },
+        { ...claude.engine, id: "claude", label: "Claude Code", status: async () => { throw new Error("boom"); } },
+      ],
+    });
+    expect(await broken.status("claude")).toMatchObject({ id: "claude", ready: false, label: "Claude Code", problem: "boom" });
+  });
+});
+
+describe("Watchmaker rules", () => {
+  it("tells Codex about its shell and images, and Claude Code that it has neither", () => {
+    const codex = watchmakerRules("codex"), claude = watchmakerRules("claude");
+    expect(codex).toBe(WATCHMAKER_RULES);
+    expect(codex).toMatch(/running as the Codex CLI/);
+    expect(codex).toMatch(/get_generated_images/);
+    expect(codex).toMatch(/import_file/);
+    expect(claude).toMatch(/You have no shell, no files and no image generation/);
+    expect(claude).not.toMatch(/get_generated_images|import_file|your folder|\$\{/);
+    // With its sandboxed shell: a folder and import_file, still no image generation, and no network from the shell.
+    const shell = watchmakerRules("claude-shell");
+    expect(shell).toMatch(/running as Claude Code/);
+    expect(shell).toMatch(/The shell is sandboxed: it writes only in that folder and has no network/);
+    expect(shell).toMatch(/import_file/);
+    expect(shell).not.toMatch(/get_generated_images|\$\{/);
+    expect(shell.slice(shell.indexOf("# Draw order"))).toBe(codex.slice(codex.indexOf("# Draw order")));
+    // Everything else is the same text.
+    expect(claude.slice(claude.indexOf("# Draw order"))).toBe(codex.slice(codex.indexOf("# Draw order")));
   });
 });

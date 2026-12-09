@@ -269,5 +269,10 @@
   "Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it": "手表登录：没有响应的 COROS 服务器会被跳过，提示中会写明是哪一台",
   "COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code": "COROS 登录：每一步和 COROS 的回应都会记入诊断，绝不包含你的邮箱、密码或验证码",
   "Studio: a face opened with pictures over 1600 px has them scaled down, so editing stays fast": "Studio：打开表盘时，超过 1600 像素的图片会被缩小，编辑更流畅",
-  "Studio: replacing an image layer's picture takes JPEG and WebP, and scales a large one down": "Studio：替换图片图层的图片时支持 JPEG 和 WebP，大图会被缩小"
+  "Studio: replacing an image layer's picture takes JPEG and WebP, and scales a large one down": "Studio：替换图片图层的图片时支持 JPEG 和 WebP，大图会被缩小",
+  "Watchmaker works with Claude Code": "Watchmaker 支持 Claude Code",
+  "Studio's AI designer can run on the Claude Code you installed, as well as on Codex.": "除了 Codex，Studio 的 AI 设计师现在也能使用你安装的 Claude Code。",
+  "Switch between Codex and Claude Code in the AI tab": "在 AI 标签页中切换 Codex 和 Claude Code",
+  "Pick the model each one uses": "为每个程序选择使用的模型",
+  "On a Mac or Linux, Claude Code gets a shell kept to a temporary folder": "在 Mac 或 Linux 上，Claude Code 可使用限制在临时文件夹内的命令行"
 }

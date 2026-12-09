@@ -269,5 +269,10 @@
   "Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it": "Connexion de la montre : un serveur COROS qui ne répond pas est ignoré, et le message le nomme",
   "COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code": "Connexions COROS : chaque étape et la réponse de COROS vont dans Diagnostics, jamais ton e-mail, ton mot de passe ou ton code",
   "Studio: a face opened with pictures over 1600 px has them scaled down, so editing stays fast": "Studio : à l'ouverture d'un cadran, les images de plus de 1600 px sont réduites pour que l'édition reste fluide",
-  "Studio: replacing an image layer's picture takes JPEG and WebP, and scales a large one down": "Studio : le remplacement de l'image d'un calque accepte JPEG et WebP, et réduit une grande image"
+  "Studio: replacing an image layer's picture takes JPEG and WebP, and scales a large one down": "Studio : le remplacement de l'image d'un calque accepte JPEG et WebP, et réduit une grande image",
+  "Watchmaker works with Claude Code": "Watchmaker fonctionne avec Claude Code",
+  "Studio's AI designer can run on the Claude Code you installed, as well as on Codex.": "Le designer IA de Studio peut utiliser le Claude Code que vous avez installé, en plus de Codex.",
+  "Switch between Codex and Claude Code in the AI tab": "Passez de Codex à Claude Code dans l'onglet IA",
+  "Pick the model each one uses": "Choisissez le modèle que chacun utilise",
+  "On a Mac or Linux, Claude Code gets a shell kept to a temporary folder": "Sur Mac ou Linux, Claude Code dispose d'un shell limité à un dossier temporaire"
 }

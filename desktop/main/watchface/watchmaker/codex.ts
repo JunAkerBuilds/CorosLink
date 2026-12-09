@@ -4,7 +4,7 @@
 // Watchmaker's tools. Images Codex generates are copied into the asset store before the folder is removed. The
 // sign-in and the model are Codex's own (`codex login`, ~/.codex/config.toml); nothing here reads or changes them.
 import { execFile, type ChildProcess } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -12,6 +12,7 @@ import type { ToolDef } from "@/lib/coach/tools";
 import { openBridge, type BridgeResult } from "../../ai/bridge";
 import { locateProgram, logProgram, programEnv, startProgram } from "../../ai/cli";
 import { pngSize, sniffImage, type AssetStore } from "../automation/assets";
+import { failed, folderSaver, IMPORT_FILE, importFile, MAX_IMAGE_BYTES } from "./folder";
 import { STEP_WORDS, type ToolResult, type WatchmakerEvent, type WatchmakerTools } from "./tools";
 import { msg, t } from "@/lib/i18n";
 
@@ -19,7 +20,6 @@ export const NOT_INSTALLED = msg("Install the Codex CLI and run codex login in a
 const NOT_SIGNED_IN = msg("Run codex login in a terminal first.");
 const SERVER = "watchmaker";
 const TOKEN_ENV = "CLINK_WATCHMAKER_TOKEN";
-const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 const MAX_LINE = 32 * 1024 * 1024;
 
 /** What Codex's own items are shown as in the chat. */
@@ -145,15 +145,32 @@ async function connect(program: string, cwd: string, env: NodeJS.ProcessEnv): Pr
   }
 }
 
-/** Whether Codex can answer: installed and signed in, and as whom. */
-export async function codexAccount(program: string): Promise<{ ready: boolean; account?: string; problem?: string }> {
+/**
+ * The models Codex offers this account (`model/list`), its own default first, hidden ones left out. Empty when it
+ * can't say (an older Codex): the picker then isn't shown and Codex uses its configured model.
+ */
+async function listModels(server: AppServer): Promise<string[]> {
+  const found: { model: string; first: boolean }[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 5; page++) {
+    const answer = await server.request("model/list", cursor ? { cursor } : {}, 15_000) as { data?: { model?: unknown; hidden?: unknown; isDefault?: unknown }[]; nextCursor?: string | null };
+    for (const m of answer.data ?? []) if (typeof m.model === "string" && m.model && !m.hidden) found.push({ model: m.model, first: m.isDefault === true });
+    cursor = typeof answer.nextCursor === "string" && answer.nextCursor ? answer.nextCursor : null;
+    if (!cursor) break;
+  }
+  return [...new Set([...found.filter((m) => m.first), ...found.filter((m) => !m.first)].map((m) => m.model))];
+}
+
+/** Whether Codex can answer: installed and signed in, and as whom; and the models it offers. */
+export async function codexAccount(program: string): Promise<{ ready: boolean; account?: string; problem?: string; models?: string[] }> {
   const cwd = os.tmpdir();
   let server: AppServer | null = null;
   try {
     server = await connect(program, cwd, programEnv());
     const read = await server.request("account/read", {}, 20_000) as { account?: { type?: string; email?: string | null } | null; requiresOpenaiAuth?: boolean };
     if (!read.account && read.requiresOpenaiAuth !== false) return { ready: false, problem: t(NOT_SIGNED_IN) };
-    return { ready: true, account: read.account?.type === "chatgpt" ? read.account.email ?? "ChatGPT" : read.account?.type === "apiKey" ? t("API key") : undefined };
+    const models = await listModels(server).catch((error: unknown) => { logProgram(`codex model list: ${error instanceof Error ? error.message : String(error)}`); return []; });
+    return { ready: true, account: read.account?.type === "chatgpt" ? read.account.email ?? "ChatGPT" : read.account?.type === "apiKey" ? t("API key") : undefined, ...(models.length ? { models } : {}) };
   } catch (error) {
     logProgram(`codex account check: ${error instanceof Error ? error.message : String(error)}`);
     return { ready: false, problem: error instanceof Error ? error.message : t(NOT_INSTALLED) };
@@ -174,6 +191,8 @@ export interface CodexJob {
   signal: AbortSignal;
   /** How long Codex may stay silent before the answer is given up. */
   idleMs?: number;
+  /** One of Codex's models (`codexAccount`); absent is the one in Codex's own configuration. */
+  model?: string;
 }
 
 export interface CodexOutcome { text: string; edits: number; stopped: boolean }
@@ -181,10 +200,10 @@ export interface CodexOutcome { text: string; edits: number; stopped: boolean }
 /** The tools only the Codex engine offers: its own generated images, and files it made in its folder. */
 const CODEX_TOOLS: ToolDef[] = [
   { name: "get_generated_images", description: "The images you generated with your own image tool during this message, in order, each as {assetId} with its size. Use these ids in crop_image and apply_commands.", input_schema: { type: "object", properties: {}, required: [] } },
-  { name: "import_file", description: "Take a PNG, JPEG or WebP you made in your working folder (a path in it) for use in commands. Returns its {assetId} and size.", input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
+  IMPORT_FILE,
 ];
 
-const said = (error: unknown) => JSON.stringify({ error: { code: "FAILED", message: error instanceof Error ? error.message : String(error) } });
+const said = failed;
 
 /** Image bytes from a finished imageGeneration item: inline base64 or the file Codex saved. */
 async function generatedBytes(item: Json): Promise<Buffer> {
@@ -205,7 +224,7 @@ async function generatedBytes(item: Json): Promise<Buffer> {
 export async function runCodex(job: CodexJob): Promise<CodexOutcome> {
   const { emit, signal, assets, tools } = job;
   const folder = await realpath(await mkdtemp(path.join(os.tmpdir(), "clink-watchmaker-")));
-  let text = "", lastItem = "", edits = 0, n = 0, files = 0;
+  let text = "", lastItem = "", edits = 0, n = 0;
   const generated: { assetId: string; width?: number; height?: number; prompt?: string }[] = [];
   const steps = new Map<string, string>();
   // Generated images are copied in order; get_generated_images and the end of the turn wait for them.
@@ -217,11 +236,7 @@ export async function runCodex(job: CodexJob): Promise<CodexOutcome> {
     steps.delete(key);
     emit({ t: "step-done", id, ok, ...(message ? { message: message.slice(0, 400) } : {}) });
   };
-  const save = async (name: string, bytes: Buffer) => {
-    const file = path.join(folder, `${++files}-${name.replace(/[^\w.-]/g, "_")}`);
-    await writeFile(file, bytes, { mode: 0o600 });
-    return file;
-  };
+  const save = folderSaver(folder);
 
   /** A watchmaker tool called by Codex over the bridge. */
   const call = async (name: string, input: unknown): Promise<BridgeResult> => {
@@ -230,7 +245,7 @@ export async function runCodex(job: CodexJob): Promise<CodexOutcome> {
     let result: ToolResult;
     try {
       if (name === "get_generated_images") { await copying; result = { text: JSON.stringify({ images: generated }) }; }
-      else if (name === "import_file") result = await importFile(input);
+      else if (name === "import_file") result = await importFile(folder, assets, input);
       else result = await tools.run(name, input, signal);
     } catch (error) {
       result = { text: said(error), isError: true };
@@ -250,20 +265,6 @@ export async function runCodex(job: CodexJob): Promise<CodexOutcome> {
     }
     const note = saved.length ? `\n(Saved in your folder: ${saved.join(", ")})` : "";
     return { text: `${result.text}${note}`, isError: result.isError, images };
-  };
-
-  const importFile = async (input: unknown): Promise<ToolResult> => {
-    const raw = typeof (input as { path?: unknown })?.path === "string" ? (input as { path: string }).path : "";
-    const file = await realpath(path.resolve(folder, raw)).catch(() => "");
-    if (!file || path.relative(folder, file).startsWith("..") || path.isAbsolute(path.relative(folder, file))) {
-      return { text: said(new Error("Give a file in your working folder.")), isError: true };
-    }
-    const info = await stat(file);
-    if (!info.isFile() || info.size > MAX_IMAGE_BYTES) return { text: said(new Error("That isn't an image file up to 16 MB.")), isError: true };
-    const bytes = await readFile(file);
-    if (!sniffImage(bytes)) return { text: said(new Error("Only PNG, JPEG and WebP images are taken.")), isError: true };
-    const assetId = await assets.put(bytes);
-    return { text: JSON.stringify({ assetId, ...(pngSize(bytes) ?? {}) }), pictures: [{ assetId, why: t("Imported image") }] };
   };
 
   const bridge = await openBridge([...tools.defs, ...CODEX_TOOLS], call, "C-LINK Watchmaker");
@@ -347,7 +348,7 @@ export async function runCodex(job: CodexJob): Promise<CodexOutcome> {
     signal.addEventListener("abort", onAbort, { once: true });
     try {
       const thread = await codex.request("thread/start", {
-        cwd: folder, approvalPolicy: "never", sandbox: "workspace-write", ephemeral: true,
+        cwd: folder, approvalPolicy: "never", sandbox: "workspace-write", ephemeral: true, ...(job.model ? { model: job.model } : {}),
         config: {
           "sandbox_workspace_write.network_access": true, "features.image_generation": true,
           // Our tools are pre-approved: with approvals off, Codex otherwise declines every MCP call ("requires approval").

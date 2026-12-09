@@ -1,13 +1,15 @@
 // Watchmaker, the AI designer in Studio's inspector (CorosLink's WatchfaceAiPanel + electron/watchfaceAi*.ts). Like
-// CorosLink, it always runs the athlete's own Codex CLI with its own harness (codex.ts), whatever Coach uses: Codex
+// CorosLink, it runs a program the athlete installed, whatever Coach uses: their Codex CLI with its own harness
+// (codex.ts), or their Claude Code with Watchmaker's tools only (claude.ts); the panel picks which. The program
 // drives the open face through the editor broker, so every applied step is one undo step and the canvas changes as it
 // works. Chats are saved per face. Routes under /api/desktop/studio/watchmaker: status, chats (list, read, delete),
 // send (a stream of events, one JSON line each), stop.
 import type { AssetStore } from "../automation/assets";
 import type { EditorBroker } from "../automation/broker";
 import { ChatStore, titleOf, type Chat, type ChatMessage } from "./chats";
+import { claudeShell, runClaude } from "./claude";
 import { codexAccount, findCodex, NOT_INSTALLED, runCodex } from "./codex";
-import { WATCHMAKER_RULES } from "./rules";
+import { WATCHMAKER_RULES, watchmakerRules } from "./rules";
 import { compactDocument, watchmakerTools, type WatchmakerEvent, type WatchmakerTools } from "./tools";
 import { t } from "@/lib/i18n";
 
@@ -19,30 +21,94 @@ export interface EngineJob {
   tools: WatchmakerTools;
   emit(event: WatchmakerEvent): void;
   signal: AbortSignal;
+  /** One of the engine's `models`; absent when it offers none (the program's own default then). */
+  model?: string;
 }
 
-/** Who answers Watchmaker: Codex, or a stand-in in tests and the smoke. */
+/** Who answers Watchmaker: Codex, Claude Code, or a stand-in in tests and the smoke. */
 export interface WatchmakerEngine {
-  status(): Promise<{ ready: boolean; label: string; account?: string; problem?: string }>;
+  /** What the panel picks it by. Absent on a stand-in. */
+  id?: string;
+  /** Shown if checking this engine's status throws. */
+  label?: string;
+  /** The rules it is given; Codex's when absent. */
+  rules?: string;
+  /** The models the panel may pick from; the first is the one used until the athlete picks. Absent when it has no choice to offer. */
+  models?(): Promise<string[]>;
+  /** `shell`: it works with a shell of its own in a temporary folder (the panel says so). */
+  status(): Promise<{ ready: boolean; label: string; account?: string; problem?: string; shell?: boolean }>;
   run(job: EngineJob): Promise<{ text: string; edits: number; stopped: boolean }>;
 }
 
-/** The installed Codex CLI. Its sign-in is checked at most once a minute. */
+/** The installed Codex CLI. Its sign-in and its models are asked at most once a minute, in one go. */
 export function codexEngine(assets: AssetStore): WatchmakerEngine {
-  let checked: { at: number; program: string; status: Awaited<ReturnType<typeof codexAccount>> } | null = null;
+  let checked: { at: number; program: string; status: Promise<Awaited<ReturnType<typeof codexAccount>>> } | null = null;
+  /** One check at a time: the status and the model list are asked for together. */
+  const check = (found: string) => {
+    const mine = checked;
+    if (mine && mine.program === found && Date.now() - mine.at <= 60_000) return mine.status;
+    const status = codexAccount(found);
+    const entry = checked = { at: Date.now(), program: found, status };
+    // One that isn't ready is asked again next time (the athlete may have just signed in).
+    void status.then((s) => { if (!s.ready && checked === entry) checked = null; });
+    return status;
+  };
   const program = async () => {
     const found = await findCodex();
     if (!found) throw new Error(t(NOT_INSTALLED));
     return found;
   };
   return {
+    id: "codex",
+    label: "Codex CLI",
     async status() {
       const found = await findCodex();
       if (!found) return { ready: false, label: "Codex CLI", problem: t(NOT_INSTALLED) };
-      if (!checked || checked.program !== found || Date.now() - checked.at > 60_000 || !checked.status.ready) checked = { at: Date.now(), program: found, status: await codexAccount(found) };
-      return { label: "Codex CLI", ...checked.status };
+      const { models: _models, ...status } = await check(found);
+      return { label: "Codex CLI", ...status };
+    },
+    // Codex's own default first, so that is the one picked to begin with.
+    async models() {
+      const found = await findCodex();
+      return found ? (await check(found)).models ?? [] : [];
     },
     run: async (job) => runCodex({ ...job, program: await program(), assets }),
+  };
+}
+
+/** What Watchmaker needs of Coach's Claude Code row (ai/claudeCode.ts): where the program is and whether it is signed in. */
+export interface ClaudeAccount {
+  status(): Promise<{ ready: boolean; program?: string; account?: string; problem?: string }>;
+  models(): Promise<string[]>;
+}
+
+const CLAUDE_FIRST = "sonnet";
+
+/** The installed Claude Code, signed in to a Claude account. Its sign-in is checked at most once a minute. */
+export function claudeEngine(assets: AssetStore, account: ClaudeAccount): WatchmakerEngine {
+  const label = "Claude Code";
+  let checked: { at: number; status: Awaited<ReturnType<ClaudeAccount["status"]>> } | null = null;
+  const check = async () => {
+    if (!checked || Date.now() - checked.at > 60_000 || !checked.status.ready) checked = { at: Date.now(), status: await account.status() };
+    return checked.status;
+  };
+  return {
+    id: "claude",
+    label,
+    rules: watchmakerRules("claude"),
+    // Sonnet first, so it is the one picked to begin with: every Claude plan has it. No "account default" entry.
+    models: async () => { const all = (await account.models()).filter(Boolean); return [...all.filter((m) => m === CLAUDE_FIRST), ...all.filter((m) => m !== CLAUDE_FIRST)]; },
+    async status() {
+      const { ready, program, account: who, problem } = await check();
+      return { ready, label, ...(who ? { account: who } : {}), ...(problem ? { problem } : {}), shell: !!program && (await claudeShell(program)) };
+    },
+    async run(job) {
+      const { ready, program, problem } = await check();
+      if (!ready || !program) throw new Error(problem ?? t("Not signed in to Claude Code."));
+      // With a shell where Claude Code can sandbox it, and the rules that go with it.
+      const shell = await claudeShell(program);
+      return runClaude({ ...job, instructions: watchmakerRules(shell ? "claude-shell" : "claude"), program, assets, shell });
+    },
   };
 }
 
@@ -50,8 +116,11 @@ export interface WatchmakerDeps {
   broker: EditorBroker;
   assets: AssetStore;
   projectsDir: string;
-  engine: WatchmakerEngine;
+  /** Who can answer, in the order they are offered. With none picked, the first one that is ready answers. */
+  engine: WatchmakerEngine | WatchmakerEngine[];
 }
+
+type EngineStatus = Awaited<ReturnType<WatchmakerEngine["status"]>>;
 
 const MAX_ATTACHMENTS = 4;
 const MAX_ATTACHMENT_URL = 12 * 1024 * 1024;
@@ -93,9 +162,36 @@ export class Watchmaker {
     } catch { return null; }
   }
 
-  async status() {
-    const engine = await this.deps.engine.status().catch((error: unknown) => ({ ready: false, label: "Codex CLI", problem: error instanceof Error ? error.message : String(error) }));
-    return { ...engine, running: [...this.running.keys()] };
+  private get engines(): WatchmakerEngine[] {
+    return Array.isArray(this.deps.engine) ? this.deps.engine : [this.deps.engine];
+  }
+
+  private async statusOf(e: WatchmakerEngine, i: number): Promise<EngineStatus & { id: string; models: string[] }> {
+    const [models, status] = await Promise.all([
+      e.models?.().catch(() => []) ?? Promise.resolve([]),
+      e.status().catch((error: unknown): EngineStatus => ({
+        ready: false,
+        label: e.label ?? "Codex CLI",
+        problem: error instanceof Error ? error.message : String(error),
+      })),
+    ]);
+    return { id: e.id ?? String(i), models, ...status };
+  }
+
+  /** Every engine with how it stands, and the one that answers: `picked` when it is offered, else the first that is ready. */
+  private async pick(picked?: unknown): Promise<{ engine: WatchmakerEngine; id: string; status: EngineStatus; models: string[]; all: (EngineStatus & { id: string; models: string[] })[] }> {
+    const engines = this.engines;
+    const all = await Promise.all(engines.map((e, i) => this.statusOf(e, i)));
+    let at = typeof picked === "string" && picked ? all.findIndex((s) => s.id === picked) : -1;
+    if (at < 0) at = Math.max(0, all.findIndex((s) => s.ready));
+    const { id, models, ...status } = all[at];
+    return { engine: engines[at], id, status, models, all };
+  }
+
+  /** `picked`: the engine the panel has chosen, if any. */
+  async status(picked?: unknown) {
+    const { id, status, models, all } = await this.pick(picked);
+    return { ...status, ...(models.length > 1 ? { models } : {}), ...(all.length > 1 ? { id, engines: all.map(({ account: _account, ...rest }) => rest) } : {}), running: [...this.running.keys()] };
   }
 
   /** One message: saved, answered as a stream of events, and the answer saved. */
@@ -105,8 +201,20 @@ export class Watchmaker {
     const raw = Array.isArray(body.attachments) ? body.attachments.slice(0, MAX_ATTACHMENTS) : [];
     if (!text && !raw.length) return reply({ error: "invalid", message: t("Say what to change.") }, 400);
     if (this.running.has(projectId)) return reply({ error: "busy", message: t("Watchmaker is still working on this face.") }, 409);
-    const engine = await this.deps.engine.status().catch(() => null);
-    if (!engine?.ready) return reply({ error: "not_ready", message: engine?.problem ?? t(NOT_INSTALLED) }, 400);
+    // When the panel already picked an engine, check only that one so an unchosen CLI isn't spawned.
+    const chosenIndex = typeof body.engine === "string" && body.engine ? this.engines.findIndex((e) => e.id === body.engine) : -1;
+    let answering: WatchmakerEngine, engine: EngineStatus, models: string[];
+    if (chosenIndex >= 0) {
+      answering = this.engines[chosenIndex];
+      const { id: _id, models: m, ...status } = await this.statusOf(answering, chosenIndex);
+      engine = status;
+      models = m;
+    } else {
+      ({ engine: answering, status: engine, models } = await this.pick(body.engine));
+    }
+    // Only a model the engine offers is passed on; anything else is its first.
+    const model = typeof body.model === "string" && models.includes(body.model) ? body.model : models[0] ?? "";
+    if (!engine.ready) return reply({ error: "not_ready", message: engine.problem ?? t(NOT_INSTALLED) }, 400);
 
     let chat: Chat;
     try {
@@ -130,7 +238,7 @@ export class Watchmaker {
     const abort = new AbortController();
     this.running.set(projectId, abort);
     // Who answered, without the account's email.
-    const by = engine.label;
+    const by = model ? `${engine.label} · ${model}` : engine.label;
     const answer: ChatMessage = { id: uuid(), role: "assistant", at: new Date().toISOString(), text: "", steps: [], pictures: [], by };
     const encoder = new TextEncoder();
 
@@ -164,7 +272,7 @@ export class Watchmaker {
             `The person now asks:\n\n${text || "Use the attached picture."}`,
             lines.length ? `(Pictures with this message, in order: ${lines.join("; ")}.)` : "",
           ].filter(Boolean).join("\n\n");
-          const outcome = await this.deps.engine.run({ instructions: WATCHMAKER_RULES, prompt, pictures, tools, emit, signal: abort.signal });
+          const outcome = await answering.run({ instructions: answering.rules ?? WATCHMAKER_RULES, prompt, pictures, tools, emit, signal: abort.signal, ...(model ? { model } : {}) });
           answer.text = outcome.text || (outcome.stopped ? "" : t("Done."));
           answer.edits = outcome.edits;
           if (outcome.stopped) answer.stopped = true;
@@ -199,7 +307,8 @@ export class Watchmaker {
     const body = get ? {} : ((await request.json().catch(() => ({}))) as Record<string, unknown>);
     const project = get ? url.searchParams.get("project") ?? "" : typeof body.project === "string" ? body.project : "";
     try {
-      if (get && route === "/") return reply(await this.status());
+      if (get && route === "/") return reply(await this.status(url.searchParams.get("engine")));
+      if (get && route === "/running") return reply({ running: [...this.running.keys()] });
       if (get && route === "/chats") return reply({ chats: await this.chats.list(project) });
       const m = /^\/chats\/([a-f0-9-]{36})(\/delete)?$/i.exec(route);
       if (get && m && !m[2]) return reply({ chat: await this.chats.load(project, m[1]) });

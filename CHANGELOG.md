@@ -5,6 +5,16 @@ C-LINK betas, and to anyone who downloads them from the release page. Each secti
 
 ## [0.2.0-clink.17] - 2026-12-09
 
+### New
+- Studio: Watchmaker, the AI designer, also runs on the Claude Code you installed and signed in to, as well as on the
+  Codex CLI. With both, the name in the AI tab's bar switches between them. Claude Code uses Watchmaker's tools and
+  its own web search; it can't generate pictures, so it draws artwork as shapes or works from a picture you attach.
+- Studio: Watchmaker has a Model drop-down for each program. Claude Code offers Sonnet, Opus, Fable and Haiku, with
+  Sonnet picked to begin with; Codex offers the models your account has, its default first.
+- Studio: on a Mac, and on Linux with bubblewrap and socat, Claude Code also gets a shell in a temporary folder. Its
+  commands can't write outside that folder or reach the network, and Claude Code won't start if it can't confine
+  them. On Windows it works with Watchmaker's tools and the web only.
+
 ### Fixes
 - Studio: a face opened with pictures over 1600 px on their long side has them scaled down to it and is saved that
   way, so editing stays fast. Image layers and the background picture, on the Current and Always-on screens, keep

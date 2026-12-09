@@ -67,6 +67,13 @@
 .st-wm-engine { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-wm-engine svg { flex: none; color: var(--h-mint-ink); }
 .st-wm-engine[data-off] svg { color: var(--muted); }
+/* With two programs offered the name is a button that switches to the other. */
+button.st-wm-engine { flex: 0 1 auto; height: 28px; padding: 0 8px; border: 0; border-radius: 999px; background: rgba(var(--fg-rgb), 0.06); color: var(--soft); font-family: inherit; cursor: pointer; }
+button.st-wm-engine:disabled { cursor: default; opacity: 0.6; }
+button.st-wm-engine > svg:last-child { color: var(--dim); }
+/* The model picker sits by the program's name; the space after them pushes Send to the end. */
+.st-wm-bar .st-wm-model { flex: 0 1 auto; min-width: 0; }
+.st-wm-bar > .st-wm-send { margin-left: auto; }
 .st-wm .co-model {
   flex: none; min-width: 0; max-width: 150px; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border-radius: 999px;
   background: rgba(var(--fg-rgb), 0.06); color: var(--soft); font-size: 12px; font-weight: 600; text-decoration: none;
