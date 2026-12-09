@@ -105,6 +105,11 @@ export function mergeChanges(keep: Copy, drop: Copy, items: Items): Change[] {
     if (!items.get("strength.correction", keep.id)) out.push({ collection: "strength.correction", id: keep.id, body: correction });
     out.push({ collection: "strength.correction", id: drop.id, deleted: true });
   }
+  const journal = items.get("activity.journal", drop.id);
+  if (journal) {
+    if (!items.get("activity.journal", keep.id)) out.push({ collection: "activity.journal", id: keep.id, body: journal });
+    out.push({ collection: "activity.journal", id: drop.id, deleted: true });
+  }
   out.push({ collection: "activity", id: drop.id, deleted: true });
   return out;
 }

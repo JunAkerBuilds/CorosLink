@@ -156,7 +156,7 @@ jobs:
   # CorosLink install reads (CorosLink there reads latest.yml from the newest full release), so only people who
   # download the beta and later C-LINK betas take it. A stable tag skips these jobs until C-LINK replaces CorosLink there.
   windows:
-    name: Windows installer
+    name: Windows installers (x64 + arm64)
     needs: [check, dependency-scan]
     if: contains(github.ref_name, '-clink.') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
@@ -165,7 +165,7 @@ jobs:
       contents: read
       actions: read
     # Signing (SignPath Foundation, docs/releases.md) runs once the repo has the SIGNPATH_* variables and the
-    # SIGNPATH_API_TOKEN secret; without them the installer is built unsigned, as before.
+    # SIGNPATH_API_TOKEN secret; without them the installers are built unsigned, as before.
     env:
       SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     defaults:
@@ -192,42 +192,55 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build clink-ble
+      - name: Build clink-ble (x64 + arm64)
         working-directory: native/ble
         run: |
-          cargo build --release --locked
-          target/release/clink-ble.exe --version
+          rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          cargo build --release --locked --target aarch64-pc-windows-msvc
+          target/x86_64-pc-windows-msvc/release/clink-ble.exe --version
 
-      - name: Fetch yt-dlp and ffmpeg
-        run: node scripts/prepare-binaries.mjs --platform=win32 --arch=x64
+      - name: Fetch yt-dlp and ffmpeg (x64 + arm64)
+        run: |
+          node scripts/prepare-binaries.mjs --platform=win32 --arch=x64
+          node scripts/prepare-binaries.mjs --platform=win32 --arch=arm64
 
-      # Two stages so SignPath can sign the programs inside the installer, then the installer itself.
-      - name: Build the app
-        run: npm run build && npx electron-builder --win --x64 --dir --publish never
+      # Two stages per architecture so SignPath can sign the programs inside each installer, then each installer itself.
+      - name: Build the apps (x64 + arm64)
+        run: |
+          set -euo pipefail
+          npm run build
+          mkdir -p native/ble/target/release
+          cp native/ble/target/x86_64-pc-windows-msvc/release/clink-ble.exe native/ble/target/release/clink-ble.exe
+          npx electron-builder --win --x64 --dir --publish never
+          cp native/ble/target/aarch64-pc-windows-msvc/release/clink-ble.exe native/ble/target/release/clink-ble.exe
+          npx electron-builder --win --arm64 --dir --publish never
 
       # `--dir` and `--prepackaged` never write the updater's app-update.yml; without it every update check fails.
       - name: Add the update feed config
-        run: node scripts/win-app-update-yml.mjs release/win-unpacked
+        run: |
+          node scripts/win-app-update-yml.mjs release/win-unpacked
+          node scripts/win-app-update-yml.mjs release/win-arm64-unpacked
 
       # Artifact names stay off the clink-* pattern the draft job downloads.
-      - name: Upload the unsigned app for signing
-        id: unsigned-app
+      - name: Upload the unsigned x64 app for signing
+        id: unsigned-app-x64
         if: env.SIGN == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: signpath-win-app
+          name: signpath-win-app-x64
           path: release/win-unpacked/
           retention-days: 1
 
       # SignPath looks the artifact up the moment it's asked; GitHub can take a few seconds to list a new one.
-      - name: Wait for GitHub to list the unsigned app
+      - name: Wait for GitHub to list the unsigned x64 app
         if: env.SIGN == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ steps.unsigned-app.outputs.artifact-id }}
+          ARTIFACT_ID: ${{ steps.unsigned-app-x64.outputs.artifact-id }}
         run: bash scripts/wait-for-artifact.sh
 
-      - name: Sign C-LINK.exe and clink-ble.exe (SignPath, build/signpath/app.xml)
+      - name: Sign x64 C-LINK.exe and clink-ble.exe (SignPath, build/signpath/app.xml)
         if: env.SIGN == 'true'
         uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
         with:
@@ -236,35 +249,71 @@ jobs:
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           artifact-configuration-slug: app
-          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          github-artifact-id: ${{ steps.unsigned-app-x64.outputs.artifact-id }}
           wait-for-completion: true
           output-artifact-directory: release/win-unpacked-signed
 
-      - name: Use the signed app
+      - name: Use the signed x64 app
         if: env.SIGN == 'true'
         run: rm -rf release/win-unpacked && mv release/win-unpacked-signed release/win-unpacked
 
-      - name: Build NSIS installer
-        run: npx electron-builder --win nsis --x64 --prepackaged release/win-unpacked --publish never
-
-      - name: Upload the unsigned installer for signing
-        id: unsigned-installer
+      - name: Upload the unsigned arm64 app for signing
+        id: unsigned-app-arm64
         if: env.SIGN == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: signpath-win-installer
-          path: release/CorosLink-Setup-*.exe
+          name: signpath-win-app-arm64
+          path: release/win-arm64-unpacked/
           retention-days: 1
 
-      # SignPath looks the artifact up the moment it's asked; GitHub can take a few seconds to list a new one.
-      - name: Wait for GitHub to list the unsigned installer
+      - name: Wait for GitHub to list the unsigned arm64 app
         if: env.SIGN == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          ARTIFACT_ID: ${{ steps.unsigned-app-arm64.outputs.artifact-id }}
         run: bash scripts/wait-for-artifact.sh
 
-      - name: Sign the installer (SignPath, build/signpath/installer.xml)
+      - name: Sign arm64 C-LINK.exe and clink-ble.exe (SignPath, build/signpath/app.xml)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.unsigned-app-arm64.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: release/win-arm64-unpacked-signed
+
+      - name: Use the signed arm64 app
+        if: env.SIGN == 'true'
+        run: rm -rf release/win-arm64-unpacked && mv release/win-arm64-unpacked-signed release/win-arm64-unpacked
+
+      - name: Build NSIS installers (x64 + arm64)
+        run: |
+          set -euo pipefail
+          npx electron-builder --win nsis --x64 --prepackaged release/win-unpacked --publish never
+          npx electron-builder --win nsis --arm64 --prepackaged release/win-arm64-unpacked --publish never
+
+      - name: Upload the unsigned x64 installer for signing
+        id: unsigned-installer-x64
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signpath-win-installer-x64
+          path: release/CorosLink-Setup-*-x64.exe
+          retention-days: 1
+
+      # SignPath looks the artifact up the moment it's asked; GitHub can take a few seconds to list a new one.
+      - name: Wait for GitHub to list the unsigned x64 installer
+        if: env.SIGN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.unsigned-installer-x64.outputs.artifact-id }}
+        run: bash scripts/wait-for-artifact.sh
+
+      - name: Sign the x64 installer (SignPath, build/signpath/installer.xml)
         if: env.SIGN == 'true'
         uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
         with:
@@ -273,38 +322,106 @@ jobs:
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           artifact-configuration-slug: installer
-          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          github-artifact-id: ${{ steps.unsigned-installer-x64.outputs.artifact-id }}
           wait-for-completion: true
-          output-artifact-directory: release/installer-signed
+          output-artifact-directory: release/installer-x64-signed
 
-      # Signing changes the installer's bytes: the feed's sha512 and size and the blockmap are made again from it.
-      - name: Use the signed installer and rewrite the feed
+      - name: Use the signed x64 installer
         if: env.SIGN == 'true'
         run: |
           set -euo pipefail
-          mv -f release/installer-signed/*.exe release/
-          rmdir release/installer-signed
-          node scripts/win-update-feed.mjs release
+          mv -f release/installer-x64-signed/*.exe release/
+          rmdir release/installer-x64-signed
+
+      - name: Upload the unsigned arm64 installer for signing
+        id: unsigned-installer-arm64
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signpath-win-installer-arm64
+          path: release/CorosLink-Setup-*-arm64.exe
+          retention-days: 1
+
+      - name: Wait for GitHub to list the unsigned arm64 installer
+        if: env.SIGN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.unsigned-installer-arm64.outputs.artifact-id }}
+        run: bash scripts/wait-for-artifact.sh
+
+      - name: Sign the arm64 installer (SignPath, build/signpath/installer.xml)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer-arm64.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: release/installer-arm64-signed
+
+      - name: Use the signed arm64 installer
+        if: env.SIGN == 'true'
+        run: |
+          set -euo pipefail
+          mv -f release/installer-arm64-signed/*.exe release/
+          rmdir release/installer-arm64-signed
+
+      # Combines x64 + arm64 into one clink.yml (separate --prepackaged calls overwrite it) and rebuilds blockmaps from
+      # the final (signed) bytes so sha512 and size match.
+      - name: Write combined update feed and blockmaps
+        run: node scripts/win-update-feed.mjs release
 
       - name: Check signatures
         if: env.SIGN == 'true'
         shell: pwsh
         run: |
-          $files = @(Get-Item release/CorosLink-Setup-*.exe) + @(Get-Item release/win-unpacked/C-LINK.exe, release/win-unpacked/resources/clink-ble.exe)
+          $installers = @(Get-Item release/CorosLink-Setup-*-x64.exe, release/CorosLink-Setup-*-arm64.exe)
+          if ($installers.Count -ne 2) { throw "Expected 2 Windows installers (x64 and arm64), found $($installers.Count)" }
+          $files = $installers + @(
+            Get-Item release/win-unpacked/C-LINK.exe, release/win-unpacked/resources/clink-ble.exe,
+                     release/win-arm64-unpacked/C-LINK.exe, release/win-arm64-unpacked/resources/clink-ble.exe
+          )
           foreach ($f in $files) {
             $sig = Get-AuthenticodeSignature $f.FullName
             if ($null -eq $sig.SignerCertificate) { throw "$($f.Name) isn't signed" }
             "$($f.Name): $($sig.Status), $($sig.SignerCertificate.Subject)"
           }
 
-      - name: Verify installer and feed
+      - name: Verify installers, architectures and feed
         run: |
           set -euo pipefail
           ls -la release
-          ls release/*.exe
+          ls release/CorosLink-Setup-*-x64.exe release/CorosLink-Setup-*-arm64.exe
           test -f release/win-unpacked/resources/clink-ble.exe
           test -f release/win-unpacked/resources/app-update.yml
-          # Release gate: the finished installer carries app-update.yml, and the feed matches the signed installer.
+          test -f release/win-unpacked/resources/bin/win32-x64/ffmpeg.exe
+          test -f release/win-arm64-unpacked/resources/clink-ble.exe
+          test -f release/win-arm64-unpacked/resources/app-update.yml
+          test -f release/win-arm64-unpacked/resources/bin/win32-arm64/ffmpeg.exe
+          # Confirm each packaged app carries native binaries for its own architecture (PE COFF machine: 0x8664 / 0xaa64).
+          node -e '
+            const fs = require("node:fs");
+            const checks = [
+              ["release/win-unpacked/C-LINK.exe", 0x8664],
+              ["release/win-unpacked/resources/clink-ble.exe", 0x8664],
+              ["release/win-unpacked/resources/bin/win32-x64/yt-dlp.exe", 0x8664],
+              ["release/win-arm64-unpacked/C-LINK.exe", 0xaa64],
+              ["release/win-arm64-unpacked/resources/clink-ble.exe", 0xaa64],
+              ["release/win-arm64-unpacked/resources/bin/win32-arm64/yt-dlp.exe", 0xaa64],
+            ];
+            for (const [file, want] of checks) {
+              const buf = fs.readFileSync(file);
+              const off = buf.readUInt32LE(0x3c);
+              if (buf.toString("ascii", off, off + 4) !== "PE\0\0") throw new Error(`${file}: not a PE executable`);
+              const got = buf.readUInt16LE(off + 4);
+              if (got !== want) throw new Error(`${file}: PE machine 0x${got.toString(16)}, expected 0x${want.toString(16)}`);
+            }
+            console.log("PE architectures verified (x64 + arm64).");
+          '
+          # Release gate: both finished installers carry app-update.yml, and the feed matches both signed installers.
           node scripts/check-update-files.mjs win release
           if ls release/latest.yml 2>/dev/null; then
             case "$GITHUB_REF_NAME" in *-clink.*) echo "A beta must not make latest.yml"; exit 1 ;; esac

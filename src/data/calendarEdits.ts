@@ -1,6 +1,6 @@
 "use client";
 // Saving the calendar draft: each move, copy and removal goes where its workout lives.
-import { hubMoveScheduled, hubRemoveScheduled, hubScheduleWorkout } from "@/data/hub";
+import { hubCopyScheduled, hubMoveScheduled, hubRemoveScheduled } from "@/data/hub";
 import { createStore } from "@/data/local/store";
 import { deleteWorkout, savedWorkouts, saveWorkout } from "@/data/local/workouts";
 import { put, remove } from "@/data/sync";
@@ -33,8 +33,8 @@ export async function saveChange(change: NetChange<CalendarEntry>, today: string
     const where = { day: e.date, idInPlan: e.coros.idInPlan, name: e.coros.name };
     if (change.kind === "move") { await hubMoveScheduled(where, change.to); return; }
     if (change.kind === "remove") { await hubRemoveScheduled(where); return; }
-    if (!e.coros.workout) throw new Error(t("“{name}” has steps this app can't write, so it can't be copied from here.", { name: e.name }));
-    await hubScheduleWorkout(change.to, e.coros.workout);
+    // Copied by COROS's own program, so every step goes over as COROS has it, whatever this app can show of it.
+    await hubCopyScheduled(where, change.to);
     return;
   }
   if (e.source === "browser" && e.browser) {

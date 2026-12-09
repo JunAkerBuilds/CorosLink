@@ -93,7 +93,7 @@ async function writeStream(chunks: AsyncIterable<Uint8Array>, target: string, si
     return written;
   } catch (error) {
     out.destroy();
-    await once(out, "close").catch(() => undefined);
+    if (!out.closed) await once(out, "close").catch(() => undefined);
     await rm(target, { force: true });
     throw signal.aborted ? new CopyCancelled() : error;
   }
@@ -113,21 +113,26 @@ export interface CopyJob {
 }
 
 /** Downloads one area file to the cache unless it's there at its size; never more bytes than COROS said. */
-async function download(file: AreaFile, target: string, job: CopyJob): Promise<void> {
+async function download(file: AreaFile, target: string, job: Pick<CopyJob, "fetch" | "signal">, onBytes?: (bytes: number) => void): Promise<void> {
   if ((await sizeOf(target)) === file.sizeBytes) return;
   await mkdir(path.dirname(target), { recursive: true });
   const answer = await (job.fetch ?? fetch)(MapPackageClient.fileUrl(file), { signal: job.signal, redirect: "error" })
     .catch((error: unknown) => { if (job.signal.aborted) throw new CopyCancelled(); throw error; });
-  if (!answer.ok || !answer.body) throw new AreasProblem(t("A map file couldn't be downloaded from COROS ({status}).", { status: answer.status }), "coros", 502);
+  if (!answer.ok || !answer.body) {
+    void answer.body?.cancel();
+    throw new AreasProblem(t("A map file couldn't be downloaded from COROS ({status}).", { status: answer.status }), "coros", 502);
+  }
   const part = `${target}.part`;
   await rm(part, { force: true });
   const received = await writeStream(answer.body as unknown as AsyncIterable<Uint8Array>, part, job.signal, (bytes) => {
     if (bytes > file.sizeBytes) throw new AreasProblem(t("A map file from COROS was bigger than COROS said. Try again."), "coros", 502);
+    onBytes?.(bytes);
   });
   if (received !== file.sizeBytes) {
     await rm(part, { force: true });
     throw new AreasProblem(t("A map file downloaded incompletely. Try again."), "coros", 502);
   }
+  await rm(target, { force: true });
   await rename(part, target);
 }
 
@@ -168,6 +173,34 @@ export async function copyAreas(job: CopyJob): Promise<CopyProgress> {
   }
   return { ...progress, state: "done" };
 }
+
+/**
+ * Downloads the areas' files to this computer's cache, with no watch: the ones already there at their size are kept.
+ * A later copyAreas finds them and only copies.
+ */
+export async function downloadAreas(job: Omit<CopyJob, "mapFolder" | "freeBytes">): Promise<CopyProgress> {
+  const pending: { file: AreaFile; target: string }[] = [];
+  for (const file of job.files) {
+    if (job.signal.aborted) throw new CopyCancelled();
+    const target = await areaFileIn(job.cache, file);
+    if ((await sizeOf(target)) !== file.sizeBytes) pending.push({ file, target });
+  }
+  if (job.signal.aborted) throw new CopyCancelled();
+  const progress: CopyProgress = { state: "copying", label: job.label, copiedBytes: 0, totalBytes: pending.reduce((sum, p) => sum + p.file.sizeBytes, 0), files: pending.length, filesDone: 0 };
+  job.onProgress({ ...progress });
+  for (const { file, target } of pending) {
+    if (job.signal.aborted) throw new CopyCancelled();
+    const before = progress.copiedBytes;
+    await download(file, target, job, (bytes) => { progress.copiedBytes = before + bytes; job.onProgress({ ...progress }); });
+    progress.copiedBytes = before + file.sizeBytes;
+    progress.filesDone++;
+    job.onProgress({ ...progress });
+  }
+  return { ...progress, state: "done" };
+}
+
+/** Takes area files out of this computer's cache (only those named, only under it). */
+export const removeCachedAreas = (files: AreaFile[], cache: string) => removeAreaFiles(files, cache);
 
 /** Takes area files off the watch (only those named, only under its map folder). Answers how many went. */
 export async function removeAreaFiles(files: AreaFile[], mapFolder: string): Promise<number> {

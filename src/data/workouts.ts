@@ -1,4 +1,5 @@
 import { fromBrowser, fromCoros, fromSample, NotWiredError, SAMPLE_TODAY, type Loaded } from "@/data/core";
+import { calendarDayKey, type NativeDayVitals, type ViewTrainingBody } from "@/data/sync/native";
 import {
   HubError, hubCalendar, hubExercises, hubRemoveScheduled, hubSaveWorkout, hubScheduleWorkout, hubSession, hubUpdateScheduled, hubWorkout, hubWorkoutProblem, hubWorkouts,
   type HubExercise, type HubSport, type HubWorkout,
@@ -9,7 +10,7 @@ import { sampleNumbers, sampleProfile, sampleWorkouts } from "@/data/sample/work
 import { syncView } from "@/data/sync";
 import { hubDetail, type CalendarEntry } from "@/data/training";
 import {
-  calendarSport, DEFAULT_NAME, docFromHub, docReady, docSummary, docToHub, docToLegacy, docUnwired, isSport, legacyDoc, newDoc, pacingFor, sportLabel,
+  calendarSport, DEFAULT_NAME, docFromHub, docReady, docSummary, docToHub, docToLegacy, docUnwired, isSport, legacyDoc, listSteps, newDoc, pacingFor, sportLabel,
   type AthleteNumbers, type BuilderDoc,
 } from "@/lib/builder";
 import { isDayKey, occurrences } from "@/lib/calendar";
@@ -96,7 +97,7 @@ export interface Standing {
   toCoros: boolean;
   /** The day that counts as today: the sample athlete's when nobody is signed in anywhere. */
   today: string;
-  /** The sample athlete's paces and numbers, only while the sample athlete is who the app shows. */
+  /** The sample athlete's paces while the sample athlete is who the app shows; `numbers` are theirs, or the athlete's own from the phone. */
   pacing: Record<Sport, Pacing> | null;
   numbers: AthleteNumbers | null;
   /** Nobody is signed in anywhere: the sample athlete is who the app shows. */
@@ -107,6 +108,21 @@ export interface Standing {
 const SESSION_CHECK_FAILED = new Set<string>(["unreachable", "server", "coros"]);
 
 /** Where a save from this browser goes right now. Training plans ask it too. */
+/**
+ * The athlete's own numbers as the phone last sent them: max and threshold heart rate, threshold pace and FTP
+ * from its training view, resting heart rate from the latest day that has one. Null when it sent none of them.
+ */
+export function athleteNumbers(training: ViewTrainingBody | undefined, days: readonly NativeDayVitals[]): AthleteNumbers | null {
+  const positive = (value: number | undefined) => (value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined);
+  const resting = [...days].filter((d) => positive(d.restingHR) !== undefined).sort((a, b) => calendarDayKey(a.day).localeCompare(calendarDayKey(b.day))).pop()?.restingHR;
+  const found: AthleteNumbers = {
+    maxHr: positive(training?.maxHr), restingHr: positive(resting), lthr: positive(training?.thresholdHr),
+    thresholdPace: positive(training?.thresholdPaceSecPerKm), ftp: positive(training?.ftp),
+  };
+  for (const key of Object.keys(found) as (keyof AthleteNumbers)[]) if (found[key] === undefined) delete found[key];
+  return Object.keys(found).length > 0 ? found : null;
+}
+
 export async function standing(): Promise<Standing> {
   // A failed check is an error, not "signed out": saving to the browser while signed in to COROS would leave
   // the workout off the watch without anyone noticing.
@@ -116,7 +132,8 @@ export async function standing(): Promise<Standing> {
   })]);
   const toCoros = session?.state === "signedIn";
   const sample = !toCoros && !view;
-  return { toCoros, today: dayKey(sample ? SAMPLE_TODAY : new Date()), pacing: sample ? sampleProfile.pacing : null, numbers: sample ? sampleNumbers : null, sample };
+  const numbers = sample ? sampleNumbers : view ? athleteNumbers(view.all("view.training")[0]?.body, view.all("health.day").map((i) => i.body)) : null;
+  return { toCoros, today: dayKey(sample ? SAMPLE_TODAY : new Date()), pacing: sample ? sampleProfile.pacing : null, numbers, sample };
 }
 
 /* ───────────── The builder ───────────── */
@@ -136,6 +153,8 @@ export interface BuilderData {
   coros: CorosRef | null;
   /** Opened from the library to plan: it is already there, so saving doesn't add another copy unless asked. */
   fromLibrary: boolean;
+  /** The COROS saved workout it was opened from: its steps keep COROS's own rows when it is planned. */
+  library?: string | null;
   /** Saving goes to the COROS calendar (else to this browser). */
   toCoros: boolean;
   pacing: Record<Sport, Pacing> | null;
@@ -176,7 +195,7 @@ export async function loadWorkoutBuilder(query: BuilderQuery): Promise<Loaded<Bu
     if (at.toCoros) {
       const saved = (await hubWorkout(query.library)).data;
       if (!saved.workout) throw new Error(t("This workout has steps the builder can't edit yet. Schedule it from the COROS app."));
-      return fromCoros({ ...base, doc: docFromHub(saved.workout, newStepId, false), date, toCoros: true, fromLibrary: true });
+      return fromCoros({ ...base, doc: docFromHub(saved.workout, newStepId), date, toCoros: true, fromLibrary: true, library: query.library });
     }
     const kept = libraryWorkouts().find((w) => w.id === query.library);
     if (kept) return fromBrowser({ ...base, doc: docOfSaved(kept), date, toCoros: false, fromLibrary: true });
@@ -199,6 +218,10 @@ export interface ScheduleRequest {
   toCoros: boolean;
   /** Editing this COROS calendar entry. */
   coros?: CorosRef | null;
+  /** The athlete's own numbers, so a percentage target goes to COROS with the bpm, pace or watts it comes to. */
+  numbers?: AthleteNumbers | null;
+  /** A new entry copied from this COROS saved workout: steps that kept their COROS id go over as COROS has them. */
+  library?: string | null;
   /** Editing this workout saved in the browser. */
   savedId?: string | null;
   repeatWeeks?: number;
@@ -215,12 +238,12 @@ export interface ScheduleResult {
 }
 
 /** The workout as COROS takes it, or the reason it can't go. */
-function forCoros(doc: BuilderDoc): HubWorkout {
+function forCoros(doc: BuilderDoc, numbers?: AthleteNumbers | null): HubWorkout {
   const unwired = docUnwired(doc);
   if (unwired.length > 0) {
     throw new NotWiredError("workout-coros-targets", t("Not connected yet, so this can't go to COROS from here: {list}.", { list: unwired.join(", ") }));
   }
-  const workout = docToHub(doc);
+  const workout = docToHub(doc, numbers);
   const problem = hubWorkoutProblem(workout);
   if (problem) throw new Error(problem);
   return workout;
@@ -240,16 +263,18 @@ export async function scheduleWorkout(request: ScheduleRequest): Promise<Schedul
     if (request.saveToLibrary) keepInBrowserLibrary(doc, date);
     return { where: "browser", ref: id };
   }
-  const workout = forCoros(doc);
+  const workout = forCoros(doc, request.numbers);
   if (request.coros) {
     await hubUpdateScheduled(request.coros, workout);
     return { where: "coros" };
   }
   if (date < dayKey(new Date())) throw new Error(t("COROS takes planned workouts from today on."));
-  const ref = (await hubScheduleWorkout(date, workout)).data;
+  // Only a copy whose steps still carry COROS's ids has rows to bring over.
+  const from = request.library && listSteps(doc.items).some((step) => step.coros !== undefined) ? request.library : undefined;
+  const ref = (await hubScheduleWorkout(date, workout, {}, from)).data;
   if (!request.saveToLibrary) return { where: "coros", ref };
   try {
-    await hubSaveWorkout(workout);
+    await hubSaveWorkout(workout, {}, from);
     return { where: "coros", ref };
   } catch (e) {
     return { where: "coros", ref, libraryProblem: e instanceof Error ? e.message : t("COROS didn't save the library copy.") };
@@ -308,7 +333,8 @@ export async function loadAddToCalendar(): Promise<Loaded<AddData>> {
       return fromCoros({ ...base, library: [], libraryError: error instanceof Error ? error.message : t("COROS's workout library couldn't be read.") });
     }
     const library = saved.map((w): LibraryRow => {
-      const doc = w.workout ? docFromHub(w.workout, newStepId, false) : null;
+      // Steps keep COROS's ids: planned from here, the copy is built from the saved workout's own rows.
+      const doc = w.workout ? docFromHub(w.workout, newStepId) : null;
       return {
         id: w.id, name: w.name, sport: w.sport, sportName: w.sport ? sportLabel(w.sport) : t("Other"), doc,
         total: doc ? docSummary(doc, null) : hubDetail(w.totals), tags: [], load: null, used: null,
@@ -340,8 +366,8 @@ export async function scheduleLibraryWorkout(row: Pick<LibraryRow, "id" | "doc">
   let doc = row.doc;
   if (!doc && toCoros) {
     const saved = (await hubWorkout(row.id)).data;
-    doc = saved.workout ? docFromHub(saved.workout, newStepId, false) : null;
+    doc = saved.workout ? docFromHub(saved.workout, newStepId) : null;
   }
   if (!doc) throw new Error(t("This workout has steps this app can't write yet. Schedule it from the COROS app."));
-  return scheduleWorkout({ doc, date, toCoros, saveToLibrary: false, pacing });
+  return scheduleWorkout({ doc, date, toCoros, saveToLibrary: false, pacing, library: toCoros && row.id ? row.id : null });
 }

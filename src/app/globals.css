@@ -463,7 +463,15 @@ textarea.field { height: auto; padding: 10px; font-weight: 500; resize: vertical
 .dd-list li.dd-group { min-height: 26px; padding: 6px 12px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; color: var(--muted); cursor: default; }
 .dd-list li.dd-group:not(:first-child) { margin-top: 4px; }
 .dd-list li[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+/* A fly-out: the groups in one column, the open group's choices beside it. */
+.dd-menu[data-flyout] { display: flex; align-items: stretch; }
+.dd-menu[data-flyout] .dd-list:not(.dd-groups) { min-width: 180px; }
+.dd-groups { flex: none; overflow: visible; border-right: 1px solid rgba(var(--fg-rgb), 0.08); }
+.dd-groups li svg { visibility: visible; opacity: 0.55; }
+.dd-groups li[data-open] { background: var(--dd-row); color: var(--fg); }
+.dd-groups li[data-chosen] { color: var(--h-mint-ink); font-weight: 600; }
 .dd-list li[data-active] { background: var(--dd-row); color: var(--fg); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.dd-groups li[data-active] { box-shadow: inset 0 0 0 1px rgba(var(--fg-rgb), 0.22); }
 /* The current choice: a mint glass bead. */
 .dd-list li[aria-selected="true"] {
   color: var(--h-mint-ink); font-weight: 600;

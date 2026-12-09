@@ -23,7 +23,8 @@ npm run binaries:pin                           # re-read the digests for the pin
 Review the diff: a pin only proves the file is the one that was on the release when you ran it.
 
 Layout: `bin/darwin-arm64/yt-dlp`, `bin/darwin-arm64/ffmpeg`, `bin/darwin-x64/…`, `bin/win32-x64/yt-dlp.exe`,
-`bin/win32-x64/ffmpeg.exe`, `bin/linux-x64/…`. A packaged app carries the folder for its platform as
+`bin/win32-x64/ffmpeg.exe`, `bin/win32-arm64/yt-dlp.exe` (native Arm64) + `bin/win32-arm64/ffmpeg.exe` (x64, as
+ffmpeg-static ships no Windows Arm64 build), `bin/linux-x64/…`. A packaged app carries the folder for its platform as
 `<resources>/bin/<platform>-<arch>`. The app looks in `CLINK_BIN_DIR` (when set), then there, then in Homebrew and
 the PATH (`desktop/main/media/tools.ts`).
 

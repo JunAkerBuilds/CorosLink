@@ -145,6 +145,8 @@ export interface FontPickerProps {
   template: boolean;
   /** What an empty family draws with, by name: the template's ("Template") or the system font. */
   empty?: string;
+  /** The parent layer's font family when this picker overrides it; empty string means system font, and adds a reset-to-default choice. */
+  inherited?: string;
   resolution: CorosWatchfaceResolutionDetails | null;
   layerId: string;
   loadAssets?: LoadAssets;
@@ -159,13 +161,15 @@ export function FontPicker(p: FontPickerProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const close = () => { setOpen(false); button.current?.focus(); };
-  const font = p.family ? { fontFamily: `"${p.family}"`, fontWeight: p.weight, fontStyle: p.style } : undefined;
-  // An empty family draws the template's digits where the layer has them, else the system font (text, separators).
+  const shownFamily = p.family || p.inherited || "";
+  const font = shownFamily ? { fontFamily: `"${shownFamily}"`, fontWeight: p.weight, fontStyle: p.style } : undefined;
+  // An empty family draws the template's digits where the layer has them, else the inherited or system font (text, separators).
   const empty = p.empty ?? (p.template ? msg("Template") : msg("System font"));
-  const emptyName = t(empty);
-  const tpl = empty === "System font" ? <span style={{ fontFamily: "system-ui, sans-serif" }}>{p.sample}</span>
+  const emptyName = p.inherited || t(empty);
+  const tpl = p.inherited ? <span style={font}>{p.sample}</span>
+    : empty === "System font" ? <span style={{ fontFamily: "system-ui, sans-serif" }}>{p.sample}</span>
     : <TemplateSample resolution={p.resolution} layerId={p.layerId} loadAssets={p.loadAssets} text="10" />;
-  const source = p.source ?? (!p.raster && isGoogleFamily(p.family) ? "Google Fonts" : undefined);
+  const source = p.source ?? (!p.raster && isGoogleFamily(shownFamily) ? "Google Fonts" : undefined);
   return (
     <div className="st-fp">
       <span className="st-label" aria-hidden="true">{p.label}</span>
@@ -237,9 +241,12 @@ function LocalPane(p: FontPickerProps & { close: () => void }) {
     const q = query.trim().toLowerCase();
     const font = (f: string) => ({ fontFamily: `"${f}"`, fontWeight: p.weight, fontStyle: p.style });
     const own: Choice[] = p.template && (!q || "template".includes(q))
-      ? [{ key: "", name: t("Template"), sample: <TemplateSample resolution={p.resolution} layerId={p.layerId} loadAssets={p.loadAssets} text={p.sample} /> }] : [];
+      ? [{ key: "", name: t("Template"), sample: <TemplateSample resolution={p.resolution} layerId={p.layerId} loadAssets={p.loadAssets} text={p.sample} /> }]
+      : !p.template && p.inherited !== undefined && (!q || (p.inherited || t("System font")).toLowerCase().includes(q))
+        ? [{ key: "", name: p.inherited || t("System font"), note: p.inherited ? t("Layer") : undefined, sample: <span style={p.inherited ? font(p.inherited) : { fontFamily: "system-ui, sans-serif" }}>{p.sample}</span> }]
+        : [];
     return [...own, ...(families ?? []).filter((f) => !q || f.toLowerCase().includes(q)).map((f) => ({ key: f, name: f, sample: <span style={font(f)}>{p.sample}</span> }))];
-  }, [families, query, p.template, p.resolution, p.layerId, p.loadAssets, p.sample, p.weight, p.style]);
+  }, [families, query, p.template, p.inherited, p.resolution, p.layerId, p.loadAssets, p.sample, p.weight, p.style]);
   return <Listing choices={choices} selected={p.raster ? null : p.family} onPick={(f) => p.onFamily(f)} close={p.close} label={t("Fonts")}
     query={query} setQuery={setQuery} search={!!families && families.length > 8} placeholder={t("Search")} ready={families !== null} />;
 }

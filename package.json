@@ -19,7 +19,8 @@
     "binaries:pin": "node scripts/pin-binaries.mjs",
     "dist:mac": "npm run build && electron-builder --mac --arm64 --x64 --publish never && node scripts/stamp-mac-update-minimum.mjs",
     "release:version": "node scripts/release-version.mjs",
-    "dist:win": "npm run build && electron-builder --win --x64 --publish never",
+    "dist:win": "node scripts/prepare-binaries.mjs --platform=win32 --arch=x64 && npm run build && electron-builder --win --x64 --publish never",
+    "dist:win:arm64": "node scripts/prepare-binaries.mjs --platform=win32 --arch=arm64 && npm run build && electron-builder --win --arm64 --publish never",
     "dist:linux": "npm run build && electron-builder --linux --x64 --publish never"
   },
   "devDependencies": {
@@ -131,7 +132,7 @@
     "win": {
       "target": "nsis",
       "icon": "build/icon.png",
-      "artifactName": "CorosLink-Setup-${version}.${ext}",
+      "artifactName": "CorosLink-Setup-${version}-${arch}.${ext}",
       "extraResources": [
         {
           "from": "native/ble/target/release/clink-ble.exe",
@@ -142,8 +143,9 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
+      "buildUniversalInstaller": false,
       "include": "build/installer.nsh",
-      "artifactName": "CorosLink-Setup-${version}.${ext}"
+      "artifactName": "CorosLink-Setup-${version}-${arch}.${ext}"
     },
     "linux": {
       "target": [

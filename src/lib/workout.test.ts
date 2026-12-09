@@ -238,6 +238,13 @@ suite("edits", () => {
     expect(ids(moveNear(cruise(), "cd", "run", false))).toBe("wu rep[cd,run,rec]");
     expect(ids(moveNear(cruise(), "cd", "rec", true))).toBe("wu rep[run,rec,cd]");
     expect(ids(moveNear(cruise(), "run", "wu", false))).toBe("run wu rep[rec] cd");
+    // Dropped on a repeat's top or bottom edge, a step lands beside the repeat, not inside it: a warm-up added
+    // after a workout that opens with a repeat can be dragged ahead of it.
+    const opensWithRepeat = moveNear(cruise(), "wu", "cd", true);
+    expect(ids(opensWithRepeat)).toBe("rep[run,rec] cd wu");
+    expect(ids(moveNear(opensWithRepeat, "wu", "rep", false))).toBe("wu rep[run,rec] cd");
+    expect(ids(moveNear(cruise(), "wu", "rep", true))).toBe("rep[run,rec] wu cd");
+    expect(ids(moveNear(cruise(), "run", "rep", false))).toBe("wu run rep[rec] cd");
     expect(ids(moveNear(cruise(), "wu", "cd", true))).toBe("rep[run,rec] cd wu");
     expect(ids(moveNear(cruise(), "wu", "wu", true))).toBe("wu rep[run,rec] cd");
     expect(ids(moveNear(cruise(), "rep", "run", true))).toBe("wu rep[run,rec] cd");

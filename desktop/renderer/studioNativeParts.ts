@@ -3,7 +3,7 @@
 // font, and putting the part back. Pure functions over the field's style; each returns the patch to merge into it.
 import { t } from "@/lib/i18n";
 import type { CorosWatchfaceNativeAssetRole as Role, CorosWatchfaceNativeDataStyle as Style, CorosWatchfaceNativePart as Part, CorosWatchfaceNativePartStyle as PartStyle } from "../watchface/types";
-import { nativePartForFontSize, nativeRoleIndices, withNativeFont } from "../watchface/engine/nativeDataParts";
+import { nativePart, nativePartForFontSize, nativeParts, nativeRoleIndices, withNativeFont } from "../watchface/engine/nativeDataParts";
 import { NATIVE_DATA_BY_ID, nativeConfigPrefix } from "../watchface/watchfaceNativeCatalog";
 import type { OfficialRequest } from "./studioOfficial";
 
@@ -72,6 +72,36 @@ export const clampBox = (v: number) => Math.round(Math.max(PART_BOX_MIN, Math.mi
 /** Resizes the part's box so its text (or pictures) draw at `fontSize` master pixels. */
 export function withPartFontSize(id: string, style: Style, part: Part, fontSize: number): Pick<Style, "parts"> {
   return withPart(style, part, nativePartForFontSize(id, style, part, fontSize));
+}
+
+/** The sibling positioned part to line up vertically against (`icon` ↔ `value` or `states`), or null when alone. */
+export function partVerticalSibling(id: string, style: Style, part: Part): Part | null {
+  const parts = nativeParts(id, style);
+  const on = (p: Part) => parts.includes(p) && nativePart(id, style, p).enabled;
+  if (!on(part)) return null;
+  if (part === "icon") return on("value") ? "value" : on("states") ? "states" : null;
+  if (part === "value" || part === "states") return on("icon") ? "icon" : null;
+  return null;
+}
+
+/** Moves `part` up or down to line its top, middle or bottom up with `sibling`. */
+export function alignPartVertically(id: string, style: Style, part: Part, sibling: Part, edge: "top" | "centerY" | "bottom"): Pick<Style, "parts"> {
+  const p = nativePart(id, style, part), s = nativePart(id, style, sibling);
+  const y = edge === "top" ? s.y : edge === "bottom" ? s.y + s.height - p.height : s.y + (s.height - p.height) / 2;
+  return withPart(style, part, { y: Math.round(y) });
+}
+
+/** Resizes `part` evenly to match `sibling`'s height and lines them up vertically. */
+export function matchPartHeight(id: string, style: Style, part: Part, sibling: Part): Pick<Style, "parts"> {
+  const p = nativePart(id, style, part), s = nativePart(id, style, sibling);
+  const height = clampBox(s.height);
+  const factor = height / Math.max(1, p.height);
+  return withPart(style, part, {
+    y: Math.round(s.y),
+    height,
+    width: clampBox(p.width * factor),
+    ...(part === "value" ? { digitWidth: Math.max(1, Math.min(PART_BOX_MAX, Math.round(p.digitWidth * factor))) } : {}),
+  });
 }
 
 /** Font settings a part can keep apart from the field's. */

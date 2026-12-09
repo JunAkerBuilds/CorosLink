@@ -48,6 +48,25 @@ export function thresholdPaceSentence(paceS: number | null, thresholdS: number |
   return delta > 0 ? t("{amount} slower than your threshold pace of {pace}.", { amount, pace: at }) : t("{amount} faster than your threshold pace of {pace}.", { amount, pace: at });
 }
 
+/** `thresholdPaceSentence` as two figures: the pace with how far it is from threshold, and the threshold pace. */
+export function thresholdPaceFigures(paceS: number | null, thresholdS: number | null | undefined): { pace: { value: string; note: string }; threshold: { value: string; note: string } } | null {
+  if (paceS == null || !thresholdS) return null;
+  const delta = paceS - thresholdS, size = Math.abs(delta), shown = paceIn(size);
+  const amount = shown < 60 ? `${Math.round(shown)} s` : clock(Math.round(shown));
+  const note = size < 3 ? t("Right at threshold") : delta > 0 ? t("{amount} slower than threshold", { amount }) : t("{amount} faster than threshold", { amount });
+  const text = (s: number) => `${clock(Math.round(paceIn(s)))} ${paceUnitLabel()}`;
+  return { pace: { value: text(paceS), note }, threshold: { value: text(thresholdS), note: t("About an hour's best") } };
+}
+
+/** Where a percent of threshold heart rate sits along the five effort bands drawn side by side, 0 to 1. */
+export function effortPosition(percent: number): number {
+  const edges = [...EFFORT_LEVELS.map((l) => l.from), 115];
+  edges[0] = 60;
+  const i = effortIndex(percent);
+  const part = Math.max(0, Math.min(1, (percent - edges[i]) / (edges[i + 1] - edges[i])));
+  return (i + part) / EFFORT_LEVELS.length;
+}
+
 // ------------------------------------------------------------------- zones
 
 /** The five heart-rate zones cut from threshold heart rate, with no time in them yet. */
@@ -458,6 +477,14 @@ export function decouplingTitle(percent: number): string {
   if (percent < 5) return t("Held steady: {percent}% drift", { percent: x });
   if (percent < 10) return t("Some drift: {percent}%", { percent: x });
   return t("Large drift: {percent}%", { percent: x });
+}
+
+/** `decouplingTitle` without its figure, for where the figure is shown on its own. */
+export function decouplingNote(percent: number): string {
+  if (percent < -2) return t("More efficient as it went");
+  if (percent < 5) return t("Held steady");
+  if (percent < 10) return t("Some drift");
+  return t("Large drift");
 }
 
 /** Second half against first, by distance, as a percent: negative when the second half was faster. */

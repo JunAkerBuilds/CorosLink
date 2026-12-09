@@ -45,7 +45,7 @@ function fakeCoros(options: { link?: string; saveResult?: string; linkResult?: s
 
 async function signedIn(fetch?: typeof globalThis.fetch) {
   const account = new CorosAccount(mkdtempSync(path.join(tmpdir(), "clink-share-")), { sealer: sealed, secure: async () => true, ...(fetch ? { fetch } : {}) });
-  await account.signIn({ email: "a@b.c", password: "right", region: "us" });
+  await account.signIn({ email: "a@b.c", password: "right" });
   return account;
 }
 

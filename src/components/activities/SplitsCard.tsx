@@ -33,11 +33,15 @@ function columnsFor(sport: Sport, rows: readonly SplitRow[], gap: boolean): Colu
   return all.filter((c) => rows.some(c.has));
 }
 
+/** Rows a long table shows before "Show all": a marathon's splits would otherwise push the rest of the page far down. */
+export const TABLE_ROWS = 12;
+
 export type SplitChoice = { fromM: number; toM: number } | null;
 
 /**
  * Splits (the recording cut every kilometre, or longer) and the watch's own laps in one table. Columns appear
- * only when some row has the value; on a narrow screen the table scrolls inside its card.
+ * only when some row has the value; on a narrow screen the table scrolls inside its card. A long table shows
+ * its first rows (and the chosen one's, when that is further down) until it is opened; the total is always there.
  */
 export function SplitsCard({ sport, base, lengths, startLength, laps, total, hue, elapsedS, movingS, zoneColor, currentM, chosen, onChoose }: {
   sport: Sport;
@@ -62,6 +66,7 @@ export function SplitsCard({ sport, base, lengths, startLength, laps, total, hue
 }) {
   const [km, setKm] = useState(startLength);
   const [mode, setMode] = useState<"splits" | "laps">(base.length > 0 ? "splits" : "laps");
+  const [all, setAll] = useState(false);
   const lapMode = mode === "laps" && laps != null;
   const rows = lapMode ? laps : km === 1 ? base : groupRows(base, km, distanceStep());
   if (rows.length === 0) return null;
@@ -70,6 +75,9 @@ export function SplitsCard({ sport, base, lengths, startLength, laps, total, hue
   const columns = columnsFor(sport, rows, gap);
   const sumRow = { ...totalRow(rows, "Total"), ...total };
   const fastest = fastestIndex(rows);
+  const long = rows.length > TABLE_ROWS;
+  const chosenAt = chosen ? rows.findIndex((r) => r.fromM === chosen.fromM && r.toM === chosen.toM) : -1;
+  const shown = all || !long ? rows.length : Math.max(TABLE_ROWS, chosenAt + 1);
   const speeds = rows.map((r) => (r.durationS > 0 ? r.distanceM / r.durationS : 0));
   const lo = Math.min(...speeds.filter((v) => v > 0)), hi = Math.max(...speeds);
   const bar = (v: number) => (hi === lo || !(v > 0) ? 66 : Math.round(30 + (66 * (v - lo)) / (hi - lo)));
@@ -113,7 +121,7 @@ export function SplitsCard({ sport, base, lengths, startLength, laps, total, hue
             {timed ? null : <span className="ad-r">{unit}</span>}
             {columns.map((c) => <span key={c.key} className="ad-r">{c.unit}</span>)}
           </div>
-          {rows.map((r, k) => {
+          {rows.slice(0, shown).map((r, k) => {
             const picked = chosen != null && chosen.fromM === r.fromM && chosen.toM === r.toM;
             const current = currentM != null && r.toM > r.fromM && currentM >= r.fromM && (currentM < r.toM || k === rows.length - 1);
             const can = r.toM > r.fromM;
@@ -149,6 +157,7 @@ export function SplitsCard({ sport, base, lengths, startLength, laps, total, hue
             {columns.map((c) => <span key={c.key} role="cell" className="ad-r">{c.key === "bar" ? "" : c.cell(sumRow)}</span>)}
           </div>
         </div>
+        {long ? <button type="button" className="ad-more" aria-expanded={shown === rows.length} onClick={() => { if (shown === rows.length && chosenAt >= TABLE_ROWS) onChoose(null); setAll(shown < rows.length); }}>{shown === rows.length ? t("Show the first {n}", { n: TABLE_ROWS }) : t("Show all {n} rows", { n: rows.length })}</button> : null}
         {stopped >= 0.5 ? <div className="ad-note" style={{ padding: "10px 20px 14px" }}>{t("Elapsed time {elapsed}, with {stopped} stopped", { elapsed: clock(Math.round(elapsedS as number)), stopped: clock(Math.round(stopped)) })}</div> : null}
       </div>
     </Card>

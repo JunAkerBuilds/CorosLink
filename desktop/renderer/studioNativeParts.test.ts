@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CorosWatchfaceNativeDataStyle } from "../watchface/types";
 import { nativeAssetText, nativeComponentFontSize, nativePart } from "../watchface/engine/nativeDataParts";
 import {
-  nativeOfficialConfigKey, nativeOfficialRequest, officialPictures, partCustomized, partHasOwnFont, pictureFit, withPart, withPartFont,
+  alignPartVertically, matchPartHeight, nativeOfficialConfigKey, nativeOfficialRequest, officialPictures, partCustomized, partHasOwnFont, partVerticalSibling, pictureFit, withPart, withPartFont,
   withPartFontSize, withPictureText, withPictures, withoutPartChanges, withoutPartFont, withoutPicture,
 } from "./studioNativeParts";
 
@@ -84,6 +84,28 @@ describe("part layout", () => {
     expect(own.fontReplacedAssets?.digits).toEqual({ 0: "d" });
     const back = { ...own, ...withoutPartFont(own, "value") };
     expect(back.assets?.digits).toEqual({ 0: "d" });
+  });
+  it("aligns a part vertically to its sibling and matches its height", () => {
+    const s: CorosWatchfaceNativeDataStyle = {
+      ...base(),
+      parts: { icon: { x: 0, y: 10, width: 36, height: 48 }, value: { x: 40, y: 0, width: 124, height: 65, digitWidth: 28 } },
+    };
+    expect(partVerticalSibling("stress", s, "icon")).toBe("value");
+    expect(partVerticalSibling("stress", s, "value")).toBe("icon");
+    expect(partVerticalSibling("stress", { ...s, parts: { ...s.parts, icon: { enabled: false } } }, "value")).toBeNull();
+
+    const top = { ...s, ...alignPartVertically("stress", s, "icon", "value", "top") };
+    expect(nativePart("stress", top, "icon").y).toBe(0);
+    const mid = { ...s, ...alignPartVertically("stress", s, "icon", "value", "centerY") };
+    expect(nativePart("stress", mid, "icon").y).toBe(9);
+    const bot = { ...s, ...alignPartVertically("stress", s, "icon", "value", "bottom") };
+    expect(nativePart("stress", bot, "icon").y).toBe(17);
+
+    const matchedIcon = { ...s, ...matchPartHeight("stress", s, "icon", "value") };
+    expect(nativePart("stress", matchedIcon, "icon")).toMatchObject({ y: 0, height: 65, width: 49 });
+
+    const matchedDigits = { ...s, ...matchPartHeight("stress", s, "value", "icon") };
+    expect(nativePart("stress", matchedDigits, "value")).toMatchObject({ y: 10, height: 48, width: 92, digitWidth: 21 });
   });
 });
 

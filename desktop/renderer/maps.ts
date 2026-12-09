@@ -1,6 +1,6 @@
 // What the Maps screens ask the main process for, at /api/desktop/maps (desktop/main/maps/service.ts).
 import type {
-  AreaPreview, AreasStatus, GenerateRequest, LatLon, LegRequest, MapManifest, MapsWatch, PackagesStatus, Place, RouteCandidate,
+  AreaPreview, AreasStatus, GenerateRequest, KnownWatch, LatLon, LegRequest, MapManifest, MapsWatch, PackagesStatus, Place, RouteCandidate,
   RouteGeometry, RouteList, RouteSave, RouteShare, RouteSync, RoutingConfig, SavedRoute, SavedRouteSummary, SketchAnswer, SketchRequest,
   Tile, TrailRoute, WatchRoute,
 } from "../maps/types";
@@ -61,7 +61,8 @@ export async function setMapboxKey(key: string | null): Promise<MapboxConfig> {
   return answer;
 }
 export const searchPlaces = (q: string) => get<Place[]>(`/places?q=${encodeURIComponent(q)}`);
-export const placeAt = (lat: number, lon: number) => get<Place>(`/places/reverse?lat=${lat}&lon=${lon}`);
+/** `zoom` 8 names the region around the point rather than the street or path at it. */
+export const placeAt = (lat: number, lon: number, zoom?: number) => get<Place>(`/places/reverse?lat=${lat}&lon=${lon}${zoom !== undefined ? `&zoom=${zoom}` : ""}`);
 export const generate = (request: GenerateRequest) => send<{ candidates: RouteCandidate[] }>("POST", "/generate", request);
 export const routeLeg = (request: LegRequest) => send<RouteGeometry>("POST", "/leg", request);
 export const sketch = (request: SketchRequest) => send<SketchAnswer>("POST", "/sketch", request);
@@ -95,8 +96,15 @@ export const watchRoutes = () => get<{ routes: WatchRoute[] }>("/watch/routes");
 // Watch, Map areas
 export const mapsWatch = () => get<MapsWatch | null>("/watch");
 export const areas = () => get<AreasStatus>("/areas");
-export const previewAreas = (tiles: Tile[]) => send<AreaPreview>("POST", "/areas/preview", { tiles });
-export const startAreas = (previewId: string, label: string, via: "wifi" | "usb") => send<AreasStatus>("POST", "/areas/start", { previewId, label, via });
+/** The watch last connected or picked, for when none is connected. */
+export const lastWatch = () => get<KnownWatch | null>("/watch/last");
+export const pickLastWatch = (watch: string) => send<KnownWatch>("PUT", "/watch/last", { watch });
+/** `watch`: the model picked by name ("PACE Pro"), used only while no watch is connected. */
+export const previewAreas = (tiles: Tile[], watch?: string) => send<AreaPreview>("POST", "/areas/preview", { tiles, watch });
+/** "computer" downloads the areas here, with no watch, for a USB copy later. */
+export const startAreas = (previewId: string, label: string, via: "wifi" | "usb" | "computer", watch?: string) => send<AreasStatus>("POST", "/areas/start", { previewId, label, via, watch });
+export const copySavedAreas = (id: string) => send<AreasStatus>("POST", `/areas/saved/${encodeURIComponent(id)}/copy`);
+export const deleteSavedAreas = (id: string) => send<AreasStatus>("DELETE", `/areas/saved/${encodeURIComponent(id)}`);
 export const cancelAreas = (taskId?: string) => send<AreasStatus>("POST", "/areas/cancel", { taskId });
 export const removeAreas = (id: string) => send<AreasStatus>("DELETE", `/areas/history/${encodeURIComponent(id)}`);
 

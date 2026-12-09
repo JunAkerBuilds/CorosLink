@@ -175,12 +175,16 @@ export interface UploadOptions {
   timezone: number;
   fetchImpl?: Fetch;
   now?: Date;
+  /** Cancels in-flight pre-upload/S3 transfer when the caller aborts; ignored after S3 PUT completes. */
+  signal?: AbortSignal;
 }
 
-async function send(fetchImpl: Fetch, url: URL, init: RequestInit, who: "COROS" | "storage"): Promise<Response> {
+async function send(fetchImpl: Fetch, url: URL, init: RequestInit, who: "COROS" | "storage", callerSignal?: AbortSignal): Promise<Response> {
+  const signal = callerSignal ? AbortSignal.any([callerSignal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS);
   try {
-    return await fetchImpl(url, { ...init, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    return await fetchImpl(url, { ...init, redirect: "manual", cache: "no-store", signal });
   } catch (error) {
+    if (callerSignal?.aborted) throw error;
     const late = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     if (who === "storage") {
       throw new HubProblem(late ? t("COROS's storage didn't answer in time. Check your connection and try again.")
@@ -239,7 +243,7 @@ export async function uploadActivityFile(session: HubSession, file: ActivityFile
   if (!stsURL) throw new HubNotWired(t("Sending activities to COROS is connected for the Global and Europe regions only. Your COROS account is in another region."));
 
   // 1. Temporary credentials for COROS's bucket, from its web app's own proxy (it takes the session as a cookie).
-  const stsResponse = await send(fetchImpl, stsURL, { headers: { Cookie: `CPL-coros-token=${session.accessToken}`, Accept: "application/json, text/plain, */*" } }, "COROS");
+  const stsResponse = await send(fetchImpl, stsURL, { headers: { Cookie: `CPL-coros-token=${session.accessToken}`, Accept: "application/json, text/plain, */*" } }, "COROS", options.signal);
   const stsBody = await jsonOf(stsResponse);
   if (stsResponse.status === 401 || at(stsBody, "code") === 401) throw new HubExpired("upload 401");
   if (!stsResponse.ok) throw new HubProblem(t("COROS couldn't start the upload (HTTP {status}). Try again later.", { status: stsResponse.status }));
@@ -262,7 +266,7 @@ export async function uploadActivityFile(session: HubSession, file: ActivityFile
   const put = await send(fetchImpl, putURL, {
     method: "PUT", body: zip,
     headers: { "x-amz-content-sha256": payloadHash, "x-amz-date": amzDate, "x-amz-security-token": sts.SessionToken, Authorization: authorization, "Content-Type": "application/zip" },
-  }, "storage");
+  }, "storage", options.signal);
   if (!put.ok) throw new HubProblem(t("COROS's storage didn't take the file (HTTP {status}). Try again later.", { status: put.status }));
 
   // 3. Tell COROS the file is there.

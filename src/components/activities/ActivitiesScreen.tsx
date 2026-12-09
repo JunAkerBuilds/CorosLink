@@ -146,7 +146,7 @@ export function ActivitiesScreen() {
         {state.status === "ready" ? <OriginBadge origin={state.origin} /> : null}
         <Button onClick={exportCsv} disabled={rows.length === 0}>{t("Export CSV")}</Button>
         {HostExport && state.status === "ready" && state.origin === "synced" ? <HostExport ids={(picked.length ? picked : rows).map((a) => a.id)} /> : null}
-        <LinkButton variant="primary" href="/activities/import">{t("Import from intervals.icu")}</LinkButton>
+        <LinkButton variant="primary" href="/activities/import">{t("Import")}</LinkButton>
       </PageHead>
 
       {state.status === "ready" ? (

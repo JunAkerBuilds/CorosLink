@@ -67,7 +67,6 @@
 .st-watch-pick .select { height: 38px; width: 220px; padding-left: 36px; }
 .st-filter-row .st-sort { height: 38px; }
 .st-filter-row .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; font-size: 12.5px; }
-.st-group-name { font-size: 15px; }
 .st-advanced {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: end; gap: 12px; padding: 16px;
   border-radius: 18px; border: 1px solid var(--line); background: var(--card-bg); box-shadow: var(--card-shadow);
@@ -319,7 +318,7 @@
 .st-context-name { padding: 0 6px; font-size: 13px; font-weight: 700; }
 .st-editor-notice { margin: 0; }
 .st-hit[data-ring] { border-radius: 50%; cursor: pointer; clip-path: path(evenodd, "M0 213a213 213 0 1 0 426 0a213 213 0 1 0 -426 0ZM24 213a189 189 0 1 0 378 0a189 189 0 1 0 -378 0Z"); }
-.st-sel { position: absolute; box-sizing: border-box; border: 1.5px solid #12b886; border-radius: 6px; pointer-events: none; }
+.st-sel { position: absolute; z-index: 2; box-sizing: border-box; border: 1.5px solid #12b886; border-radius: 6px; pointer-events: none; }
 .st-sel[data-ring] { border-radius: 50%; }
 .st-sel i { position: absolute; width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid #12b886; border-radius: 2px; background: #fff; }
 .st-sel i:nth-child(1) { left: -5px; top: -5px; } .st-sel i:nth-child(2) { right: -5px; top: -5px; }
@@ -333,7 +332,25 @@
 .st-sel i[data-resize="1"], .st-sel i[data-resize="2"] { cursor: nesw-resize; }
 .st-sel i[data-resize]::after { content: ""; position: absolute; inset: -6px; }
 .st-sel i[data-resize]:hover { background: #12b886; }
+/* Mid-edge handles for stretching width or height on their own. */
+.st-sel i[data-edge] { pointer-events: auto; border-radius: 999px; left: auto; right: auto; top: auto; bottom: auto; }
+.st-sel i[data-edge]::after { content: ""; position: absolute; inset: -6px; }
+.st-sel i[data-edge]:hover { background: #12b886; }
+.st-sel i[data-edge="n"], .st-sel i[data-edge="s"] { left: 50%; width: 16px; max-width: 45%; height: 6px; transform: translateX(-50%); cursor: ns-resize; }
+.st-sel i[data-edge="n"] { top: -4px; }
+.st-sel i[data-edge="s"] { bottom: -4px; }
+.st-sel i[data-edge="w"], .st-sel i[data-edge="e"] { top: 50%; width: 6px; height: 16px; max-height: 45%; transform: translateY(-50%); cursor: ew-resize; }
+.st-sel i[data-edge="w"] { left: -4px; }
+.st-sel i[data-edge="e"] { right: -4px; }
+/* Rotation handle centered above the selection box, joined by a short stem. */
+.st-rot { position: absolute; left: 50%; top: -28px; width: 12px; height: 12px; box-sizing: border-box; transform: translateX(-50%); border: 1.5px solid #12b886; border-radius: 50%; background: #fff; pointer-events: auto; cursor: grab; touch-action: none; }
+.st-rot::before { content: ""; position: absolute; left: 50%; top: 100%; width: 1.5px; height: 16px; transform: translateX(-50%); background: #12b886; pointer-events: none; }
+.st-rot::after { content: ""; position: absolute; inset: -5px; }
+.st-rot:hover, .st-rot[data-active] { background: #12b886; }
+.st-rot:active, .st-rot[data-active] { cursor: grabbing; }
 .st-sel span { position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); padding: 3px 8px; border-radius: 6px; background: #12b886; color: #fff; font: 700 11px Inter, sans-serif; white-space: nowrap; }
+.st-sel span[data-drag] { pointer-events: auto; cursor: grab; touch-action: none; }
+.st-sel span[data-drag]:active { cursor: grabbing; }
 .st-safe { position: absolute; inset: 22px; border-radius: 50%; border: 1px dashed rgba(83, 203, 161, 0.5); pointer-events: none; }
 .st-snap { position: absolute; background: #ff5c8c; pointer-events: none; }
 .st-snap-to { position: absolute; box-sizing: border-box; border: 1px solid rgba(255, 92, 140, 0.85); border-radius: 3px; pointer-events: none; }
@@ -370,18 +387,24 @@
 .st-dot-custom input { position: absolute; inset: -6px; opacity: 0; cursor: pointer; }
 
 /* Simulation */
-.st-sim {
-  position: absolute; left: 16px; right: 16px; bottom: 70px; z-index: 10; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 22px;
-  background: var(--card-bg); border: 1px solid var(--line); box-shadow: var(--card-shadow);
-}
-/* The floating simulation and tool bars look like the side panels: the same card, line and shadow (on a solid base so
-   the face doesn't show through), and the same soft filled fields, chips and tracks: no outline, a mint ring on focus. */
+/* It fills the right panel while it is on, built from the inspector's own head, sections and fields, so nothing
+   covers the watch. The clock is the one large thing in it. */
+.st-sim-now { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 16px; background: var(--field-bg); }
+.st-sim-now b { font-size: 30px; font-weight: 650; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+.st-sim-now[data-playing] { background: rgba(83, 203, 161, 0.13); }
+.st-sim-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.st-sim-chips[data-cols="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.st-sim-chips .chip { justify-content: center; height: 30px; border-radius: 9px; min-width: 0; padding: 0 6px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-sim-slot { display: flex; align-items: center; gap: 4px; }
+.st-sim-slot .st-select { flex: 1 1 auto; min-width: 0; }
+/* The simulation and the floating tool bar share the side panels' soft filled fields, chips and tracks: no outline, a
+   mint ring on focus. The tool bar floats over the face, so it sits on a solid base. */
 .st-sim, .st-tools {
   --field-bg: rgba(15, 21, 20, 0.055); --field-bg-hover: rgba(15, 21, 20, 0.085); --field-border: transparent; --field-shadow: none;
   --well-bg: rgba(15, 21, 20, 0.055); --well-shadow: none;
 }
+:is(.night, [data-theme="dark"]) .st-tools { background: var(--card-bg), #151515; }
 :is(.night, [data-theme="dark"]) :is(.st-sim, .st-tools) {
-  background: var(--card-bg), #151515;
   --field-bg: rgba(255, 255, 255, 0.11); --field-bg-hover: rgba(255, 255, 255, 0.16); --well-bg: rgba(255, 255, 255, 0.11); color-scheme: dark;
 }
 :is(.st-sim, .st-tools) .chip { border-color: transparent; background: var(--field-bg); transition: background 0.12s; }
@@ -389,45 +412,37 @@
 :is(.st-sim, .st-tools) .chip[aria-pressed="true"] { border-color: transparent; background: rgba(83, 203, 161, 0.18); }
 .st-sim :is(.st-num, .st-sim-field, .st-sim-date, .st-sim-time, .select) { transition: background 0.12s, box-shadow 0.12s; }
 .st-sim :is(.st-num, .st-sim-field, .st-sim-date, .st-sim-time, .select):hover { --field-bg: var(--field-bg-hover); }
-.st-sim :is(.st-num, .st-sim-field):focus-within, .st-sim :is(.st-sim-date, .st-sim-time, .select):focus-visible {
+.st-sim :is(.st-num, .st-sim-field):focus-within, .st-sim :is(.st-sim-date, .st-sim-time):focus-visible {
   outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--h-mint-ink, #53cba1) 55%, transparent);
 }
-.st-sim .select { height: 32px; border-radius: 9px; }
-.st-sim-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-.st-sim-row input[type="range"] { flex: 1 1 180px; min-width: 140px; }
 .st-play { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--primary-bg); color: var(--on-accent); box-shadow: var(--primary-shadow); cursor: pointer; }
-.st-sim-clock { display: flex; flex-direction: column; min-width: 130px; }
-.st-sim-clock b { font-size: 22px; font-variant-numeric: tabular-nums; }
-.st-sim-clock small { font-size: 12px; color: var(--muted); }
-.st-sim-more { padding-top: 10px; border-top: 1px solid var(--line); }
 .st-range { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .st-range input { flex: 1 1 auto; width: 110px; min-width: 0; }
 .st-range b { min-width: 40px; color: var(--fg); font-variant-numeric: tabular-nums; text-align: right; }
 
 /* Studio slider: a thin well with a mint fill up to the value (--fill, set inline) and a white knob ringed in mint. */
-.st-range input[type="range"], .st-sim-row input[type="range"] {
+.st-range input[type="range"] {
   --fill: 50%; -webkit-appearance: none; appearance: none; height: 22px; margin: 0; padding: 0; background: transparent; cursor: pointer;
 }
-.st-range input[type="range"]::-webkit-slider-runnable-track, .st-sim-row input[type="range"]::-webkit-slider-runnable-track {
+.st-range input[type="range"]::-webkit-slider-runnable-track {
   height: 6px; border-radius: 999px;
   background: linear-gradient(to right, var(--h-mint) 0 var(--fill), transparent var(--fill)), var(--well-bg);
   box-shadow: inset 0 0 0 1px rgba(var(--fg-rgb), 0.06);
 }
-.st-range input[type="range"]::-webkit-slider-thumb, .st-sim-row input[type="range"]::-webkit-slider-thumb {
+.st-range input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%;
   background: #fff; border: 2px solid var(--h-mint); box-sizing: border-box;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 0 color-mix(in srgb, var(--h-mint) 22%, transparent);
   transition: transform 120ms ease, box-shadow 120ms ease;
 }
-.st-range input[type="range"]:hover::-webkit-slider-thumb, .st-sim-row input[type="range"]:hover::-webkit-slider-thumb {
+.st-range input[type="range"]:hover::-webkit-slider-thumb {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 5px color-mix(in srgb, var(--h-mint) 22%, transparent);
 }
-.st-range input[type="range"]:active::-webkit-slider-thumb, .st-sim-row input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
+.st-range input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .st-range input[type="range"]:focus { outline: none; }
-.st-range input[type="range"]:focus-visible::-webkit-slider-thumb, .st-sim-row input[type="range"]:focus-visible::-webkit-slider-thumb {
+.st-range input[type="range"]:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 3px var(--focus);
 }
-.st-sim-row input[type="range"]:focus { outline: none; }
 .st-weather { display: flex; gap: 2px; }
 
 /* Inspector: the design's StudioEditor (Layer) and StudioFace (Face) boards */
@@ -782,7 +797,11 @@
 .st-ch-ro-copy[data-editing] b::after { content: " · editing"; font-weight: 500; color: var(--muted); }
 /* The readout the chart layer is editing: a mint row. */
 .st-ch-ro:has(.st-ch-ro-copy[data-editing]) { background: rgba(83, 203, 161, 0.14); color: var(--h-mint-ink); }
-/* The edited readout's font, colour, size and parts, tucked under its row. */
+/* The edited readout's font, colour, size and parts, tucked under its row. One soft mint panel holds the row and
+   its settings, so it is plain which readout they belong to. */
+.st-ch-plain { display: contents; }
+.st-ch-edit { border-radius: 12px; background: rgba(83, 203, 161, 0.07); box-shadow: inset 0 0 0 1px rgba(83, 203, 161, 0.16); }
+.st-ch-edit > .st-ch-look { margin: 8px 8px 0; padding-bottom: 10px; }
 /* The edited readout's name folds its settings away; the chevron sits after "· editing". */
 .st-ch-ro-copy[aria-expanded] b { display: flex; align-items: center; gap: 0; }
 .st-ch-ro-copy[aria-expanded] b::after { order: 1; white-space: pre; }

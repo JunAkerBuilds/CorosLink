@@ -1,4 +1,4 @@
-// The simulation strip under the watch: the time and date, how fast they run, sample values for what the face shows
+// The simulation, in the editor's right panel while it is on: the time and date, how fast they run, sample values for what the face shows
 // (battery, progress, fixed metrics, every live-data field on it, the chart's history), weather, the selectable slot
 // and the status spots. CorosLink's Simulation panel, on C-LINK's number fields. Nothing here is saved with the face.
 import { useState } from "react";
@@ -9,6 +9,7 @@ import {
   type WatchfaceSimulation,
 } from "../../watchface/engine/watchfaceSimulation";
 import { nativeDataPreviewValue } from "../../watchface/engine/nativeData";
+import { nativeStateCount } from "../../watchface/engine/nativeDataParts";
 import { isLunarField } from "../../watchface/engine/lunarDate";
 import { NATIVE_CHART_SOURCES, NATIVE_DATA_FIELDS } from "../../watchface/watchfaceNativeCatalog";
 import { spotActive, type Design, type EditorLayer, type Spot, type SpotChoice } from "../studioFace";
@@ -84,7 +85,6 @@ export interface SimPanelProps {
 }
 
 export function SimPanel({ sim, setSim, speed, setSpeed, design, layers, spots, choice, setChoice, slot, slotShown, onSlot }: SimPanelProps) {
-  const [more, setMore] = useState(false);
   const slotType = slot.find((x) => x.id === slotShown);
   // A spot's states the face has an image for; one state alone has nothing to switch.
   const switches = spots.map((spot) => ({ spot, states: spot.states.filter((s) => s.layer.present) })).filter((x) => x.states.length > 1);
@@ -102,91 +102,107 @@ export function SimPanel({ sim, setSim, speed, setSpeed, design, layers, spots, 
   const exercise = design.exerciseProgress !== undefined;
   const valueCount = metrics.length + natives.length + (kcal ? 1 : 0) + (exercise ? 1 : 0);
 
+  const longDate = at.toLocaleDateString(language() === "en" ? undefined : locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
   return (
-    <section className="st-sim" aria-label={t("Simulation")}>
-      <div className="st-sim-row">
-        <button type="button" className="st-play" aria-label={sim.playing ? t("Pause") : t("Play")} onClick={() => setSim((s) => ({ ...s, playing: !s.playing }))}><Icon name={sim.playing ? "pause" : "play"} size={18} width={2.3} /></button>
-        <div className="st-sim-clock"><b>{sim.dateTime.slice(11, 19)}</b><small>{at.toLocaleDateString(language() === "en" ? undefined : locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</small></div>
-        <SimDateTime dateTime={sim.dateTime} onChange={(dateTime) => setSim((s) => ({ ...s, dateTime, playing: false }))} />
-        <span className="st-chips st-sim-steps">
+    <section className="st-insp st-sim" aria-label={t("Simulation")}>
+      <div className="st-insp-head">
+        <span className="st-insp-icon"><Icon name="timer" size={19} /></span>
+        <span><b>{t("Simulation")}</b><small>{longDate}</small></span>
+        <button type="button" className="st-icon-btn" aria-label={t("Reset")} title={t("Reset")} onClick={() => setSim(() => ({ ...createWatchfaceSimulation(), enabled: true }))}><Icon name="refresh" size={16} /></button>
+        <button type="button" className="st-icon-btn" aria-label={t("Close the simulation")} title={t("Close the simulation")} onClick={() => setSim((s) => ({ ...s, enabled: false, playing: false }))}><Icon name="close" size={16} /></button>
+      </div>
+      <div className="st-insp-body">
+        <div className="st-sim-now" data-playing={sim.playing || undefined}>
+          <button type="button" className="st-play" aria-label={sim.playing ? t("Pause") : t("Play")} onClick={() => setSim((s) => ({ ...s, playing: !s.playing }))}><Icon name={sim.playing ? "pause" : "play"} size={18} width={2.3} /></button>
+          <b>{sim.dateTime.slice(11, 19)}</b>
+        </div>
+        <Segmented small className="st-tabs" label={t("Speed")} value={speed} onChange={setSpeed} options={[{ value: "real", label: t("Real time") }, { value: "min", label: "1 min/s" }, { value: "hour", label: "1 h/s" }, { value: "day", label: t("1 day/s") }]} />
+        <div className="st-nums"><SimDateTime dateTime={sim.dateTime} onChange={(dateTime) => setSim((s) => ({ ...s, dateTime, playing: false }))} /></div>
+        <div className="st-sim-chips" data-cols="4">
           <button type="button" className="chip" onClick={() => setSim((s) => ({ ...s, dateTime: simulationDateTime(new Date()), playing: false }))}>{t("Now")}</button>
           <button type="button" className="chip" onClick={() => step(1)}>+1 s</button>
           <button type="button" className="chip" onClick={() => step(60)}>+1 min</button>
           <button type="button" className="chip" onClick={() => step(86400)}>{t("+1 day")}</button>
-        </span>
-        <Segmented small label={t("Speed")} value={speed} onChange={setSpeed} options={[{ value: "real", label: t("Real time") }, { value: "min", label: "1 min/s" }, { value: "hour", label: "1 h/s" }, { value: "day", label: t("1 day/s") }]} />
-        <button type="button" className="st-icon-btn" aria-label={t("Close the simulation")} onClick={() => setSim((s) => ({ ...s, enabled: false, playing: false }))}><Icon name="close" /></button>
+        </div>
       </div>
-      <div className="st-chips">
-        <button type="button" className="chip" onClick={() => preset("lowBattery")}>{t("Low battery")}</button>
-        <button type="button" className="chip" onClick={() => preset("fullBattery")}>{t("Full battery")}</button>
-        <button type="button" className="chip" onClick={() => preset("midnight")}>{t("Midnight")}</button>
-        <button type="button" className="chip" onClick={() => preset("yearEnd")}>{t("New year")}</button>
-        <button type="button" className="chip" onClick={() => preset("leapDay")}>{t("Leap day 2028")}</button>
-        <button type="button" className="chip" onClick={() => preset("wide")}>{t("Widest values")}</button>
-        <button type="button" className="chip" onClick={() => setSim(() => ({ ...createWatchfaceSimulation(), enabled: true }))}>{t("Reset")}</button>
+
+      <div className="st-insp-sec">
+        <h3>{t("Jump to")}</h3>
+        <div className="st-sim-chips">
+          <button type="button" className="chip" onClick={() => preset("lowBattery")}>{t("Low battery")}</button>
+          <button type="button" className="chip" onClick={() => preset("fullBattery")}>{t("Full battery")}</button>
+          <button type="button" className="chip" onClick={() => preset("midnight")}>{t("Midnight")}</button>
+          <button type="button" className="chip" onClick={() => preset("yearEnd")}>{t("New year")}</button>
+          <button type="button" className="chip" onClick={() => preset("leapDay")}>{t("Leap day 2028")}</button>
+          <button type="button" className="chip" onClick={() => preset("wide")}>{t("Widest values")}</button>
+        </div>
       </div>
-      <div className="st-sim-row st-sim-more">
-        <span className="st-sim-num"><NumberField label={t("Battery")} unit="%" value={battery} min={0} max={100} onChange={(v) => setValue("battery", String(v))} /></span>
-        <label className="st-range"><span>{t("Weather")}</span>
-          <Select field aria-label={t("Weather state")} value={sim.weather?.condition ?? 0} onChange={(e) => setSim((s) => ({ ...s, weather: { condition: Number(e.target.value), night: s.weather?.night ?? false } }))}>
+
+      <div className="st-insp-sec">
+        <h3>{t("Values")}</h3>
+        <div className="st-nums">
+          <NumberField label={t("Battery")} unit="%" value={battery} min={0} max={100} onChange={(v) => setValue("battery", String(v))} />
+          <Segmented small className="st-tabs" label={t("Day or night")} value={sim.weather?.night ? "night" : "day"} onChange={(v) => setSim((s) => ({ ...s, weather: { condition: s.weather?.condition ?? 0, night: v === "night" } }))}
+            options={[{ value: "day", label: tx("daylight", "Day") }, { value: "night", label: t("Night") }]} />
+        </div>
+        <label className="st-select st-select-wide"><span>{t("Weather")}</span>
+          <Select aria-label={t("Weather state")} value={sim.weather?.condition ?? 0} onChange={(e) => setSim((s) => ({ ...s, weather: { condition: Number(e.target.value), night: s.weather?.night ?? false } }))}>
             {Array.from({ length: 41 }, (_, i) => <option key={i} value={i}>{t("State {n}", { n: String(i).padStart(2, "0") })}</option>)}
-          </Select></label>
-        <Segmented small label={t("Day or night")} value={sim.weather?.night ? "night" : "day"} onChange={(v) => setSim((s) => ({ ...s, weather: { condition: s.weather?.condition ?? 0, night: v === "night" } }))}
-          options={[{ value: "day", label: tx("daylight", "Day") }, { value: "night", label: t("Night") }]} />
+          </Select><Icon name="chevD" size={14} /></label>
         {chart ? (
-          <label className="st-range"><span>{t("Chart")}</span>
-            <Select field aria-label={t("Chart history")} value={historyOf(sim.chartHistory)} onChange={(e) => setSim((s) => ({ ...s, chartHistory: HISTORY[e.target.value] }))}>
+          <label className="st-select st-select-wide"><span>{t("Chart")}</span>
+            <Select aria-label={t("Chart history")} value={historyOf(sim.chartHistory)} onChange={(e) => setSim((s) => ({ ...s, chartHistory: HISTORY[e.target.value] }))}>
               <option value="sample">{t("Sample")}</option><option value="rising">{t("Rising")}</option><option value="falling">{t("Falling")}</option><option value="zero">{t("Zero")}</option>
-            </Select></label>
+            </Select><Icon name="chevD" size={14} /></label>
         ) : null}
         {valueCount ? (
-          <button type="button" className="st-link st-sim-toggle" aria-expanded={more} onClick={() => setMore((m) => !m)}>
-            {t("Values")}<Icon name="chevD" size={13} />
-          </button>
+          <div className="st-nums">
+            {kcal ? <NumberField label={t("Calorie goal")} unit="%" value={Math.round(Number(sim.values.kcalProgress ?? design.kcalProgress?.previewPercent ?? 63))} min={0} max={100} onChange={(v) => setValue("kcalProgress", String(v))} /> : null}
+            {exercise ? <NumberField label={t("Exercise goal")} unit="%" value={Math.round(Number(sim.values.exerciseProgress ?? design.exerciseProgress?.previewPercent ?? 63))} min={0} max={100} onChange={(v) => setValue("exerciseProgress", String(v))} /> : null}
+            {metrics.map(([id, label]) => {
+              const fallback = METRIC_SAMPLE[id] ?? "0";
+              return <SampleValue key={`m:${id}`} label={t(label)} time={fallback.includes(":")} value={sim.values[id] ?? fallback} onCommit={(v) => setValue(id, v)} />;
+            })}
+            {natives.map((field) => {
+              const style = design.nativeData![field.id]!;
+              const key = field.id === "chart" ? style.chartSource ?? "chart_stress" : field.id;
+              const fallback = nativeDataPreviewValue(field.id, style);
+              const states = field.kind === "state" || key === "chart_moon" ? nativeStateCount(field.id, style) : undefined;
+              const label = t(field.id === "chart" ? NATIVE_CHART_SOURCES.find((s) => s.id === key)?.label ?? field.label : field.label);
+              return states ? (
+                <NumberField key={`n:${key}`} label={t("{label} state", { label })} value={Math.round(Number(sim.values[key] ?? fallback) || 0)} min={0} max={states - 1} onChange={(v) => setValue(key, String(v))} />
+              ) : <SampleValue key={`n:${key}`} label={label} time={fallback.includes(":")} value={sim.values[key] ?? fallback} onCommit={(v) => setValue(key, v)} />;
+            })}
+          </div>
         ) : null}
       </div>
-      {more && valueCount ? (
-        <div className="st-sim-values">
-          {kcal ? <span className="st-sim-num"><NumberField label={t("Calorie goal")} unit="%" value={Math.round(Number(sim.values.kcalProgress ?? design.kcalProgress?.previewPercent ?? 63))} min={0} max={100} onChange={(v) => setValue("kcalProgress", String(v))} /></span> : null}
-          {exercise ? <span className="st-sim-num"><NumberField label={t("Exercise goal")} unit="%" value={Math.round(Number(sim.values.exerciseProgress ?? design.exerciseProgress?.previewPercent ?? 63))} min={0} max={100} onChange={(v) => setValue("exerciseProgress", String(v))} /></span> : null}
-          {metrics.map(([id, label]) => {
-            const fallback = METRIC_SAMPLE[id] ?? "0";
-            return <SampleValue key={`m:${id}`} label={t(label)} time={fallback.includes(":")} value={sim.values[id] ?? fallback} onCommit={(v) => setValue(id, v)} />;
-          })}
-          {natives.map((field) => {
-            const style = design.nativeData![field.id]!;
-            const key = field.id === "chart" ? style.chartSource ?? "chart_stress" : field.id;
-            const fallback = nativeDataPreviewValue(field.id, style);
-            const states = field.kind === "state" ? style.stateCount ?? field.stateCount : key === "chart_moon" ? 30 : undefined;
-            const label = t(field.id === "chart" ? NATIVE_CHART_SOURCES.find((s) => s.id === key)?.label ?? field.label : field.label);
-            return states ? (
-              <span key={`n:${key}`} className="st-sim-num"><NumberField label={t("{label} state", { label })} value={Math.round(Number(sim.values[key] ?? fallback) || 0)} min={0} max={states - 1} onChange={(v) => setValue(key, String(v))} /></span>
-            ) : <SampleValue key={`n:${key}`} label={label} time={fallback.includes(":")} value={sim.values[key] ?? fallback} onCommit={(v) => setValue(key, v)} />;
-          })}
-        </div>
-      ) : null}
+
       {slotType ? (
-        <div className="st-sim-row st-sim-more">
-          <label className="st-range"><span>{t("Wearer picks")}</span>
+        <div className="st-insp-sec">
+          <h3>{t("Wearer picks")}</h3>
+          <div className="st-sim-slot">
             <button type="button" className="st-icon-btn" aria-label={t("The type before")} disabled={slot.length < 2} onClick={() => onSlot(nextSlotPreview(slot, slotShown, -1))}><Icon name="chevL" size={16} width={2.2} /></button>
-            <Select field aria-label={t("Type the slot shows")} value={slotShown} onChange={(e) => onSlot(e.target.value)}>
+            <label className="st-select"><Select aria-label={t("Type the slot shows")} value={slotShown} onChange={(e) => onSlot(e.target.value)}>
               {slot.map((x) => <option key={x.id} value={x.id}>{t(x.label)}</option>)}
-            </Select>
-            <button type="button" className="st-icon-btn" aria-label={t("The next type")} disabled={slot.length < 2} onClick={() => onSlot(nextSlotPreview(slot, slotShown, 1))}><Icon name="chevR" size={16} width={2.2} /></button></label>
+            </Select><Icon name="chevD" size={14} /></label>
+            <button type="button" className="st-icon-btn" aria-label={t("The next type")} disabled={slot.length < 2} onClick={() => onSlot(nextSlotPreview(slot, slotShown, 1))}><Icon name="chevR" size={16} width={2.2} /></button>
+          </div>
           {slotType.id !== "battery" && slotType.id !== "date" ? (
-            <label className="st-range"><span>{t("Value")}</span>
+            <label className="st-sim-field"><span>{t("Value")}</span>
               <input className="field st-sim-value" type="text" aria-label={t("{label} sample value", { label: t(slotType.label) })} maxLength={12} placeholder={slotType.sample} value={sim.values[slotType.id] ?? ""}
                 onChange={(e) => { const value = e.target.value; setSim((s) => { const values = { ...s.values }; if (value.trim()) values[slotType.id] = value; else delete values[slotType.id]; return { ...s, values }; }); }} /></label>
           ) : null}
         </div>
       ) : null}
+
       {switches.length ? (
-        <div className="st-sim-row st-sim-more">
+        <div className="st-insp-sec">
+          <h3>{t("Status")}</h3>
           {switches.map(({ spot, states }) => (
-            <label key={spot.id} className="st-range"><span>{t(spot.label)}</span>
+            <div key={spot.id} className="st-row"><span>{t(spot.label)}</span>
               <Segmented small label={t("{label} state", { label: t(spot.label) })} value={spotActive(spot, choice).key} onChange={(key) => setChoice((c) => ({ ...c, [spot.id]: key }))}
-                options={states.map((s) => ({ value: s.key, label: t(s.label) }))} /></label>
+                options={states.map((s) => ({ value: s.key, label: t(s.label) }))} /></div>
           ))}
         </div>
       ) : null}

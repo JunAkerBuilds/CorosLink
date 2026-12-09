@@ -9,7 +9,8 @@ import { t } from "@/lib/i18n";
 
 const STEP_KINDS: readonly HubStepKind[] = ["warmup", "training", "rest", "cooldown"];
 const TARGETS: readonly HubStepTarget[] = ["time", "distance", "open", "reps", "load", "hrRecovery", "elevationGain", "routes"];
-const INTENSITIES: readonly HubIntensityKind[] = ["none", "heartRate", "pace", "power", "speed", "cadence", "stroke", "bodyweight", "weight", "rpe", "grade", "kept"];
+const INTENSITIES: readonly HubIntensityKind[] = ["none", "heartRate", "pace", "power", "speed", "cadence", "stroke", "bodyweight", "weight", "rpe", "grade",
+  "heartRatePercent", "thresholdPacePercent", "effortPacePercent", "effortPace", "ftpPercent", "kept"];
 const STROKES: readonly HubStroke[] = ["freestyle", "breaststroke", "backstroke", "butterfly", "mix", "individualMedley", "drills"];
 
 type Bag = Record<string, unknown>;
@@ -29,7 +30,7 @@ function finite(value: unknown, what: string, low: number, high: number): number
   return value;
 }
 
-function whole(value: unknown, what: string, low: number, high: number): number {
+export function whole(value: unknown, what: string, low: number, high: number): number {
   const found = finite(value, what, low, high);
   if (!Number.isInteger(found)) throw new HubInvalid(`${what} must be a whole number.`);
   return found;
@@ -104,9 +105,14 @@ function intensity(value: unknown): HubIntensity {
   const out: HubIntensity = { kind: oneOf(raw.kind, INTENSITIES, "The target") };
   if (!absent(raw.low)) out.low = finite(raw.low, "The target", 0, 100_000);
   if (!absent(raw.high)) out.high = finite(raw.high, "The target", 0, 100_000);
+  if (!absent(raw.basis)) out.basis = oneOf(raw.basis, ["maxHr", "reserve", "lthr"] as const, "The heart rate basis");
+  if (!absent(raw.zoneId)) out.zoneId = whole(raw.zoneId, "The zone", 0, 99);
+  if (!absent(raw.valueLow)) out.valueLow = finite(raw.valueLow, "The target", 0, 100_000);
+  if (!absent(raw.valueHigh)) out.valueHigh = finite(raw.valueHigh, "The target", 0, 100_000);
   if (!absent(raw.stroke)) out.stroke = oneOf(raw.stroke, STROKES, "The stroke");
   if (!absent(raw.grade)) out.grade = plainText(raw.grade, "The grade", 8);
   if (!absent(raw.gradeOffset)) out.gradeOffset = whole(raw.gradeOffset, "The relative grade", -32, 32);
+  if (!absent(raw.gradeSystem)) out.gradeSystem = oneOf(raw.gradeSystem, Object.keys(CLIMB_SYSTEM_ID) as HubClimbSystem[], "The grade system");
   return out;
 }
 

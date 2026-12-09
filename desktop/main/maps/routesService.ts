@@ -122,7 +122,8 @@ export class RoutesService {
         if (id === "reverse") {
           const point: LatLon = [Number(q.get("lat")), Number(q.get("lon"))];
           if (!isLatLon(point)) throw new RoutingProblem(t("Pick a point on the map."), "point");
-          return json(await this.places.reverse(point[0], point[1]));
+          const rawZoom = q.get("zoom")?.trim();
+          return json(await this.places.reverse(point[0], point[1], rawZoom ? Number(rawZoom) : undefined));
         }
         return json(await this.places.search(q.get("q") ?? ""));
       case "generate":

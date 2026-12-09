@@ -2,14 +2,14 @@
 // (official set or image, Replace, Remove, the drawn text), and its box, alignment, font size and own font, with
 // Reset this part. The edits are studioNativeParts.ts; NativeParts in StudioInspector lays these out per part.
 import { useState } from "react";
-import { Segmented, Select, Switch } from "@/components/ui";
+import { Segmented, Select } from "@/components/ui";
 import { msg, t } from "@/lib/i18n";
 import type { CorosWatchfaceNativeAssetRole as Role, CorosWatchfaceNativeDataStyle as Style, CorosWatchfaceNativePart as Part, CorosWatchfaceResolutionDetails } from "../../watchface/types";
 import { nativeAssetText, nativeComponentFontSize, nativePart, nativeRoleDrawsText } from "../../watchface/engine/nativeDataParts";
 import { nativeOf, readArtwork, setNative } from "../studioEdits";
 import type { Design, EditorLayer } from "../studioFace";
 import {
-  clampBox, nativeOfficialRequest, officialPictures, partCustomized, partHasOwnFont, pictureFit, withPart, withPartFont, withPartFontSize,
+  alignPartVertically, clampBox, matchPartHeight, nativeOfficialRequest, officialPictures, partCustomized, partVerticalSibling, pictureFit, withPart, withPartFont, withPartFontSize,
   withPictureText, withPictures, withoutPartChanges, withoutPartFont, withoutPicture,
 } from "../studioNativeParts";
 import { NumberField } from "../pages/StudioInspector";
@@ -153,13 +153,13 @@ export interface NativePartLayoutProps {
   resolution: CorosWatchfaceResolutionDetails | null;
 }
 
-/** The part's box, alignment and font size, its own font, and Reset this part. */
+/** The part's box, alignment and font size, its own font (always there to set; Reset this part takes it back), and Reset this part. */
 export function NativePartLayout({ design, edit, layer, part, partName, role, resolution }: NativePartLayoutProps) {
   const n = nativeOf(design, layer);
   const id = layer.nativeDataId ?? "";
   if (!n) return null;
   const c = nativePart(id, n, part);
-  const own = partHasOwnFont(n, part);
+  const sibling = partVerticalSibling(id, n, part);
   // Text a font draws: the part's own pictures (or none) leave nothing for a font to change.
   const drawn = role ? nativeRoleDrawsText(n, role) : false;
   const set = (patch: Parameters<typeof withPart>[2]) => patchNative(edit, layer, (s) => withPart(s, part, patch));
@@ -170,21 +170,37 @@ export function NativePartLayout({ design, edit, layer, part, partName, role, re
       {role ? <NumberField label={t("Font size")} unit="px" value={Math.round(nativeComponentFontSize(id, n, part))} min={1} max={800}
         onChange={(v) => patchNative(edit, layer, (s) => withPartFontSize(id, s, part, v))} /> : null}
     </div>
-    <Segmented small label={t("{part} alignment", { part: partName })} value={c.align} onChange={(v) => set({ align: v })} options={ALIGNS.map((a) => ({ ...a, label: t(a.label) }))} />
+    {part === "value" || part === "states" ? (
+      <Segmented small label={t("{part} alignment", { part: partName })} value={c.align} onChange={(v) => set({ align: v })} options={ALIGNS.map((a) => ({ ...a, label: t(a.label) }))} />
+    ) : null}
+    {sibling ? (
+      <div className="st-np-valign">
+        <div className="st-align" role="group" aria-label={t("Vertical alignment")}>
+          {([["top", t("Align top"), "alignL"], ["centerY", t("Centre down"), "alignV"], ["bottom", t("Align bottom"), "alignL"]] as const).map(([edge, label, icon]) => (
+            <button key={edge} type="button" className="st-icon-btn" aria-label={label} title={label}
+              onClick={() => patchNative(edit, layer, (s) => alignPartVertically(id, s, part, sibling, edge))}>
+              <span className={`st-al st-al-${edge}`}><Icon name={icon} size={17} /></span>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="chip st-chip-btn"
+          title={t("Set this part to the same height and line it up")}
+          onClick={() => patchNative(edit, layer, (s) => matchPartHeight(id, s, part, sibling))}>{t("Match height")}</button>
+      </div>
+    ) : null}
     {role && drawn ? <>
-      <div className="st-row"><span>{t("Own font")}</span>
-        <Switch label={t("{part} own font", { part: partName })} checked={own}
-          onChange={(v) => patchNative(edit, layer, (s) => (v ? withPart(s, part, { fontWeight: c.fontWeight }) : withoutPartFont(s, part)))} /></div>
-      {own ? <>
-        <FontPicker label={t("{part} font", { part: partName })} family={n.parts?.[part]?.fontFamily ?? ""} weight={c.fontWeight} style={c.fontStyle} sample="Aa" template={false}
+        <FontPicker label={t("{part} font", { part: partName })} family={n.parts?.[part]?.fontFamily ?? ""} inherited={n.fontFamily ?? ""} weight={c.fontWeight} style={c.fontStyle} sample="Aa" template={false}
           resolution={resolution} layerId={layer.id}
-          onFamily={(f, weight) => patchNative(edit, layer, (s) => { const font = withPartFont(s, part, f); return weight ? { ...font, parts: { ...font.parts, [part]: { ...font.parts?.[part], fontWeight: weight } } } : font; })} />
+          onFamily={(f, weight) => patchNative(edit, layer, (s) => {
+            if (!f) return withoutPartFont(s, part);
+            const font = withPartFont(s, part, f);
+            return weight ? { ...font, parts: { ...font.parts, [part]: { ...font.parts?.[part], fontWeight: weight } } } : font;
+          })} />
         <div className="st-nums">
           <label className="st-select"><Select aria-label={t("{part} weight", { part: partName })} value={c.fontWeight} onChange={(e) => set({ fontWeight: Number(e.target.value) })}>
             {[...new Set([...WEIGHTS, c.fontWeight])].sort((a, b) => a - b).map((w) => <option key={w} value={w}>{w}</option>)}</Select><Icon name="chevD" size={14} /></label>
           <Segmented small label={t("{part} style", { part: partName })} value={c.fontStyle} onChange={(v) => set({ fontStyle: v })} options={[{ value: "normal", label: t("Normal") }, { value: "italic", label: t("Italic") }]} />
         </div>
-      </> : null}
     </> : null}
     <button type="button" className="chip st-chip-btn st-np-reset" disabled={!partCustomized(n, part, role)}
       onClick={() => patchNative(edit, layer, (s) => withoutPartChanges(s, part, role))}><Icon name="undo" size={15} />{t("Reset this part")}</button>

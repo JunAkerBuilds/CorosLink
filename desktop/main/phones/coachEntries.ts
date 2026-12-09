@@ -2,6 +2,7 @@
 // CoachContract's `CoachEntry`. Pure. The phone shows words, questions and notes as they are; a card is listed by its
 // title, since its buttons work on the computer.
 import type { CoachBlock, CoachMessage } from "@/data/coach";
+import { askedText } from "@/lib/coach/context";
 
 /** One timeline entry, as the phone decodes it. */
 export type PhoneEntry =
@@ -80,7 +81,7 @@ export function conversationEntries(messages: readonly unknown[]): PhoneEntry[] 
 export function previewOf(entries: readonly PhoneEntry[]): string | undefined {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (e.kind === "message" && e.content.trim()) return e.content.trim().replace(/\s+/g, " ").slice(0, 140);
+    if (e.kind === "message" && e.content.trim()) return askedText(e.content).trim().replace(/\s+/g, " ").slice(0, 140);
   }
   return undefined;
 }

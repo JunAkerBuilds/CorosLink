@@ -518,6 +518,7 @@ function validateAdvancedCollections(design: Record<string, unknown>, diagnostic
       validateFontShape(style,diagnostics,path);
       if(style.previewValue!==undefined)text(style.previewValue,diagnostics,`${path}/previewValue`,6);
       if(style.chartSource!==undefined&&!NATIVE_CHART_SOURCES.some(source=>source.id===style.chartSource))issue(diagnostics,"native.chart","Unknown chart source.",path);
+      const validStateCount = typeof style.stateCount === "number" && Number.isInteger(style.stateCount) && style.stateCount >= 1 && style.stateCount <= 64 ? style.stateCount : undefined;
       for (const property of ["assets","fontReplacedAssets","assetTexts"] as const) {
         const sets = style[property];
         if (sets === undefined) continue;
@@ -527,7 +528,7 @@ function validateAdvancedCollections(design: Record<string, unknown>, diagnostic
           if (!objectOf(states)) { issue(diagnostics,"native.assets","Expected numbered artwork.",`${path}/${property}/${role}`); continue; }
           for (const [state,value] of Object.entries(states)) {
             const location = `${path}/${property}/${role}/${state}`;
-            if (!/^(0|[1-9]\d?)$/.test(state) || Number(state) >= nativeAssetCount(id,role)) issue(diagnostics,"native.assets","Invalid artwork state.",location);
+            if (!/^(0|[1-9]\d?)$/.test(state) || Number(state) >= nativeAssetCount(id,role,validStateCount)) issue(diagnostics,"native.assets","Invalid artwork state.",location);
             if (property === "assetTexts") text(value,diagnostics,location,32);
             else if (typeof value !== "string" || !value.startsWith("data:image/png;base64,")) issue(diagnostics,"native.assets","Expected a PNG image.",location);
           }

@@ -14,7 +14,7 @@ import type {
 import {
   NATIVE_CHART_PAGES, NATIVE_DATA_FIELDS, nativeChartReadoutLabel, type NativeDataDefinition,
 } from "../watchface/watchfaceNativeCatalog";
-import { nativeDataSize } from "../watchface/engine/nativeData";
+import { nativeDataBounds, nativeDataSize } from "../watchface/engine/nativeData";
 import { defaultNativeDataStyle } from "../watchface/engine/nativeDataParts";
 import { addChartPage, chartReadoutPage, chartSourceOf } from "../watchface/engine/chartReadouts";
 import { onChartPageIds, templateChartPages } from "../watchface/engine/templateChartPages";
@@ -366,15 +366,19 @@ export function addNativeField(design: Design, id: string, ctx: LibraryContext, 
     const previous = next.nativeData?.[each];
     if (previous?.enabled && each !== id) continue;
     const initial = { ...defaultNativeDataStyle(each), ...previous, enabled: true };
+    const initialBounds = nativeDataBounds(each, { [each]: initial });
     const size = nativeDataSize(each, initial);
     const keep = previous && !at;
     const spot = keep ? { x: previous.x, y: previous.y } : freeSpot(size, ctx.face, taken, each === ids[0] ? at : undefined);
-    taken = [...taken, { x0: spot.x, y0: spot.y, x1: spot.x + size.width, y1: spot.y + size.height }];
+    const shiftX = initialBounds ? initialBounds.x0 - initial.x : 0;
+    const shiftY = initialBounds ? initialBounds.y0 - initial.y : 0;
+    const placed = keep ? { x: previous.x, y: previous.y } : { x: Math.round(spot.x - shiftX), y: Math.round(spot.y - shiftY) };
+    taken = [...taken, { x0: placed.x + shiftX, y0: placed.y + shiftY, x1: placed.x + shiftX + size.width, y1: placed.y + shiftY + size.height }];
     next = {
       ...next,
       // Current weather takes the weather icon's temperature over.
       ...(each === "weather_temp" && next.weatherIndicator ? { weatherIndicator: { ...next.weatherIndicator, temperatureEnabled: false } } : {}),
-      nativeData: { ...next.nativeData, [each]: { ...initial, x: spot.x, y: spot.y } },
+      nativeData: { ...next.nativeData, [each]: { ...initial, ...placed } },
       removedLayerIds: unremoved(next, `native:${each}`),
     };
   }

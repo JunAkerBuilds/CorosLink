@@ -165,13 +165,14 @@
 .wb-block .wb-step, .wb-block .wb-card { background: var(--inset); }
 .wb-step[data-dragging="true"], .wb-card[data-dragging="true"] { opacity: 0.45; }
 [data-drop="before"].wb-step::before, [data-drop="after"].wb-step::after,
-[data-drop="before"].wb-card::before, [data-drop="after"].wb-card::after {
+[data-drop="before"].wb-card::before, [data-drop="after"].wb-card::after,
+[data-drop="before"].wb-block::before, [data-drop="after"].wb-block::after {
   content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--h-mint);
 }
 [data-drop="before"]::before { top: -7px; }
 [data-drop="after"]::after { bottom: -7px; }
 .wb-block {
-  display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px;
+  position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--h-coral) 40%, transparent); background: color-mix(in srgb, var(--h-coral) 5%, transparent);
 }
 .wb-block[data-drop="true"] { border-color: var(--h-mint); }

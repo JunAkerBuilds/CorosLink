@@ -22,10 +22,14 @@ import {
   type Design, type EditorLayer, type FaceSource, type Mode, type SpotChoice,
 } from "../studioFace";
 import { currentGesture } from "../studioGesture";
-import { canMove, canResize, isLocked, moveNativeIcon, setLocked, nativeIconBox, nudge, readFrames, readPicture, resizeBy, type Ink } from "../studioEdits";
+import {
+  canMove, canResize, canResizeAxis, canRotate, chartPartBounds, isLocked, moveChartPart, moveNativeIcon, moveNativeValue, setLocked, setRotation,
+  nativeIconBox, nativeValueBox, nudge, readFrames, readPicture, resizeAxis, resizeBy, rotationOf, type ChartDragPart, type Ink,
+} from "../studioEdits";
 import { measureInk } from "../studioInk";
 import { CHART_GRAPH_ICON, CHART_GRAPH_SHORT, canPreviewPage, chartPageChange, chartPageRows, chartReadoutName, chartReadoutToEdit, chartStartOptions, nextChartPage, showTemplateChartPage, type ChartPageRow, type ChartStartOption } from "../studioCharts";
 import { chartReadoutBounds, chartSourceOf } from "../../watchface/engine/chartReadouts";
+import { nativeDataBounds } from "../../watchface/engine/nativeData";
 import {
   addAnalogHands, addAnimation, addBatteryField, addChartPageField, addDatePart, addImage, addNativeField, addNegativeSign, addSeconds, addShape,
   addSlotField, addStatusField, canRemove, deleteLayer, imageLayerId, libraryItems, negativeSignSize, newImage, newShape, restoreTemplateLayer, searchLibrary,
@@ -94,7 +98,11 @@ export default function StudioEditor() {
   const [sel, setSelOne] = useState<string | null>(null);
   // Shift-click adds layers to the selection; the first stays the one the context bar acts on.
   const [extra, setExtra] = useState<string[]>([]);
-  const setSel = useCallback((id: string | null) => { setSelOne(id); setExtra([]); }, []);
+  // When Chart is picked from the canvas, remember whether the graph or readout was grabbed so each moves and resizes alone.
+  const [chartPart, setChartPart] = useState<ChartDragPart | null>(null);
+  const [hoverChartPart, setHoverChartPart] = useState<ChartDragPart | null>(null);
+  const [rotateDeg, setRotateDeg] = useState<number | null>(null);
+  const setSel = useCallback((id: string | null, part: ChartDragPart | null = null) => { setSelOne(id); setExtra([]); setChartPart(part); }, []);
   // Which state of each shared spot (Bluetooth: on, off, airplane…) the watch draws and the inspector edits.
   const [choice, setChoice] = useState<SpotChoice>({});
   /** Selects a layer; one of a spot's images selects the spot with that state shown. */
@@ -127,11 +135,12 @@ export default function StudioEditor() {
   // A drag in progress: the layers moving. How far they've gone is on the face box as --st-drag-x / --st-drag-y, set
   // straight on the element each frame, so a pointer move doesn't render the editor again. `held` keeps the drag
   // frames on screen after the drop until the face drawn at the new place is.
-  const [drag, setDrag] = useState<{ ids: string[] } | null>(null);
+  const [drag, setDrag] = useState<{ ids: string[]; chartPart?: ChartDragPart | null } | null>(null);
   const [held, setHeld] = useState<{ dx: number; dy: number; from: Design; frames: DragFrames } | null>(null);
   const [frames, setFrames] = useState<DragFrames | null>(null);
-  // The same for an icon dragged apart from its number: the face without the icon, and the icon on top.
-  const [iconDrag, setIconDrag] = useState<{ dx: number; dy: number } | null>(null);
+  // The same for a sub-part (icon or digits) dragged apart from its sibling: the face without it, and it on top.
+  const [partDrag, setPartDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
+  const [hoverGrip, setHoverGrip] = useState<string | null>(null);
   const [iconFrames, setIconFrames] = useState<DragFrames | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -291,6 +300,7 @@ export default function StudioEditor() {
   const selected = useMemo(() => (layer ? [...new Set([layer, ...extra.map((i) => rowOf(layers, i)).filter((l): l is EditorLayer => !!l)])] : []), [layer, extra, layers]);
   const pick = (id: string, add: boolean) => {
     if (!add || !layer) { setSel(id); return; }
+    setChartPart(null);
     if (id === layer.id) { setSelOne(extra[0] ?? null); setExtra(extra.slice(1)); return; }
     const same = (i: string) => rowOf(layers, i)?.id === id;
     setExtra((x) => (x.some(same) ? x.filter((i) => !same(i)) : [...x, id]));
@@ -299,20 +309,32 @@ export default function StudioEditor() {
   const master = source ? masterSize(source, mode) : 800;
   const scale = (FACE_PX * zoom) / master;
   const hasAutoTime = layers.some((l) => l.id === "autoTime");
-  // With the selectable slot picked alone, the previewed type's icon has a grip of its own on the face.
-  // An icon that can move apart from its number gets a grip of its own on the face, with one layer picked: the
-  // selectable slot's previewed type, or a native field's (a chart page's readouts among them).
-  const iconGrip = ((): { label: string; bounds: { x0: number; y0: number; x1: number; y1: number }; move: (x: Design, dx: number, dy: number) => Design } | null => {
-    if (!layer || extra.length || !active) return null;
+  const activeChartPart: ChartDragPart | null =
+    layer?.id === "native:chart" && !extra.length && active && chartPart && chartPartBounds(active, chartPart)
+      ? chartPart
+      : null;
+  // Parts of a layer that can move apart from each other get their own grips on the face, with one layer picked: the
+  // selectable slot's previewed icon, or a native field's icon and digits (a chart page's readouts among them).
+  type PartGrip = { id: string; label: string; title: string; bounds: { x0: number; y0: number; x1: number; y1: number }; move: (x: Design, dx: number, dy: number) => Design };
+  const partGrips = ((): PartGrip[] => {
+    if (!layer || extra.length || !active || activeChartPart === "graph") return [];
     if (layer.kind === SLOT_LAYER) {
       const g = library && slotNow.length ? slotIconGrip(library.ctx.details, active, slotNow) : null;
-      return g ? { label: g.label, bounds: g.bounds, move: (x, dx, dy) => { const o = iconOffsetOf(x, g.id); return setIconOffset(x, g.id, o.dx + dx, o.dy + dy); } } : null;
+      return g ? [{ id: "slot-icon", label: g.label, title: t("Drag to move the icon (Shift: one direction)"), bounds: g.bounds, move: (x, dx, dy) => { const o = iconOffsetOf(x, g.id); return setIconOffset(x, g.id, o.dx + dx, o.dy + dy); } }] : [];
     }
-    const bounds = nativeIconBox(active, layer);
-    return bounds ? { label: t("{label} icon", { label: t(layer.label) }), bounds, move: (x, dx, dy) => moveNativeIcon(x, layer, dx, dy) } : null;
+    const list: PartGrip[] = [];
+    const icon = nativeIconBox(active, layer);
+    if (icon) list.push({ id: "icon", label: t("{label} icon", { label: t(layer.label) }), title: t("Drag to move the icon (Shift: one direction)"), bounds: icon, move: (x, dx, dy) => moveNativeIcon(x, layer, dx, dy) });
+    const value = nativeValueBox(active, layer);
+    if (value) list.push({ id: "value", label: t("{label} digits", { label: t(layer.label) }), title: t("Drag to move the digits (Shift: one direction)"), bounds: value, move: (x, dx, dy) => moveNativeValue(x, layer, dx, dy) });
+    const area = (b: PartGrip["bounds"]) => (b.x1 - b.x0) * (b.y1 - b.y0);
+    return list.sort((a, b) => area(b.bounds) - area(a.bounds));
   })();
-  // Its corners resize it when one layer is picked and something sizes it.
-  const resizable = !!layer && !extra.length && !!active && canResize(active, layer, resolution);
+  const activeGrip = partGrips.find((g) => g.id === (partDrag?.id ?? hoverGrip)) ?? partGrips[0] ?? null;
+  // Its corners and edges resize it, and its top handle rotates it, when one layer is picked and supports that edit.
+  const resizable = !!layer && !extra.length && !!active && canResize(active, layer, resolution, activeChartPart);
+  const edgeResizable = !!layer && !extra.length && !!active && canResizeAxis(active, layer, resolution, activeChartPart);
+  const rotatable = !!layer && !extra.length && !!active && canRotate(active, layer);
 
   // Drag frames (studioDrag.ts), composed ahead of a drag for the layers it would move: the one under the pointer when
   // it isn't selected, else the selection's movable layers. A drag keeps its own layers until it ends.
@@ -323,7 +345,12 @@ export default function StudioEditor() {
     if (under && !selected.some((s) => s.id === under.id)) return movable(under) ? [under] : [];
     return selected.filter(movable);
   }, [drag, hover, layers, selected, movable]);
-  const dragSetKey = dragSet.length ? dragKey(dragSet.map((l) => l.id), mode, pixels, choice) : "";
+  const dragChartPart: ChartDragPart | null = drag
+    ? (drag.chartPart ?? null)
+    : dragSet.length === 1 && dragSet[0]!.id === "native:chart"
+      ? (hover === "native:chart" && hoverChartPart ? hoverChartPart : activeChartPart)
+      : null;
+  const dragSetKey = dragSet.length ? dragKey(dragSet.map((l) => l.id), mode, pixels, choice, dragChartPart) : "";
   // The frames would be for a layer the pointer is only over, not one picked.
   const hoverOnly = !drag && dragSet.length === 1 && dragSet[0]!.id === hover && !selected.some((l) => l.id === hover);
   const scenarioNow = useRef(scenario);
@@ -372,7 +399,7 @@ export default function StudioEditor() {
     // Composing is several drawings of the face, so it waits for the pointer and the edits to settle: longer for a
     // layer only passed over than for the selection. A newer set or edit stops it part way.
     const tm = setTimeout(() => {
-      composeDragFrames(source, design, mode, dragSet, pixels, scenarioNow.current, choiceNow.current, () => live)
+      composeDragFrames(source, design, mode, dragSet, pixels, scenarioNow.current, choiceNow.current, () => live, dragChartPart)
         .then((f) => { if (live) setFrames(f); })
         .catch((e) => { if (!(e instanceof DragFramesDropped)) console.warn("Studio couldn't prepare the drag.", e); });
     }, hoverOnly ? 250 : 120);
@@ -395,12 +422,25 @@ export default function StudioEditor() {
     return () => { live = false; clearTimeout(tm); };
   }, [frames, design, dragging, waiting]);
 
-  // The icon grip's frames, composed ahead of a drag like the layers' (the icon taken off by moving it past the face,
-  // which leaves the number and everything else where they are).
-  const iconKey = iconGrip && layer ? `icon:${iconGrip.label}:${dragKey([layer.id], mode, pixels, choice)}` : "";
-  const iconMove = useRef(iconGrip?.move);
+  const partSnapTargets = (grip: PartGrip): SnapTarget[] => {
+    const graphBox = active && layer?.id === "native:chart" ? chartPartBounds(active, "graph") : null;
+    return [
+      ...snapTargets(layers, new Set(layer ? [layer.id] : [])),
+      ...partGrips.filter((other) => other.id !== grip.id).map((other) => ({ id: `part:${other.id}`, box: other.bounds })),
+      ...(graphBox ? [{ id: "chart:graph", box: graphBox }] : []),
+    ];
+  };
+  // The active part grip's frames, composed ahead of a drag like the layers' (the part taken off by moving it past the
+  // face, which leaves its sibling and everything else where they are).
+  const iconKey = activeGrip && layer ? `part:${activeGrip.id}:${activeGrip.label}:${dragKey([layer.id], mode, pixels, choice)}` : "";
+  const iconMove = useRef(activeGrip?.move);
+  const iconTargets = useRef<SnapTarget[]>([]);
   const iconFramesNow = useRef(iconFrames);
-  useEffect(() => { iconMove.current = iconGrip?.move; iconFramesNow.current = iconFrames; });
+  useEffect(() => {
+    iconMove.current = activeGrip?.move;
+    iconTargets.current = activeGrip ? partSnapTargets(activeGrip) : [];
+    iconFramesNow.current = iconFrames;
+  });
   useEffect(() => {
     if (!source || !design || !iconKey || waiting) return;
     const have = iconFramesNow.current;
@@ -409,7 +449,7 @@ export default function StudioEditor() {
     if (!move) return;
     let live = true;
     const tm = setTimeout(() => {
-      composePartFrames(source, design, mode, iconKey, (x) => move(x, master, master), pixels, scenarioNow.current, choiceNow.current, () => live)
+      composePartFrames(source, design, mode, iconKey, (x) => move(x, master * 2, master * 2), pixels, scenarioNow.current, choiceNow.current, () => live, iconTargets.current)
         .then((f) => { if (live) setIconFrames(f); })
         .catch((e) => { if (!(e instanceof DragFramesDropped)) console.warn("Studio couldn't prepare the icon drag.", e); });
     }, 120);
@@ -465,7 +505,11 @@ export default function StudioEditor() {
       if ((e.key === "Delete" || e.key === "Backspace") && layer.canHide) { e.preventDefault(); hide(layer); return; }
       const step = e.shiftKey ? 10 : 1;
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-      if (d && canMove(layer)) { e.preventDefault(); edit((x) => selected.filter((l) => canMove(l) && !isLocked(x, l)).reduce((acc, l) => nudge(acc, l, d[0], d[1]), x)); }
+      if (d && canMove(layer)) {
+        e.preventDefault();
+        if (activeChartPart && !isLocked(active, layer)) edit((x) => moveChartPart(x, activeChartPart, d[0], d[1]));
+        else edit((x) => selected.filter((l) => canMove(l) && !isLocked(x, l)).reduce((acc, l) => nudge(acc, l, d[0], d[1]), x));
+      }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -600,11 +644,12 @@ export default function StudioEditor() {
   const chartOn = !!active.nativeData?.chart?.enabled;
   const chartRows = library ? chartPageRows(active, library.ctx.details) : [];
   const chartPages = chartRows.filter((r) => r.on).length;
-  // The watch shows one chart page at a time: the strip under it and the Back button on its bezel step through them.
-  const pageStrip = chartOn && mode === "current" && !sim.enabled ? chartRows.filter((r) => r.on) : [];
+  // The watch shows one chart page at a time: the strip under it and the Back button on its bezel step through them,
+  // simulating too, so every page can be tried against the simulation.
+  const pageStrip = chartOn && mode === "current" ? chartRows.filter((r) => r.on) : [];
   const nextPage = pageStrip.length ? nextChartPage(chartRows) : null;
   // With no chart page to step to, Back steps the Selectable data through the types it offers.
-  const slotNext = !nextPage && mode === "current" && !sim.enabled && slotNow.length > 1 ? nextSlotPreview(slotNow, slotPreview(slotNow, active), 1) : "";
+  const slotNext = !nextPage && mode === "current" && slotNow.length > 1 ? nextSlotPreview(slotNow, slotPreview(slotNow, active), 1) : "";
   const canBack = !!nextPage || !!slotNext;
   /**
    * Shows a chart page (Back: without making it an edit). A page only the template has (the chart layer holds one readout of
@@ -637,19 +682,22 @@ export default function StudioEditor() {
     return { x: ((clientX - r.left) / r.width) * master, y: ((clientY - r.top) / r.height) * master };
   };
 
-  const startDrag = (l: EditorLayer) => (e: ReactPointerEvent<HTMLButtonElement>) => {
+  const startDrag = (l: EditorLayer, part: ChartDragPart | null, e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     // No text selection and no native drag picture while dragging on the watch.
     e.preventDefault();
-    if (e.shiftKey) { pick(l.id, true); setInsp("layer"); return; }
-    const inSelection = selected.some((s) => s.id === l.id);
-    if (!inSelection) setSel(l.id);
+    if (e.shiftKey) { pick(l.id, true); setChartPart(null); setInsp("layer"); return; }
+    const multi = selected.length > 1 && selected.some((s) => s.id === l.id);
+    if (!multi) setSel(l.id, part);
     setInsp("layer");
     if (!movable(l)) return;
-    // Dragging one of the selected layers moves the selection's movable layers together.
-    const moving = inSelection ? selected.filter(movable) : [l];
-    const ids = moving.map((m) => m.id), key = dragKey(ids, mode, pixels, choice), from = design;
-    const b = moving.reduce<{ x0: number; y0: number; x1: number; y1: number }>((u, m) => ({ x0: Math.min(u.x0, m.bounds!.x0), y0: Math.min(u.y0, m.bounds!.y0), x1: Math.max(u.x1, m.bounds!.x1), y1: Math.max(u.y1, m.bounds!.y1) }), { ...l.bounds! });
+    // Dragging one of the selected layers moves the selection's movable layers together; a lone chart part moves alone.
+    const moving = multi ? selected.filter(movable) : [l];
+    const dragPart = !multi && l.id === "native:chart" ? part : null;
+    const ids = moving.map((m) => m.id), key = dragKey(ids, mode, pixels, choice, dragPart), from = design;
+    const partBox = dragPart ? chartPartBounds(active, dragPart) : null;
+    const b = partBox ?? moving.reduce<{ x0: number; y0: number; x1: number; y1: number }>((u, m) => ({ x0: Math.min(u.x0, m.bounds!.x0), y0: Math.min(u.y0, m.bounds!.y0), x1: Math.max(u.x1, m.bounds!.x1), y1: Math.max(u.y1, m.bounds!.y1) }), { ...l.bounds! });
+    const siblingBox = dragPart ? chartPartBounds(active, dragPart === "graph" ? "readout" : "graph") : null;
     const start = toMaster(e.clientX, e.clientY);
     // Snapping (studioSnap.ts) lines up what the layers draw once the drag frames have measured it, else their boxes.
     // Within 6 screen px, whatever the zoom.
@@ -657,8 +705,10 @@ export default function StudioEditor() {
     const snapping = () => {
       const f = framesNow.current?.key === key && framesNow.current.design === from ? framesNow.current : null;
       if (lineUp && lineUp.frames === f) return lineUp;
-      const targets = snapTargets(layers, new Set([...ids, ...(f?.lifted ?? [])]))
-        .map((tm) => ({ ...tm, box: f?.ink.targets.get(tm.id) ?? tm.box }));
+      const targets = [
+        ...snapTargets(layers, new Set([...ids, ...(f?.lifted ?? [])])).map((tm) => ({ ...tm, box: f?.ink.targets.get(tm.id) ?? tm.box })),
+        ...(siblingBox ? [{ id: `chart:${dragPart === "graph" ? "readout" : "graph"}`, box: siblingBox }] : []),
+      ];
       return (lineUp = { frames: f, moving: f?.ink.moving ?? b, targets });
     };
     let moved = false, last = { dx: 0, dy: 0 }, snaps = NO_SNAP, hold: Partial<Record<"x" | "y", SnapHold>> = {}, raf = 0;
@@ -676,7 +726,7 @@ export default function StudioEditor() {
       if (!moved && Math.abs(dx) + Math.abs(dy) < 3 / scale) return;
       if (!moved) {
         faceBox.current?.style.setProperty("--st-drag-x", "0px"); faceBox.current?.style.setProperty("--st-drag-y", "0px");
-        setDrag({ ids });
+        setDrag({ ids, chartPart: dragPart });
       }
       moved = true;
       const lock = ev.shiftKey ? (Math.abs(dx) > Math.abs(dy) ? "x" : "y") : null;
@@ -707,7 +757,8 @@ export default function StudioEditor() {
       // The drag frames stay where they were dropped until the face is drawn there.
       const f = framesNow.current;
       if (f && f.key === key && f.design === from) setHeld({ ...last, from, frames: f });
-      edit((x) => moving.filter((m) => !isLocked(x, m)).reduce((acc, m) => nudge(acc, m, last.dx, last.dy), x));
+      if (dragPart) edit((x) => moveChartPart(x, dragPart, last.dx, last.dy));
+      else edit((x) => moving.filter((m) => !isLocked(x, m)).reduce((acc, m) => nudge(acc, m, last.dx, last.dy), x));
     };
     // On the window rather than captured by the box: selecting re-orders the boxes, which drops a pointer capture.
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
@@ -718,25 +769,28 @@ export default function StudioEditor() {
    * the middle). The face redraws as it goes; letting go leaves one undo step.
    */
   const startResize = (l: EditorLayer, corner: 0 | 1 | 2 | 3) => (e: ReactPointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || !source || !doc.now || !l.bounds) return;
+    const part = l.id === "native:chart" ? activeChartPart : null;
+    const b = part ? chartPartBounds(active, part) : l.bounds;
+    if (e.button !== 0 || !source || !doc.now || !b) return;
     e.preventDefault(); e.stopPropagation();
-    const before = doc.now, from = before.design, res = resolutionOf(source, from, mode), b = l.bounds;
+    const before = doc.now, from = before.design, res = resolutionOf(source, from, mode);
     // Corners in the order they're drawn: top left, top right, bottom left, bottom right.
     const right = corner === 1 || corner === 3, bottom = corner >= 2;
     const grabbed = { x: right ? b.x1 : b.x0, y: bottom ? b.y1 : b.y0 };
     const boundsIn = (root: Design) => {
+      if (part) return chartPartBounds(resolveWatchfaceModeDesign(root, mode), part);
       const all = layersOf(source, root, mode);
       return rowOf(rowsOf(all, spotsOf(allLayersOf(source, root, mode)), choice), l.id)?.bounds ?? null;
     };
-    let factor = 1, raf = 0, changed = false;
+    let factor = 1, raf = 0, changed = false, lastAlt = false;
     const paint = (alt: boolean) => {
       raf = 0;
-      const anchorOf = (r: NonNullable<EditorLayer["bounds"]>) => alt
+      const anchorOf = (r: { x0: number; y0: number; x1: number; y1: number }) => alt
         ? { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 }
         : { x: right ? r.x0 : r.x1, y: bottom ? r.y0 : r.y1 };
-      const sized = editMode(from, mode, (x) => resizeBy(x, l, factor, res) ?? x);
+      const sized = editMode(from, mode, (x) => resizeBy(x, l, factor, res, part) ?? x);
       const now = boundsIn(sized), was = anchorOf(b), at = now ? anchorOf(now) : was;
-      const next = now ? editMode(sized, mode, (x) => nudge(x, l, was.x - at.x, was.y - at.y)) : sized;
+      const next = now ? editMode(sized, mode, (x) => (part ? moveChartPart(x, part, was.x - at.x, was.y - at.y) : nudge(x, l, was.x - at.x, was.y - at.y))) : sized;
       changed = next !== from;
       setDoc((d) => (d.now ? { ...d, now: { ...d.now, design: next } } : d));
     };
@@ -747,11 +801,12 @@ export default function StudioEditor() {
       if (len < 1) return;
       // How far along the box's diagonal the pointer is, against where the corner started.
       factor = Math.max(0.1, Math.min(8, ((p.x - a.x) * ux + (p.y - a.y) * uy) / (len * len)));
-      if (!raf) raf = requestAnimationFrame(() => paint(ev.altKey));
+      lastAlt = ev.altKey;
+      if (!raf) raf = requestAnimationFrame(() => paint(lastAlt));
     };
     const up = () => {
       removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
-      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (raf) { cancelAnimationFrame(raf); paint(lastAlt); }
       if (!changed) return;
       dirty.current = true;
       setDoc((d) => (d.now ? { now: d.now, past: [...d.past.slice(-99), before], future: [] } : d));
@@ -760,22 +815,125 @@ export default function StudioEditor() {
   };
 
   /**
-   * The slot's icon dragged on its own (the slot's Icon offset): the value stays, the face redraws as it goes, Shift
-   * keeps it on one axis, and letting go leaves one undo step.
+   * An edge of the selection box dragged: changes only width (left/right) or height (top/bottom), keeping the opposite
+   * edge fixed (Alt: from the middle). Lets shapes, images, PNG dates and chart graphs stretch independently.
    */
-  const startIconDrag = (move: (x: Design, dx: number, dy: number) => Design, e: ReactPointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || !doc.now) return;
+  const startEdgeResize = (l: EditorLayer, edge: "n" | "s" | "w" | "e") => (e: ReactPointerEvent<HTMLElement>) => {
+    const part = l.id === "native:chart" ? activeChartPart : null;
+    const b = part ? chartPartBounds(active, part) : l.bounds;
+    if (e.button !== 0 || !source || !doc.now || !b) return;
     e.preventDefault(); e.stopPropagation();
-    const before = doc.now, from = before.design, start = toMaster(e.clientX, e.clientY), key = iconKey;
-    // With the frames ready, only the icon's picture follows the pointer and the face is drawn once, after the drop;
-    // until they are, the face redraws as it goes.
-    const ready = () => { const f = iconFramesNow.current; return f && f.key === key && f.design === from && f.sprite ? f : null; };
-    let raf = 0, changed = false, moved = false, last = { dx: 0, dy: 0 };
+    const before = doc.now, from = before.design, res = resolutionOf(source, from, mode);
+    const axis = edge === "w" || edge === "e" ? "x" : "y";
+    const positive = edge === "e" || edge === "s";
+    const span = Math.max(1, axis === "x" ? b.x1 - b.x0 : b.y1 - b.y0);
+    const boundsIn = (root: Design) => {
+      if (part) return chartPartBounds(resolveWatchfaceModeDesign(root, mode), part);
+      const all = layersOf(source, root, mode);
+      return rowOf(rowsOf(all, spotsOf(allLayersOf(source, root, mode)), choice), l.id)?.bounds ?? null;
+    };
+    let factor = 1, raf = 0, changed = false, lastAlt = false;
+    const paint = (alt: boolean) => {
+      raf = 0;
+      const anchorOf = (r: { x0: number; y0: number; x1: number; y1: number }) => alt
+        ? { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 }
+        : axis === "x"
+          ? { x: positive ? r.x0 : r.x1, y: (r.y0 + r.y1) / 2 }
+          : { x: (r.x0 + r.x1) / 2, y: positive ? r.y0 : r.y1 };
+      const sized = editMode(from, mode, (x) => resizeAxis(x, l, axis, factor, res, part) ?? x);
+      const now = boundsIn(sized), was = anchorOf(b), at = now ? anchorOf(now) : was;
+      const next = now ? editMode(sized, mode, (x) => (part ? moveChartPart(x, part, was.x - at.x, was.y - at.y) : nudge(x, l, was.x - at.x, was.y - at.y))) : sized;
+      changed = next !== from;
+      setDoc((d) => (d.now ? { ...d, now: { ...d.now, design: next } } : d));
+    };
+    const move = (ev: PointerEvent) => {
+      const p = toMaster(ev.clientX, ev.clientY);
+      const cur = axis === "x" ? p.x : p.y;
+      const anchor = ev.altKey
+        ? (axis === "x" ? (b.x0 + b.x1) / 2 : (b.y0 + b.y1) / 2)
+        : (axis === "x" ? (positive ? b.x0 : b.x1) : (positive ? b.y0 : b.y1));
+      const baseDist = ev.altKey ? span / 2 : span;
+      const dist = positive ? cur - anchor : anchor - cur;
+      factor = Math.max(0.05, Math.min(8, dist / Math.max(1, baseDist)));
+      lastAlt = ev.altKey;
+      if (!raf) raf = requestAnimationFrame(() => paint(lastAlt));
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      if (raf) { cancelAnimationFrame(raf); paint(lastAlt); }
+      if (!changed) return;
+      dirty.current = true;
+      setDoc((d) => (d.now ? { now: d.now, past: [...d.past.slice(-99), before], future: [] } : d));
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  };
+
+  /**
+   * The rotation knob above the selection box dragged: turns the layer clockwise around its centre; Shift snaps to
+   * 15° steps. Letting go leaves one undo step.
+   */
+  const startRotate = (l: EditorLayer, e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || !source || !doc.now || !l.bounds) return;
+    e.preventDefault(); e.stopPropagation();
+    const before = doc.now, from = before.design, b = l.bounds;
+    const center = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+    const start = toMaster(e.clientX, e.clientY);
+    const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
+    const baseDeg = rotationOf(active, l) ?? 0;
+    const boundsIn = (root: Design) => {
+      const all = layersOf(source, root, mode);
+      return rowOf(rowsOf(all, spotsOf(allLayersOf(source, root, mode)), choice), l.id)?.bounds ?? null;
+    };
+    let deg = baseDeg, raf = 0, changed = false;
+    setRotateDeg(((Math.round(baseDeg) % 360) + 360) % 360);
     const paint = () => {
       raf = 0;
-      if (ready()) { setIconDrag({ ...last }); return; }
+      const rotated = editMode(from, mode, (x) => setRotation(x, l, deg));
+      // Keep the box's visual centre fixed when the engine's pivot isn't the middle (lines, left/right text, off-centre sprites).
+      const now = rotated === from ? null : boundsIn(rotated);
+      const at = now ? { x: (now.x0 + now.x1) / 2, y: (now.y0 + now.y1) / 2 } : center;
+      const next = now ? editMode(rotated, mode, (x) => nudge(x, l, center.x - at.x, center.y - at.y)) : rotated;
+      changed = next !== from;
+      setRotateDeg(((Math.round(deg) % 360) + 360) % 360);
+      setDoc((d) => (d.now ? { ...d, now: { ...d.now, design: next } } : d));
+    };
+    const move = (ev: PointerEvent) => {
+      const p = toMaster(ev.clientX, ev.clientY);
+      const raw = baseDeg + ((Math.atan2(p.y - center.y, p.x - center.x) - startAngle) * 180) / Math.PI;
+      deg = ev.shiftKey ? Math.round(raw / 15) * 15 : raw;
+      if (!raf) raf = requestAnimationFrame(paint);
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      if (raf) { cancelAnimationFrame(raf); paint(); }
+      setRotateDeg(null);
+      if (!changed) return;
+      dirty.current = true;
+      setDoc((d) => (d.now ? { now: d.now, past: [...d.past.slice(-99), before], future: [] } : d));
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  };
+
+  /**
+   * A layer's sub-part (icon or digits) dragged on its own: snaps to the face, other layers, its sibling part and any
+   * chart graph (Alt skips snap, Shift keeps one axis). Letting go leaves one undo step.
+   */
+  const startPartDrag = (grip: PartGrip, e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || !doc.now) return;
+    e.preventDefault(); e.stopPropagation();
+    const before = doc.now, from = before.design, start = toMaster(e.clientX, e.clientY);
+    const key = layer ? `part:${grip.id}:${grip.label}:${dragKey([layer.id], mode, pixels, choice)}` : "";
+    // With the frames ready, only the part's picture follows the pointer and the face is drawn once, after the drop;
+    // until they are, the face redraws as it goes.
+    const ready = () => { const f = iconFramesNow.current; return f && f.key === key && f.design === from && f.sprite ? f : null; };
+    const baseTargets = partSnapTargets(grip);
+    let raf = 0, changed = false, moved = false, last = { dx: 0, dy: 0 }, snaps = NO_SNAP, hold: Partial<Record<"x" | "y", SnapHold>> = {};
+    const paint = () => {
+      raf = 0;
+      snapped.set(snaps);
+      if (ready()) { setPartDrag({ id: grip.id, ...last }); return; }
       // Always from where the drag began, so the moves don't add up.
-      const next = editMode(from, mode, (x) => move(x, last.dx, last.dy));
+      const next = editMode(from, mode, (x) => grip.move(x, last.dx, last.dy));
       changed = next !== from;
       setDoc((d) => (d.now ? { ...d, now: { ...d.now, design: next } } : d));
     };
@@ -784,25 +942,50 @@ export default function StudioEditor() {
       let dx = p.x - start.x, dy = p.y - start.y;
       if (!moved && Math.abs(dx) + Math.abs(dy) < 3 / scale) return;
       moved = true;
-      if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-      last = { dx: Math.round(dx), dy: Math.round(dy) };
+      const lock = ev.shiftKey ? (Math.abs(dx) > Math.abs(dy) ? "x" : "y") : null;
+      if (lock === "x") dy = 0; else if (lock === "y") dx = 0;
+      snaps = NO_SNAP;
+      if (snap && !ev.altKey) {
+        const f = ready();
+        const boxNow = f?.ink.moving ?? grip.bounds;
+        const targets = baseTargets.map((tm) => ({ ...tm, box: f?.ink.targets.get(tm.id) ?? tm.box }));
+        const r = snapMove({ moving: boxNow, dx, dy, targets, face: master, threshold: 6 / scale, held: hold, lock });
+        ({ dx, dy } = r); hold = r.held;
+        last = { dx: Math.round(dx), dy: Math.round(dy) };
+        const at = moveBox(boxNow, last.dx, last.dy);
+        const lines = snapGuides(at, targets, master), gaps = snapGaps(at, targets), against = snapPartners(lines, gaps);
+        snaps = { lines, gaps, outlines: targets.filter((tm) => against.has(tm.id)).map((tm) => tm.box) };
+      } else {
+        hold = {};
+        last = { dx: Math.round(dx), dy: Math.round(dy) };
+      }
       if (!raf) raf = requestAnimationFrame(paint);
     };
     const up = () => {
       removeEventListener("pointermove", onMove); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
-      setIconDrag(null);
+      snapped.set(NO_SNAP);
+      setPartDrag(null);
       const f = ready();
       if (f && !changed) {
         if (!last.dx && !last.dy) return;
         // The frames stay where they were dropped until the face is drawn there.
         setHeld({ ...last, from, frames: f });
-        edit((x) => move(x, last.dx, last.dy));
+        edit((x) => grip.move(x, last.dx, last.dy));
+        return;
+      }
+      if (moved && (last.dx || last.dy)) {
+        const next = editMode(from, mode, (x) => grip.move(x, last.dx, last.dy));
+        if (next === from) {
+          if (changed) setDoc((d) => (d.now ? { ...d, now: { ...d.now, design: from } } : d));
+          return;
+        }
+        dirty.current = true;
+        setDoc((d) => (d.now ? { now: { ...d.now, design: next }, past: [...d.past.slice(-99), before], future: [] } : d));
         return;
       }
       if (!changed) return;
-      dirty.current = true;
-      setDoc((d) => (d.now ? { now: d.now, past: [...d.past.slice(-99), before], future: [] } : d));
+      setDoc((d) => (d.now ? { ...d, now: { ...d.now, design: from } } : d));
     };
     addEventListener("pointermove", onMove); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   };
@@ -860,14 +1043,45 @@ export default function StudioEditor() {
     ? { left: g.from * scale, width: (g.to - g.from) * scale, top: g.at * scale - 5, height: 10 }
     : { top: g.from * scale, height: (g.to - g.from) * scale, left: g.at * scale - 5, width: 10 };
   const spot = (b: { x0: number; y0: number; x1: number; y1: number }) => ({ left: b.x0 * scale, top: b.y0 * scale, width: Math.max(6, (b.x1 - b.x0) * scale), height: Math.max(6, (b.y1 - b.y0) * scale) });
-  const box = (l: EditorLayer) => {
-    const b = l.bounds!;
-    return { left: b.x0 * scale, top: b.y0 * scale, width: Math.max(6, (b.x1 - b.x0) * scale), height: Math.max(6, (b.y1 - b.y0) * scale),
-      ...(drag?.ids.includes(l.id) ? { transform: DRAGGED } : {}) };
-  };
+  const boxStyle = (b: { x0: number; y0: number; x1: number; y1: number }, dragged: boolean) => ({
+    left: b.x0 * scale, top: b.y0 * scale, width: Math.max(6, (b.x1 - b.x0) * scale), height: Math.max(6, (b.y1 - b.y0) * scale),
+    ...(dragged ? { transform: DRAGGED } : {}),
+  });
+  const box = (l: EditorLayer) => boxStyle(l.bounds!, !!drag?.ids.includes(l.id));
+  // On a chart page that draws both a readout and a graph, split the hit area so each can be picked and dragged alone.
+  type HitTarget = { key: string; layer: EditorLayer; part: ChartDragPart | null; bounds: { x0: number; y0: number; x1: number; y1: number }; label: string };
+  const hitTargets: HitTarget[] = hits.flatMap((l): HitTarget[] => {
+    if (l.id === "native:chart" && !isLocked(active, l)) {
+      const rBox = chartPartBounds(active, "readout"), gBox = chartPartBounds(active, "graph");
+      if (rBox && gBox) {
+        const area = (b: { x0: number; y0: number; x1: number; y1: number }) => (b.x1 - b.x0) * (b.y1 - b.y0);
+        const readoutName = active.nativeData?.chart ? t(chartReadoutName(chartSourceOf(active.nativeData.chart))) : t(l.label);
+        return ([
+          { key: "native:chart:graph", layer: l, part: "graph", bounds: gBox, label: t("Graph") },
+          { key: "native:chart:readout", layer: l, part: "readout", bounds: rBox, label: readoutName },
+        ] satisfies HitTarget[]).sort((a, b) => area(b.bounds) - area(a.bounds));
+      }
+    }
+    return [{ key: l.spot?.id ?? l.id, layer: l, part: null, bounds: l.bounds!, label: t(l.label) }];
+  });
+  const livePartDesign = partDrag && layer?.nativeDataId && active
+    ? partGrips.find((g) => g.id === partDrag.id)?.move(active, partDrag.dx, partDrag.dy) ?? null
+    : null;
+  const selBounds = layer
+    ? activeChartPart
+      ? (chartPartBounds(livePartDesign ?? active, activeChartPart) ?? layer.bounds)
+      : livePartDesign && layer.nativeDataId
+        ? (nativeDataBounds(layer.nativeDataId, livePartDesign.nativeData ?? {}) ?? layer.bounds)
+        : layer.bounds
+    : null;
+  const selLabel = rotateDeg !== null ? `${rotateDeg}°`
+    : selected.length > 1 ? t("{n} layers", { n: selected.length })
+    : activeChartPart === "graph" ? t("Graph")
+    : activeChartPart === "readout" && active.nativeData?.chart ? t(chartReadoutName(chartSourceOf(active.nativeData.chart)))
+    : layer ? `${t(layer.label)}${stateLabel(layer)}` : "";
   // While dragging, and after a drop until the face is redrawn: the face without the moving layers, and them on top.
-  const live = drag && frames && frames.design === design && frames.key === dragKey(drag.ids, mode, pixels, choice) ? { dx: 0, dy: 0, frames } : null;
-  const iconLive = iconDrag && iconFrames && iconFrames.design === design && iconFrames.key === iconKey ? { ...iconDrag, frames: iconFrames } : null;
+  const live = drag && frames && frames.design === design && frames.key === dragKey(drag.ids, mode, pixels, choice, drag.chartPart) ? { dx: 0, dy: 0, frames } : null;
+  const iconLive = partDrag && iconFrames && iconFrames.design === design && iconFrames.key === iconKey ? { ...partDrag, frames: iconFrames } : null;
   const lifted = live ?? iconLive ?? holding;
   const k = lifted ? (FACE_PX * zoom) / lifted.frames.size : 1;
   const sprite = lifted?.frames.sprite;
@@ -1084,7 +1298,7 @@ export default function StudioEditor() {
 
           <div className="st-canvas-face" onPointerDown={(e) => { if (e.target === e.currentTarget) setSel(null); }}>
             <div className="st-bezel" style={{ width: FACE_PX * zoom, height: FACE_PX * zoom }}>
-              <div ref={faceBox} className="st-face-box" onDragStart={(e) => e.preventDefault()}>
+              <div ref={faceBox} className="st-face-box" onDragStart={(e) => e.preventDefault()} onPointerLeave={() => { if (!drag) { setHover(null); setHoverChartPart(null); } }}>
                 <FaceView src={frame} size={FACE_PX * zoom} label={t("{name} on {watch}", { name, watch: watch.label })} over={over} onShown={shownNow}>
                   {guides ? <div className="st-safe" aria-hidden="true" /> : null}
                   <SnapMarks store={snapped} scale={scale} guide={guide} gap={gap} />
@@ -1092,27 +1306,39 @@ export default function StudioEditor() {
                     <button key={i.key} type="button" className="st-spot" aria-label={t("Add {name} here", { name: t(i.label) })} title={t(i.label)} style={spot(i.bounds!)} onClick={() => void add(i)}>
                       <Icon name="plus" size={14} width={2.6} />
                     </button>
-                  )) : hits.map((l) => (
-                    <button key={l.spot?.id ?? l.id} type="button" className="st-hit" data-fixed={!canMove(l) || isLocked(active, l) || undefined} aria-label={t("Select {name}", { name: t(l.label) })} style={box(l)}
-                      draggable={false} onPointerEnter={(e) => { if (!e.buttons) setHover(l.id); }} onPointerDown={startDrag(l)} />
+                  )) : hitTargets.map((h) => (
+                    <button key={h.key} type="button" className="st-hit" data-fixed={!canMove(h.layer) || isLocked(active, h.layer) || undefined} aria-label={t("Select {name}", { name: h.label })}
+                      style={boxStyle(h.bounds, !!drag?.ids.includes(h.layer.id) && (!drag.chartPart || drag.chartPart === h.part))}
+                      draggable={false} onPointerEnter={(e) => { if (!e.buttons) { setHover(h.layer.id); setHoverChartPart(h.part); } }} onPointerDown={(e) => startDrag(h.layer, h.part, e)} />
                   ))}
                   {left === "layers" && !drag && mode === "current" && library ? (
                     <ChartMates design={active} row={chartRows.find((r) => r.shown) ?? null} details={library.ctx.details} loadAssets={source.loadAssets} spot={spot}
-                      onPick={(readout) => { edit((x) => showTemplateChartPage(x, readout)); setSel("native:chart"); setInsp("layer"); }} />
+                      onPick={(readout) => { edit((x) => showTemplateChartPage(x, readout)); setSel("native:chart", "readout"); setInsp("layer"); }} />
                   ) : null}
                   {left === "layers" ? selected.slice(1).filter((l) => l.bounds && l.visible).map((l) => <div key={l.id} className="st-sel st-sel-extra" style={box(l)} aria-hidden="true" />) : null}
-                  {layer?.bounds && layer.visible && left === "layers" ? (
-                    <div className="st-sel" style={box(layer)} aria-hidden="true">
+                  {partGrips.length && layer?.visible && left === "layers" && !drag ? partGrips.map((g) => {
+                    const liveGrip = iconLive && partDrag?.id === g.id ? iconLive : null;
+                    return (
+                      <div key={g.id} className="st-icon-grip" data-dragging={liveGrip ? true : undefined}
+                        style={spot(liveGrip ? { x0: g.bounds.x0 + liveGrip.dx, y0: g.bounds.y0 + liveGrip.dy, x1: g.bounds.x1 + liveGrip.dx, y1: g.bounds.y1 + liveGrip.dy } : g.bounds)}
+                        role="button" aria-label={t("Move the {name}", { name: g.label.toLowerCase() })} title={g.title}
+                        onPointerEnter={(e) => { if (!e.buttons) setHoverGrip(g.id); }}
+                        onPointerDown={(e) => startPartDrag(g, e)} />
+                    );
+                  }) : null}
+                  {layer && selBounds && layer.visible && left === "layers" ? (
+                    <div className="st-sel" style={boxStyle(selBounds, !!drag?.ids.includes(layer.id))} aria-hidden="true">
                       {([0, 1, 2, 3] as const).map((c) => (
                         resizable ? <i key={c} data-resize={c} title={t("Drag to resize (Alt: from the middle)")} onPointerDown={startResize(layer, c)} /> : <i key={c} />
                       ))}
-                      <span>{selected.length > 1 ? t("{n} layers", { n: selected.length }) : `${t(layer.label)}${stateLabel(layer)}`}</span>
+                      {edgeResizable ? (["n", "s", "w", "e"] as const).map((edge) => (
+                        <i key={edge} data-edge={edge} title={t("Drag to stretch (Alt: from the middle)")} onPointerDown={startEdgeResize(layer, edge)} />
+                      )) : null}
+                      {rotatable ? (
+                        <b className="st-rot" data-active={rotateDeg !== null || undefined} title={t("Drag to rotate (Shift: 15° steps)")} onPointerDown={(e) => startRotate(layer, e)} />
+                      ) : null}
+                      <span data-drag={movable(layer) && rotateDeg === null ? "" : undefined} onPointerDown={movable(layer) ? (e) => startDrag(layer, activeChartPart, e) : undefined}>{selLabel}</span>
                     </div>
-                  ) : null}
-                  {iconGrip && layer?.visible && left === "layers" && !drag ? (
-                    <div className="st-icon-grip" data-dragging={iconLive ? true : undefined}
-                      style={spot(iconLive ? { x0: iconGrip.bounds.x0 + iconLive.dx, y0: iconGrip.bounds.y0 + iconLive.dy, x1: iconGrip.bounds.x1 + iconLive.dx, y1: iconGrip.bounds.y1 + iconLive.dy } : iconGrip.bounds)} role="button" aria-label={t("Move the {name}", { name: iconGrip.label.toLowerCase() })}
-                      title={t("Drag to move the icon (Shift: one direction)")} onPointerDown={(e) => startIconDrag(iconGrip.move, e)} />
                   ) : null}
                 </FaceView>
               </div>
@@ -1134,15 +1360,15 @@ export default function StudioEditor() {
               {pageStrip.map((r) => (
                 <button key={r.id} type="button" className="st-ch-chip" aria-pressed={r.shown} data-dim={!canPreviewPage(r) || undefined}
                   title={canPreviewPage(r) ? undefined : t("The preview shows this page once it has a readout")}
-                  onClick={() => { if (canPreviewPage(r) && !r.shown) void lookAtPage(r.id, edit); }}><b>{r.number}</b>{t(r.label)}</button>
+                  onClick={() => { if (canPreviewPage(r) && !r.shown) void lookAtPage(r.id, sim.enabled ? look : edit); }}><b>{r.number}</b>{t(r.label)}</button>
               ))}
-              <span className="st-sep" aria-hidden="true" />
-              <button type="button" className="st-icon-btn" aria-label={t("Pages")} title={t("Add or remove pages")} onClick={openChart}><Icon name="plus" /></button>
+              {sim.enabled ? null : <>
+                <span className="st-sep" aria-hidden="true" />
+                <button type="button" className="st-icon-btn" aria-label={t("Pages")} title={t("Add or remove pages")} onClick={openChart}><Icon name="plus" /></button>
+              </>}
             </div>
           ) : null}
 
-          {sim.enabled ? <SimPanel sim={sim} setSim={setSim} speed={speed} setSpeed={setSpeed} design={active} layers={library?.ctx.layers ?? []} spots={spots} choice={choice} setChoice={setChoice}
-            slot={slotNow} slotShown={slotPreview(slotNow, active)} onSlot={(id) => edit((x) => setSlotPreview(x, id))} /> : null}
           {toast ? <div className="st-toast" role="status"><Icon name="check" size={15} width={2.6} />{toast}</div> : null}
 
           <div className="st-tools" role="toolbar" aria-label={t("Canvas tools")}>
@@ -1176,10 +1402,14 @@ export default function StudioEditor() {
             e.preventDefault(); e.stopPropagation();
             const w = clampInspector(next); setInspWidth(w); keepInspWidth(w);
           }} />
-        <aside className="st-right" aria-label={t("Inspector")} data-tab={insp} style={{ width: inspWidth }}>
-          <Segmented label={t("Inspector")} value={insp} onChange={setInsp} className="st-tabs"
-            options={[{ value: "layer", label: t("Layer") }, { value: "face", label: t("Face") }, { value: "ai", label: <><Icon name="spark" size={14} />AI</> }]} />
-          {insp === "ai" ? (
+        <aside className="st-right" aria-label={t("Inspector")} data-tab={sim.enabled ? "sim" : insp} style={{ width: inspWidth }}>
+          {sim.enabled ? null : <Segmented label={t("Inspector")} value={insp} onChange={setInsp} className="st-tabs"
+            options={[{ value: "layer", label: t("Layer") }, { value: "face", label: t("Face") }, { value: "ai", label: <><Icon name="spark" size={14} />AI</> }]} />}
+          {/* Simulating, the panel is the simulation: it stays off the watch, which it used to cover. */}
+          {sim.enabled ? (
+            <SimPanel sim={sim} setSim={setSim} speed={speed} setSpeed={setSpeed} design={active} layers={library?.ctx.layers ?? []} spots={spots} choice={choice} setChoice={setChoice}
+              slot={slotNow} slotShown={slotPreview(slotNow, active)} onSlot={(id) => edit((x) => setSlotPreview(x, id))} />
+          ) : insp === "ai" ? (
             <Suspense fallback={null}><Watchmaker projectId={id} /></Suspense>
           ) : insp === "layer" ? (
             selected.length > 1 ? (

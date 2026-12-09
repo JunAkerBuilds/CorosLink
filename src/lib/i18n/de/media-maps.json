@@ -708,5 +708,21 @@
   "Add your Mapbox token first.": "Füg zuerst dein Mapbox-Token hinzu.",
   "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "Mapbox akzeptiert das gespeicherte Token nicht mehr. Füg ein neues ein oder entferne es.",
   "{watch} doesn't show offline maps, so map areas can't go on it.": "{watch} zeigt keine Offline-Karten, daher können keine Kartenbereiche darauf.",
-  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} nimmt ganze Kartenregionen, keine Kartenbereiche. Nutze stattdessen COROS Maps."
+  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} nimmt ganze Kartenregionen, keine Kartenbereiche. Nutze stattdessen COROS Maps.",
+  "Pick your watch model, or connect your watch.": "Wähl dein Uhrenmodell oder verbinde deine Uhr.",
+  "Map areas are already being downloaded.": "Es werden schon Kartenbereiche heruntergeladen.",
+  "Stopped. Files already downloaded are kept.": "Angehalten. Schon heruntergeladene Dateien bleiben erhalten.",
+  "That download isn't on this computer any more.": "Dieser Download ist nicht mehr auf diesem Computer.",
+  "Wait for the running download or copy to finish.": "Warte, bis der laufende Download oder Kopiervorgang fertig ist.",
+  "Nothing is being copied or downloaded.": "Es wird nichts kopiert oder heruntergeladen.",
+  "Plug the watch in to copy maps": "Schließ die Uhr an, um Karten zu kopieren",
+  "Delete {name} from this computer": "{name} von diesem Computer löschen",
+  "Delete from this computer": "Von diesem Computer löschen",
+  "Watch model": "Uhrenmodell",
+  "Pick your watch": "Wähl deine Uhr",
+  "This computer downloads the maps now. Copy them to the watch whenever it's plugged in.": "Dieser Computer lädt die Karten jetzt herunter. Kopier sie auf die Uhr, sobald sie angeschlossen ist.",
+  "Pick your watch to see the size": "Wähl deine Uhr, um die Größe zu sehen",
+  "Downloading {name}": "{name} wird heruntergeladen",
+  "Download to this computer": "Auf diesen Computer herunterladen",
+  "No watch needed. Plug it in later to copy them over.": "Keine Uhr nötig. Schließ sie später an, um sie zu kopieren."
 }

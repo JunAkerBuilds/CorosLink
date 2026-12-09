@@ -6,6 +6,7 @@
 //   digest (never the password) are kept in studio/coros-account.bin, sealed with the OS keychain. Without a real
 //   keychain nothing is written: the session lasts until the app quits and the account can't be saved.
 // - The page sees only who is signed in, the region and whether an account is saved.
+// - Nobody picks a region: sign-in asks each of COROS's regions in turn until one knows the account.
 // - Packages download only from URLs a catalog listed in this run, only from COROS's hosts.
 // - Requests go through the global fetch, so Local-Only Mode (dataMode.ts) applies; sign-in and the lists are reads.
 import { randomBytes } from "node:crypto";
@@ -15,7 +16,7 @@ import { gunzipSync } from "node:zlib";
 import type { Sealer } from "../secrets";
 import type { CorosWatchfaceTheme } from "../../watchface/types";
 import {
-  API_SUCCESS, buildMobileLoginPayload, extractDecimalProperty, findHttpsUrlInJson, hashCorosPassword, mobileBase, mobileHeaders,
+  API_SUCCESS, buildMobileLoginPayload, COROS_REGIONS, extractDecimalProperty, findHttpsUrlInJson, hashCorosPassword, mobileBase, mobileHeaders,
   MOBILE_HOSTS, normalizeCorosWatchfaceThemes, parseCorosMobileJson, regionOf, suggestRegion, themeListBody, themeListEndpoint,
   type CorosCatalog, type CorosRegion,
 } from "./corosMobile";
@@ -29,13 +30,13 @@ export class AccountProblem extends Error {
 
 interface Session { accessToken: string; userId?: string; region: CorosRegion; email: string }
 interface Saved { account: string; pwdHash: string }
-interface State { installId: string; session?: Session; saved?: Saved }
+/** `region` is where the account last signed in: the first one asked next time. */
+interface State { installId: string; session?: Session; saved?: Saved; region?: CorosRegion }
 
 export interface AccountStatus {
   signedIn: boolean;
   email?: string;
   region?: CorosRegion;
-  suggestedRegion: CorosRegion;
   /** The saved account's email, when one is saved. */
   savedEmail?: string;
   /** False where there's no OS keychain: then nothing is saved. */
@@ -70,6 +71,10 @@ export function buildCreateLinkBody(input: { backgroundImageId: number; firmware
   if (!/^\d+$/.test(input.templateId) || !/^\d+$/.test(input.sourceTemplateId)) throw new AccountProblem(t("Invalid COROS watch face template ID."), "badInput");
   return `{"type":2,"watchFaceTemplateUserCustom":{"backgroundImageId":${input.backgroundImageId},"firmwareType":${JSON.stringify(input.firmwareType)},"srcWatchFaceTemplateId":${input.sourceTemplateId},"watchFaceTemplateId":${input.templateId},"watchFaceTemplateName":${JSON.stringify(input.name)}}}`;
 }
+
+/** COROS turning a request down, in its own words with its code. */
+const refused = (result: string, message?: string) => new AccountProblem(
+  `${message?.trim() || t("COROS refused that.")}${result && result !== "LOCAL" ? ` (COROS ${result})` : ""}`, result === "LOCAL" ? "localOnly" : "coros", result === "LOCAL" ? 403 : 400);
 
 const isCorosHost =(host: string) => host === "coros.com" || host.endsWith(".coros.com");
 // eslint-disable-next-line no-control-regex
@@ -111,6 +116,7 @@ export class CorosAccount {
               installId: read.installId,
               ...(read.session?.accessToken && typeof read.session.email === "string" ? { session: { ...read.session, region: regionOf(read.session.region) } } : {}),
               ...(read.saved && typeof read.saved.account === "string" && /^[a-f0-9]{32}$/.test(read.saved.pwdHash ?? "") ? { saved: read.saved } : {}),
+              ...(read.region ? { region: regionOf(read.region) } : {}),
             };
             if (stale) await this.write(state);
           }
@@ -145,14 +151,13 @@ export class CorosAccount {
     return {
       signedIn: Boolean(s.session),
       ...(s.session ? { email: s.session.email, region: s.session.region } : {}),
-      suggestedRegion: s.session?.region ?? suggestRegion(this.options.locale),
       ...(s.saved ? { savedEmail: s.saved.account } : {}),
       canSave: await this.options.secure(),
     };
   }
 
-  /** One mobile API call. 1019 means the session expired: signed out at once. */
-  private async request<T>(endpoint: string, init: { body: string | FormData; region: CorosRegion; session?: Session; allow?: string[]; extraHeaders?: Record<string, string> }):
+  /** One mobile API call. 1019 means the session expired: signed out at once. `anyResult` hands every answer back. */
+  private async request<T>(endpoint: string, init: { body: string | FormData; region: CorosRegion; session?: Session; allow?: string[]; anyResult?: boolean; extraHeaders?: Record<string, string> }):
     Promise<{ result: string; message?: string; data?: T; raw: string }> {
     const { installId } = await this.load();
     const token = init.session?.accessToken;
@@ -164,6 +169,7 @@ export class CorosAccount {
         // A form sets its own multipart content type.
         headers: { ...mobileHeaders(installId, token, init.session?.userId), ...init.extraHeaders, ...(typeof init.body === "string" ? { "Content-Type": "application/json" } : {}) },
         body: init.body,
+        signal: AbortSignal.timeout(15_000),
       });
     } catch { throw new AccountProblem(t("COROS couldn't be reached. Check the connection and try again."), "offline", 502); }
     const raw = await answer.text();
@@ -171,45 +177,85 @@ export class CorosAccount {
     let payload: { result?: unknown; apiCode?: unknown; message?: string; data?: T };
     try { payload = parseCorosMobileJson(raw) as typeof payload; } catch { throw new AccountProblem(t("COROS sent an answer that couldn't be read."), "coros", 502); }
     const result = String(payload.result ?? payload.apiCode ?? "");
-    if (result !== API_SUCCESS && !init.allow?.includes(result)) {
+    if (result !== API_SUCCESS && !init.anyResult && !init.allow?.includes(result)) {
       if (result === "1019") {
         await this.signOut();
         throw new AccountProblem(t("Your COROS sign-in expired. Sign in again."), "signedOut", 401);
       }
-      throw new AccountProblem(`${payload.message?.trim() || t("COROS refused that.")}${result && result !== "LOCAL" ? ` (COROS ${result})` : ""}`, result === "LOCAL" ? "localOnly" : "coros", result === "LOCAL" ? 403 : 400);
+      throw refused(result, payload.message);
     }
     return { result, message: payload.message, data: payload.data, raw };
   }
 
-  private async establish(account: string, pwdHash: string, region: CorosRegion): Promise<void> {
+  /**
+   * Signs in on the region that knows the account: the last one it signed in on (else this computer's likely one)
+   * first, then the rest. A region that doesn't know it says "not registered"; one that can't be reached is passed
+   * over, and any other answer (a wrong password, Local-Only Mode) is the account's own and ends the search.
+   */
+  private async establish(account: string, pwdHash: string, remember?: boolean): Promise<void> {
     const revision = ++this.revision;
-    let envelope = await this.request<{ accessToken?: string; userId?: string }>("/user/login", { region, body: JSON.stringify(buildMobileLoginPayload(account, pwdHash, 1)), allow: ["1115"] });
-    // 1115 "User logged in" is the client's session-conflict checkpoint; retrying with checkStatus 0 is the app's own next step.
-    if (envelope.result === "1115") envelope = await this.request("/user/login", { region, body: JSON.stringify(buildMobileLoginPayload(account, pwdHash, 0)) });
-    const accessToken = envelope.data?.accessToken?.trim();
-    if (!accessToken) throw new AccountProblem(t("COROS didn't return a session. Try again."), "coros", 502);
-    if (revision !== this.revision) throw new AccountProblem(t("The COROS sign-in changed meanwhile. Sign in again."), "changed", 409);
-    const userId = extractDecimalProperty(envelope.raw, "userId") ?? (typeof envelope.data?.userId === "string" ? envelope.data.userId : undefined);
-    this.known.clear();
-    await this.update((s) => ({ ...s, session: { accessToken, ...(userId ? { userId } : {}), region, email: account } }));
+    const checkRevision = () => {
+      if (revision !== this.revision) throw new AccountProblem(t("The COROS sign-in changed meanwhile. Sign in again."), "changed", 409);
+    };
+    const before = await this.load();
+    const first = before.region ?? before.session?.region ?? suggestRegion(this.options.locale);
+    const login = (region: CorosRegion, checkStatus: 0 | 1) =>
+      this.request<{ accessToken?: string; userId?: string }>("/user/login", { region, body: JSON.stringify(buildMobileLoginPayload(account, pwdHash, checkStatus)), anyResult: true });
+    let unknown: AccountProblem | undefined, unreached: AccountProblem | undefined;
+    for (const region of [first, ...COROS_REGIONS.filter((r) => r !== first)]) {
+      checkRevision();
+      let envelope: Awaited<ReturnType<typeof login>>;
+      try {
+        envelope = await login(region, 1);
+        // 1115 "User logged in" is the client's session-conflict checkpoint; retrying with checkStatus 0 is the app's own next step.
+        if (envelope.result === "1115") {
+          checkRevision();
+          envelope = await login(region, 0);
+        }
+      } catch (error) {
+        if (!(error instanceof AccountProblem) || error.status !== 502) throw error;
+        unreached ??= error;
+        continue;
+      }
+      if (envelope.result !== API_SUCCESS) {
+        const problem = refused(envelope.result, envelope.message);
+        if (envelope.result !== "1031" && !/not registered/i.test(envelope.message ?? "")) throw problem;
+        unknown ??= problem;
+        continue;
+      }
+      const accessToken = envelope.data?.accessToken?.trim();
+      if (!accessToken) throw new AccountProblem(t("COROS didn't return a session. Try again."), "coros", 502);
+      const canSave = remember === true ? await this.options.secure() : false;
+      checkRevision();
+      const userId = extractDecimalProperty(envelope.raw, "userId") ?? (typeof envelope.data?.userId === "string" ? envelope.data.userId : undefined);
+      this.known.clear();
+      await this.update((s) => {
+        const next = { ...s, region, session: { accessToken, ...(userId ? { userId } : {}), region, email: account } };
+        if (remember === true && canSave) next.saved = { account, pwdHash };
+        else if (remember === false) delete next.saved;
+        return next;
+      });
+      return;
+    }
+    checkRevision();
+    // A region that couldn't be reached may be the one with the account, so that is said before "not registered".
+    throw unreached ?? unknown ?? new AccountProblem(t("COROS refused that."));
   }
 
-  async signIn(input: { email?: unknown; password?: unknown; region?: unknown; remember?: unknown }): Promise<AccountStatus> {
+  async signIn(input: { email?: unknown; password?: unknown; remember?: unknown }): Promise<AccountStatus> {
     const account = typeof input.email === "string" ? input.email.trim() : "";
     const password = typeof input.password === "string" ? input.password : "";
     if (!account || !password || account.length > 200 || CONTROL.test(account)) throw new AccountProblem(t("Enter your COROS email and password."), "badInput");
     const pwdHash = hashCorosPassword(password);
-    await this.establish(account, pwdHash, regionOf(input.region));
-    if (input.remember === true && (await this.options.secure())) await this.update((s) => ({ ...s, saved: { account, pwdHash } }));
-    else if (input.remember === false) await this.update(({ saved: _saved, ...s }) => s);
+    await this.establish(account, pwdHash, typeof input.remember === "boolean" ? input.remember : undefined);
     return this.status();
   }
 
   /** Signs in again with the saved account. */
-  async signInSaved(input: { region?: unknown }): Promise<AccountStatus> {
+  async signInSaved(): Promise<AccountStatus> {
     const { saved } = await this.load();
     if (!saved) throw new AccountProblem(t("No COROS account is saved here. Enter your email and password."), "noSaved");
-    await this.establish(saved.account, saved.pwdHash, regionOf(input.region));
+    await this.establish(saved.account, saved.pwdHash);
     return this.status();
   }
 
@@ -225,7 +271,7 @@ export class CorosAccount {
     const session = input.session?.accessToken && input.session.email ? { accessToken: input.session.accessToken, ...(input.session.userId ? { userId: input.session.userId } : {}), region: regionOf(input.session.region), email: input.session.email } : undefined;
     if (!saved && !session) return false;
     this.revision++;
-    await this.update((s) => ({ ...s, ...(session ? { session } : {}), ...(saved ? { saved } : {}) }));
+    await this.update((s) => ({ ...s, ...(session ? { session, region: session.region } : {}), ...(saved ? { saved } : {}) }));
     return true;
   }
 

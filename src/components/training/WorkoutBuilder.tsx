@@ -8,8 +8,8 @@ import { NotWiredError, useLoaded, type Origin } from "@/data/core";
 import type { HubClimbSystem, HubExercise, HubSport, HubStepTarget } from "@/data/hub";
 import { loadExerciseList, newStepId, removeWorkout, scheduleWorkout, type BuilderData } from "@/data/workouts";
 import {
-  allowsRepeats, CUSTOM_ZONE, DEFAULT_NAME, defaultIntensity, defaultPool, defaultTarget, derivedText, DESCRIPTION_MAX, distanceText, docChecks, docReady, docShape,
-  docTotals, docUnwired, fitToSport, formatPaceRange, GRADE_SYSTEMS, gradesOf, gradeSystemOf, HEART_BASES, INTENSITY_LABEL, intensitiesFor, isCard, KIND_LABEL,
+  addInPlace, allowsRepeats, withTarget, CUSTOM_ZONE, DEFAULT_NAME, defaultIntensity, defaultPool, defaultTarget, derivedText, DESCRIPTION_MAX, distanceText, docChecks, docReady, docShape,
+  docTotals, docUnwired, fitToSport, formatPaceRange, GRADE_SYSTEMS, GRADE_OFFSETS, gradeOffsetText, gradesOf, gradeSystemOf, stepGradeSystem, stepGradeSystems, withStepGradeSystem, HEART_BASES, INTENSITY_LABEL, intensitiesFor, isCard, KIND_LABEL,
   kindsFor, listSteps, newRepeat, newStep, OPEN_TEXT, pacingFor, parseNumber, parsePaceRange, PER_SET_LABEL, repeatText, REST_CHIPS, setsText, shapeLabel, SPORTS,
   stepProblem, STROKES, TARGET_LABEL, targetsFor, withGradeSystem, withKind, zonesFor,
   type BuilderDoc, type BuilderIntensity, type BuilderIntensityKind, type BuilderItem, type BuilderKind, type BuilderRepeat, type BuilderStep, type HeartBasis,
@@ -27,8 +27,21 @@ const KIND_BAR: Record<BuilderKind, string> = {
   warmup: "var(--h-blue)", cooldown: "var(--h-blue)", training: "var(--h-coral)", rest: "rgba(var(--fg-rgb), 0.4)", sendOff: "rgba(var(--fg-rgb), 0.4)",
 };
 
-type Drop = { id: string; after: boolean } | { block: string } | null;
+export type Drop = { id: string; after: boolean } | { block: string } | null;
 const sameDrop = (a: Drop, b: Drop) => JSON.stringify(a) === JSON.stringify(b);
+/** How far in from a repeat block's top or bottom a drop still lands beside it (its header and its footer). */
+const BLOCK_EDGE = 40;
+/**
+ * Where something dragged over a repeat block lands, from the pointer's place in it: above it near the top, below it
+ * near the bottom, else inside at its end. A repeat only ever lands beside another, by the nearer half.
+ */
+export function blockDrop(id: string, y: number, height: number, movingRepeat: boolean): Drop {
+  if (movingRepeat) return { id, after: y > height / 2 };
+  const edge = Math.min(BLOCK_EDGE, height / 3);
+  if (y < edge) return { id, after: false };
+  if (y > height - edge) return { id, after: true };
+  return { block: id };
+}
 type StepPatch = Partial<Omit<BuilderStep, "id" | "type">>;
 
 /**
@@ -74,7 +87,7 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
   const replaceStep = (next: BuilderStep) => edit((list) => list.map((item) => (item.type === "step" ? (item.id === next.id ? next : item) : { ...item, steps: item.steps.map((s) => (s.id === next.id ? next : s)) })));
   const move = (id: string, dir: -1 | 1) => { refocus.current = id; edit((list) => moveItem(list, id, dir)); };
 
-  /* Drag and drop: a step lands before or after the row it is dropped on, or at the end of a block. */
+  /* Drag and drop: a step lands before or after the row it is dropped on; on a block, above it, below it or at its end. */
   const dragProps = (id: string) => ({
     onDragStart: (e: DragEvent<HTMLElement>) => {
       e.dataTransfer.effectAllowed = "move";
@@ -95,8 +108,12 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
   const overBlock = (id: string) => (e: DragEvent<HTMLElement>) => {
     if (!dragId || dragId === id) return;
     e.preventDefault();
-    const next: Drop = { block: id };
-    if (!sameDrop(drop, next)) setDrop(next);
+    {
+      // The block's top and bottom edges take the drop beside it; a repeat can't go inside another, so it only goes beside.
+      const r = e.currentTarget.getBoundingClientRect();
+      const next: Drop = blockDrop(id, e.clientY - r.top, r.height, items.some((i) => i.id === dragId && i.type === "repeat"));
+      if (!sameDrop(drop, next)) setDrop(next);
+    }
   };
   const onDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault(); e.stopPropagation();
@@ -117,7 +134,7 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
   };
   const save = () => {
     setBusy(true); setProblem(null);
-    scheduleWorkout({ doc, date, toCoros, coros, savedId, repeatWeeks: initial.repeatWeeks, saveToLibrary: !existing && keep, pacing: initial.pacing }).then((result) => {
+    scheduleWorkout({ doc, date, toCoros, coros, savedId, repeatWeeks: initial.repeatWeeks, saveToLibrary: !existing && keep, pacing: initial.pacing, library: initial.library, numbers: initial.numbers }).then((result) => {
       if (!result.libraryProblem) { router.push(backHref); return; }
       setDone(true); setBusy(false);
       setProblem(t("It is on your calendar for {day}, but COROS didn’t save the library copy: {problem}", { day: shortDay(date), problem: result.libraryProblem }));
@@ -149,7 +166,7 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
     ...(sport === "swim" ? ["sendOff" as const] : []),
   ];
   const add = (kind: BuilderKind | "repeat" | "station") => edit((list) =>
-    addItem(list, kind === "repeat" ? newRepeat([newStepId(), newStepId(), newStepId()], doc) : newStep(newStepId(), kind === "station" ? "training" : kind, doc, kind === "station")));
+    addInPlace(list, kind === "repeat" ? newRepeat([newStepId(), newStepId(), newStepId()], doc) : newStep(newStepId(), kind === "station" ? "training" : kind, doc, kind === "station")));
 
   return (
     <main className="page" style={{ gap: 20, paddingTop: 24 }}>
@@ -190,7 +207,7 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
             {doc.gradeSystem ? (
               <Select field aria-label={t("Grade system")} value={gradeSystemOf(doc)} style={{ height: 44 }}
                 onChange={(e) => { setProblem(null); setDoc((d) => withGradeSystem(d, e.target.value as HubClimbSystem)); }}>
-                {GRADE_SYSTEMS.map((g) => <option key={g.system} value={g.system}>{t(g.label)}</option>)}
+                {GRADE_SYSTEMS.filter((g) => stepGradeSystems(doc.sport).includes(g.system) || g.system === gradeSystemOf(doc)).map((g) => <option key={g.system} value={g.system}>{t(g.label)}</option>)}
               </Select>
             ) : null}
           </div>
@@ -220,7 +237,7 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
 
           {items.map((item) => item.type === "step" ? row(item) : (
             <BlockBox key={item.id} block={item} total={repeatText(item, doc, pacing)} sport={sport}
-              dropHere={drop != null && "block" in drop && drop.block === item.id}
+              dropHere={drop == null ? false : "block" in drop ? drop.block === item.id : drop.id === item.id ? (drop.after ? "after" : "before") : false}
               canUp={canMove(items, item.id, -1)} canDown={canMove(items, item.id, 1)}
               onCount={(n) => edit((list) => setRepeatCount(list, item.id, n))}
               onAdd={(kind) => edit((list) => addItem(list, newStep(newStepId(), kind, doc), item.id))}
@@ -415,7 +432,7 @@ function TargetFields({ step, doc, n, onChange }: Pick<RowProps, "step" | "doc" 
   return (
     <>
       <Select field aria-label={t("Step {n} target", { n })} value={step.target} style={{ width: 124 }}
-        onChange={(e) => onChange(defaultTarget(e.target.value as HubStepTarget, sport, step.kind))}>
+        onChange={(e) => onChange(withTarget({ sport }, step, e.target.value as HubStepTarget))}>
         {targetsFor(sport, step).map((tg) => <option key={tg} value={tg}>{tx("target", TARGET_LABEL[tg])}</option>)}
       </Select>
       {step.target === "distance" ? (
@@ -479,11 +496,6 @@ function IntensityValues({ step, doc, n, numbers, onChange }: Pick<RowProps, "st
     case "heartRatePercent": case "thresholdPacePercent": case "effortPacePercent": case "ftpPercent":
       return (
         <>
-          {i.kind === "heartRatePercent" ? (
-            <Select field aria-label={t("Step {n} heart-rate basis", { n })} value={i.basis ?? "maxHr"} style={{ width: 172 }} onChange={(e) => set({ basis: e.target.value as HeartBasis })}>
-              {HEART_BASES.map((b) => <option key={b.basis} value={b.basis}>{t(b.label)}</option>)}
-            </Select>
-          ) : null}
           <Select field aria-label={t("Step {n} zone", { n })} value={i.zone ?? CUSTOM_ZONE} onChange={(e) => set(e.target.value === CUSTOM_ZONE ? { zone: CUSTOM_ZONE } : { zone: e.target.value, low: undefined, high: undefined })}>
             {zoneList.map((z) => <option key={z.key} value={z.key}>{t(z.label)} · {z.low}-{z.high}%</option>)}
             <option value={CUSTOM_ZONE}>{t("Custom range")}</option>
@@ -511,10 +523,22 @@ function IntensityValues({ step, doc, n, numbers, onChange }: Pick<RowProps, "st
       return <NumberBox label={t("Step {n} RPE", { n })} value={i.low} low={1} high={10} step={1} width={56} onChange={(v) => set({ low: v })} />;
     case "grade":
       return (
-        <Select field aria-label={t("Step {n} grade", { n })} value={i.gradeOffset !== undefined ? "offset" : i.grade ?? ""} onChange={(e) => set({ grade: e.target.value, gradeOffset: undefined })}>
-          {i.gradeOffset !== undefined ? <option value="offset">{t("Onsight")} {i.gradeOffset > 0 ? "+" : i.gradeOffset < 0 ? "−" : ""}{Math.abs(i.gradeOffset) || ""}</option> : null}
-          {gradesOf(doc).map((g) => <option key={g} value={g}>{g}</option>)}
-        </Select>
+        <>
+          <Select field aria-label={t("Step {n} grade system", { n })} value={stepGradeSystem(doc, i)}
+            onChange={(e) => onChange({ intensity: withStepGradeSystem(doc, i, e.target.value as HubClimbSystem) })}>
+            {GRADE_SYSTEMS.filter((g) => stepGradeSystems(doc.sport).includes(g.system) || g.system === stepGradeSystem(doc, i)).map((g) => <option key={g.system} value={g.system}>{t(g.label)}</option>)}
+          </Select>
+          <Select field flyout aria-label={t("Step {n} grade", { n })} value={i.gradeOffset !== undefined ? `offset:${i.gradeOffset}` : i.grade ?? ""}
+            onChange={(e) => (e.target.value.startsWith("offset:") ? set({ grade: undefined, gradeOffset: Number(e.target.value.slice(7)) }) : set({ grade: e.target.value, gradeOffset: undefined }))}>
+            {/* Training Hub's two kinds of grade, in its words: relative to the athlete's onsight grade, or a grade of the system. */}
+            <optgroup label={t("Onsight Grade")}>
+              {GRADE_OFFSETS.map((offset) => <option key={offset} value={`offset:${offset}`}>{gradeOffsetText(offset)}</option>)}
+            </optgroup>
+            <optgroup label={t("Level Grade")}>
+              {gradesOf(doc, i).map((g) => <option key={g} value={g}>{g}</option>)}
+            </optgroup>
+          </Select>
+        </>
       );
   }
 }
@@ -522,11 +546,22 @@ function IntensityValues({ step, doc, n, numbers, onChange }: Pick<RowProps, "st
 /** The kind of target. `labels` renames a few for the exercise card ("Added weight"). */
 function IntensitySelect({ step, doc, label, labels, style, onChange }: Pick<RowProps, "step" | "doc" | "onChange"> & { label: string; labels?: Partial<Record<BuilderIntensityKind, string>>; style?: React.CSSProperties }) {
   const kinds = intensitiesFor(doc.sport, step);
+  const i = step.intensity;
+  // One list, as Training Hub has it: the three heart rate percentages sit beside the other targets.
+  const pick = (value: string) => {
+    const [kind, basis] = value.split(":") as [BuilderIntensityKind, HeartBasis | undefined];
+    if (!basis) return onChange({ intensity: defaultIntensity(kind, doc) });
+    // Another heart rate number keeps the zone; a custom range starts again as a zone.
+    const kept = i.kind === "heartRatePercent" && i.zone !== CUSTOM_ZONE ? i : defaultIntensity(kind, doc);
+    onChange({ intensity: { ...kept, basis } });
+  };
   return (
-    <Select field aria-label={label} value={step.intensity.kind} style={style} disabled={kinds.length < 2 && step.intensity.kind !== "kept"}
-      onChange={(e) => onChange({ intensity: defaultIntensity(e.target.value as BuilderIntensityKind, doc) })}>
-      {step.intensity.kind === "kept" ? <option value="kept">{t(INTENSITY_LABEL.kept)}</option> : null}
-      {kinds.map((k) => <option key={k} value={k}>{labels?.[k] ?? t(INTENSITY_LABEL[k])}</option>)}
+    <Select field aria-label={label} value={i.kind === "heartRatePercent" ? `heartRatePercent:${i.basis ?? "maxHr"}` : i.kind} style={style}
+      disabled={kinds.length < 2 && i.kind !== "kept"} onChange={(e) => pick(e.target.value)}>
+      {i.kind === "kept" ? <option value="kept">{t(INTENSITY_LABEL.kept)}</option> : null}
+      {kinds.flatMap((k) => (k === "heartRatePercent"
+        ? HEART_BASES.map((b) => <option key={b.basis} value={`heartRatePercent:${b.basis}`}>{t(b.label)}</option>)
+        : [<option key={k} value={k}>{labels?.[k] ?? t(INTENSITY_LABEL[k])}</option>]))}
     </Select>
   );
 }
@@ -663,7 +698,7 @@ function ExerciseBox({ label, step, options, placeholder, invalid, onPick, onTyp
 }
 
 function BlockBox({ block, total, sport, dropHere, canUp, canDown, onCount, onAdd, onMove, onRemove, grip, onDragOver, onDrop, children }: {
-  block: BuilderRepeat; total: string; sport: HubSport; dropHere: boolean; canUp: boolean; canDown: boolean;
+  block: BuilderRepeat; total: string; sport: HubSport; dropHere: boolean | "before" | "after"; canUp: boolean; canDown: boolean;
   onCount: (n: number) => void; onAdd: (kind: BuilderKind) => void; onMove: (dir: -1 | 1) => void; onRemove: () => void;
   grip: RowProps["grip"]; onDragOver: (e: DragEvent<HTMLElement>) => void; onDrop: (e: DragEvent<HTMLElement>) => void; children: React.ReactNode;
 }) {

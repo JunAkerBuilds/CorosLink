@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Card, LinkButton } from "@/components/ui";
 import { HubSessionEndedError, useHubSession } from "@/data/hub";
 import { NotWiredError } from "@/data/core";
 import {
-  connectIntervals, disconnectIntervals, importDaysStore, importIntervalsActivity, intervalsStatus, listIntervalsActivities, saveImportDays,
+  ACTIVITY_FILE_TYPES, connectIntervals, disconnectIntervals, importActivityFile, importDaysStore, importIntervalsActivity, intervalsStatus, listIntervalsActivities, saveImportDays,
   type ImportDays, type IntervalsRow, type IntervalsStatus,
 } from "@/data/intervals";
 import { useStore } from "@/data/local/store";
@@ -19,6 +19,10 @@ const said = (e: unknown): string => (e instanceof Error ? e.message : t("C-LINK
 const CARD = { boxSizing: "border-box", padding: 18, display: "flex", flexDirection: "column", gap: 14 } as const;
 
 interface RowState { busy: boolean; error: string | null }
+/** A file picked from this computer: waiting, being sent, sent, or refused with `error`. */
+interface FileRow { id: number; name: string; state: "waiting" | "sending" | "sent"; error?: string }
+
+const TICK = <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.4, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
 
 export default function ImportPage() {
   const hub = useHubSession();
@@ -108,6 +112,46 @@ export default function ImportPage() {
     }
   };
 
+  /* Files from this computer, sent one after another */
+  const picker = useRef<HTMLInputElement>(null);
+  const uploadAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => { uploadAbort.current?.abort(); }, []);
+  const [files, setFiles] = useState<FileRow[]>([]);
+  const [sending, setSending] = useState(false);
+  const sendFiles = async (picked: File[]) => {
+    if (picked.length === 0) return;
+    uploadAbort.current?.abort();
+    const abort = new AbortController();
+    uploadAbort.current = abort;
+    const first = Date.now();
+    const mark = (id: number, next: Partial<FileRow>) => {
+      if (!abort.signal.aborted) setFiles((current) => current.map((row) => (row.id === id ? { ...row, ...next } : row)));
+    };
+    setFiles(picked.map((file, k) => ({ id: first + k, name: file.name, state: "waiting" })));
+    setSending(true);
+    try {
+      for (const [k, file] of picked.entries()) {
+        if (abort.signal.aborted) break;
+        mark(first + k, { state: "sending" });
+        try {
+          await importActivityFile(file, abort.signal);
+          mark(first + k, { state: "sent" });
+        } catch (e) {
+          if (abort.signal.aborted) break;
+          mark(first + k, { state: "waiting", error: said(e) });
+          // The same answer would come for every file left: say it once, on this one.
+          if (e instanceof HubSessionEndedError || e instanceof NotWiredError) {
+            if (!abort.signal.aborted) setFiles((current) => current.slice(0, k + 1));
+            break;
+          }
+        }
+      }
+    } finally {
+      if (uploadAbort.current === abort) uploadAbort.current = null;
+      if (!abort.signal.aborted) setSending(false);
+    }
+  };
+
   const found = IMPORT_RANGES.find((range) => range.days === days)?.label;
   const rangeLabel = found ? t(found) : t("{n} days", { n: days });
 
@@ -120,7 +164,7 @@ export default function ImportPage() {
             <span aria-hidden="true">/</span>
             <span aria-current="page">{t("Import")}</span>
           </nav>
-          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, letterSpacing: "-0.02em" }}>{t("Import from intervals.icu")}</h1>
+          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, letterSpacing: "-0.02em" }}>{t("Import activities")}</h1>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
           <LinkButton href="/activities">{t("Cancel")}</LinkButton>
@@ -136,7 +180,33 @@ export default function ImportPage() {
 
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 24 }}>
         <div style={{ flex: "2.4 1 640px", minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-          <Card aria-label={t("Activities")} aria-busy={refreshing} style={CARD}>
+          <Card aria-label={t("Files from this computer")} aria-busy={sending} style={CARD}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: "1 1 260px", minWidth: 0 }}>
+                <h2 className="h2">{t("Files from this computer")}</h2>
+                <span className="muted" style={{ fontSize: 13 }}>{t(".fit or .tcx. Each goes to your COROS account and shows up here once COROS has read it.")}</span>
+              </div>
+              <input ref={picker} type="file" multiple hidden aria-hidden="true" tabIndex={-1} accept={ACTIVITY_FILE_TYPES} onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ""; void sendFiles(picked); }} />
+              <Button variant="primary" style={{ fontSize: 14, fontWeight: 700 }} disabled={!signedIn || sending} onClick={() => picker.current?.click()}>{sending ? t("Sending…") : t("Choose files…")}</Button>
+            </div>
+            {files.length > 0 ? (
+              <div role="list" aria-label={t("Files")} style={{ maxHeight: 270, overflowY: "auto" }}>
+                {files.map((row) => (
+                  <div key={row.id} role="listitem" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 44, padding: "6px 4px", borderTop: "1px solid var(--line)", fontSize: 13 }}>
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: "block", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.name}</span>
+                      {row.error ? <span role="alert" style={{ fontSize: 12, color: "var(--h-rose-ink)" }}>{row.error}</span> : null}
+                    </span>
+                    {row.state === "sent" ? <span style={{ display: "flex", alignItems: "center", gap: 6, flex: "none", fontWeight: 600, color: "var(--h-mint-ink)" }}>{TICK}{t("Sent to COROS")}</span>
+                      : row.state === "sending" ? <span className="muted" role="status" style={{ flex: "none" }}>{t("Sending…")}</span> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </Card>
+
+          <Card aria-label={t("intervals.icu activities")} aria-busy={refreshing} style={CARD}>
+            <h2 className="h2">intervals.icu</h2>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div role="group" aria-label={t("How far back to look")} style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 {IMPORT_RANGES.map((range) => (

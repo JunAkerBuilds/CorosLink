@@ -55,6 +55,7 @@ describe("one workout, one activity", () => {
       { collection: "activity", id: watch.id, body: watch }, { collection: "activity.detail", id: watch.id, body: watchDetail },
       { collection: "ai.note", id: `workout.${watch.id}.en`, body: { kind: "workout", key: watch.id, language: "en", text: "Steady.", writer: "server" } },
       { collection: "strength.correction", id: watch.id, body: { sets: 3 } },
+      { collection: "activity.journal", id: watch.id, body: { felt: 4, note: "Held back on the last rep." } },
     ]);
     // The phone pushes its copy as a phone does.
     await store.handle(new Request("http://x/api/v1/me/sync", { method: "POST", headers: { Authorization: `Bearer ${store.token}` }, body: JSON.stringify({ changes: [
@@ -69,6 +70,8 @@ describe("one workout, one activity", () => {
     expect(store.get("ai.note", `workout.${phone.id}.en`)).toMatchObject({ key: phone.id, text: "Steady." });
     expect(store.get("ai.note", `workout.${watch.id}.en`)).toBeUndefined();
     expect(store.get("strength.correction", phone.id)).toEqual({ sets: 3 });
+    expect(store.get("activity.journal", phone.id)).toEqual({ felt: 4, note: "Held back on the last rep." });
+    expect(store.get("activity.journal", watch.id)).toBeUndefined();
     expect(readFileSync(path.join(fitFolder, `${phone.id}.fit`), "utf8")).toBe("FIT");
     // Local mode keeps its own copy of the file under the watch's id.
     expect(existsSync(path.join(fitFolder, `${watch.id}.fit`))).toBe(true);

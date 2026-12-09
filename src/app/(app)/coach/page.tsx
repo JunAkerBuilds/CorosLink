@@ -8,6 +8,19 @@ import { Composer, type Attached } from "@/components/coach/Composer";
 import { CoachBlockView } from "@/components/coach/CoachBlockView";
 import { PanelResize, usePanelWidth, type PanelWidth } from "@/components/coach/PanelResize";
 import { latestCard, type CoachMessage } from "@/data/coach";
+import { splitContext } from "@/lib/coach/context";
+
+/** Your words. Data the phone sent along (its `<context>` block) shows as a chip with its label, not as text. */
+function YouSaid({ text }: { text: string }) {
+  const { text: asked, context } = splitContext(text);
+  const chip = context?.label.trim();
+  return (
+    <>
+      {context && chip ? <ul className="co-you-files" aria-label={t("Files sent")}><li title={context.content}><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M20.5 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7" /></svg>{chip}</li></ul> : null}
+      {asked ? <p className="co-you">{asked}</p> : null}
+    </>
+  );
+}
 
 /** An answer picked on Coach's question card shows on the card, not again as a bubble. */
 const answeredOnCard = (before: CoachMessage | undefined, text: string): boolean =>
@@ -315,7 +328,7 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
                       {m.files.map((f) => <li key={f}><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M20.5 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7" /></svg>{f}</li>)}
                     </ul>
                   ) : null}
-                  <p className="co-you">{m.text}</p>
+                  <YouSaid text={m.text} />
                 </div>
               ) : (
                 <div key={m.id} className="co-coach">

@@ -5,12 +5,12 @@
 // comes back, `attachSources` finds the rows again in the program COROS has now, so the fields this editor
 // doesn't know survive a save exactly as they do in the phone app.
 import type {
-  HubClimbSystem, HubExercise, HubIntensity, HubSport, HubStepKind, HubStepTarget, HubStroke, HubWorkout, HubWorkoutBlock, HubWorkoutStep,
+  HubClimbSystem, HubExercise, HubHeartBasis, HubIntensity, HubSport, HubStepKind, HubStepTarget, HubStroke, HubWorkout, HubWorkoutBlock, HubWorkoutStep,
 } from "@/data/hub";
 import { HubProblem } from "./errors";
 import { at, int, isObject, list, num, round, word, type Json, type JsonObject } from "./json";
 import {
-  CLIMB_SYSTEM_ID, HUB_CLIMB_GRADES, SPORT_CODE, defaultGradeSystem, hubWorkoutProblem, isClimb, isFunctional, sportOfCode, usesExercises,
+  CLIMB_SYSTEM_ID, HUB_CLIMB_GRADES, SPORT_CODE, defaultGradeSystem, hubIntensitiesFor, hubWorkoutProblem, isClimb, isFunctional, sportOfCode, usesExercises,
 } from "./rules";
 
 /** A step with the COROS exercise it was read from. */
@@ -168,7 +168,8 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
   program.name = prefix(workout.name.trim(), 80);
   program.sportType = SPORT_CODE[sport];
   program.pbVersion = pbVersion;
-  program.estimatedTime = totalTime;
+  // A workout with no timed step (strength by reps) has no time of its own: a 0 here would hide the duration COROS works out.
+  if (totalTime > 0) program.estimatedTime = totalTime; else delete program.estimatedTime;
   program.estimatedDistance = totalDistance;
   program.distanceDisplayUnit = sport === "swim" ? (imperial ? 4 : 2) : (imperial ? 3 : 1);
   program.estimatedType = byDistance ? 6 : 0;
@@ -264,7 +265,15 @@ function buildExercise(workout: SourcedWorkout, step: SourcedStep, id: number | 
   } else if (step.source === undefined || word(exercise.overview) === undefined) {
     exercise.overview = strengthLike ? "sid_strength_training" : overview(sport, step.kind, step.target);
   }
-  if (step.intensity.kind !== "kept") Object.assign(exercise, encodeIntensity(step.intensity, systemOf(workout), imperial, pounds));
+  if (step.intensity.kind !== "kept" || step.source === undefined) {
+    const fields = encodeIntensity(step.intensity, step.intensity.gradeSystem ?? systemOf(workout), imperial, pounds);
+    if (!("intensityValue" in fields)) {
+      // A percentage whose bpm, pace or watts this side doesn't know: COROS's own stay while the range is the same.
+      const same = (isPercent(exercise) || int(exercise.intensityType) === 9) && (["intensityType", "hrType", "intensityPercent", "intensityPercentExtend"] as const).every((key) => (num(exercise[key]) ?? 0) === fields[key]);
+      if (!same) for (const key of DERIVED_FIELDS) fields[key] = 0;
+    }
+    Object.assign(exercise, fields);
+  }
   return { exercise, distance: step.target === "distance" ? targetValue : 0, time: step.target === "time" ? targetValue : 0 };
 }
 
@@ -294,6 +303,12 @@ function overview(sport: HubSport, kind: HubStepKind, target: HubStepTarget): st
   }
 }
 
+/** COROS's hrType for a heart rate percentage. Plain heart rate is 2 as well: the percent flag tells them apart. */
+const HEART_BASIS: Record<HubHeartBasis, number> = { maxHr: 1, reserve: 2, lthr: 3 };
+/** What a percentage target comes to for the athlete, as COROS stores it beside the percentages. */
+const DERIVED_FIELDS = ["intensityValue", "intensityValueExtend", "intensityMultiplier", "intensityDisplayUnit"] as const;
+const isPercent = (exercise: JsonObject): boolean => exercise.isIntensityPercent === true || exercise.isIntensityPercent === 1;
+
 /** `encodeCorosIntensity` for the kinds this editor writes. */
 export function encodeIntensity(intensity: HubIntensity, system: HubClimbSystem, imperial: boolean, pounds: boolean): JsonObject {
   const fields: JsonObject = {
@@ -310,10 +325,30 @@ export function encodeIntensity(intensity: HubIntensity, system: HubClimbSystem,
       fields.intensityType = 2; fields.hrType = 2;
       fields.intensityValue = round(low); fields.intensityValueExtend = round(high);
       break;
-    case "pace":
-      fields.intensityType = 3; fields.intensityMultiplier = 1000; fields.intensityDisplayUnit = imperial ? 2 : 1;
+    case "pace": case "effortPace":
+      fields.intensityType = intensity.kind === "pace" ? 3 : 8; fields.intensityMultiplier = 1000; fields.intensityDisplayUnit = imperial ? 2 : 1;
       fields.intensityValue = round(low * 1000); fields.intensityValueExtend = round(high * 1000);
       break;
+    case "heartRatePercent": case "thresholdPacePercent": case "effortPacePercent": case "ftpPercent": {
+      // A percentage of the athlete's own number, in thousandths of a percent, with COROS's zone when it is one.
+      const pace = intensity.kind === "thresholdPacePercent" || intensity.kind === "effortPacePercent";
+      fields.intensityType = intensity.kind === "heartRatePercent" ? 2 : intensity.kind === "thresholdPacePercent" ? 3 : intensity.kind === "effortPacePercent" ? 8 : 9;
+      if (intensity.kind === "heartRatePercent") fields.hrType = HEART_BASIS[intensity.basis ?? "maxHr"];
+      fields.isIntensityPercent = true;
+      fields.intensityCustom = intensity.zoneId ?? 0;
+      fields.intensityPercent = round(low * 1000); fields.intensityPercentExtend = round(high * 1000);
+      const { valueLow, valueHigh } = intensity;
+      if (valueLow !== undefined && valueHigh !== undefined && (pace ? valueLow > 0 : valueLow >= 0) && valueHigh > 0) {
+        // What it comes to for this athlete: bpm, watts, or a pace (the faster end first).
+        const scale = pace ? 1000 : 1;
+        fields.intensityValue = round(Math.min(valueLow, valueHigh) * scale); fields.intensityValueExtend = round(Math.max(valueLow, valueHigh) * scale);
+        if (pace) { fields.intensityMultiplier = 1000; fields.intensityDisplayUnit = imperial ? 2 : 1; }
+      } else {
+        // Not known here: left out, so `buildExercise` can keep what COROS worked out for the same range.
+        for (const key of DERIVED_FIELDS) delete fields[key];
+      }
+      break;
+    }
     case "power":
       fields.intensityType = 6; fields.intensityValue = round(low); fields.intensityValueExtend = round(high);
       break;
@@ -441,7 +476,13 @@ function readStep(exercise: JsonObject, sport: HubSport, system: HubClimbSystem)
     const rest = int(exercise.restType) === 1 ? num(exercise.restValue) : undefined;
     if (rest !== undefined) step.restSeconds = rest;
   }
-  step.intensity = decodeIntensity(exercise, system);
+  // A target COROS holds that this editor doesn't offer on such a step stays as COROS has it: the rest of the
+  // workout can still be edited and saved.
+  const intensity = decodeIntensity(exercise, system);
+  // Training Hub lets each climbing step pick its own grading system.
+  const ownSystem = climbSystem(int(exercise.gradeSystem));
+  if (intensity.kind === "grade" && ownSystem !== undefined && ownSystem !== system) intensity.gradeSystem = ownSystem;
+  step.intensity = hubIntensitiesFor(sport, kind, step.exercise?.kind).includes(intensity.kind) ? intensity : { kind: "kept" };
   step.source = exercise;
   const id = word(exercise.id);
   if (id !== undefined) step.id = id;
@@ -451,9 +492,16 @@ function readStep(exercise: JsonObject, sport: HubSport, system: HubClimbSystem)
 /** The intensity this editor can show, or `kept`. */
 export function decodeIntensity(exercise: JsonObject, system: HubClimbSystem = "yds"): HubIntensity {
   const type = int(exercise.intensityType) ?? 0;
-  const percent = exercise.isIntensityPercent === true;
+  const percent = isPercent(exercise);
   const custom = int(exercise.intensityCustom) ?? 0;
   const low = num(exercise.intensityValue) ?? 0, high = num(exercise.intensityValueExtend) ?? low;
+  /** A percentage target, with COROS's zone and what it comes to for the athlete; kept when the range makes no sense. */
+  const percentage = (kind: HubIntensity["kind"], more: Partial<HubIntensity> = {}, values: { low: number; high: number } | null = low >= 0 && high > 0 ? { low: Math.min(low, high), high: Math.max(low, high) } : null): HubIntensity => {
+    const a = (num(exercise.intensityPercent) ?? 0) / 1000, b = (num(exercise.intensityPercentExtend) ?? num(exercise.intensityPercent) ?? 0) / 1000;
+    const from = Math.min(a, b), to = Math.max(a, b);
+    if (!(from >= 0 && to > from && to <= 300)) return { kind: "kept" };
+    return { kind, low: from, high: to, ...more, ...(custom > 0 ? { zoneId: custom } : {}), ...(values ? { valueLow: values.low, valueHigh: values.high } : {}) };
+  };
   switch (type) {
     case 0: return { kind: "none" };
     case 1: {
@@ -462,14 +510,19 @@ export function decodeIntensity(exercise: JsonObject, system: HubClimbSystem = "
       const smallest = int(exercise.intensityDisplayUnit) === 7 ? 226 : 500;
       return { kind: "weight", low: low > 0 && low < smallest ? low : round(low / 10) / 100 };
     }
-    case 2: if (!percent && low > 0) return { kind: "heartRate", low, high }; break;
-    case 3: if (!percent && low > 0) {
+    case 2:
+      if (percent) return percentage("heartRatePercent", { basis: int(exercise.hrType) === 1 ? "maxHr" : int(exercise.hrType) === 3 ? "lthr" : "reserve" });
+      if (low > 0) return { kind: "heartRate", low, high };
+      break;
+    case 3: case 8: {
       const given = num(exercise.intensityMultiplier);
       const multiplier = given !== undefined && given > 0 ? given : 1000;
-      const divisor = [multiplier, 1].find((d) => [low, high].every((v) => v / d >= 60 && v / d <= 3600));
-      if (divisor === undefined) return { kind: "kept" };
-      return { kind: "pace", low: Math.min(low, high) / divisor, high: Math.max(low, high) / divisor };
-    } break;
+      const divisor = low > 0 ? [multiplier, 1].find((d) => [low, high].every((v) => v / d >= 60 && v / d <= 3600)) : undefined;
+      const paces = divisor === undefined ? null : { low: Math.min(low, high) / divisor, high: Math.max(low, high) / divisor };
+      if (percent) return percentage(type === 3 ? "thresholdPacePercent" : "effortPacePercent", {}, paces);
+      return paces ? { kind: type === 3 ? "pace" : "effortPace", ...paces } : { kind: "kept" };
+    }
+    case 9: return percentage("ftpPercent");
     case 4: if (low > 0) return { kind: "speed", low: low / 100, high: high / 100 }; break;
     case 5: {
       const stroke = (Object.keys(STROKE_ID) as HubStroke[]).find((candidate) => STROKE_ID[candidate] === Math.trunc(low));
@@ -479,7 +532,7 @@ export function decodeIntensity(exercise: JsonObject, system: HubClimbSystem = "
     case 7: if (low > 0) return { kind: "cadence", low, high }; break;
     case 10: {
       const offset = int(exercise.onsightGradeOffset) ?? 0;
-      if (offset !== 0) return { kind: "grade", gradeOffset: offset - 32 };
+      if (offset !== 0) return offset >= 24 && offset <= 36 ? { kind: "grade", gradeOffset: offset - 32 } : { kind: "kept" };
       const grades = HUB_CLIMB_GRADES[climbSystem(int(exercise.gradeSystem)) ?? system];
       const grade = grades[round(low) - 1];
       return grade !== undefined ? { kind: "grade", grade } : { kind: "kept" };

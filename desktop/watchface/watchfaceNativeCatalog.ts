@@ -246,9 +246,9 @@ export const NATIVE_DATA_CONFIG_KEYS = new Set([
 
 export const NATIVE_ASSET_ROLES = ["digits", "icon", "states", "unit", "symbols", "progress", "decimal", "background", "mask", "noDataMask", "separator"] as const;
 export const NATIVE_PARTS = ["value", "icon", "states", "unit", "symbols", "progress", "plot", "decimal", "background", "mask", "noDataMask", "separator"] as const;
-export function nativeAssetCount(id: string, role: string): number {
+export function nativeAssetCount(id: string, role: string, stateCount?: number): number {
   if (role === "digits") return 10;
-  if (role === "states") return id === "chart" ? 30 : NATIVE_DATA_BY_ID.get(id)?.stateCount ?? 1;
+  if (role === "states") return stateCount ?? (id === "chart" ? 30 : NATIVE_DATA_BY_ID.get(id)?.stateCount ?? 1);
   if (role === "icon") return id === "sunriseset" || id === "chart" ? 2 : 1;
   if (role === "unit" || role === "progress") return 2;
   if (role === "symbols") return 4;

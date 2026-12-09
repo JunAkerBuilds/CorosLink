@@ -53,7 +53,7 @@ export function hubTargetsFor(sport: HubSport, kind: HubStepKind, exerciseKind?:
       if (kind === "rest") return ["time", "hrRecovery", "open"];
       return ["time", "open"];
     case "indoorClimb": case "bouldering":
-      return ["routes", "time", "open"];
+      return kind === "rest" ? ["routes", "time", "hrRecovery", "open"] : ["routes", "time", "open"];
     case "hyrox":
       if (kind === "rest") return ["time", "hrRecovery", "open"];
       if (kind === "training" && exerciseKind !== undefined && exerciseKind > 0) {
@@ -67,14 +67,16 @@ export function hubTargetsFor(sport: HubSport, kind: HubStepKind, exerciseKind?:
 
 /** The intensities a step can carry. */
 export function hubIntensitiesFor(sport: HubSport, kind: HubStepKind, exerciseKind?: number): HubIntensityKind[] {
-  const running: HubIntensityKind[] = ["none", "heartRate", "pace", "power", "cadence"];
+  // As Training Hub lists them for each sport.
+  const running: HubIntensityKind[] = ["none", "heartRate", "heartRatePercent", "pace", "thresholdPacePercent", "power", "cadence"];
   switch (sport) {
-    case "run": case "trailRun": return running;
-    case "bike": return ["none", "heartRate", "power", "speed", "cadence"];
+    case "run": case "trailRun": return [...running, "effortPace", "effortPacePercent"];
+    case "bike": return ["none", "heartRate", "heartRatePercent", "power", "ftpPercent", "speed", "cadence"];
     case "swim": return ["none", "stroke"];
     case "strength": return kind === "training" ? ["none", "bodyweight", "weight"] : ["none"];
-    case "indoorClimb": case "bouldering": return ["grade"];
-    case "xcSki": return ["none", "heartRate", "speed"];
+    // A grade, or Training Hub's "Not set": its timed rests carry none, and any step can go without.
+    case "indoorClimb": case "bouldering": return ["grade", "none"];
+    case "xcSki": return ["none", "heartRate", "heartRatePercent", "speed"];
     case "hyrox":
       if (kind === "training" && exerciseKind !== undefined && exerciseKind > 0) {
         return exerciseKind === 1 || exerciseKind === 5 ? ["cadence", "rpe", "none"] : ["weight", "bodyweight", "rpe"];
@@ -137,10 +139,20 @@ function stepProblem(workout: HubWorkout, step: HubWorkoutStep, hasSource: boole
     case "stroke": if (!intensity.stroke) return t("Pick a stroke."); break;
     case "weight": if (!within(intensity.low, 0, 2000, -1)) return t("Weight goes from 0 to 2000 kg."); break;
     case "rpe": if (!within(intensity.low, 1, 10, 0)) return t("RPE goes from 1 to 10."); break;
+    case "heartRatePercent": case "thresholdPacePercent": case "effortPacePercent": case "ftpPercent": {
+      const { low, high } = intensity;
+      if (low === undefined || high === undefined || !(low >= 0) || !(high > low) || high > 300) return t("A custom range needs both ends, low then high.");
+      break;
+    }
+    case "effortPace": {
+      const { low, high } = intensity;
+      if (low === undefined || high === undefined || low < 60 || low > 3600 || high < 60 || high > 3600) return t("Paces go from 1:00 to 60:00 per km.");
+      break;
+    }
     case "grade":
       if (intensity.gradeOffset !== undefined) {
         if (!within(intensity.gradeOffset, -8, 4, 0)) return t("Relative grades go from −8 to +4.");
-      } else if (!HUB_CLIMB_GRADES[workout.gradeSystem ?? defaultGradeSystem(sport)].includes(intensity.grade ?? "")) {
+      } else if (!HUB_CLIMB_GRADES[intensity.gradeSystem ?? workout.gradeSystem ?? defaultGradeSystem(sport)].includes(intensity.grade ?? "")) {
         return t("Pick a grade.");
       }
       break;

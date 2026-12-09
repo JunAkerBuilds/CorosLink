@@ -250,9 +250,9 @@ describe("COROS account", () => {
     const dir = folder();
     const { fetch, calls } = fakeCoros();
     const account = new CorosAccount(dir, { sealer: sealed, secure: async () => true, fetch, locale: "en-GB" });
-    expect(await account.status()).toMatchObject({ signedIn: false, suggestedRegion: "eu", canSave: true });
-    await expect(account.signIn({ email: "a@b.c", password: "wrong", region: "eu" })).rejects.toThrow(/Wrong password/);
-    expect(await account.signIn({ email: "a@b.c", password: "right", region: "eu", remember: true }))
+    expect(await account.status()).toMatchObject({ signedIn: false, canSave: true });
+    await expect(account.signIn({ email: "a@b.c", password: "wrong" })).rejects.toThrow(/Wrong password/);
+    expect(await account.signIn({ email: "a@b.c", password: "right", remember: true }))
       .toMatchObject({ signedIn: true, email: "a@b.c", region: "eu", savedEmail: "a@b.c" });
     expect(calls.filter((c) => c.path.endsWith("/user/login")).map((c) => c.path)).toEqual(Array(3).fill("apieu.coros.com/coros/user/login"));
     const file = fs.readFileSync(path.join(dir, "coros-account.bin"), "utf8");
@@ -262,7 +262,7 @@ describe("COROS account", () => {
     const again = new CorosAccount(dir, { sealer: sealed, secure: async () => true, fetch });
     expect(await again.status()).toMatchObject({ signedIn: true, savedEmail: "a@b.c" });
     expect(await again.signOut()).toMatchObject({ signedIn: false, savedEmail: "a@b.c" });
-    expect(await again.signInSaved({ region: "eu" })).toMatchObject({ signedIn: true });
+    expect(await again.signInSaved()).toMatchObject({ signedIn: true });
     expect(await again.forget()).not.toHaveProperty("savedEmail");
   });
   it("writes nothing without a real keychain", async () => {
@@ -271,6 +271,67 @@ describe("COROS account", () => {
     expect(await account.signIn({ email: "a@b.c", password: "right", remember: true })).toMatchObject({ signedIn: true, canSave: false });
     expect((await account.status()).savedEmail).toBeUndefined();
     expect(fs.existsSync(path.join(dir, "coros-account.bin"))).toBe(false);
+  });
+  it("finds the account's region itself, and asks that one first next time", async () => {
+    const hosts: string[] = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const host = new URL(String(input)).hostname;
+      hosts.push(host);
+      if (host === "api.coros.com") throw new Error("down");
+      if (host !== "apisg.coros.com") return new Response('{"result":"1031","message":"Account is not registered"}');
+      const body = JSON.parse(String(init?.body)) as { pwd: string };
+      if (body.pwd !== encryptMobileLoginField(hashCorosPassword("right"))) return new Response('{"result":"1030","message":"Wrong password"}');
+      return new Response(`{"result":"0000","data":{"accessToken":"${TOKEN}","userId":478814257230741704}}`);
+    }) as typeof globalThis.fetch;
+    const dir = folder();
+    // A Taiwan locale starts on China; the account is on Singapore, and the Americas can't be reached.
+    const account = new CorosAccount(dir, { sealer: sealed, secure: async () => true, fetch, locale: "zh-TW" });
+    expect(await account.signIn({ email: "a@b.c", password: "right", remember: true })).toMatchObject({ signedIn: true, region: "sg" });
+    expect(hosts).toEqual(["apicn.coros.com", "api.coros.com", "apieu.coros.com", "apisg.coros.com"]);
+    hosts.length = 0;
+    await account.signOut();
+    expect(await new CorosAccount(dir, { sealer: sealed, secure: async () => true, fetch, locale: "zh-TW" }).signInSaved()).toMatchObject({ signedIn: true, region: "sg" });
+    expect(hosts).toEqual(["apisg.coros.com"]);
+    // The account's own region refusing the password ends the search with its answer.
+    hosts.length = 0;
+    await expect(account.signIn({ email: "a@b.c", password: "wrong" })).rejects.toThrow(/Wrong password \(COROS 1030\)/);
+    expect(hosts).toEqual(["apisg.coros.com"]);
+  });
+  it("says a region couldn't be reached before saying the account isn't registered", async () => {
+    const fetch = (async (input: RequestInfo | URL) => {
+      if (new URL(String(input)).hostname === "apicn.coros.com") throw new Error("down");
+      return new Response('{"result":"1031","message":"Account is not registered"}');
+    }) as typeof globalThis.fetch;
+    const reached = (async () => new Response('{"result":"1031","message":"Account is not registered"}')) as typeof globalThis.fetch;
+    await expect(new CorosAccount(folder(), { sealer: sealed, secure: async () => false, fetch, locale: "en-US" }).signIn({ email: "a@b.c", password: "x" })).rejects.toThrow(/couldn't be reached/);
+    await expect(new CorosAccount(folder(), { sealer: sealed, secure: async () => false, fetch: reached, locale: "en-US" }).signIn({ email: "a@b.c", password: "x" })).rejects.toThrow(/not registered \(COROS 1031\)/);
+  });
+  it("stops probing and skips the 1115 force-login retry if signOut runs mid-signIn", async () => {
+    const calls: { host: string; checkStatus: number }[] = [];
+    let release!: () => void;
+    let firstSent!: () => void;
+    const waiting = new Promise<void>((r) => { firstSent = r; });
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const host = new URL(String(input)).hostname;
+      const body = JSON.parse(String(init?.body)) as { checkStatus: number };
+      calls.push({ host, checkStatus: body.checkStatus });
+      if (calls.length === 1) {
+        firstSent();
+        await new Promise<void>((r) => { release = r; });
+        return new Response('{"result":"1115","message":"User logged in"}');
+      }
+      return new Response(`{"result":"0000","data":{"accessToken":"${TOKEN}"}}`);
+    }) as typeof globalThis.fetch;
+    const account = new CorosAccount(folder(), { sealer: sealed, secure: async () => true, fetch, locale: "en-US" });
+    const pending = account.signIn({ email: "a@b.c", password: "right", remember: true });
+    await waiting;
+    await account.signOut();
+    release();
+    await expect(pending).rejects.toThrow(/changed meanwhile/);
+    expect(calls).toEqual([{ host: "api.coros.com", checkStatus: 1 }]);
+    const status = await account.status();
+    expect(status).toMatchObject({ signedIn: false });
+    expect(status).not.toHaveProperty("savedEmail");
   });
   it("signs out when COROS says the session expired", async () => {
     const fetch = (async (input: RequestInfo | URL) => (String(input).includes("/user/login")

@@ -44,6 +44,7 @@
   "COROS has no workout on that day any more. Refresh the calendar.": "O COROS não tem mais nenhum treino nesse dia. Atualize o calendário.",
   "C-LINK couldn't tell which workout on that day this is. Refresh the calendar and try again.": "O C-LINK não conseguiu identificar qual treino desse dia é este. Atualize o calendário e tente de novo.",
   "COROS didn't work out the workout's totals.": "O COROS não calculou os totais do treino.",
+  "COROS gave no steps for {name}, so C-LINK can't copy it. Copy it in the COROS app.": "O COROS não informou as etapas de {name}, então o C-LINK não pode copiá-lo. Copie-o no app do COROS.",
   "COROS gave no steps for {name}, so C-LINK can't move it. Move it in the COROS app.": "O COROS não informou as etapas de {name}, então o C-LINK não pode movê-lo. Mova-o no app do COROS.",
   "The move didn't finish. Try again.": "A mudança não terminou. Tente de novo.",
   "COROS gave no steps for that saved workout.": "O COROS não informou as etapas desse treino salvo.",

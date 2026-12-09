@@ -880,7 +880,7 @@ export class WatchfaceStudio {
       if (m) return json({ project: summaryOf(await this.openCorosFace(catalogOf(body.catalog), m[1], body.watch, body.name)) });
       const account = this.requireAccount();
       if (route === "/coros/sign-in") return json({ account: await account.signIn(body) });
-      if (route === "/coros/sign-in/saved") return json({ account: await account.signInSaved(body) });
+      if (route === "/coros/sign-in/saved") return json({ account: await account.signInSaved() });
       if (route === "/coros/sign-out") return json({ account: await account.signOut() });
       if (route === "/coros/forget") return json({ account: await account.forget() });
       return problem(t("Not a Studio action."), "notFound", 404);

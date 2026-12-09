@@ -1,12 +1,14 @@
 // Map areas, from the design's MapAreas board: COROS's zoom-7 map squares over a real map (click to pick, 16 at
 // most), and on the right the watch, how the maps get there (the watch's own Wi-Fi, or the USB cable), the picked
 // areas with their size, what the watch needs before it downloads, and the button. Below the map: what the watch is
-// downloading and what's already on it.
+// downloading and what's already on it. With no watch plugged in, USB downloads the areas to this computer (for the
+// watch last seen, or one picked by name) and they're copied over whenever the watch is plugged in.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as maplibregl from "maplibre-gl";
+import { Select } from "@/components/ui";
 import { language, locale, t } from "@/lib/i18n";
-import { MAX_AREA_TILES, quadkey, tileAt, tileBounds, type AreaPreview, type AreasStatus, type MapsWatch, type Tile } from "../../../maps/types";
-import { areas, bytes, cancelAreas, placeAt, previewAreas, removeAreas, said, searchPlaces, shortDate, startAreas } from "../../maps";
+import { mapAreasTested, MAX_AREA_TILES, quadkey, tileAt, tileBounds, type AreaPreview, type AreasStatus, type MapsWatch, type Tile } from "../../../maps/types";
+import { areas, bytes, cancelAreas, copySavedAreas, deleteSavedAreas, pickLastWatch, placeAt, previewAreas, removeAreas, said, searchPlaces, shortDate, startAreas } from "../../maps";
 import { navigate } from "../../router";
 import { MapsIcon } from "./MapsIcon";
 import { baseStyle, LABEL_FONT, useMap } from "./basemap";
@@ -20,22 +22,22 @@ const poly = (t: Tile) => { const b = tileBounds(t); return [[[b.west, b.north],
 
 function useAreas() {
   const [status, setStatus] = useState<AreasStatus | null>(null);
-  const [tick, setTick] = useState(0);
-  const active = Boolean(status?.tasks.some((t) => t.state === "downloading" || t.state === "queued") || status?.copy?.state === "copying");
+  const active = Boolean(status?.tasks.some((t) => t.state === "downloading" || t.state === "queued") || status?.copy?.state === "copying" || status?.download?.state === "copying");
   useEffect(() => {
     let live = true;
     const read = () => areas().then((s) => live && setStatus(s), () => {});
     void read();
     const timer = setInterval(read, active ? 3000 : 15_000);
     return () => { live = false; clearInterval(timer); };
-  }, [active, tick]);
-  return [status, setStatus, () => setTick((n) => n + 1)] as const;
+  }, [active]);
+  return [status, setStatus] as const;
 }
 
-export default function MapAreas({ watch }: { watch: MapsWatch | null | undefined; readWatch: () => void }) {
+export default function MapAreas({ watch, readWatch }: { watch: MapsWatch | null | undefined; readWatch: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const { map, problem: mapProblem, ready } = useMap(box, { style: baseStyle("outdoors"), center: [-122.3, 47.6], zoom: 5 });
-  const [status, setStatus, reread] = useAreas();
+  const [status, setStatus] = useAreas();
+  const [chosen, setChosen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Tile[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [via, setVia] = useState<"wifi" | "usb">("wifi");
@@ -45,11 +47,16 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [doneNote, setDoneNote] = useState<{ title: string; line: string } | null>(null);
+  const [dismissedFail, setDismissedFail] = useState<string | null>(null);
 
   const onWatch = useMemo(() => new Set(status?.history.flatMap((h) => h.tiles.map(key)) ?? []), [status]);
   const pickedKeys = useMemo(() => new Set(picked.map(key)), [picked]);
+  // With no watch connected, the model the areas are sized for: the one picked here, else the watch last seen.
+  const remembered = status?.lastWatch && status.pickable.includes(status.lastWatch.name) ? status.lastWatch.name : null;
+  const model = watch ? null : chosen ?? remembered;
+  const needsModel = watch === null && status !== null && !model;
   const supports = watch ? watch.areas : true;
-  const untested = watch ? !watch.areasTested : false;
+  const untested = watch ? !watch.areasTested : model ? !mapAreasTested(model) : false;
 
   const toggle = (tile: Tile) => {
     setProblem(null); setDoneNote(null);
@@ -63,30 +70,33 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
   const toggleRef = useRef(toggle);
   useEffect(() => { toggleRef.current = toggle; });
 
-  // Names for the picked squares, from the place at their middle.
+  // Names for the picked squares: the region around their middle (a square is some 200 km wide, so the street or
+  // track at the exact middle says nothing). A square found by searching keeps the name searched for.
   const asked = useRef(new Set<string>());
+  const searched = useRef(new Set<string>());
   useEffect(() => {
     for (const tile of picked) {
       const k = key(tile);
-      if (asked.current.has(k)) continue;
+      if (asked.current.has(k) || searched.current.has(k)) continue;
       asked.current.add(k);
       const [lat, lon] = centre(tile);
-      placeAt(lat, lon).then((p) => setNames((n) => ({ ...n, [k]: p.name.split(",").slice(0, 2).join(",").trim() || t("Area {code}", { code: quadkey(tile) }) })),
-        () => setNames((n) => ({ ...n, [k]: t("Area {code}", { code: quadkey(tile) }) })));
+      const name = (found?: string) => setNames((n) => (searched.current.has(k) && n[k] ? n : { ...n, [k]: found || t("Area {code}", { code: quadkey(tile) }) }));
+      placeAt(lat, lon, 8).then((p) => name(p.name.split(",").slice(0, 2).join(",").trim()), () => name());
     }
   }, [picked]);
 
   // The size COROS gives for the picked squares, checked again a moment after each change.
-  const sig = picked.map(key).join(";");
+  const who = watch === undefined ? null : watch ? watch.model ?? watch.name : model;
+  const sig = `${who ?? ""}|${picked.map(key).join(";")}`;
   const preview = previewed?.sig === sig ? previewed.preview : null;
-  const checking = picked.length > 0 && previewed?.sig !== sig;
+  const checking = picked.length > 0 && who !== null && previewed?.sig !== sig;
   useEffect(() => {
-    if (!picked.length) return;
+    if (!picked.length || who === null) return;
     let live = true;
-    const timer = setTimeout(() => previewAreas(picked).then((p) => live && setPreviewed({ sig, preview: p }),
+    const timer = setTimeout(() => previewAreas(picked, model ?? undefined).then((p) => live && setPreviewed({ sig, preview: p }),
       (e) => { if (live) { setProblem(said(e)); setPreviewed({ sig, preview: null }); } }), 600);
     return () => { live = false; clearTimeout(timer); };
-  }, [picked, sig]);
+  }, [picked, sig, who, model]);
 
   // The grid over the map.
   useEffect(() => {
@@ -145,6 +155,7 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
       if (!p) { setProblem(t("No place found by that name.")); return; }
       map?.flyTo({ center: [p.lon, p.lat], zoom: 6.5 });
       const tile = tileAt(p.lat, p.lon);
+      searched.current.add(key(tile));
       if (!pickedKeys.has(key(tile))) toggle(tile);
       setNames((n) => ({ ...n, [key(tile)]: p.name.split(",").slice(0, 2).join(",").trim() }));
     } catch (e) { setProblem(said(e)); }
@@ -152,23 +163,32 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
 
   const label = picked.length ? (picked.length === 1 ? names[key(picked[0])] : t("{name} & {n} more", { name: (names[key(picked[0])] ?? "").split(",")[0], n: picked.length - 1 })) ?? t("Map areas") : "";
   const copying = status?.copy?.state === "copying";
+  const downloading = status?.download?.state === "copying";
+  // USB with no watch plugged in: the areas are downloaded to this computer and copied over later.
+  const toComputer = via === "usb" && !watch?.usb;
   const task = status?.tasks.find((k) => k.state === "downloading" || k.state === "queued") ?? status?.tasks[0];
   const linkReady = via === "wifi" ? Boolean(watch?.linked) : Boolean(watch?.usb);
   const needed = via === "usb" && preview?.neededBytes != null ? preview.neededBytes : preview?.sizeBytes;
   const free = watch?.storage?.freeBytes;
   const tooBig = needed != null && free != null && needed > free;
   const blocked = via === "wifi" && status?.readiness && !status.readiness.ready;
-  const ctaOff = !picked.length || !preview || busy || !linkReady || !supports || tooBig || Boolean(blocked) || copying;
+  const ctaOff = !picked.length || !preview || busy || (!linkReady && !toComputer) || !supports || tooBig || Boolean(blocked) || copying || downloading;
 
   const start = async () => {
     if (!preview) return;
     setBusy(true); setProblem(null);
     try {
-      const next = await startAreas(preview.id, label || t("Map areas"), via);
+      const next = await startAreas(preview.id, label || t("Map areas"), toComputer ? "computer" : via, model ?? undefined);
       setStatus(next);
       if (via === "wifi") setDoneNote({ title: t("Sent to your watch"), line: t("It downloads over its saved Wi-Fi network. Keep it charging; progress shows below.") });
       setPicked([]);
+      setPreviewed(null);
     } catch (e) { setProblem(said(e)); } finally { setBusy(false); }
+  };
+
+  const runSaved = async (work: () => Promise<AreasStatus>) => {
+    setBusy(true); setProblem(null);
+    try { setStatus(await work()); } catch (e) { setProblem(said(e)); } finally { setBusy(false); }
   };
 
   const shown = showAll ? picked : picked.slice(0, 6);
@@ -189,7 +209,7 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
             <span aria-hidden="true" />
             <button type="button" className="mp-ib" aria-label={t("Zoom out")} onClick={() => map?.zoomOut()}><MapsIcon name="minus" size={17} /></button>
           </div>
-          <div className="mp-glass mp-areas-hint"><MapsIcon name="info" size={15} /><span>{problem ?? (!supports ? (watch?.areasWhyNot === "corosMaps" ? t("{watch} takes whole map regions, not map areas. Use COROS Maps instead.", { watch: watch.name }) : t("{watch} doesn't show offline maps, so map areas can't go on it.", { watch: watch?.name ?? "This watch" })) : untested ? t("Map areas haven't been tried on {watch} yet. If it refuses them or doesn't show them, use COROS Maps.", { watch: watch?.name ?? "this watch" }) : t("Click squares to add or remove them. Each square is one COROS map tile."))}</span></div>
+          <div className="mp-glass mp-areas-hint"><MapsIcon name="info" size={15} /><span>{problem ?? (!supports ? (watch?.areasWhyNot === "corosMaps" ? t("{watch} takes whole map regions, not map areas. Use COROS Maps instead.", { watch: watch.name }) : t("{watch} doesn't show offline maps, so map areas can't go on it.", { watch: watch?.name ?? "This watch" })) : untested ? t("Map areas haven't been tried on {watch} yet. If it refuses them or doesn't show them, use COROS Maps.", { watch: watch?.name ?? model ?? "this watch" }) : t("Click squares to add or remove them. Each square is one COROS map tile."))}</span></div>
           <div className="mp-glass mp-legend" aria-hidden="true">
             <span><i className="mp-legend-on" />{t("Chosen")}</span>
             <span><i className="mp-legend-have" />{t("On watch")}</span>
@@ -199,6 +219,7 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
 
         <section className="card card-pad mp-on-watch-card" aria-label={t("On your watch")}>
           <div className="mp-card-head"><h2>{t("On your watch")}</h2><span className="mp-grow" />{status && <small>{t("Checked {time}", { time: new Date(status.checkedAt).toLocaleTimeString(language() === "en" ? [] : locale(), { hour: "numeric", minute: "2-digit" }) })}</small>}</div>
+          {status?.copy?.state === "failed" && <p className="mp-problem" role="alert">{status.copy.message ?? t("The copy stopped.")}</p>}
           {task && task.state !== "complete" && (
             <div className="mp-task">
               <div className="mp-task-row">
@@ -227,12 +248,40 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
                   <span className="mp-task-icon"><MapsIcon name={h.via === "wifi" ? "wifi" : "usb"} size={16} /></span>
                   <span><b>{t("{name} is on your watch", { name: h.label })}</b><small>{h.fileCount === 1 ? t("1 map file") : t("{n} map files", { n: h.fileCount })} · {bytes(h.sizeBytes)} · {h.via === "wifi" ? t("Watch Wi-Fi") : t("USB cable")} · {shortDate(h.at)}</small></span>
                   <button type="button" className="mp-ib" aria-label={t("Remove from watch")} title={watch?.usb ? t("Remove from watch") : t("Plug the watch in to remove maps")} disabled={!watch?.usb}
-                    onClick={() => { if (confirm(t("Remove {name} from the watch?", { name: h.label }))) void removeAreas(h.id).then(setStatus, (e) => setProblem(said(e))); }}><MapsIcon name="trash" size={16} /></button>
+                    onClick={() => { if (confirm(t("Remove {name} from the watch?", { name: h.label }))) void removeAreas(h.id).then((next) => { setStatus(next); readWatch(); }, (e) => setProblem(said(e))); }}><MapsIcon name="trash" size={16} /></button>
                 </li>
               ))}
             </ul>
           ) : !task && <p className="mp-note">{t("Map areas you send from here show up here.")}</p>}
         </section>
+
+        {(() => {
+          const failKey = status?.download?.state === "failed" ? `${status.download.label}:${status.download.message ?? ""}` : null;
+          const showFail = Boolean(failKey && failKey !== dismissedFail);
+          return status && (status.saved.length > 0 || showFail) ? (
+            <section className="card card-pad mp-on-watch-card" aria-label={t("On this computer")}>
+              <div className="mp-card-head">
+                <h2>{t("On this computer")}</h2><span className="mp-grow" />
+                {showFail && <button type="button" className="mp-ib" aria-label={t("Close")} onClick={() => setDismissedFail(failKey)}><MapsIcon name="close" size={15} /></button>}
+              </div>
+              {showFail && <p className="mp-problem" role="alert">{status.download?.message ?? t("The download stopped. Try again.")}</p>}
+              {status.saved.length > 0 && (
+                <ul className="mp-history">
+                  {status.saved.map((s) => (
+                    <li key={s.id}>
+                      <span className="mp-task-icon"><MapsIcon name="download" size={16} /></span>
+                      <span><b>{s.label}</b><small>{s.fileCount === 1 ? t("1 map file") : t("{n} map files", { n: s.fileCount })} · {bytes(s.sizeBytes)} · {shortDate(s.at)}</small></span>
+                      <button type="button" className="btn btn-glass mp-sm" title={watch?.usb ? undefined : t("Plug the watch in to copy maps")} disabled={!watch?.usb || busy || copying || downloading}
+                        onClick={() => void runSaved(() => copySavedAreas(s.id))}><MapsIcon name="usb" size={14} />{t("Copy to watch")}</button>
+                      <button type="button" className="mp-ib" aria-label={t("Delete {name} from this computer", { name: s.label })} title={t("Delete from this computer")} disabled={busy || copying || downloading}
+                        onClick={() => void runSaved(() => deleteSavedAreas(s.id))}><MapsIcon name="trash" size={16} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : null;
+        })()}
       </div>
 
       <aside className="mp-areas-side" aria-label={t("Map plan")}>
@@ -242,6 +291,16 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
             <span><b>{watch?.name ?? t("No watch")}<i data-on={watch && (watch.linked || watch.usb) ? "" : undefined} aria-hidden="true" /></b><small>{!watch ? t("Turn on Local mode or plug the watch in") : [watchLine(watch), watch.battery != null && `${watch.battery}%${watch.charging ? ` · ${t("charging")}` : ""}`].filter(Boolean).join(" · ")}</small></span>
           </div>
           {watch?.storage && <StorageBar storage={watch.storage} />}
+          {watch === null && status && (
+            <Select field className="mp-select" aria-label={t("Watch model")} value={model ?? ""} onChange={(e) => {
+              const next = e.target.value || null;
+              setProblem(null); setChosen(next);
+              if (next) void pickLastWatch(next).catch(() => undefined);
+            }}>
+              <option value="" disabled>{t("Pick your watch")}</option>
+              {status.pickable.map((name) => <option key={name} value={name}>{name}</option>)}
+            </Select>
+          )}
         </section>
 
         <section className="card card-pad mp-plan" aria-label={t("Plan")}>
@@ -251,7 +310,7 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
               <button type="button" aria-pressed={via === "wifi"} onClick={() => setVia("wifi")}><MapsIcon name="wifi" size={15} />{t("Watch Wi-Fi")}</button>
               <button type="button" aria-pressed={via === "usb"} onClick={() => setVia("usb")}><MapsIcon name="usb" size={15} />{t("USB cable")}</button>
             </div>
-            <small className="mp-note">{via === "wifi" ? t("The watch downloads the maps itself from COROS on its saved Wi-Fi. Nothing big goes through this computer.") : watch?.linked && !watch.usb ? t("This computer downloads the maps, then copies them over the USB cable. Your Bluetooth link is too slow for maps, so plug the watch in.") : t("This computer downloads the maps, then copies them onto the plugged-in watch.")}</small>
+            <small className="mp-note">{via === "wifi" ? t("The watch downloads the maps itself from COROS on its saved Wi-Fi. Nothing big goes through this computer.") : toComputer ? t("This computer downloads the maps now. Copy them to the watch whenever it's plugged in.") : t("This computer downloads the maps, then copies them onto the plugged-in watch.")}</small>
           </div>
           <div className="mp-plan-block">
             <div className="mp-card-head"><h2>{t("Selected areas")}</h2><small>{picked.length} / {MAX_AREA_TILES}</small><span className="mp-grow" />
@@ -273,7 +332,7 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
             )}
           </div>
           <div className="mp-size">
-            <span><b>{via === "usb" && preview?.neededBytes != null ? t("To copy") : t("Download size")}</b><small>{checking ? t("Asking COROS…") : preview ? `${preview.fileCount === 1 ? t("1 map file") : t("{n} map files", { n: preview.fileCount })}${free != null ? ` · ${t("{size} free on the watch", { size: bytes(free) })}` : ""}` : picked.length ? " " : t("Pick areas to see the size")}</small></span>
+            <span><b>{via === "usb" && preview?.neededBytes != null ? t("To copy") : t("Download size")}</b><small>{needsModel && picked.length ? t("Pick your watch to see the size") : checking ? t("Asking COROS…") : preview ? `${preview.fileCount === 1 ? t("1 map file") : t("{n} map files", { n: preview.fileCount })}${free != null ? ` · ${t("{size} free on the watch", { size: bytes(free) })}` : ""}` : picked.length ? " " : t("Pick areas to see the size")}</small></span>
             <b className="mp-size-big">{preview ? bytes(needed) : "–"}</b>
           </div>
           {tooBig && <p className="mp-problem">{t("More than the watch's free space. Remove some areas or make room first.")}</p>}
@@ -297,11 +356,27 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
               <small>{t("{n} of {total} files · {copied} of {size}", { n: status.copy.filesDone, total: status.copy.files, copied: bytes(status.copy.copiedBytes), size: bytes(status.copy.totalBytes) })}</small>
               <div className="mp-copy-foot"><small>{t("Keep the watch connected until the copy finishes.")}</small><button type="button" className="btn btn-glass" onClick={() => void cancelAreas().then(setStatus, (e) => setProblem(said(e)))}>{t("Cancel")}</button></div>
             </div>
+          ) : downloading && status?.download ? (
+            <div className="mp-copy">
+              <div className="mp-copy-head"><span>{t("Downloading {name}", { name: status.download.label })}</span><b>{status.download.totalBytes ? Math.round((status.download.copiedBytes / status.download.totalBytes) * 100) : 0}%</b></div>
+              <div className="mp-bar" role="progressbar" aria-label={t("Map download progress")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.download.totalBytes ? Math.round((status.download.copiedBytes / status.download.totalBytes) * 100) : 0}>
+                <span style={{ width: `${status.download.totalBytes ? (status.download.copiedBytes / status.download.totalBytes) * 100 : 0}%` }} />
+              </div>
+              <small>{t("{n} of {total} files · {copied} of {size}", { n: status.download.filesDone, total: status.download.files, copied: bytes(status.download.copiedBytes), size: bytes(status.download.totalBytes) })}</small>
+              <div className="mp-copy-foot"><span /><button type="button" className="btn btn-glass" onClick={() => void cancelAreas().then(setStatus, (e) => setProblem(said(e)))}>{t("Cancel")}</button></div>
+            </div>
+          ) : toComputer ? (
+            <>
+              <button type="button" className="btn btn-primary mp-wide" onClick={() => void start()} disabled={ctaOff}>
+                <MapsIcon name="download" size={16} />{busy ? t("Starting…") : t("Download to this computer")}
+              </button>
+              <small className="mp-note mp-center">{t("No watch needed. Plug it in later to copy them over.")}</small>
+            </>
           ) : !linkReady ? (
             <div className="mp-connect">
-              <div><MapsIcon name={via === "wifi" ? "watch" : "usb"} size={17} /><b>{via === "wifi" ? t("Link the watch first") : t("Plug the watch in")}</b></div>
-              <small>{via === "wifi" ? watch?.linkNote ?? t("Map areas go to the watch over Bluetooth. Turn on Local mode on the Watch page to link it to this computer.") : watch?.linked ? t("Bluetooth is linked, but maps copy only over the USB cable. Plug the watch in and allow it when asked.") : t("Connect the watch with its USB cable and allow it when asked.")}</small>
-              {via === "wifi" ? <button type="button" className="btn btn-glass" onClick={() => navigate("/watch")}>{t("Open Watch")}</button> : <button type="button" className="btn btn-glass" onClick={reread}>{t("Check again")}</button>}
+              <div><MapsIcon name="watch" size={17} /><b>{t("Link the watch first")}</b></div>
+              <small>{watch?.linkNote ?? t("Map areas go to the watch over Bluetooth. Turn on Local mode on the Watch page to link it to this computer.")}</small>
+              <button type="button" className="btn btn-glass" onClick={() => navigate("/watch")}>{t("Open Watch")}</button>
             </div>
           ) : (
             <>
@@ -311,7 +386,7 @@ export default function MapAreas({ watch }: { watch: MapsWatch | null | undefine
               <small className="mp-note mp-center">{via === "wifi" ? t("The watch starts when it's on Wi-Fi and idle.") : t("Only files the watch doesn't have yet are copied.")}</small>
             </>
           )}
-          {problem && picked.length > 0 && <p className="mp-problem" role="alert">{problem}</p>}
+          {problem && <p className="mp-problem" role="alert">{problem}</p>}
         </section>
       </aside>
     </div>

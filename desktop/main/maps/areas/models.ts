@@ -1,6 +1,7 @@
 // COROS's model code for a watch ("W332"), which map packages are made per. The name comes from the Bluetooth link
 // (CorosKit's label, "PACE Pro") or the USB drive's label ("PACE Pro", "APEX 4 46mm"); the code is the face firmware
 // type (desktop/watchface/watchfaceTargets.ts). PACE 4 reports R4 over Bluetooth, but its packages are W336.
+import { mapAreasRefusal } from "../../../maps/types";
 import { WATCHFACE_TARGETS, watchfaceTargetHardware } from "../../../watchface/watchfaceTargets";
 
 const BY_LENGTH = [...WATCHFACE_TARGETS].sort((a, b) => b.label.length - a.label.length);
@@ -17,4 +18,13 @@ export function modelCode(name: string | undefined): string | undefined {
   // Longest label first, so "PACE 4 PRO" isn't read as "PACE 4" and "VERTIX 2S" not as "VERTIX 2".
   const target = BY_LENGTH.find((t) => n === t.label.toUpperCase() || n.startsWith(`${t.label.toUpperCase()} `));
   return target ? watchfaceTargetHardware(target) : undefined;
+}
+
+const AREA_WATCHES = [...WATCHFACE_TARGETS.map((t) => t.label as string), "APEX 4 42mm"]
+  .filter((name) => !mapAreasRefusal(name) && modelCode(name))
+  .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+
+/** The watches map areas can be asked for by name, with none connected: every known model that takes them. */
+export function areaWatches(): string[] {
+  return [...AREA_WATCHES];
 }

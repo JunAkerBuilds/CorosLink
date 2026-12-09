@@ -5,9 +5,11 @@ import { sampleLibrary } from "@/data/sample/workoutLibrary";
 import { sampleNumbers, sampleProfile, starterWorkout } from "@/data/sample/workouts";
 import { hubWorkoutProblem } from "@/server/hub/rules";
 import {
-  calendarSport, defaultIntensity, derivedText, DESCRIPTION_MAX, docChecks, docFromHub, docReady, docShape, docSummary, docToHub, docToLegacy, docTotals, docUnwired, fitToSport,
+  addInPlace, calendarSport, defaultIntensity, derivedText, DESCRIPTION_MAX, docChecks, docFromHub, docReady, docShape, docSummary, docToHub, docToLegacy, docTotals, docUnwired, fitToSport,
   formatPaceRange, intensitiesFor, INTENSITY_LABEL, isCard, kindsFor, legacyDoc, newDoc, newRepeat, newStep, pacingFor, parseNumber, parsePaceRange, pendingCount,
-  percentRange, quickRunDoc, repeatText, setsText, SPORTS, stepProblem, targetsFor, TARGET_LABEL, withGradeSystem, withKind,
+  percentRange, quickRunDoc, repeatText, setsText, SPORTS, stepProblem, targetsFor, TARGET_LABEL, stepGradeSystems, withGradeSystem, withKind, withStepGradeSystem,
+  defaultTarget,
+  withTarget,
   type BuilderDoc, type BuilderStep,
 } from "./builder";
 import { addItem, moveItem, updateStep } from "./workout";
@@ -45,7 +47,7 @@ describe("what each sport offers", () => {
     expect(labels("strength")).toEqual(["Not set", "Weight", "Bodyweight"]);
     expect(labels("strength", { kind: "rest" })).toEqual(["Not set"]);
     expect(labels("xcSki")).toEqual(["Not set", "Heart Rate", "% Heart Rate", "Speed"]);
-    expect(labels("indoorClimb")).toEqual(["Grade"]);
+    expect(labels("indoorClimb")).toEqual(["Not set", "Grade"]);
     expect(labels("hyrox")).toEqual(expect.arrayContaining(["Pace", "% Heart Rate", "Weight", "RPE", "Speed"]));
   });
 
@@ -184,7 +186,42 @@ describe("to and from COROS", () => {
     const items = addItem(updateStep(doc.items, "b", { intensity: { kind: "stroke", stroke: "drills" } }), newStep("d", "sendOff", doc));
     expect(docUnwired({ ...doc, items })).toEqual(["Send-off steps"]);
     const run = newDoc("run", three());
-    expect(docUnwired({ ...run, items: updateStep(run.items, "a", { intensity: defaultIntensity("heartRatePercent", run) }) })).toEqual(["% Heart Rate targets"]);
+    expect(docUnwired({ ...run, items: updateStep(run.items, "a", { intensity: defaultIntensity("heartRatePercent", run) }) })).toEqual([]);
+  });
+
+  it("sends percentage and effort-pace targets to COROS as Training Hub has them", () => {
+    const run = newDoc("run", three());
+    const numbers = { maxHr: 190, restingHr: 50, lthr: 170, thresholdPace: 270, ftp: 250 };
+    const zone = (kind: BuilderStep["intensity"]["kind"], more: Partial<BuilderStep["intensity"]> = {}): BuilderDoc =>
+      ({ ...run, items: updateStep(run.items, "a", { intensity: { ...defaultIntensity(kind, run), ...more } }) });
+    const sent = (doc: BuilderDoc, withNumbers = true) => docToHub(doc, withNumbers ? numbers : null).blocks[0].steps[0].intensity;
+    // One of COROS's zones goes with its number and what it comes to for the athlete.
+    expect(sent(zone("heartRatePercent"))).toEqual({ kind: "heartRatePercent", basis: "maxHr", zoneId: 3, low: 71, high: 80, valueLow: 135, valueHigh: 152 });
+    expect(sent(zone("heartRatePercent", { basis: "reserve", zone: "threshold" }))).toEqual({ kind: "heartRatePercent", basis: "reserve", zoneId: 4, low: 89, high: 95, valueLow: 175, valueHigh: 183 });
+    // A higher percentage of threshold pace is a faster pace: the fast end comes first.
+    expect(sent(zone("thresholdPacePercent", { zone: "threshold" }))).toEqual({ kind: "thresholdPacePercent", zoneId: 3, low: 95, high: 108, valueLow: 250, valueHigh: (270 * 100) / 95 });
+    expect(sent(zone("effortPacePercent", { zone: "custom", low: 90, high: 100 }))).toEqual({ kind: "effortPacePercent", low: 90, high: 100, valueLow: 270, valueHigh: 300 });
+    expect(sent(zone("effortPace", { low: 280, high: 300 }))).toEqual({ kind: "effortPace", low: 280, high: 300 });
+    // Without the athlete's numbers the percentages go alone.
+    expect(sent(zone("heartRatePercent"), false)).toEqual({ kind: "heartRatePercent", basis: "maxHr", zoneId: 3, low: 71, high: 80 });
+    for (const doc of [zone("heartRatePercent"), zone("thresholdPacePercent"), zone("effortPacePercent"), zone("effortPace", { low: 280, high: 300 })]) {
+      expect(pendingCount(doc)).toBe(0);
+      expect(hubWorkoutProblem(docToHub(doc, numbers), () => false)).toBeNull();
+    }
+    const bike = newDoc("bike", three());
+    const ftp: BuilderDoc = { ...bike, items: updateStep(bike.items, "a", { intensity: { ...defaultIntensity("ftpPercent", bike), zone: "sprint" } }) };
+    expect(docToHub(ftp, numbers).blocks[0].steps[0].intensity).toEqual({ kind: "ftpPercent", zoneId: 7, low: 151, high: 300, valueLow: 378, valueHigh: 750 });
+    // Back from COROS: its own zone by name, anything else as a custom range.
+    const back = (intensity: HubWorkout["blocks"][0]["steps"][0]["intensity"]) =>
+      (docFromHub({ name: "x", sport: "run", description: "", blocks: [{ repeats: null, steps: [{ kind: "training", target: "time", seconds: 600, intensity }] }] }, ids()).items[0] as BuilderStep).intensity;
+    expect(back({ kind: "heartRatePercent", basis: "lthr", zoneId: 4, low: 103, high: 106, valueLow: 175, valueHigh: 180 })).toEqual({ kind: "heartRatePercent", basis: "lthr", zone: "threshold" });
+    expect(back({ kind: "heartRatePercent", basis: "lthr", zoneId: 4, low: 100, high: 104 })).toEqual({ kind: "heartRatePercent", basis: "lthr", zone: "custom", low: 100, high: 104 });
+    expect(back({ kind: "thresholdPacePercent", low: 92, high: 97 })).toEqual({ kind: "thresholdPacePercent", zone: "custom", low: 92, high: 97 });
+    // What each sport offers, as Training Hub lists it.
+    expect(intensitiesFor("run", step({}))).toEqual(["none", "heartRate", "heartRatePercent", "thresholdPacePercent", "pace", "effortPacePercent", "effortPace", "power", "cadence"]);
+    expect(intensitiesFor("bike", step({}))).toEqual(["none", "heartRate", "heartRatePercent", "ftpPercent", "speed", "power", "cadence"]);
+    expect(intensitiesFor("xcSki", step({}))).toEqual(["none", "heartRate", "heartRatePercent", "speed"]);
+    expect(intensitiesFor("swim", step({}))).toEqual(["none", "stroke"]);
   });
 
   it("makes a quick run COROS takes", () => {
@@ -222,11 +259,90 @@ describe("edits", () => {
   });
 
   it("starts the grades again in another system", () => {
-    const doc = newDoc("indoorClimb", three());
+    const fresh = newDoc("indoorClimb", three());
+    // A fixed grade starts again; the relative grades a new climb opens with stay as they are.
+    const doc: BuilderDoc = { ...fresh, items: updateStep(fresh.items, "b", { intensity: defaultIntensity("grade", fresh) }) };
     const french = withGradeSystem(doc, "french");
     expect(french.gradeSystem).toBe("french");
     expect(pendingCount(french)).toBe(0);
     expect((french.items[1] as BuilderStep).intensity.grade).not.toBe((doc.items[1] as BuilderStep).intensity.grade);
+    expect((french.items[0] as BuilderStep).intensity).toEqual({ kind: "grade", gradeOffset: -2 });
+  });
+
+  it("starts a new climb as Training Hub does", () => {
+    const doc = newDoc("indoorClimb", three());
+    const of = (kind: BuilderStep["kind"]) => { const s = newStep("x", kind, doc); return { target: s.target, count: s.count, intensity: s.intensity }; };
+    expect(of("warmup")).toEqual({ target: "routes", count: 2, intensity: { kind: "grade", gradeOffset: -2 } });
+    expect(of("training")).toEqual({ target: "routes", count: 4, intensity: { kind: "grade", gradeOffset: 0 } });
+    expect(of("rest")).toEqual({ target: "routes", count: 1, intensity: { kind: "grade", gradeOffset: -2 } });
+    expect(of("cooldown")).toEqual({ target: "routes", count: 2, intensity: { kind: "grade", gradeOffset: -2 } });
+    expect(doc.items.map((i) => i.type === "step" && i.kind)).toEqual(["warmup", "training", "cooldown"]);
+    expect(pendingCount(doc)).toBe(0);
+    expect(hubWorkoutProblem(docToHub({ ...doc, name: "x" }), () => false)).toBeNull();
+    // A rest that ends on time carries no grade, and gets it back with its routes; other steps keep theirs.
+    const rest = newStep("r", "rest", doc);
+    const timed = { ...rest, ...withTarget(doc, rest, "time") };
+    expect(timed).toMatchObject({ target: "time", seconds: 60, intensity: { kind: "none" } });
+    expect({ ...timed, ...withTarget(doc, timed, "routes") }).toMatchObject({ target: "routes", count: 1, intensity: { kind: "grade", gradeOffset: -2 } });
+    const warm = newStep("w", "warmup", doc);
+    expect({ ...warm, ...withTarget(doc, warm, "time") }).toMatchObject({ target: "time", intensity: { kind: "grade", gradeOffset: -2 } });
+    // Other sports are as they were.
+    const run = newDoc("run", three());
+    expect(withTarget(run, newStep("x", "rest", run), "distance")).toEqual(defaultTarget("distance", "run", "rest"));
+  });
+
+  it("grades one step in its own system, as Training Hub does", () => {
+    const doc = newDoc("indoorClimb", three());
+    const first: BuilderStep = { ...(doc.items[0] as BuilderStep), intensity: defaultIntensity("grade", doc) };
+    expect(stepGradeSystems("indoorClimb")).toEqual(["yds", "french", "uiaa", "ewbank"]);
+    expect(stepGradeSystems("bouldering")).toEqual(["vScale", "font"]);
+    const french = withStepGradeSystem(doc, first.intensity, "french");
+    expect(french).toMatchObject({ kind: "grade", gradeSystem: "french" });
+    expect(french.grade).not.toBe(first.intensity.grade);
+    const mixed: BuilderDoc = { ...doc, items: [{ ...first, intensity: french }, ...doc.items.slice(1)] };
+    expect(pendingCount(mixed)).toBe(0);
+    // It reaches COROS, comes back the same, and the workout keeps its own system.
+    const hub = docToHub(mixed);
+    expect(hub.gradeSystem).toBe("yds");
+    expect(hub.blocks[0].steps[0].intensity).toEqual({ kind: "grade", grade: french.grade, gradeSystem: "french" });
+    expect(hubWorkoutProblem(hub, () => false)).toBeNull();
+    expect((docFromHub(hub, ids()).items[0] as BuilderStep).intensity).toEqual(hub.blocks[0].steps[0].intensity);
+    // Back in the workout's system the step carries none of its own; a relative grade keeps its offset.
+    expect(withStepGradeSystem(doc, french, "yds").gradeSystem).toBeUndefined();
+    expect(withStepGradeSystem(doc, { kind: "grade", gradeOffset: -2 }, "uiaa")).toEqual({ kind: "grade", gradeOffset: -2, gradeSystem: "uiaa" });
+    // Regrading the whole workout brings every step with it.
+    const all = withGradeSystem(mixed, "uiaa");
+    expect((all.items[0] as BuilderStep).intensity.gradeSystem).toBeUndefined();
+    expect(pendingCount(all)).toBe(0);
+    // Boulders are graded differently: nothing of the rope grades is left.
+    const boulder = fitToSport(mixed, "bouldering", ids());
+    expect((boulder.items[0] as BuilderStep).intensity.gradeSystem).toBeUndefined();
+    expect(pendingCount(boulder)).toBe(0);
+  });
+
+  it("lets a copy of a COROS workout keep a target only COROS can show, while its steps keep COROS's ids", () => {
+    const hub: HubWorkout = { name: "Zone 3 run", sport: "run", description: "", blocks: [
+      { repeats: null, steps: [{ id: "426109589008859136", kind: "training", target: "time", seconds: 1800, intensity: { kind: "kept" } }] }] };
+    const copy = docFromHub(hub, ids());
+    expect(docUnwired(copy)).toEqual([]);
+    expect(docReady(copy, false)).toBe(true);
+    expect(docToHub(copy).blocks[0].steps[0]).toMatchObject({ id: "426109589008859136", intensity: { kind: "kept" } });
+    // Without the ids there is nothing for COROS to copy from.
+    expect(docUnwired(docFromHub(hub, ids(), false))).toEqual(["Targets only the COROS app can show"]);
+  });
+
+  it("puts a new warm-up first and anything else before a closing cool-down", () => {
+    const doc = newDoc("indoorClimb", three());
+    const kinds = (items: BuilderDoc["items"]) => items.map((i) => (i.type === "repeat" ? "repeat" : i.kind)).join(" ");
+    // A workout that opens with a repeat, as Jacob's did: the warm-up added afterwards lands ahead of it.
+    const opensWithRepeat: BuilderDoc["items"] = [newRepeat(["r", "s", "t"], doc), newStep("c", "cooldown", doc)];
+    const warmed = addInPlace(opensWithRepeat, newStep("w", "warmup", doc));
+    expect(kinds(warmed)).toBe("warmup repeat cooldown");
+    expect(kinds(addInPlace(warmed, newStep("w2", "warmup", doc)))).toBe("warmup warmup repeat cooldown");
+    expect(kinds(addInPlace(warmed, newStep("x", "training", doc)))).toBe("warmup repeat training cooldown");
+    expect(kinds(addInPlace(warmed, newRepeat(["u", "v", "y"], doc)))).toBe("warmup repeat repeat cooldown");
+    expect(kinds(addInPlace(warmed, newStep("c2", "cooldown", doc)))).toBe("warmup repeat cooldown cooldown");
+    expect(kinds(addInPlace([], newStep("x", "rest", doc)))).toBe("rest");
   });
 
   it("reorders with the shared edits", () => {
@@ -274,7 +390,7 @@ describe("totals and shape", () => {
     const doc = newDoc("bouldering", three());
     expect(docShape(doc, null)).toMatchObject({ basis: "steps", ticks: [] });
     expect(docShape(doc, null).paths.hard).not.toBe("");
-    expect(docTotals(doc, null)).toMatchObject({ routes: 3, seconds: null });
+    expect(docTotals(doc, null)).toMatchObject({ routes: 8, seconds: null });
   });
 });
 

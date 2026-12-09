@@ -45,4 +45,14 @@ assert.deepEqual(weatherCodes({ weatherIndicator: { enabled: true, x: 0, y: 0, s
 assert.deepEqual(weatherCodes({ weatherIndicator: { enabled: true, x: 0, y: 0, scale: 1 }, nativeData: { weather_temp: style }, configAssetOverrides: {
   "config:weather_negasign_icon": { enabled: false } } }), [], "A native temperature writes its own minus");
 
+// Custom Moon phase stateCount governs valid state indices (including >30 and <30).
+const moonErrors = (extra) => validateWatchfaceAutomationDocument({
+  projectName: "T",
+  design: { version: 1, nativeData: { chart: { ...style, chartSource: "chart_moon", ...extra } } }
+}).filter(item => item.code === "native.assets");
+assert.deepEqual(moonErrors({ stateCount: 32, assets: { states: { 0: png, 31: png } } }), []);
+assert.equal(moonErrors({ stateCount: 32, assets: { states: { 32: png } } }).length, 1);
+assert.deepEqual(moonErrors({ stateCount: 8, assets: { states: { 7: png } } }), []);
+assert.equal(moonErrors({ stateCount: 8, assets: { states: { 8: png } } }).length, 1);
+
 console.log("native export tests passed");

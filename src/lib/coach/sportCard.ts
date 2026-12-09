@@ -2,7 +2,7 @@
 // rides and skiing, sets for a swim, stations for HYROX, route blocks for climbing. Pure: built from the workout
 // as COROS would hold it plus what is known of the athlete, never from words the model typed.
 import type { BodyGroup, BodyRow, BodySeg, BodyStepKind, BodyStrip, CardStat, CoachHue, WorkoutBody, WorkoutBodyKind } from "@/data/coach";
-import type { HubIntensity, HubSport, HubStroke, HubWorkout, HubWorkoutStep } from "@/data/hub";
+import type { HubHeartBasis, HubIntensity, HubSport, HubStroke, HubWorkout, HubWorkoutStep } from "@/data/hub";
 import gymMuscles from "@/data/sync/gymMuscles.json";
 import { muscleWork } from "@/lib/activityDetail";
 import { clock as clockText, thousands } from "@/lib/format";
@@ -59,6 +59,11 @@ function hrZone(bpm: number, zones: AthleteZones | null | undefined): number | n
 const POWER_ZONES: [string, number][] = [["Z1", 0.55], ["Z2", 0.75], ["Z3", 0.9], ["Z4", 1.05], ["Z5", 1.2], ["Z6", 1.5], ["Z7", Infinity]];
 const powerZone = (share: number) => POWER_ZONES.findIndex(([, to]) => share <= to);
 
+const HR_BASIS_WORDS: Record<HubHeartBasis, string> = {
+  maxHr: msg("% Max Heart Rate"), reserve: msg("% Heart Rate Reserve"), lthr: msg("% Lactate Threshold HR"),
+};
+const paceRangeText = (i: HubIntensity) => `${range({ ...i, low: Math.min(i.low!, i.high ?? i.low!), high: Math.max(i.low!, i.high ?? i.low!) }, (v) => clockText(paceIn(v), v % 1 ? 2 : 0), t(" to "))} ${paceUnitLabel()}`;
+
 /** What a step asks for, the way its sport says it. */
 export function targetWords(i: HubIntensity, ath: BodyAthlete = {}): string {
   switch (i.kind) {
@@ -69,8 +74,13 @@ export function targetWords(i: HubIntensity, ath: BodyAthlete = {}): string {
   }
   if (i.low == null) return "";
   switch (i.kind) {
-    case "pace": return i.low > 0 ? `${range({ ...i, low: Math.min(i.low, i.high ?? i.low), high: Math.max(i.low, i.high ?? i.low) }, (v) => clockText(paceIn(v), v % 1 ? 2 : 0), t(" to "))} ${paceUnitLabel()}` : "";
+    case "pace": return i.low > 0 ? paceRangeText(i) : "";
+    case "effortPace": return i.low > 0 ? t("Effort Pace {range}", { range: paceRangeText(i) }) : "";
     case "heartRate": { const z = hrZone(mid(i)!, ath.zones); return `${z ? `Z${z} · ` : ""}${range(i)} bpm`; }
+    case "heartRatePercent": return `${range(i)} ${t(HR_BASIS_WORDS[i.basis ?? "maxHr"])}`;
+    case "thresholdPacePercent": return `${range(i)} ${t("% Threshold Pace")}`;
+    case "effortPacePercent": return `${range(i)} ${t("% Effort Pace")}`;
+    case "ftpPercent": return `${range(i)} % FTP`;
     case "power": { const ftp = ath.zones?.ftp; return `${range(i)} W${ftp ? ` · ${range(i, (w) => String(Math.round((w / ftp) * 100)))} % FTP` : ""}`; }
     case "speed": return imperial() ? `${range(i, (v) => speedIn(v).toFixed(1))} ${speedUnit()}` : `${range(i)} km/h`;
     case "cadence": return `${range(i)} /min`;
@@ -111,7 +121,7 @@ function secondsOf(s: HubWorkoutStep, sport: HubSport, ath: BodyAthlete): number
   if (s.target === "time") return s.seconds ?? 0;
   if (s.target === "distance") {
     const i = s.intensity;
-    const pace = i.kind === "pace" && mid(i) ? mid(i)! : i.kind === "speed" && mid(i) ? 3600 / mid(i)! : ath.pacing ? (kindOf(s) === "work" ? ath.pacing.zonePace[Math.min(2, ath.pacing.zonePace.length - 1)] : ath.pacing.easyPace) : EASY_PACE[sport] ?? 330;
+    const pace = (i.kind === "pace" || i.kind === "effortPace") && mid(i) ? mid(i)! : i.kind === "speed" && mid(i) ? 3600 / mid(i)! : ath.pacing ? (kindOf(s) === "work" ? ath.pacing.zonePace[Math.min(2, ath.pacing.zonePace.length - 1)] : ath.pacing.easyPace) : EASY_PACE[sport] ?? 330;
     return ((s.meters ?? 0) / 1000) * pace;
   }
   return s.target === "routes" ? (s.count ?? 1) * 180 : 120;
@@ -121,13 +131,14 @@ function secondsOf(s: HubWorkoutStep, sport: HubSport, ath: BodyAthlete): number
 function knownHeight(s: HubWorkoutStep, ath: BodyAthlete): number | null {
   const i = s.intensity, m = mid(i);
   if (m == null || !(m > 0)) return null;
-  if (i.kind === "pace" && ath.pacing && !ath.pacing.still) return paceIntensity(m, ath.pacing);
+  if ((i.kind === "pace" || i.kind === "effortPace") && ath.pacing && !ath.pacing.still) return paceIntensity(m, ath.pacing);
   if (i.kind === "heartRate") { const z = hrZone(m, ath.zones); if (z) return ZONE_INTENSITY[Math.max(0, Math.min(ZONE_INTENSITY.length, z) - 1)]; }
   if (i.kind === "power" && ath.zones?.ftp) return Math.max(0.2, Math.min(1, 0.3 + (m / ath.zones.ftp - 0.5) * 0.96));
+  if (i.kind === "ftpPercent") return Math.max(0.2, Math.min(1, 0.3 + (m / 100 - 0.5) * 0.96));
   return null;
 }
 
-const SCALED: HubIntensity["kind"][] = ["pace", "heartRate", "power", "speed", "cadence"];
+const SCALED: HubIntensity["kind"][] = ["pace", "effortPace", "heartRate", "heartRatePercent", "thresholdPacePercent", "effortPacePercent", "power", "ftpPercent", "speed", "cadence"];
 
 /** Heights for every step: against the athlete where known, else against the workout's own hardest and easiest step. */
 function heights(steps: readonly HubWorkoutStep[], ath: BodyAthlete): number[] {
@@ -145,7 +156,7 @@ function heights(steps: readonly HubWorkoutStep[], ath: BodyAthlete): number[] {
     if (m == null || !span) return KIND_HEIGHT[kind];
     if (span[0] === span[1]) return kind === "work" ? 0.78 : KIND_HEIGHT[kind];
     const at = (m - span[0]) / (span[1] - span[0]);
-    return 0.4 + (s.intensity.kind === "pace" ? 1 - at : at) * 0.6;
+    return 0.4 + (s.intensity.kind === "pace" || s.intensity.kind === "effortPace" ? 1 - at : at) * 0.6;
   });
 }
 

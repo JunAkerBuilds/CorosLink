@@ -17,15 +17,17 @@ export const GET = hubRoute({}, async (request) => {
 
 const units = (body: Record<string, unknown>) => ({ imperial: flag(body.imperial), pounds: flag(body.pounds) });
 
-/** Saves a new workout to the library: `{ workout, imperial?, pounds? }`. Answers the saved workout. */
+/** Saves a new workout to the library: `{ workout, from?, imperial?, pounds? }` (`from`: the saved workout it copies). Answers the saved workout. */
 export const POST = hubRoute({ write: true }, async (request) => {
   const body = await readBody(request);
   const wanted = workout(body.workout);
-  const problem = hubWorkoutProblem(wanted, () => false);
+  const from = body.from === undefined || body.from === null ? undefined : corosId(body.from, "The saved workout");
+  // A step copied from a saved workout keeps its COROS row; `buildProgram` checks again once the rows are back.
+  const problem = hubWorkoutProblem(wanted, (step) => from !== undefined && step.id !== undefined);
   if (problem) throw new HubInvalid(problem);
   return {
     workout: await withSession(async (session) => {
-      const id = await addToLibrary(hub, session, wanted, units(body));
+      const id = await addToLibrary(hub, session, wanted, units(body), from);
       // The steps as sent: COROS's own copy is read when the library is next opened.
       return { id, name: wanted.name, sportCode: null, sport: wanted.sport, hasSteps: true, workout: wanted, totals: hubTotals(wanted) };
     }),

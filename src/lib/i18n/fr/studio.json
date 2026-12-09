@@ -1073,5 +1073,16 @@
   "Baseline": "Ligne de base",
   "Sit the glyphs on one line; colons centre beside them": "Aligne les glyphes sur une même ligne ; les deux-points se centrent à côté",
   "Preview size": "Taille de l'aperçu",
-  "Master · {w} × {h}": "Original · {w} × {h}"
+  "Master · {w} × {h}": "Original · {w} × {h}",
+  "Show graph": "Afficher le graphique",
+  "Backdrop and masks": "Fond et masques",
+  "Mask": "Masque",
+  "No-data mask": "Masque sans données",
+  "Drag to stretch (Alt: from the middle)": "Faites glisser pour étirer (Alt : depuis le centre)",
+  "Drag to rotate (Shift: 15° steps)": "Faites glisser pour pivoter (Maj : pas de 15°)",
+  "{label} digits": "Chiffres de {label}",
+  "Drag to move the digits (Shift: one direction)": "Faites glisser pour déplacer les chiffres (Maj : une direction)",
+  "Vertical alignment": "Alignement vertical",
+  "Set this part to the same height and line it up": "Donne à cette partie la même hauteur et l’aligne",
+  "Match height": "Même hauteur"
 }

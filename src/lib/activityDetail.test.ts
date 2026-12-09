@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Activity, Lap, Streams, SwimData, SwimLength, StrengthExercise } from "@/data/activities";
 import { SAMPLE_ACTIVITIES, SAMPLE_THRESHOLDS, sampleActivityDetail } from "@/data/sample/activities";
 import {
+  effortPosition,
   decoupling, decouplingTitle, effortFromAverage, effortIndex, exerciseOneRepMax, fastestIndex, findClimbs, flatMetres, gradeFactor, groupRows, harderThan,
   hrZoneOf, hrZoneRange, hrZonesFromThreshold, lapsAreAutomatic, muscleLevel, muscleWork, normalizedPower, oneRepMax, pacingFinding, paceZoneOf, paceZoneRange,
   effortFromSamples, powerNumbers, powerZoneOf, powerZoneRange, relativeEffort, rowsFromLaps, sessionNumbers, showsGap, splitsFromTrack, swimNumbers, swimSets, swimSetText,
-  thresholdPaceSentence, thresholdPercent, timedSets, timeInZones, topSetIndex, totalRow, trackOf, valueAt, weekShare, workoutKind, zoneShares,
+  thresholdPaceFigures, thresholdPaceSentence, thresholdPercent, timedSets, timeInZones, topSetIndex, totalRow, trackOf, valueAt, weekShare, workoutKind, zoneShares,
   rowPace, setTimings, supersetBlocks,
 } from "./activityDetail";
 import { MILE_M, useUnitsNow } from "./units";
@@ -57,6 +58,19 @@ describe("effort and zones", () => {
   it("says how far off threshold pace a run was", () => {
     expect(thresholdPaceSentence(286, 275)).toBe("11 s/km slower than your threshold pace of 4:35 /km.");
     expect(thresholdPaceSentence(274, 275)).toBe("Right at your threshold pace of 4:35 /km.");
+    // The same comparison as two figures.
+    expect(thresholdPaceFigures(286, 275)).toEqual({ pace: { value: "4:46 /km", note: "11 s slower than threshold" }, threshold: { value: "4:35 /km", note: "About an hour's best" } });
+    expect(thresholdPaceFigures(456, 281)?.pace.note).toBe("2:55 slower than threshold");
+    expect(thresholdPaceFigures(260, 275)?.pace.note).toBe("15 s faster than threshold");
+    expect(thresholdPaceFigures(274, 275)?.pace.note).toBe("Right at threshold");
+    expect(thresholdPaceFigures(null, 275)).toBeNull();
+    expect(thresholdPaceFigures(286, undefined)).toBeNull();
+    // Along the five bands: the start of a band is its left edge, and it never leaves the scale.
+    expect(effortPosition(81)).toBeCloseTo(0.2, 6);
+    expect(effortPosition(94)).toBeCloseTo(0.6, 6);
+    expect(effortPosition(97)).toBeCloseTo(0.7, 6);
+    expect(effortPosition(20)).toBe(0);
+    expect(effortPosition(180)).toBe(1);
     expect(thresholdPaceSentence(200, 275)).toBe("1:15/km faster than your threshold pace of 4:35 /km.");
     expect(thresholdPaceSentence(null, 275)).toBeNull();
   });

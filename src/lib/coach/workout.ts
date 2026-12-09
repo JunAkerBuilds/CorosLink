@@ -56,7 +56,11 @@ function intensityOf(raw: unknown): HubIntensity | string {
   if (low !== undefined) out.low = low;
   if (high !== undefined) out.high = high;
   if (kind === "stroke") { const s = STROKES.find((x) => x === raw.stroke); if (s) out.stroke = s; }
-  if (kind === "grade") { if (offset !== undefined) out.gradeOffset = Math.round(offset); else if (typeof raw.grade === "string") out.grade = raw.grade.slice(0, 8); }
+  if (kind === "grade") {
+    if (offset !== undefined) out.gradeOffset = Math.round(offset); else if (typeof raw.grade === "string") out.grade = raw.grade.slice(0, 8);
+    const own = GRADE_SYSTEMS.find((g) => g === raw.gradeSystem);
+    if (own) out.gradeSystem = own;
+  }
   return out;
 }
 
@@ -293,7 +297,7 @@ const stepsWord = (n: number) => (n === 1 ? t("1 step") : t("{n} steps", { n }))
 /** A COROS workout step by step, for the model to read before it changes one. */
 export function describeHubWorkout(w: HubWorkout): string {
   const line = (s: HubWorkoutStep) => [s.exercise?.name ?? s.name ?? s.kind, hubLength(s), hubTarget(s.intensity), s.restSeconds ? `rest ${s.restSeconds} s` : ""].filter(Boolean).join(" · ");
-  const out = [`"${quoted(w.name)}" · ${w.sport}${w.description ? ` · ${quoted(w.description, 200)}` : ""}`];
+  const out = [`"${quoted(w.name)}" · ${w.sport}${w.gradeSystem ? ` (${w.gradeSystem})` : ""}${w.description ? ` · ${quoted(w.description, 200)}` : ""}`];
   w.blocks.forEach((b, i) => {
     if (b.repeats === null) out.push(`${i + 1}. ${b.steps[0] ? `${b.steps[0].kind}: ${line(b.steps[0])}` : "(empty)"}`);
     else { out.push(`${i + 1}. ${b.repeats} × repeat:`); for (const s of b.steps) out.push(`   - ${s.kind}: ${line(s)}`); }

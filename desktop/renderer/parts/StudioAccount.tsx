@@ -2,7 +2,7 @@
 // main process once and is never kept on the page; the main process keeps only the session and, when asked, the
 // password's digest (desktop/main/watchface/corosAccount.ts).
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button, Field, Select } from "@/components/ui";
+import { Button, Field } from "@/components/ui";
 import { msg, t } from "@/lib/i18n";
 import { Icon } from "./StudioIcon";
 import { corosForget, corosSignIn, corosSignInSaved, corosSignOut, said, type AccountStatus, type CorosRegion } from "../studio";
@@ -23,7 +23,6 @@ export function AccountChip({ account, onOpen }: { account: AccountStatus | null
 
 /** Sign in, or who is signed in and signing out. */
 export function AccountDialog({ account, onClose, onChange }: { account: AccountStatus; onClose: () => void; onChange: (a: AccountStatus) => void }) {
-  const [region, setRegion] = useState<CorosRegion>(account.region ?? account.suggestedRegion);
   const [email, setEmail] = useState(account.savedEmail ?? "");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(Boolean(account.savedEmail) || account.canSave);
@@ -42,7 +41,7 @@ export function AccountDialog({ account, onClose, onChange }: { account: Account
     setBusy(true); setProblem(null);
     try { const next = await work(); onChange(next); setPassword(""); if (close && next.signedIn) onClose(); } catch (e) { setProblem(said(e)); } finally { setBusy(false); }
   };
-  const submit = (e: FormEvent) => { e.preventDefault(); void act(() => corosSignIn({ email, password, region, remember: remember && account.canSave }), true); };
+  const submit = (e: FormEvent) => { e.preventDefault(); void act(() => corosSignIn({ email, password, remember: remember && account.canSave }), true); };
 
   return (
     <div className="st-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -61,10 +60,8 @@ export function AccountDialog({ account, onClose, onChange }: { account: Account
         ) : (
           <form className="st-dialog-stack" onSubmit={submit}>
             <p className="st-note">{t("For COROS's official faces, the faces saved to your account and its full template list.")}</p>
-            <label className="st-form-row"><span>{t("Region")}</span>
-              <Select field value={region} onChange={(e) => setRegion(e.target.value as CorosRegion)}>{REGIONS.map((r) => <option key={r.value} value={r.value}>{t(r.label)}</option>)}</Select></label>
             {account.savedEmail ? (
-              <Button variant="primary" className="st-wide" disabled={busy} onClick={() => void act(() => corosSignInSaved(region), true)}>{t("Sign in as {email}", { email: account.savedEmail })}</Button>
+              <Button variant="primary" className="st-wide" disabled={busy} onClick={() => void act(corosSignInSaved, true)}>{t("Sign in as {email}", { email: account.savedEmail })}</Button>
             ) : null}
             <label className="st-form-row"><span>{t("Email")}</span><Field type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
             <label className="st-form-row"><span>{t("Password")}</span><Field type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>

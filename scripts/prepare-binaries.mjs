@@ -36,6 +36,12 @@ function ytDlpAsset() {
   throw new Error(`No yt-dlp for ${key}.`);
 }
 
+/** ffmpeg-static's release asset key: it ships no Windows arm64 build, and Windows on Arm runs x64 via Prism. */
+function ffmpegKey() {
+  if (platform === "win32" && arch === "arm64") return "win32-x64";
+  return key;
+}
+
 const sha256 = (buffer) => createHash("sha256").update(buffer).digest("hex");
 
 function pinned(group, name) {
@@ -78,11 +84,12 @@ await prepare({
   expected: pinned("ytDlp", asset),
   url: `https://github.com/yt-dlp/yt-dlp/releases/download/${pins.ytDlp.version}/${asset}`,
 });
+const ffKey = ffmpegKey();
 await prepare({
-  label: `ffmpeg ${pins.ffmpeg.release} (${key})`,
+  label: `ffmpeg ${pins.ffmpeg.release} (${ffKey})`,
   file: exe("ffmpeg"),
-  expected: pinned("ffmpeg", key),
+  expected: pinned("ffmpeg", ffKey),
   // The uncompressed asset: its digest is the executable's.
-  url: `https://github.com/eugeneware/ffmpeg-static/releases/download/${pins.ffmpeg.release}/ffmpeg-${key}`,
+  url: `https://github.com/eugeneware/ffmpeg-static/releases/download/${pins.ffmpeg.release}/ffmpeg-${ffKey}`,
 });
 console.log(`Binaries ready in ${path.relative(root, out)}`);

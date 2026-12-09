@@ -128,6 +128,7 @@ export function useMap(box: RefObject<HTMLDivElement | null>, options: { style: 
           // Scrolling a page past the map never zooms it (Ctrl or ⌘ with the wheel does).
           cooperativeGestures: first.current.cooperative ?? false,
           dragRotate: false, pitchWithRotate: true, maxPitch: 75, attributionControl: { compact: true },
+          trackResize: false,
         });
       } catch {
         setState((s) => ({ ...s, problem: t("This computer can't draw the map (WebGL is off).") }));
@@ -136,7 +137,10 @@ export function useMap(box: RefObject<HTMLDivElement | null>, options: { style: 
       const made = map, el = box.current;
       made.on("style.load", () => live && setState((s) => ({ ...s, ready: s.ready + 1 })));
       // The box gets its size after the map is made (and changes with the window): keep the canvas filling it.
-      const fit = new ResizeObserver(() => made.resize());
+      // Sizing a WebGL canvas empties it, and MapLibre draws again only on the next frame (its own tracking, off
+      // above, also waits up to 50 ms), so a window being dragged wider showed the map blank between steps. Drawn
+      // here at once, before the browser paints, there is no empty frame.
+      const fit = new ResizeObserver(() => { made.resize(); made.redraw(); });
       fit.observe(el);
       made.once("remove", () => fit.disconnect());
       // Says when every tile on screen has drawn (screenshots and checks wait for it).

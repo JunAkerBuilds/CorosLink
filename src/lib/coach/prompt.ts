@@ -46,12 +46,13 @@ STEP = {"kind": "warmup" | "training" | "rest" | "cooldown",
         "intensity": {"kind": "none" | "heartRate" | "pace" | "power" | "speed" | "cadence" | "stroke" | "bodyweight" | "weight" | "rpe" | "grade",
                       "low": number, "high": number,
                       "stroke": "freestyle" | "breaststroke" | "backstroke" | "butterfly" | "mix" | "individualMedley" | "drills",
-                      "grade": "a grade in gradeSystem", "gradeOffset": -8..4 (grades relative to the athlete's onsight)}}
+                      "grade": "a grade in gradeSystem", "gradeOffset": -8..4 (grades relative to the athlete's onsight),
+                      "gradeSystem": only when this step's grade is in another system than the workout's}}
 Rules:
 - A block without "repeats" holds exactly one step. Use a repeats block for intervals or circuits.
 - Units are fixed: meters, seconds, heart rate in bpm, pace in SECONDS PER KILOMETER (low = the faster pace, so 4:30-4:40/km is low 270, high 280), power in watts, speed in km/h, cadence per minute, weight in kg (low), RPE 1-10 (low).
-- Targets by sport: run/bike/swim time, distance, load, open (+hrRecovery on rest); trailRun/xcSki also elevationGain; strength training reps, time, open (warm-up/cool-down time or open; rest time, hrRecovery, open); climbing routes, time, open; hyrox stations distance, reps, time, open, other steps like a run. Open, load, hrRecovery, elevationGain and routes steps, and hyrox, xcSki and climbing workouts, exist only on COROS: they need Training Hub connected.
-- Intensities: run/trailRun none, heartRate, pace, power, cadence; bike none, heartRate, power, speed, cadence; swim none, stroke; xcSki none, heartRate, speed; strength training none, bodyweight, weight (other strength steps none); climbing grade; hyrox stations weight, bodyweight, rpe or cadence, rpe (SkiErg, row), hyrox runs like a run.
+- Targets by sport: run/bike/swim time, distance, load, open (+hrRecovery on rest); trailRun/xcSki also elevationGain; strength training reps, time, open (warm-up/cool-down time or open; rest time, hrRecovery, open); climbing routes, time, open (+hrRecovery on rest); hyrox stations distance, reps, time, open, other steps like a run. Open, load, hrRecovery, elevationGain and routes steps, and hyrox, xcSki and climbing workouts, exist only on COROS: they need Training Hub connected.
+- Intensities: run/trailRun none, heartRate, pace, power, cadence; bike none, heartRate, power, speed, cadence; swim none, stroke; xcSki none, heartRate, speed; strength training none, bodyweight, weight (other strength steps none); climbing grade or none; hyrox stations weight, bodyweight, rpe or cadence, rpe (SkiErg, row), hyrox runs like a run.
 - Strength: every training step needs "exercise", usually target reps with "sets" and "restSeconds". Base weights on their logged gym workouts (read_training strength) when they have them.
 - Usually start with a warm-up and end with a cool-down. Keep it to what the athlete asked for.`;
 

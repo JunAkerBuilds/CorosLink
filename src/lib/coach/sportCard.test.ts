@@ -204,4 +204,13 @@ describe("HYROX and climbing cards", () => {
     const boulders = card({ name: "Limit", sport: "bouldering", gradeSystem: "vScale", blocks: [{ steps: [{ kind: "training", target: "routes", count: 1, intensity: { kind: "grade", grade: "V4" } }] }] });
     expect(boulders.body).toMatchObject({ kind: "climb", list: [{ rows: [{ name: "Boulders", amount: "1 route", target: "V4" }] }] });
   });
+  it("formats percentage and effort pace targets in targetWords", () => {
+    expect(targetWords({ kind: "heartRatePercent", basis: "maxHr", low: 71, high: 80 })).toBe("71–80 % Max Heart Rate");
+    expect(targetWords({ kind: "heartRatePercent", basis: "reserve", low: 85, high: 88 })).toBe("85–88 % Heart Rate Reserve");
+    expect(targetWords({ kind: "heartRatePercent", basis: "lthr", low: 96, high: 102 })).toBe("96–102 % Lactate Threshold HR");
+    expect(targetWords({ kind: "thresholdPacePercent", low: 95, high: 108 })).toBe("95–108 % Threshold Pace");
+    expect(targetWords({ kind: "effortPacePercent", low: 88, high: 94 })).toBe("88–94 % Effort Pace");
+    expect(targetWords({ kind: "effortPace", low: 250, high: 265 })).toBe("Effort Pace 4:10 to 4:25 /km");
+    expect(targetWords({ kind: "ftpPercent", low: 91, high: 105 })).toBe("91–105 % FTP");
+  });
 });

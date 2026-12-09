@@ -112,6 +112,34 @@ export function nativeLayerStyle(id: string, data: NativeData, scenario?: Watchf
   return (id === "weather_temp_max" ? minMaxTemperatureRun(data, scenario)?.max : undefined) ?? data[id];
 }
 
+/** Bounding box of a single native field's enabled positioned parts in master pixels. */
+function nativeStyleBounds(id: string, style: Style): { x0: number; y0: number; x1: number; y1: number } {
+  const names = nativeParts(id, style);
+  const boxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+  for (const key of names) {
+    const part = nativePart(id, style, key);
+    if (!part.enabled || !nativePartHasPosition(key)) continue;
+    let partWidth = part.width;
+    if (key === "value") {
+      if (isNativeTime(id, style)) partWidth += nativePart(id, style, "symbols").width;
+      if (names.includes("unit")) partWidth += nativePart(id, style, "unit").width;
+    }
+    boxes.push({
+      x0: style.x + part.x * style.scale,
+      y0: style.y + part.y * style.scale,
+      x1: style.x + (part.x + partWidth) * style.scale,
+      y1: style.y + (part.y + part.height) * style.scale,
+    });
+  }
+  if (!boxes.length) return { x0: style.x, y0: style.y, x1: style.x + style.scale, y1: style.y + style.scale };
+  return {
+    x0: Math.min(...boxes.map(box => box.x0)),
+    y0: Math.min(...boxes.map(box => box.y0)),
+    x1: Math.max(...boxes.map(box => box.x1)),
+    y1: Math.max(...boxes.map(box => box.y1)),
+  };
+}
+
 /**
  * Editor bounds in master pixels. With both shown, the minimum's box covers
  * the whole reading (separator and maximum): Studio edits them as one layer.
@@ -124,32 +152,19 @@ export function nativeDataBounds(id: string, data: NativeData) {
     const boxes = [chartReadoutBounds(style), chartGraphBounds(style)].flatMap(box => box ? [box] : []);
     return boxes.length ? { x0: Math.min(...boxes.map(box => box.x0)), y0: Math.min(...boxes.map(box => box.y0)), x1: Math.max(...boxes.map(box => box.x1)), y1: Math.max(...boxes.map(box => box.y1)) } : null;
   }
-  const size = nativeDataSize(id, style);
   const run = id === "weather_temp_min" ? minMaxTemperatureRun(data) : null;
   const separator = run?.separator;
-  const maxSize = run ? nativeDataSize("weather_temp_max", run.max) : null;
   const boxes = [
-    { x0: style.x, y0: style.y, x1: style.x + size.width, y1: style.y + size.height },
+    nativeStyleBounds(id, style),
     ...(separator ? [{ x0: separator.x, y0: separator.y, x1: separator.x + separator.width, y1: separator.y + separator.height }] : []),
-    ...(run && maxSize ? [{ x0: run.max.x, y0: run.max.y, x1: run.max.x + maxSize.width, y1: run.max.y + maxSize.height }] : [])
+    ...(run ? [nativeStyleBounds("weather_temp_max", run.max)] : [])
   ];
   return { x0: Math.min(...boxes.map(box => box.x0)), y0: Math.min(...boxes.map(box => box.y0)), x1: Math.max(...boxes.map(box => box.x1)), y1: Math.max(...boxes.map(box => box.y1)) };
 }
 
 export function nativeDataSize(id: string, style: Style) {
-  let width = 1, height = 1;
-  for (const key of nativeParts(id, style)) {
-    const part = nativePart(id, style, key);
-    if (!part.enabled || !nativePartHasPosition(key)) continue;
-    let partWidth = part.width;
-    if (key === "value") {
-      if (isNativeTime(id, style)) partWidth += nativePart(id, style, "symbols").width;
-      if (nativeParts(id, style).includes("unit")) partWidth += nativePart(id, style, "unit").width;
-    }
-    width = Math.max(width, part.x + partWidth);
-    height = Math.max(height, part.y + part.height);
-  }
-  return { width: width * style.scale, height: height * style.scale };
+  const box = nativeStyleBounds(id, style);
+  return { width: box.x1 - box.x0, height: box.y1 - box.y0 };
 }
 
 function canvasImage(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void): string {
@@ -226,8 +241,17 @@ async function drawNativeDataAsset(id: string, style: Style, role: Role, index: 
       const textWidth = measureWatchfaceText(ctx, text).width;
       if (textWidth > cell) { fontSize = Math.max(1, Math.floor(fontSize * cell / textWidth)); setSize(fontSize); }
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      // Centre by visible ink instead of the font's em-box (which leaves extra
+      // descender room below digits and icons). Number-row glyphs share "0"'s
+      // baseline so decimals, signs and units stay level with the digits.
+      const verticalSample = role === "icon" || role === "states" || role === "progress" ? text : "0";
+      const metrics = measureWatchfaceText(ctx, verticalSample);
+      const ascent = metrics.actualBoundingBoxAscent, descent = metrics.actualBoundingBoxDescent;
+      const shift = typeof ascent === "number" && typeof descent === "number" && Number.isFinite(ascent) && Number.isFinite(descent) && ascent + descent > 0
+        ? Math.max(-height * 0.25, Math.min(height * 0.25, (ascent - descent) / 2))
+        : 0;
       // Letter spacing also follows the last character; centre the visible text.
-      fillWatchfaceText(ctx, text, (cell + fontSize * part.letterSpacing) / 2, height / 2, cell);
+      fillWatchfaceText(ctx, text, (cell + fontSize * part.letterSpacing) / 2, height / 2 + shift, cell);
     } else if (role === "states" && id === "weather_direction") {
       // The watch draws frame N for the compass sector the wind comes from
       // (0 N, 1 NE … 7 NW, as COROS's own faces label them), so each frame is
@@ -257,11 +281,15 @@ async function drawNativeDataAsset(id: string, style: Style, role: Role, index: 
         ctx.beginPath(); ctx.arc(cx, cy + r * 0.4, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill();
       }
     } else if (role === "states" && id === "chart") {
+      const count = Math.max(1, nativeStateCount(id, style));
       const r = Math.min(width, height) * 0.42, cx = width / 2, cy = height / 2;
       ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-      ctx.globalCompositeOperation = "destination-out";
-      const shift = (index < 15 ? index : index - 30) / 15 * r * 2;
-      ctx.beginPath(); ctx.arc(cx + shift, cy, r, 0, Math.PI * 2); ctx.fill();
+      if (count > 1) {
+        const half = count / 2;
+        ctx.globalCompositeOperation = "destination-out";
+        const shift = (index < half ? index : index - count) / half * r * 2;
+        ctx.beginPath(); ctx.arc(cx + shift, cy, r, 0, Math.PI * 2); ctx.fill();
+      }
     } else if (role === "background") {
       ctx.fillRect(0, 0, width, height);
     }
@@ -508,11 +536,12 @@ export async function composeNativeData(details: CorosWatchfaceTemplateDetails, 
           } else await time(source);
           await icon(source, `${source}_icon`, source === "chart_sunrise" ? "chart_sunset_icon" : "chart_moonset_icon", part("value").enabled || invisible);
         } else if (source === "chart_moon") {
+          const moonFrames = nativeStateCount(id, style);
           if (part("states").enabled) {
             values.chart_moon_icon_pos = point("states"); values.chart_moon_icon = folders.states;
-            for (let i = 0; i < 30; i++) await sprite("states", i);
+            for (let i = 0; i < moonFrames; i++) await sprite("states", i);
           } else if (invisible) {
-            values.chart_moon_icon_pos = `{${plotX},${plotY}}`; values.chart_moon_icon = blankFrames("cl_nd_chart_blank_moon", 30);
+            values.chart_moon_icon_pos = `{${plotX},${plotY}}`; values.chart_moon_icon = blankFrames("cl_nd_chart_blank_moon", moonFrames);
           }
         } else {
           if (part("value").enabled) { values[`${source}_rect`] = rect("value"); values[`${source}_font`] = await font(); }
@@ -800,7 +829,7 @@ export async function drawNativeDataPreview(canvas: HTMLCanvasElement, width: nu
     const draw = async (role: Role, index = 0, dx = part(nativeRolePart(role)).x, dy = part(nativeRolePart(role)).y, sourceStyle = style) => {
       ctx.drawImage(await loadStudioImage(await nativeDataAsset(id, sourceStyle, role, index, ratio * sourceStyle.scale)), x + dx * scale, y + dy * scale);
     };
-    const source = style.chartSource ?? "chart_stress", moon = id === "chart" && source === "chart_moon";
+    const source = style.chartSource ?? "chart_stress";
     const available = nativeParts(id, style);
     const value = nativeDataPreviewValue(id, style, scenario);
     // The daily-data page shows its readouts without the plot frame (official
@@ -825,7 +854,7 @@ export async function drawNativeDataPreview(canvas: HTMLCanvasElement, width: nu
         : id === "weather_aqi" ? (!Number.isFinite(reading) || reading < 0 ? 0 : reading <= 50 ? 1 : reading <= 100 ? 2 : reading <= 150 ? 3 : reading <= 200 ? 4 : reading <= 300 ? 5 : 6)
         : id === "week_tl" ? (!Number.isFinite(reading) || reading < 1 ? 0 : Math.min(6, 1 + Math.floor(reading / 150)))
         : Math.trunc(reading);
-      await draw("states", Math.max(0, Math.min((moon ? 30 : nativeStateCount(id, style)) - 1, state || 0)));
+      await draw("states", Math.max(0, Math.min(nativeStateCount(id, style) - 1, state || 0)));
     }
     if (available.includes("icon") && part("icon").enabled) await draw("icon");
     if (available.includes("value") && part("value").enabled) {
@@ -862,19 +891,15 @@ export async function drawNativeDataPreview(canvas: HTMLCanvasElement, width: nu
       if (line ? chart?.lineWidth === 0 : chart?.barWidth === 0) {
         // That style is switched off: the watch draws nothing for it.
       } else if (line) {
-        // Sample curve using the exported line appearance. Rise/set sources draw
-        // a day arc around a horizon like official sun/moon groups; other
-        // sources trace the sample history. Upper/lower colors split at the
-        // horizon or the plot's midline.
+        // Sample curve using the exported line appearance. Sun and moon groups draw
+        // a day arc around a horizon like official faces; upper/lower colors split
+        // at the horizon.
         const upper = chart?.upperColor ?? plot.color, lower = chart?.lowerColor ?? "#555555", lineWidth = Math.max(1, chart?.lineWidth ?? 2) * scale;
         const px = (t: number) => x + (plot.x + t * plot.width) * scale, py = (v: number) => y + (plot.y + (1 - v) * plot.height) * scale;
-        const arc = isNativeTime(id, style), split = arc ? 0.45 : 0.5;
-        const curve = (t: number) => arc ? split + Math.cos((t - 0.5) * Math.PI * 2) * 0.42 : (() => {
-          const position = t * (history.length - 1), index = Math.floor(position), next = Math.min(history.length - 1, index + 1);
-          return history[index] + (history[next] - history[index]) * (position - index);
-        })();
+        const split = 0.45;
+        const curve = (t: number) => split + Math.cos((t - 0.5) * Math.PI * 2) * 0.42;
         // The watch draws the horizon white, like the "now" marker below (PACE Pro, 2026-10-18).
-        if (arc) { ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(1, scale); ctx.beginPath(); ctx.moveTo(px(0), py(split)); ctx.lineTo(px(1), py(split)); ctx.stroke(); }
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(1, scale); ctx.beginPath(); ctx.moveTo(px(0), py(split)); ctx.lineTo(px(1), py(split)); ctx.stroke();
         ctx.lineWidth = lineWidth; ctx.lineCap = "round"; ctx.lineJoin = "round";
         const steps = Math.max(2, Math.round(plot.width / 2));
         for (const [color, above] of [[lower, false], [upper, true]] as const) {

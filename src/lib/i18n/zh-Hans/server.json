@@ -44,6 +44,7 @@
   "COROS has no workout on that day any more. Refresh the calendar.": "COROS 在那天已没有训练，请刷新日历。",
   "C-LINK couldn't tell which workout on that day this is. Refresh the calendar and try again.": "C-LINK 无法确定这是当天的哪个训练。请刷新日历后重试。",
   "COROS didn't work out the workout's totals.": "COROS 未计算出该训练的总计。",
+  "COROS gave no steps for {name}, so C-LINK can't copy it. Copy it in the COROS app.": "COROS 未提供 {name} 的步骤，C-LINK 无法复制它。请在 COROS App 中复制。",
   "COROS gave no steps for {name}, so C-LINK can't move it. Move it in the COROS app.": "COROS 未提供 {name} 的步骤，C-LINK 无法移动它。请在 COROS App 中移动。",
   "The move didn't finish. Try again.": "移动未完成，请重试。",
   "COROS gave no steps for that saved workout.": "COROS 未提供该已保存训练的步骤。",

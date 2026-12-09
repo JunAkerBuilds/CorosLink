@@ -6,15 +6,20 @@ import { NotWiredError } from "@/data/core";
 import { HubError, HubSessionEndedError, hubSession, type HubErrorCode } from "@/data/hub";
 import { t } from "@/lib/i18n";
 
-export async function hubRequest<T>(path: string, init?: { method: "POST" | "PUT" | "DELETE"; body?: unknown }): Promise<T> {
+/** `body` goes as JSON; `bytes` instead sends a file as it is. */
+export async function hubRequest<T>(path: string, init?: { method: "POST" | "PUT" | "DELETE"; body?: unknown; bytes?: Blob; signal?: AbortSignal }): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api/hub/${path}`, {
-      method: init?.method ?? "GET", credentials: "same-origin", cache: "no-store",
-      headers: { Accept: "application/json", ...(init ? { "X-Clink-Hub": "1" } : {}), ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}) },
-      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+      method: init?.method ?? "GET", credentials: "same-origin", cache: "no-store", signal: init?.signal,
+      headers: {
+        Accept: "application/json", ...(init ? { "X-Clink-Hub": "1" } : {}),
+        ...(init?.bytes ? { "Content-Type": "application/octet-stream" } : init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: init?.bytes ?? (init?.body !== undefined ? JSON.stringify(init.body) : undefined),
     });
-  } catch {
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
     throw new HubError("unreachable", t("C-LINK couldn't be reached. Try again."));
   }
   let payload: unknown = null;

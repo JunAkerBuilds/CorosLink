@@ -1,7 +1,7 @@
 // Studio's right panel, from the design's "Studio inspector by layer type" boards: the header, what a kind of layer
 // needs first, then its sections (Position and size, the kind's own, Look and visibility, Advanced), all open unless
 // folded by hand. Every control writes the design field CorosLink's editor writes for it (studioEdits.ts).
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { beginGesture, endGesture } from "../studioGesture";
 import { Segmented, Select, Switch } from "@/components/ui";
 import { language, locale, msg, t, tx } from "@/lib/i18n";
@@ -23,6 +23,7 @@ import { TemplateImageFacts, TemplatePicture } from "../parts/StudioTemplateImag
 import { AmPmPictures } from "../parts/StudioAmPmPictures";
 import { SpotHeight } from "../parts/StudioSpotHeight";
 import { NativePartLayout, NativePictures } from "../parts/StudioNativePart";
+import { PART_BOX_MAX, PART_BOX_MIN, clampBox, partCustomized, withoutPartChanges } from "../studioNativeParts";
 import { animationOutcomeText, droppedFrames } from "../studioAnimationOutcome";
 import { animationOutcomeNeedsNotice, type WatchAnimationOutcome } from "../../watchface/engine/watchfaceAnimationOutcome";
 import { SlotTop } from "../parts/StudioSlot";
@@ -37,13 +38,12 @@ import {
   isPercentLayer, percentOf,
   shadowsOf, spriteOf, strokesOf, typoOf, typographyOf, nudge, positionOf, type Ink, type PanelKind,
 } from "../studioEdits";
-import { measureChartReadoutArt } from "../studioChartArt";
 import { colour, colourChanged, colourOf, hasLayerOpacity, resetColour, opacityOf, setOpacity, spotPicked, type Design, type EditorLayer, type SpotChoice } from "../studioFace";
 import {
-  CHART_GRAPH_ICON, CHART_GRAPH_LABEL, chartFixBlock, chartPageRows, fixChartReadout, fixedChartReadouts, unfixChartReadout, chartStylesInUse, nextChartPage, removeChartReadout, setChartPageOn, setChartReadout, showChartPage, type ChartPageRow,
+  CHART_GRAPH_ICON, CHART_GRAPH_LABEL, chartPageRows, fixedChartReadouts, hideTemplateChartReadout, unfixChartReadout, chartStylesInUse, nextChartPage, removeChartReadout, setChartPageOn, setChartReadout, showChartPage, type ChartPageRow,
   canPreviewPage, chartPageChange, chartReadoutToEdit, showTemplateChartPage,
 } from "../studioCharts";
-import { chartSourceOf } from "../../watchface/engine/chartReadouts";
+import { chartSourceOf, chartStoredReadout } from "../../watchface/engine/chartReadouts";
 import type { CorosWatchfaceTemplateDetails } from "../../watchface/types";
 
 export const PALETTE = ["#ffffff", "#53cba1", "#ff8a3d", "#6aa5ff", "#ff6b9a", "#ffd166"] as const;
@@ -207,6 +207,7 @@ export function LayerInspector(p: LayerInspectorProps) {
       </section>
 
       {kind === "animation" ? <AnimationFolds {...p} fail={fail} /> : null}
+      {kind === "chart" ? <ChartGraphExtrasFold {...p} fail={fail} /> : null}
 
       {kind === "metric" && layer.metricId === "battery" && resolution?.config.battery_level_percent_icon ? (
         <Fold title={t("% sign")}>
@@ -613,8 +614,9 @@ function NativeParts({ design, edit, layer, fail, watch, resolution }: { design:
   }, [n, id, role]);
   if (!n) return null;
   const ps = n.parts?.[part];
+  const partNow = nativePart(id, n, part);
   // Off by default for some parts (stamina, stress, UV, AQI and weekly load states), as the engine draws them.
-  const shownOn = part === "value" || nativePart(id, n, part).enabled;
+  const shownOn = part === "value" || partNow.enabled;
   const urls = pictures?.key === key ? pictures.urls : [];
   const name = (i: number) => String(i).padStart(2, "0");
   const load = async (files: FileList | null) => {
@@ -641,8 +643,8 @@ function NativeParts({ design, edit, layer, fail, watch, resolution }: { design:
     {shownOn ? <>
       {part !== "value" ? <ColourRow label={t("{part} color", { part: partName(id, part) })} value={ps?.color ?? n.color} onPick={(c) => edit((x) => setPart(x, layer, part, { color: c }))} /> : null}
       <div className="st-nums">
-        <NumberField label={t("Shift X")} value={ps?.x ?? 0} onChange={(v) => edit((x) => setPart(x, layer, part, { x: v }))} />
-        <NumberField label={t("Shift Y")} value={ps?.y ?? 0} onChange={(v) => edit((x) => setPart(x, layer, part, { y: v }))} />
+        <NumberField label={t("Shift X")} value={Math.round(partNow.x)} onChange={(v) => edit((x) => setPart(x, layer, part, { x: v }))} />
+        <NumberField label={t("Shift Y")} value={Math.round(partNow.y)} onChange={(v) => edit((x) => setPart(x, layer, part, { y: v }))} />
         {part === "value" && ps?.digitWidth !== undefined ? <NumberField label={t("Digit width")} unit="px" value={ps.digitWidth} min={1} max={400} onChange={(v) => edit((x) => setPart(x, layer, part, { digitWidth: v }))} /> : null}
       </div>
       <NativePartLayout design={design} edit={edit} layer={layer} part={part} partName={partName(id, part)} role={role} resolution={resolution} />
@@ -878,18 +880,14 @@ const READOUT_ICON: Record<string, string> = {
  * one graph with only the styles the face's pages draw.
  */
 function ChartTop(p: LayerInspectorProps) {
-  const { design, edit, layer, details, master, onHide, aodNote, loadAssets } = p;
+  const { design, edit, layer, details, master, onHide, loadAssets } = p;
   const n = nativeOf(design, layer);
   const [picked, setPicked] = useState<string | null>(null);
-  const [why, setWhy] = useState<{ source: string; text: string } | null>(null); // why a readout can't go on every page
   const [lookShut, setLookShut] = useState(false); // the edited readout's settings folded away
   if (!n) return null;
-  // Make fixed is offered on the Current face only, as in CorosLink.
-  const pin = (source: string) => {
-    const block = aodNote ? t("Switch to Current to show it on every page.") : chartFixBlock(design, details, source);
-    if (block) { setWhy({ source, text: block }); return; }
-    setWhy(null);
-    void measureChartReadoutArt(design, source).then((art) => edit((x) => fixChartReadout(x, source, details, art)));
+  const hideTemplate = (source: string) => {
+    if (!loadAssets) return;
+    void chartReadoutToEdit(design, source, details, loadAssets).then((readout) => { if (readout) edit((x) => hideTemplateChartReadout(x, readout)); });
   };
   const cs = n.chartStyle ?? {};
   const setStyle = (patch: object) => edit((x) => setNative(x, layer, { chartStyle: { ...nativeOf(x, layer)?.chartStyle, ...patch } }));
@@ -908,6 +906,9 @@ function ChartTop(p: LayerInspectorProps) {
   // The chart layer edits one readout at a time: picking another on the shown page switches it, so it can be moved.
   const editing = chartSourceOf(n);
   const editReadout = (source: string) => {
+    setLookShut(false);
+    const stored = chartStoredReadout(n, source);
+    if (stored) { edit((x) => showTemplateChartPage(x, stored)); return; }
     if (!loadAssets) return;
     void chartReadoutToEdit(design, source, details, loadAssets).then((readout) => { if (readout) edit((x) => showTemplateChartPage(x, readout)); });
   };
@@ -946,34 +947,33 @@ function ChartTop(p: LayerInspectorProps) {
         <div className="st-ch-ros">
           {page.readouts.map((r) => {
             const there = r.state === "shown" || r.state === "hidden";
+            const fromTemplate = r.state === "template" && Boolean(loadAssets);
+            const canPick = page.shown && r.source !== editing && (there || fromTemplate);
             const sub = r.state === "fixed" ? t("On every page") : r.state === "template" ? t("From the template") : r.state === "hidden" ? (r.required ? t("Hidden, page stays") : t("Hidden"))
               : r.state === "missing" ? (r.required ? t("Kept invisibly") : t("Optional")) : "";
             const label = t(r.label);
             const look = page.shown && r.source === editing;
             return (
-              <Fragment key={r.source}>
+              <div key={r.source} className={look ? "st-ch-edit" : "st-ch-plain"}>
               <div className="st-ch-ro" data-state={r.state}>
                 <Icon name={READOUT_ICON[r.source] ?? "pulse"} size={16} />
-                {page.shown && r.source !== editing && (r.state === "shown" || r.state === "template") && loadAssets
+                {canPick
                   ? <button type="button" className="st-ch-ro-copy st-ch-ro-pick" title={t("Edit and move this readout on the watch")} onClick={() => editReadout(r.source)}><b>{label}</b>{sub ? <small>{sub}</small> : null}</button>
                   : look ? <button type="button" className="st-ch-ro-copy st-ch-ro-pick" data-editing aria-expanded={!lookShut} title={lookShut ? t("Show its settings") : t("Hide its settings")} onClick={() => setLookShut((v) => !v)}>
                       <b>{label}<span className="st-ch-fold" data-shut={lookShut || undefined}><Icon name="chevD" size={13} /></span></b>{sub ? <small>{sub}</small> : null}</button>
                   : <span className="st-ch-ro-copy"><b>{label}</b>{sub ? <small>{sub}</small> : null}</span>}
                 {r.required && r.state !== "template" && r.state !== "fixed" ? <span className="st-ch-need">{t("Needed")}</span> : null}
-                {r.state === "fixed" ? <button type="button" className="st-icon-btn" aria-label={t("Put {name} back on its page", { name: label })} title={t("Back to its page")} aria-pressed="true" onClick={() => edit((x) => unfixChartReadout(x, r.source))}><Icon name="pin" size={16} /></button> : null}
-                {there ? <button type="button" className="st-icon-btn" aria-label={t("Show {name} on every page", { name: label })} title={t("Show on every page")} onClick={() => pin(r.source)}><Icon name="pin" size={16} /></button> : null}
-                {r.state === "missing" ? <button type="button" className="st-icon-btn" aria-label={t("Add {name}", { name: label })} title={t("Add to this page")} onClick={() => edit((x) => setChartReadout(x, r.source, true, face))}><Icon name="plus" size={16} /></button> : null}
-                {there ? <button type="button" className="st-icon-btn" aria-label={r.state === "shown" ? t("Hide {name}", { name: label }) : t("Show {name}", { name: label })}
+                {r.state === "missing" ? <button type="button" className="st-icon-btn" aria-label={t("Add {name}", { name: label })} title={t("Add to this page")} onClick={() => { setLookShut(false); edit((x) => setChartReadout(x, r.source, true, face)); }}><Icon name="plus" size={16} /></button> : null}
+                {there || fromTemplate ? <button type="button" className="st-icon-btn" aria-label={r.state === "hidden" ? t("Show {name}", { name: label }) : t("Hide {name}", { name: label })}
                   title={r.state === "hidden" ? t("Show") : visible <= 1 && page.graph === "none" ? t("Hide. The page stays, with nothing on it.") : t("Hide")}
-                  onClick={() => edit((x) => setChartReadout(x, r.source, r.state === "hidden", face))}><Icon name={r.state === "shown" ? "eye" : "eyeOff"} size={16} /></button> : null}
+                  onClick={() => fromTemplate ? hideTemplate(r.source) : edit((x) => setChartReadout(x, r.source, r.state === "hidden", face))}><Icon name={r.state === "hidden" ? "eyeOff" : "eye"} size={16} /></button> : null}
                 {there && !r.required ? <button type="button" className="st-icon-btn" aria-label={t("Remove {name}", { name: label })} title={t("Remove from this page")} onClick={() => edit((x) => removeChartReadout(x, r.source))}><Icon name="trash" size={16} /></button> : null}
               </div>
               {look && !lookShut ? <ReadoutLook {...p} /> : null}
-              </Fragment>
+              </div>
             );
           })}
         </div>
-        {why && page.readouts.some((r) => r.source === why.source) ? <p className="st-ch-why"><Icon name="pin" size={14} /><span>{why.text}</span></p> : null}
         {page.hides.length ? <div className="st-ch-wx"><span className="st-label">{t("Hidden here")}</span>{page.hides.map((f) => <span key={f.id} className="st-ch-tag" data-kind="minus">{t(f.label)}</span>)}</div> : null}
         {!page.canShow && page.graph === "bars" ? <p className="st-ch-why"><Icon name="eye" size={14} /><span>{t("The preview shows this page once it has its reading.")}</span></p> : null}
         {page.graph === "bars" ? <p className="st-ch-why"><Icon name="phone" size={14} /><span>{t("Blank on the watch until the phone has synced.")}</span></p> : null}
@@ -1003,6 +1003,22 @@ function ChartTop(p: LayerInspectorProps) {
 
     <div className="st-ch-sec">
       <h3><span>{t("Graph")}</span><small>{t("Same on every page")}</small></h3>
+      {styles.line || styles.bars ? (() => {
+        const plot = nativePart("chart", n, "plot");
+        const setPlot = (patch: Partial<NonNullable<NonNullable<typeof n.parts>["plot"]>>) => edit((x) => setPart(x, layer, "plot", patch));
+        return <>
+          <div className="st-row"><span>{t("Show graph")}</span>
+            <Switch label={t("Show graph")} checked={plot.enabled} onChange={(v) => setPlot({ enabled: v })} /></div>
+          {plot.enabled ? (
+            <div className="st-nums">
+              <NumberField label={t("Width")} unit="px" value={Math.round(plot.width)} min={PART_BOX_MIN} max={PART_BOX_MAX} onChange={(v) => setPlot({ width: clampBox(v) })} />
+              <NumberField label={t("Height")} unit="px" value={Math.round(plot.height)} min={PART_BOX_MIN} max={PART_BOX_MAX} onChange={(v) => setPlot({ height: clampBox(v) })} />
+              <NumberField label={t("Shift X")} value={Math.round(plot.x)} min={-1600} max={1600} onChange={(v) => setPlot({ x: v })} />
+              <NumberField label={t("Shift Y")} value={Math.round(plot.y)} min={-1600} max={1600} onChange={(v) => setPlot({ y: v })} />
+            </div>
+          ) : null}
+        </>;
+      })() : null}
       {styles.line ? <div className="st-row-col"><span className="st-label st-ch-for">{t("Line")}<em>{t("Sun, Moon")}</em></span>
         <div className="st-nums">
           <NumberField label={t("Width")} unit="px" value={cs.lineWidth ?? 2} min={1} max={20} onChange={(v) => setStyle({ lineWidth: v })} />
@@ -1021,6 +1037,68 @@ function ChartTop(p: LayerInspectorProps) {
         : <div className="st-ch-na"><span><b>{t("Bars")}</b>{t("Barometer and Tide only")}</span></div>}
     </div>
   </>;
+}
+
+const CHART_EXTRA_PARTS = [
+  { part: "background" as const, label: msg("Background") },
+  { part: "mask" as const, label: msg("Mask") },
+  { part: "noDataMask" as const, label: msg("No-data mask") },
+];
+
+/** The graph's optional backdrop and bar masks (`chart_bg`, `chart_bar_mask`, `chart_bar_nodata_mask`). */
+function ChartGraphExtrasFold({ design, edit, layer, details, fail, watch }: LayerInspectorProps & { fail: (e: unknown) => void }) {
+  const n = nativeOf(design, layer);
+  const [picked, setPicked] = useState<"background" | "mask" | "noDataMask">("background");
+  const [pictures, setPictures] = useState<{ key: string; urls: string[] } | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const role = nativePartRole(picked);
+  const key = `chart:${role}`;
+  const styles = n ? chartStylesInUse(chartPageRows(design, details)) : null;
+  const onCount = n ? CHART_EXTRA_PARTS.filter(({ part }) => nativePart("chart", n, part).enabled).length : 0;
+  const visible = Boolean(n && styles && (styles.line || styles.bars || onCount));
+  const c = n ? nativePart("chart", n, picked) : null;
+  const loadPreview = Boolean(visible && role && c?.enabled);
+  useEffect(() => {
+    if (!n || !role || !loadPreview) return;
+    let live = true;
+    void Promise.all(nativeRoleIndices("chart", n, role).map((i) => nativeDataAsset("chart", n, role, i)))
+      .then((urls) => { if (live) setPictures({ key, urls }); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [n, role, key, loadPreview]);
+  if (!n || !visible || !c) return null;
+  const item = CHART_EXTRA_PARTS.find((x) => x.part === picked) ?? CHART_EXTRA_PARTS[0]!;
+  const urls = pictures?.key === key ? pictures.urls : [];
+  const label = t(item.label);
+  const load = async (files: FileList | null) => {
+    if (!files?.length || !role) return;
+    try {
+      const first = [...files].find((f) => /^0?0\.png$/i.test(f.name)) ?? [...files].find((f) => /\.png$/i.test(f.name));
+      if (!first) throw new Error(t("Name the pictures {files}.", { files: "00.png" }));
+      const art = await readArtwork(first);
+      edit((x) => { const cur = nativeOf(x, layer); return cur ? setNative(x, layer, { assets: { ...cur.assets, [role]: { ...cur.assets?.[role], "0": art.dataUrl } } }) : x; });
+    } catch (e) { fail(e); }
+  };
+  return (
+    <Fold title={t("Backdrop and masks")} note={onCount ? t("{n} on", { n: onCount }) : undefined} open={false}>
+      <Segmented small label={t("Part")} value={picked} onChange={setPicked} options={CHART_EXTRA_PARTS.map((o) => ({ value: o.part, label: t(o.label) }))} />
+      <div className="st-row"><span>{t("Show {part}", { part: label.toLowerCase() })}</span>
+        <Switch label={t("Show {part}", { part: label })} checked={c.enabled} onChange={(v) => edit((x) => setPart(x, layer, picked, { enabled: v }))} /></div>
+      {c.enabled && role ? <>
+        <NativePictures design={design} edit={edit} layer={layer} part={picked} partName={label} role={role} indexes={[0]} urls={urls} watch={watch} fail={fail} onImportFolder={() => input.current?.click()} />
+        <input ref={input} type="file" hidden multiple accept="image/png" {...{ webkitdirectory: "" }} onChange={(e) => { void load(e.target.files); e.target.value = ""; }} />
+        {picked === "background" ? <ColourRow label={t("{part} color", { part: label })} value={n.parts?.background?.color ?? n.color} onPick={(col) => edit((x) => setPart(x, layer, picked, { color: col }))} /> : null}
+        <div className="st-nums">
+          <NumberField label={t("Width")} unit="px" value={Math.round(c.width)} min={PART_BOX_MIN} max={PART_BOX_MAX} onChange={(v) => edit((x) => setPart(x, layer, picked, { width: clampBox(v) }))} />
+          <NumberField label={t("Height")} unit="px" value={Math.round(c.height)} min={PART_BOX_MIN} max={PART_BOX_MAX} onChange={(v) => edit((x) => setPart(x, layer, picked, { height: clampBox(v) }))} />
+          <NumberField label={t("Shift X")} value={Math.round(c.x)} min={-1600} max={1600} onChange={(v) => edit((x) => setPart(x, layer, picked, { x: v }))} />
+          <NumberField label={t("Shift Y")} value={Math.round(c.y)} min={-1600} max={1600} onChange={(v) => edit((x) => setPart(x, layer, picked, { y: v }))} />
+        </div>
+        <button type="button" className="chip st-chip-btn st-np-reset" disabled={!partCustomized(n, picked, role)}
+          onClick={() => edit((x) => { const cur = nativeOf(x, layer); return cur ? setNative(x, layer, withoutPartChanges(cur, picked, role)) : x; })}><Icon name="undo" size={15} />{t("Reset this part")}</button>
+      </> : null}
+    </Fold>
+  );
 }
 
 /* ───────────── Several layers ───────────── */

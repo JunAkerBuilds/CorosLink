@@ -4,12 +4,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Select } from "@/components/ui";
 import { language, locale, msg, t } from "@/lib/i18n";
-import type { CachedPackage, MapManifest, MapPackage, MapRegion, MapsWatch, PackagesStatus } from "../../../maps/types";
-import { bytes, cancelInstall, cancelPackage, checkPackages, deleteCached, downloadPackage, installPackages, manifest, packages, said } from "../../maps";
+import type { CachedPackage, KnownWatch, MapManifest, MapPackage, MapRegion, MapsWatch, PackagesStatus } from "../../../maps/types";
+import { bytes, cancelInstall, cancelPackage, checkPackages, deleteCached, downloadPackage, installPackages, lastWatch, manifest, packages, said } from "../../maps";
 import { MapsIcon } from "./MapsIcon";
 import { StorageBar } from "./StorageBar";
 
 const VERSIONS = [6, 5, 4];
+/** The watches that read each map version, so the right one can be picked with no watch connected. */
+const VERSION_WATCHES: Record<number, string> = { 6: "PACE 4 Pro, VERTIX 4", 5: "APEX 4, PACE 4, PACE Pro, NOMAD", 4: "VERTIX, VERTIX 2/2S, APEX 2/2 Pro, APEX Pro" };
 const LAYER_LABEL = { topo: msg("Topo"), landscape: msg("Landscape") } as const;
 
 function Ring({ pct }: { pct: number }) {
@@ -24,7 +26,21 @@ function Ring({ pct }: { pct: number }) {
 
 export default function CorosMaps({ watch, readWatch }: { watch: MapsWatch | null | undefined; readWatch: () => void }) {
   const [version, setVersion] = useState<number | "match">("match");
-  const shownVersion = version === "match" ? watch?.mapVersion ?? 5 : version;
+  // With no watch connected, "my watch" is the one last seen (or picked in Map areas).
+  const [last, setLast] = useState<KnownWatch | null>(null);
+  // A connected watch becomes "last seen" at once, so unplugging it keeps its maps in view.
+  const [seen, setSeen] = useState(watch);
+  if (watch !== seen) {
+    setSeen(watch);
+    if (watch && watch.areasWhyNot !== "noMaps" && watch.model) setLast({ name: watch.name, model: watch.model, mapVersion: watch.mapVersion });
+  }
+  useEffect(() => {
+    let live = true;
+    if (watch === null) void lastWatch().then((w) => live && setLast(w), () => {});
+    return () => { live = false; };
+  }, [watch]);
+  const myVersion = watch?.mapVersion ?? (watch === null ? last?.mapVersion : undefined);
+  const shownVersion = version === "match" ? myVersion ?? 5 : version;
   const [got, setGot] = useState<{ version: number; manifest: MapManifest } | null>(null);
   const list = got?.version === shownVersion ? got.manifest : null;
   const [status, setStatus] = useState<PackagesStatus | null>(null);
@@ -182,9 +198,9 @@ export default function CorosMaps({ watch, readWatch }: { watch: MapsWatch | nul
             <option value="all">{t("All regions")}</option>
             {continents.map((c) => <option key={c} value={c}>{c}</option>)}
           </Select>
-          <Select field className="mp-select" aria-label={t("Map version")} value={String(version)} onChange={(e) => setVersion(e.target.value === "match" ? "match" : Number(e.target.value))}>
-            <option value="match">{t("Match my watch (v{version})", { version: watch?.mapVersion ?? 5 })}</option>
-            {VERSIONS.map((v) => <option key={v} value={v}>v{v}</option>)}
+          <Select field className="mp-select" aria-label={t("Map version")} value={version === "match" && myVersion == null ? String(shownVersion) : String(version)} onChange={(e) => setVersion(e.target.value === "match" ? "match" : Number(e.target.value))}>
+            {myVersion != null && <option value="match">{t("Match my watch (v{version})", { version: myVersion })}</option>}
+            {VERSIONS.map((v) => <option key={v} value={v}>v{v} · {VERSION_WATCHES[v]}</option>)}
           </Select>
           <div className="mp-chips" role="group" aria-label={t("Layers")}>
             <button type="button" className="chip" aria-pressed={layers.topo} onClick={() => setLayers((l) => ({ ...l, topo: !l.topo }))}>{t("Topo")}</button>

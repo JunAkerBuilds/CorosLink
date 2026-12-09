@@ -1,5 +1,6 @@
 // The activities COROS has recorded (activity/query, filtered by startDay / endDay), and the link to one's FIT file
-// (activity/detail/download). Ported from the desktop app's Training Hub activity list and export.
+// (activity/detail/download). Ported from the desktop app's Training Hub activity list and export. Also renaming one
+// and saving how it felt with a note (both activity/update), sent as COROS's own activity page sends them.
 // - The list sends startTime in seconds since 1970, totalTime and workoutTime in whole seconds, the distance in metres
 //   and the calories in calories (thousandths of a kcal).
 // - COROS's id (labelId) is beyond a safe integer: it is taken only as text, never through a JSON number.
@@ -121,4 +122,26 @@ export async function activityFileURL(hub: TrainingHub, session: HubSession, id:
   const link = text(at(data, "fileUrl"));
   if (!link || !isActivityFileURL(link)) throw new HubProblem(t("COROS didn't give a file for this activity."));
   return link;
+}
+
+/** The longest name COROS's own activity page takes. */
+export const MAX_ACTIVITY_NAME = 150;
+
+/** COROS's own id for an activity is digits only; the watch's (`coros-<start>-<type>`) is not known to COROS. */
+export const isCorosActivityId = (id: string): boolean => /^\d{1,40}$/.test(id);
+
+/** Renames a recorded activity on the COROS account. The id goes as text: it is beyond a safe integer. */
+export async function rename(hub: TrainingHub, session: HubSession, id: string, name: string): Promise<void> {
+  await hub.post("activity/update", { type: 1, labelId: id, name }, session);
+}
+
+/** The longest note kept with an activity. */
+export const MAX_ACTIVITY_NOTE = 500;
+
+/**
+ * Saves how an activity felt (1 very light … 5 max effort; 0 takes it away) and its note on the COROS account.
+ * COROS's page sends both together, so both go.
+ */
+export async function saveFeeling(hub: TrainingHub, session: HubSession, id: string, felt: number, note: string): Promise<void> {
+  await hub.post("activity/update", { labelId: id, feelType: felt, sportNote: note }, session);
 }

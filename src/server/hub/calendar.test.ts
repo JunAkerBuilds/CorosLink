@@ -2,7 +2,7 @@
 // tests in TrainingHubWorkoutTests.swift). No request leaves the test.
 import { describe, expect, it } from "vitest";
 import type { HubWorkout } from "@/data/hub";
-import { library, libraryProgram, moveDone, moveScheduled, moveStep, newMove, parseSchedule, resetForCreate, schedule, scheduled, scheduledOne, toPlanned, toSaved, update, remove, dayCode, dayOfCode } from "./calendar";
+import { copyScheduled, library, libraryProgram, moveDone, moveScheduled, moveStep, newMove, parseSchedule, resetForCreate, schedule, scheduled, scheduledOne, toPlanned, toSaved, update, remove, dayCode, dayOfCode } from "./calendar";
 import { TrainingHub, type HubSession } from "./client";
 import { HubExpired, HubMoveFailed } from "./errors";
 import type { Json, JsonObject } from "./json";
@@ -63,7 +63,8 @@ class FakeCalendar {
       } else if (url.pathname === "/training/program/query") {
         data = [{ id: "501", name: "Tempo 5 km", sportType: 1, distance: 500000, duration: 1500 }, { name: "no id" }];
       } else if (url.pathname === "/training/program/detail") {
-        data = url.searchParams.get("id") === "501" ? { ...buildProgram(tempo), id: "501" } : { id: "502", name: "Bare" };
+        const id = url.searchParams.get("id");
+        data = id === "501" ? { ...buildProgram(tempo), id: "501" } : id === "503" ? zoned() : { id: "502", name: "Bare" };
       }
       return new Response(JSON.stringify({ result: "0000", data }), { status });
     });
@@ -72,6 +73,16 @@ class FakeCalendar {
 
 const tempo: HubWorkout = { name: "Tempo 5 km", sport: "run", description: "", blocks: [
   { repeats: null, steps: [{ kind: "training", target: "distance", meters: 5000, intensity: { kind: "pace", low: 255, high: 265 } }] }] };
+
+/** A saved workout as Training Hub makes one: its step asks for a running power zone, which this editor can't show. */
+function zoned(): JsonObject {
+  const program: JsonObject = { ...buildProgram({ ...tempo, name: "Zone 3 run", blocks: [
+    { repeats: null, steps: [{ kind: "training", target: "time", seconds: 1800, intensity: { kind: "power", low: 230, high: 250 } }] },
+    { repeats: null, steps: [{ kind: "cooldown", target: "time", seconds: 300, intensity: { kind: "none" } }] }] }), id: "503" };
+  const rows = program.exercises as JsonObject[];
+  Object.assign(rows[0], { id: "426109589008859136", programId: "503", intensityCustom: 3, intensityPercent: 91_000, intensityPercentExtend: 100_000 });
+  return program;
+}
 
 function calendar(): FakeCalendar {
   const fake = new FakeCalendar();
@@ -160,6 +171,50 @@ describe("changing the schedule", () => {
     expect(sent.body.pbVersion).toBe(2);
     expect((sent.body.entities as JsonObject[])[0]).toMatchObject({ happenDay: "20261127", idInPlan: 9, sortNoInSchedule: 2, exerciseBarChart: [{ height: 1 }] });
     expect((sent.body.programs as JsonObject[])[0]).toMatchObject({ idInPlan: 9, id: "0", distance: 480000, duration: 1440, trainingLoad: 61 });
+  });
+
+  it("plans a copy of a saved workout with what the editor can't show, as COROS has it", async () => {
+    const fake = calendar();
+    const hub = fake.hub();
+    const saved = (await libraryProgram(hub, session, "503")).workout!;
+    expect(saved.blocks[0].steps[0]).toMatchObject({ id: "426109589008859136", intensity: { kind: "kept" } });
+    // The athlete may have changed the copy first.
+    saved.blocks[0].steps[0].seconds = 2400;
+    saved.blocks.push({ repeats: null, steps: [{ kind: "rest", target: "time", seconds: 60, intensity: { kind: "none" } }] });
+    const id = await schedule(hub, session, saved, friday, {}, "503");
+    const sent = fake.posts[fake.posts.length - 1].body;
+    expect(sent.versionObjects).toEqual([{ id: Number(id), status: 1 }]);
+    const program = (sent.programs as JsonObject[])[0];
+    expect(program).toMatchObject({ id: "0", name: "Zone 3 run" });
+    const rows = program.exercises as JsonObject[];
+    expect(rows.map((row) => row.id)).toEqual(["1", "2", "3"]);
+    expect(rows[0]).toMatchObject({ programId: "0", targetValue: 2400, intensityType: 6, intensityCustom: 3, intensityPercent: 91_000 });
+    // Sent without saying what it copies, the zone has nothing to come from and falls back to a valid "none" intensity.
+    await schedule(hub, session, saved, friday, {});
+    const bare = ((fake.posts[fake.posts.length - 1].body.programs as JsonObject[])[0].exercises as JsonObject[])[0];
+    expect(bare).toMatchObject({ intensityType: 0, intensityCustom: 0 });
+  });
+
+  it("copies a planned workout to another day as COROS has it", async () => {
+    const fake = new FakeCalendar();
+    fake.add(7, "Zone 3 run", "20261123", { ...zoned(), id: "880", planId: "p" });
+    const hub = fake.hub();
+    const id = await copyScheduled(hub, session, { day: monday, idInPlan: "7", name: "Zone 3 run" }, friday);
+    expect(id).toBe("8");
+    expect(fake.names("20261123")).toEqual(["Zone 3 run"]);
+    expect(fake.names("20261127")).toEqual(["Zone 3 run"]);
+    const sent = fake.posts[fake.posts.length - 1].body;
+    expect(sent.versionObjects).toEqual([{ id: 8, status: 1 }]);
+    const program = (sent.programs as JsonObject[])[0];
+    expect(program).toMatchObject({ id: "0", idInPlan: 8, distance: 480000 });
+    expect(program).not.toHaveProperty("planId");
+    expect(program).not.toHaveProperty("planProgramId");
+    const rows = program.exercises as JsonObject[];
+    expect(rows.map((row) => row.id)).toEqual(["1", "2"]);
+    expect(rows[0]).toMatchObject({ programId: "0", intensityType: 6, intensityCustom: 3, intensityPercent: 91_000 });
+    // A workout COROS lists without steps can't be copied from here.
+    fake.add(9, "Bare", "20261123", { sportType: 1 });
+    await expect(copyScheduled(hub, session, { day: monday, idInPlan: "9", name: "Bare" }, friday)).rejects.toThrow("COROS gave no steps for Bare");
   });
 
   it("edits a planned workout in place, on the program COROS has now", async () => {

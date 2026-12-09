@@ -225,6 +225,7 @@ describe("settings file", () => {
 describe("the platform in About", () => {
   it("names Windows 11 by its build, not the 10.0 it reports", () => {
     expect(platformLabel("win32", "x64", "10.0.26300")).toBe("Windows 11 (build 26300)");
+    expect(platformLabel("win32", "arm64", "10.0.26300")).toBe("Windows 11 · ARM64 (build 26300)");
     expect(platformLabel("win32", "x64", "10.0.19045")).toBe("Windows 10 (build 19045)");
     expect(platformLabel("darwin", "arm64", "25.0.0")).toBe("macOS · Apple silicon");
     expect(platformLabel("linux", "x64", "6.8.0")).toBe("Linux 6.8.0");

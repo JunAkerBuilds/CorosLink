@@ -142,8 +142,8 @@ export const openCommunity = (slug: string, model: string | undefined, watch: st
 // ───── COROS account ─────
 
 export const corosAccount = () => get<{ account: AccountStatus | null }>("/coros").then((b) => b.account);
-export const corosSignIn = (body: { email: string; password: string; region: CorosRegion; remember: boolean }) => post<{ account: AccountStatus }>("/coros/sign-in", body).then((b) => b.account);
-export const corosSignInSaved = (region: CorosRegion) => post<{ account: AccountStatus }>("/coros/sign-in/saved", { region }).then((b) => b.account);
+export const corosSignIn = (body: { email: string; password: string; remember: boolean }) => post<{ account: AccountStatus }>("/coros/sign-in", body).then((b) => b.account);
+export const corosSignInSaved = () => post<{ account: AccountStatus }>("/coros/sign-in/saved", {}).then((b) => b.account);
 export const corosSignOut = () => post<{ account: AccountStatus }>("/coros/sign-out").then((b) => b.account);
 export const corosForget = () => post<{ account: AccountStatus }>("/coros/forget").then((b) => b.account);
 

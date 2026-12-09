@@ -64,8 +64,9 @@ export function platformLabel(platform: string, arch: string, osRelease: string)
   if (platform === "darwin") return `macOS · ${ARCH[arch] ?? arch}`;
   if (platform === "win32") {
     const build = Number(osRelease.split(".")[2]);
-    if (osRelease.startsWith("10.0.") && Number.isFinite(build)) return `Windows ${build >= 22_000 ? 11 : 10} (build ${build})`;
-    return `Windows ${osRelease}`;
+    const suffix = arch === "arm64" ? " · ARM64" : "";
+    if (osRelease.startsWith("10.0.") && Number.isFinite(build)) return `Windows ${build >= 22_000 ? 11 : 10}${suffix} (build ${build})`;
+    return `Windows${suffix} ${osRelease}`;
   }
   return `${PLATFORM[platform] ?? platform} ${osRelease}`;
 }

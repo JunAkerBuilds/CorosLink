@@ -41,7 +41,7 @@ export function configProblems(text, pkg) {
 }
 
 /** Problems with a feed file, against package.json and the files in the release folder. */
-export function feedProblems(feedPath, pkg) {
+export function feedProblems(feedPath, pkg, expectedInstallers = []) {
   const yaml = require("js-yaml");
   const name = path.basename(feedPath);
   if (!fs.existsSync(feedPath)) return [`${name} is missing`];
@@ -50,6 +50,10 @@ export function feedProblems(feedPath, pkg) {
   if (feed?.version !== pkg.version) problems.push(`${name} is for ${feed?.version}, not ${pkg.version}`);
   const files = feed?.files ?? [];
   if (files.length === 0) problems.push(`${name} names no files`);
+  const listed = new Set(files.map((e) => e.url));
+  for (const installer of expectedInstallers) {
+    if (!listed.has(installer)) problems.push(`${name} doesn't list ${installer}`);
+  }
   for (const entry of files) {
     const file = path.join(path.dirname(feedPath), entry.url);
     if (!fs.existsSync(file)) { problems.push(`${name} names ${entry.url}, which isn't in the release`); continue; }
@@ -70,10 +74,11 @@ function readFromInstaller(platform, file, scratch) {
       return inner ? run("unzip", ["-p", file, inner]).toString() : null;
     }
     case "win": {
-      // NSIS: the app is $PLUGINSDIR/app-64.7z inside the installer.
+      // NSIS: the app is $PLUGINSDIR/app-64.7z (x64) or $PLUGINSDIR/app-arm64.7z (arm64) inside the installer.
       const sevenZip = process.platform === "darwin" ? "7zz" : "7z";
-      run(sevenZip, ["x", "-y", `-o${scratch}`, file, "$PLUGINSDIR/app-64.7z"], { stdio: "ignore" });
-      const app = path.join(scratch, "$PLUGINSDIR", "app-64.7z");
+      const archiveName = /-arm64\.exe$/i.test(file) ? "app-arm64.7z" : "app-64.7z";
+      run(sevenZip, ["x", "-y", `-o${scratch}`, file, `$PLUGINSDIR/${archiveName}`], { stdio: "ignore" });
+      const app = path.join(scratch, "$PLUGINSDIR", archiveName);
       if (!fs.existsSync(app)) return null;
       run(sevenZip, ["x", "-y", `-o${scratch}`, app, "resources/app-update.yml"], { stdio: "ignore" });
       const yml = path.join(scratch, "resources", "app-update.yml");
@@ -110,7 +115,7 @@ export function checkRelease(platform, releaseDir, pkg) {
   }
   const feeds = names.filter((n) => FEEDS[platform].test(n));
   if (feeds.length !== 1) problems.push(`Expected one ${platform} feed in ${releaseDir}, got: ${feeds.join(", ") || "none"}`);
-  for (const feed of feeds) problems.push(...feedProblems(path.join(releaseDir, feed), pkg));
+  for (const feed of feeds) problems.push(...feedProblems(path.join(releaseDir, feed), pkg, installers));
   return problems;
 }
 

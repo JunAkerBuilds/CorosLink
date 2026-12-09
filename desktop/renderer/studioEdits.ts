@@ -15,7 +15,8 @@ import {
 } from "../watchface/engine/watchfaceStudio";
 import { createWatchfaceStroke, resolveWatchfaceLayerStrokes } from "../watchface/engine/watchfaceEditorStrokes";
 import { createWatchfaceShadowEffect, resolveWatchfaceLayerEffects } from "../watchface/engine/watchfaceEditorEffects";
-import { nativeComponentFontSize, nativeFontSizePart, nativePart, nativeParts, nativeScaleForFontSize, withNativeFont } from "../watchface/engine/nativeDataParts";
+import { isNativeTime, nativeComponentFontSize, nativeFontSizePart, nativePart, nativePartHasPosition, nativeParts, nativeScaleForFontSize, withNativeFont } from "../watchface/engine/nativeDataParts";
+import { chartGraphBounds, chartReadoutBounds, moveChartGraph, moveChartReadout } from "../watchface/engine/chartReadouts";
 import { clampAnimationDelay } from "../watchface/engine/watchfaceAnimation";
 import type { Design, EditorLayer } from "./studioFace";
 
@@ -256,13 +257,17 @@ export function setScale(design: Design, layer: EditorLayer, scale: number): Des
 
 // ───── Resizing any layer from the canvas ─────
 
+export type ChartDragPart = "readout" | "graph";
+export type ResizeAxis = "x" | "y";
+
 /**
  * The layer made `factor` times its size, through whatever field sizes it (Font size for text and digits, Scale for
  * icons and template images, the size of imported images and drawn shapes), or null when nothing sizes it. Always from
  * the design the drag started on, so a corner drag never compounds rounding.
  */
-export function resizeBy(design: Design, layer: EditorLayer, factor: number, resolution: CorosWatchfaceResolutionDetails | null): Design | null {
+export function resizeBy(design: Design, layer: EditorLayer, factor: number, resolution: CorosWatchfaceResolutionDetails | null, chartPart?: ChartDragPart | null): Design | null {
   if (!(factor > 0)) return null;
+  if (panelOf(layer, design) === "chart") return resizeChart(design, layer, factor, chartPart ?? null);
   const font = fontSizeOf(design, layer, resolution);
   if (font !== null) return setFontSize(design, layer, font * factor, resolution);
   // The template's own PNG letters and numbers (no font): their box, which the letters are stretched to fill.
@@ -283,6 +288,45 @@ export function resizeBy(design: Design, layer: EditorLayer, factor: number, res
   return element && scaledElement(element, factor) ? setElement(design, layer, (e) => scaledElement(e, factor) ?? e) : null;
 }
 
+/**
+ * Resizes a layer along one axis only (edge handle drag): rectangles, ellipses, imported images, template PNG dates,
+ * and a chart's graph area. Returns null for layers that only scale uniformly or sit at an oblique angle.
+ */
+export function resizeAxis(design: Design, layer: EditorLayer, axis: ResizeAxis, factor: number, resolution: CorosWatchfaceResolutionDetails | null, chartPart?: ChartDragPart | null): Design | null {
+  if (!(factor > 0)) return null;
+  if (panelOf(layer, design) === "chart") return resizeChartAxis(design, layer, axis, factor, chartPart ?? null);
+  const rot = ((Math.round(rotationOf(design, layer) ?? 0) % 360) + 360) % 360;
+  if (rot % 90 !== 0) return null;
+  // A 90°/270° rotated box swaps screen X and Y against its local width and height.
+  const local: ResizeAxis = rot % 180 === 90 ? (axis === "x" ? "y" : "x") : axis;
+  if (panelOf(layer, design) === "date" && resolution && DATE_IDS.has(layer.id) && fontSizeOf(design, layer, resolution) === null) {
+    const id = layer.id as WatchfaceDatePartId, style = design.dateStyles?.[id];
+    const sizes = Array.from({ length: DATE_VALUES[id] }, (_, v) => dateSpriteCanvasSize(resolution, id, style, v)).filter((x) => !!x);
+    if (!sizes.length) return null;
+    const w = Math.max(...sizes.map((x) => x.width)), h = Math.max(...sizes.map((x) => x.height));
+    const next = { ...(style ?? { scale: 1 }), width: local === "x" ? Math.max(2, Math.round(w * factor)) : w, height: local === "y" ? Math.max(2, Math.round(h * factor)) : h };
+    return { ...design, dateStyles: { ...design.dateStyles, [id]: next } };
+  }
+  const sprite = layer.spriteId ? spriteOf(design, layer) : undefined;
+  if (sprite) {
+    if (sprite.skewX || sprite.skewY) return null;
+    return setSprite(design, layer, (s) => ({
+      ...s,
+      width: local === "x" ? Math.max(2, Math.round(s.width * factor)) : s.width,
+      height: local === "y" ? Math.max(2, Math.round(s.height * factor)) : s.height,
+    }));
+  }
+  const element = layer.backgroundElementId ? elementOf(design, layer) : undefined;
+  if (element && (element.kind === "rect" || element.kind === "ellipse")) {
+    return setElement(design, layer, (e) => (e.kind === "rect" || e.kind === "ellipse" ? {
+      ...e,
+      width: local === "x" ? Math.max(2, Math.round(e.width * factor)) : e.width,
+      height: local === "y" ? Math.max(2, Math.round(e.height * factor)) : e.height,
+    } : e));
+  }
+  return null;
+}
+
 function scaledElement(e: CorosWatchfaceBackgroundElement, factor: number): CorosWatchfaceBackgroundElement | null {
   const size = (v: number) => Math.max(2, Math.round(v * factor));
   switch (e.kind) {
@@ -293,9 +337,130 @@ function scaledElement(e: CorosWatchfaceBackgroundElement, factor: number): Coro
   }
 }
 
+const CHART_GRAPH_PARTS = new Set<CorosWatchfaceNativePart>(["plot", "background", "mask", "noDataMask"]);
+
+/**
+ * Scales a chart layer's visible parts (readout, graph, or both when `chartPart` is null) without touching `scale`, so
+ * the readout's font size and the graph's width and height stay in master pixels.
+ */
+function resizeChart(design: Design, layer: EditorLayer, factor: number, chartPart: ChartDragPart | null): Design | null {
+  const n = nativeOf(design, layer);
+  if (!n) return null;
+  const graphShown = chartGraphBounds(n) !== null;
+  if (chartPart === "graph" && !graphShown) return null;
+  if (chartPart === "readout" && chartReadoutBounds(n) === null) return null;
+  const all = nativeParts("chart", n);
+  const plot = nativePart("chart", n, "plot");
+  const readoutPos = all.filter((q) => !CHART_GRAPH_PARTS.has(q) && nativePartHasPosition(q)).map((q) => nativePart("chart", n, q)).filter((p) => p.enabled);
+  const origin = chartPart === "graph"
+    ? { x: plot.x, y: plot.y }
+    : chartPart === "readout" && readoutPos.length
+      ? { x: Math.min(...readoutPos.map((p) => p.x)), y: Math.min(...readoutPos.map((p) => p.y)) }
+      : { x: 0, y: 0 };
+  const parts = { ...n.parts };
+  const clamp = (v: number) => Math.max(4, Math.min(800, Math.round(v * factor)));
+  let scaled = false;
+  for (const part of all) {
+    const isGraph = CHART_GRAPH_PARTS.has(part);
+    if (chartPart === "graph" && !isGraph) continue;
+    if (chartPart === "readout" && isGraph) continue;
+    if (isGraph && !graphShown) continue;
+    const p = nativePart("chart", n, part);
+    if (!p.enabled && !n.parts?.[part]) continue;
+    parts[part] = {
+      ...parts[part],
+      width: clamp(p.width),
+      height: clamp(p.height),
+      ...(part === "value" ? { digitWidth: Math.max(1, Math.min(800, Math.round(p.digitWidth * factor))) } : {}),
+      ...(nativePartHasPosition(part) ? { x: Math.round(origin.x + (p.x - origin.x) * factor), y: Math.round(origin.y + (p.y - origin.y) * factor) } : {}),
+    };
+    scaled = true;
+  }
+  return scaled ? setNative(design, layer, { parts }) : null;
+}
+
+/** Resizes the chart's graph area along one axis only (left/right or top/bottom edge drag). */
+function resizeChartAxis(design: Design, layer: EditorLayer, axis: ResizeAxis, factor: number, chartPart: ChartDragPart | null): Design | null {
+  const n = nativeOf(design, layer);
+  if (!n || chartGraphBounds(n) === null) return null;
+  if (chartPart === "readout") return null;
+  if (chartPart === null && chartReadoutBounds(n) !== null) return null;
+  const plot = nativePart("chart", n, "plot");
+  const parts = { ...n.parts };
+  const clamp = (v: number) => Math.max(4, Math.min(800, Math.round(v * factor)));
+  for (const part of nativeParts("chart", n)) {
+    if (!CHART_GRAPH_PARTS.has(part)) continue;
+    const p = nativePart("chart", n, part);
+    if (!p.enabled && !n.parts?.[part]) continue;
+    parts[part] = {
+      ...parts[part],
+      ...(axis === "x"
+        ? { width: clamp(p.width), x: Math.round(plot.x + (p.x - plot.x) * factor) }
+        : { height: clamp(p.height), y: Math.round(plot.y + (p.y - plot.y) * factor) }),
+    };
+  }
+  return setNative(design, layer, { parts });
+}
+
 /** Whether a corner drag on the canvas can resize it. */
-export const canResize = (design: Design, layer: EditorLayer, resolution: CorosWatchfaceResolutionDetails | null) =>
-  !!layer.bounds && !isLocked(design, layer) && resizeBy(design, layer, 1.1, resolution) !== null;
+export const canResize = (design: Design, layer: EditorLayer, resolution: CorosWatchfaceResolutionDetails | null, chartPart?: ChartDragPart | null) =>
+  !!layer.bounds && !isLocked(design, layer) && resizeBy(design, layer, 1.1, resolution, chartPart) !== null;
+
+/** Whether an edge drag on the canvas can resize width or height independently. */
+export const canResizeAxis = (design: Design, layer: EditorLayer, resolution: CorosWatchfaceResolutionDetails | null, chartPart?: ChartDragPart | null) =>
+  !!layer.bounds && !isLocked(design, layer) && resizeAxis(design, layer, "x", 1.1, resolution, chartPart) !== null;
+
+// ───── Rotating any layer from the canvas ─────
+
+/** Current clockwise rotation in degrees (0–359), or null when the layer doesn't rotate freely. */
+export function rotationOf(design: Design, layer: EditorLayer): number | null {
+  switch (panelOf(layer, design)) {
+    case "time": case "metric": case "date": case "selectable": return typoOf(design, layer)?.rotation ?? 0;
+    case "sprite": return spriteOf(design, layer)?.rotation ?? null;
+    case "shape": case "text": return elementOf(design, layer)?.rotation ?? null;
+    default: return null;
+  }
+}
+
+/** Writes clockwise rotation in degrees (normalised to 0–359), wherever the layer stores it. */
+export function setRotation(design: Design, layer: EditorLayer, degrees: number): Design {
+  const rotation = ((Math.round(degrees) % 360) + 360) % 360;
+  const current = rotationOf(design, layer);
+  if (current === null || current === rotation) return design;
+  switch (panelOf(layer, design)) {
+    case "time": case "metric": case "date": case "selectable": return setTypo(design, layer, { rotation });
+    case "sprite": return setSprite(design, layer, (s) => ({ ...s, rotation }));
+    case "shape": case "text": return setElement(design, layer, (e) => ({ ...e, rotation }));
+    default: return design;
+  }
+}
+
+/** Whether the canvas shows a rotation handle for this layer. */
+export const canRotate = (design: Design, layer: EditorLayer) =>
+  !!layer.bounds && !isLocked(design, layer) && rotationOf(design, layer) !== null;
+
+// ───── Moving a chart's graph or readout independently ─────
+
+/** The box of the chart's edited readout or its shared graph in master pixels, or null when not drawn. */
+export function chartPartBounds(design: Design, part: ChartDragPart): { x0: number; y0: number; x1: number; y1: number } | null {
+  const n = design.nativeData?.chart;
+  if (!n?.enabled) return null;
+  return part === "graph" ? chartGraphBounds(n) : chartReadoutBounds(n);
+}
+
+/** Moves only the chart's graph or only its edited readout by (dx, dy) master pixels; the other stays put. */
+export function moveChartPart(design: Design, part: ChartDragPart, dx: number, dy: number): Design {
+  dx = Math.round(dx); dy = Math.round(dy);
+  if (!dx && !dy) return design;
+  const n = design.nativeData?.chart;
+  if (!n?.enabled) return design;
+  if (part === "graph") {
+    const box = chartGraphBounds(n);
+    if (!box) return design;
+    return { ...design, nativeData: { ...design.nativeData, chart: moveChartGraph(n, box.x0 + dx, box.y0 + dy) } };
+  }
+  return { ...design, nativeData: { ...design.nativeData, chart: moveChartReadout(n, n.x + dx, n.y + dy) } };
+}
 
 // ───── Moving any layer ─────
 
@@ -547,6 +712,31 @@ export function moveNativeIcon(design: Design, layer: EditorLayer, dx: number, d
   if (!n || !layer.nativeDataId || isLocked(design, layer) || (!Math.round(dx) && !Math.round(dy))) return design;
   const icon = nativePart(layer.nativeDataId, n, "icon"), k = n.scale || 1;
   return setPart(design, layer, "icon", { x: Math.round(icon.x + dx / k), y: Math.round(icon.y + dy / k) });
+}
+
+/**
+ * Where a native field's digits sit on the face, in master pixels, for dragging them apart from the icon (the value
+ * part's Shift X / Y). Null when no icon is shown alongside them, since dragging the layer already moves them alone.
+ */
+export function nativeValueBox(design: Design, layer: EditorLayer): { x0: number; y0: number; x1: number; y1: number } | null {
+  const n = nativeOf(design, layer), id = layer.nativeDataId;
+  if (!n || !id || isLocked(design, layer)) return null;
+  const names = nativeParts(id, n), value = nativePart(id, n, "value");
+  if (!names.includes("value") || !value.enabled) return null;
+  if (!names.includes("icon") || !nativePart(id, n, "icon").enabled) return null;
+  const width = value.width
+    + (isNativeTime(id, n) ? nativePart(id, n, "symbols").width : 0)
+    + (names.includes("unit") ? nativePart(id, n, "unit").width : 0);
+  const x0 = n.x + value.x * n.scale, y0 = n.y + value.y * n.scale;
+  return { x0, y0, x1: x0 + width * n.scale, y1: y0 + value.height * n.scale };
+}
+
+/** Moves a native field's digits by master pixels on the face; the icon and the field stay put. */
+export function moveNativeValue(design: Design, layer: EditorLayer, dx: number, dy: number): Design {
+  const n = nativeOf(design, layer);
+  if (!n || !layer.nativeDataId || isLocked(design, layer) || (!Math.round(dx) && !Math.round(dy))) return design;
+  const value = nativePart(layer.nativeDataId, n, "value"), k = n.scale || 1;
+  return setPart(design, layer, "value", { x: Math.round(value.x + dx / k), y: Math.round(value.y + dy / k) });
 }
 
 // ───── Progress (the calories and exercise layers carry their arc and bar) ─────

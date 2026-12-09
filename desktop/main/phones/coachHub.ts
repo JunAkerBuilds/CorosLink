@@ -10,6 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { t } from "@/lib/i18n";
+import { askedText, titleWithoutContext } from "@/lib/coach/context";
 import { conversationEntries, previewOf, type PhoneEntry } from "./coachEntries";
 
 const REF_EPOCH_UNIX = 978_307_200;
@@ -135,7 +136,7 @@ export class CoachHub {
     const body = this.options.items().get("coach.conversation", id);
     if (!body) return this.drafts.get(id) ?? null;
     const createdAt = refToIso(body.startedAt ?? body.updatedAt);
-    return { id, title: typeof body.title === "string" && body.title ? body.title : t(NEW_TITLE), provider: provider ?? (await this.options.provider()), createdAt, updatedAt: refToIso(body.updatedAt ?? body.startedAt) };
+    return { id, title: typeof body.title === "string" && body.title ? titleWithoutContext(body.title) : t(NEW_TITLE), provider: provider ?? (await this.options.provider()), createdAt, updatedAt: refToIso(body.updatedAt ?? body.startedAt) };
   }
 
   async listSessions(): Promise<(SessionInfo & { preview?: string; messageCount: number })[]> {
@@ -459,7 +460,7 @@ export class CoachHub {
   private async name(live: Live, madeFrom: string, question: string, blocks: readonly object[]): Promise<void> {
     try {
       const answer = blocks.map((b) => { const x = b as { kind?: string; text?: string; title?: string }; return x.kind === "text" ? x.text : x.title; }).filter(Boolean).join("\n\n");
-      const response = await this.options.ask("/api/ai/title", { question, answer });
+      const response = await this.options.ask("/api/ai/title", { question: askedText(question), answer });
       const title = response.ok ? ((await response.json()) as { title?: unknown }).title : null;
       if (typeof title !== "string" || !title) return;
       const items = this.options.items();
@@ -476,6 +477,6 @@ export class CoachHub {
 const paragraphs = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).map((p) => ({ kind: "text", text: p }));
 
 export function titleFrom(text: string): string {
-  const line = text.trim().split("\n")[0].trim();
+  const line = askedText(text).trim().split("\n")[0].trim();
   return line.length > 60 ? `${line.slice(0, 59).trimEnd()}…` : line;
 }

@@ -7,6 +7,8 @@
 // - COROS's id is the activity's id here, the id the phone uses: a phone paired later updates the same item, and a
 //   copy read from the watch is merged into it by the store's rule (duplicates.ts), keeping COROS's id.
 // - An activity deleted here (a deletion marker) is never brought back. A start-and-stop blip is left out.
+// - A name changed on COROS (Training Hub, the COROS app) since the last run is taken over, for any activity in the
+//   run's window. Only a change is: the name a phone gave its copy stays until COROS's own name moves.
 // - The FIT file is parsed in a worker. Without a detail the activity still comes in; its FIT is asked for again on
 //   the next runs, a few times.
 // - A strength workout a phone sent without the watch's sets gets its FIT file once, for the sets in it.
@@ -91,6 +93,8 @@ interface Saved {
   added?: number;
   /** Older history: the next window ends the day before `before` (`YYYYMMDD`); `empty` is how many days back nothing was found. */
   history?: { before: string; empty: number; done?: boolean };
+  /** The name COROS listed last run for each activity in the run's window, to tell when it has been renamed there. */
+  names?: Record<string, string>;
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -165,7 +169,8 @@ export class CorosImport {
       const raw = JSON.parse(readFileSync(host.stateFile, "utf8")) as Partial<Saved>;
       this.saved = { pending: typeof raw.pending === "object" && raw.pending ? raw.pending : {}, ...(typeof raw.through === "string" && /^\d{8}$/.test(raw.through) ? { through: raw.through } : {}),
         ...(typeof raw.lastRun === "string" ? { lastRun: raw.lastRun } : {}), ...(typeof raw.added === "number" ? { added: raw.added } : {}),
-        ...(isHistory(raw.history) ? { history: raw.history } : {}) };
+        ...(isHistory(raw.history) ? { history: raw.history } : {}),
+        ...(typeof raw.names === "object" && raw.names && !Array.isArray(raw.names) ? { names: Object.fromEntries(Object.entries(raw.names as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string")) } : {}) };
     } catch {
       this.saved = { pending: {} };
     }
@@ -289,12 +294,16 @@ export class CorosImport {
       return this.finish("failed", 0, said(e));
     }
     let added = 0, capped = false, setsAsked = 0;
+    const namesBefore = this.saved.names ?? {};
+    // Kept for what this run lists, so the list never grows past the window.
+    this.saved.names = Object.fromEntries(listed.flatMap((a) => (a.name ? [[a.id, a.name]] : [])));
     try {
       // Oldest first, so a capped run leaves the newest for the next one and `through` stays honest.
       for (const a of listed.sort((x, y) => x.startTime - y.startTime)) {
         if (this.host.localMode()) return this.finish("localMode", added);
         const store = this.host.store();
         if (store.known("activity", a.id)) {
+          this.takeNewName(store, a, namesBefore[a.id]);
           if (this.saved.pending[a.id] && store.get("activity", a.id) && !store.get("activity.detail", a.id)) await this.fillDetail(session, a.id);
           else if (setsAsked < MAX_NEW && await this.fillSets(session, a)) setsAsked++;
           continue;
@@ -318,6 +327,15 @@ export class CorosImport {
     if (!capped) this.saved.through = hubDay(today);
     if (added) this.host.log?.(`COROS import: ${added} activit${added === 1 ? "y" : "ies"} brought in`);
     return this.finish("idle", added);
+  }
+
+  /** COROS lists another name than last run: the activity here takes it. */
+  private takeNewName(store: ImportStore, a: HubActivity, before: string | undefined): void {
+    if (!a.name || before === undefined || a.name === before) return;
+    const had = store.get("activity", a.id);
+    if (!had || had.name === a.name) return;
+    store.write([{ collection: "activity", id: a.id, body: { ...had, name: a.name } }]);
+    this.host.log?.("COROS import: an activity was renamed on COROS");
   }
 
   /** Brings one listed activity in with its detail. False when it is left out or arrived some other way meanwhile. */

@@ -1,6 +1,7 @@
 // Studio home's Community tab: reviewed faces from watchfaces.coroslink.com, from the design's StudioCommunity board.
 // One toolbar: search (⌘F), order (New first by default), which watch (every watch by default), style. Active filters
-// show as pills you can take off. Variants of one design open together. The list loads 12 at a time as you scroll,
+// show as pills you can take off. Every face is its own card, variants of one design included, so a search or a
+// filter counts and shows each face it finds. The list loads 12 at a time as you scroll,
 // with placeholder cards while the next page comes. "Open" downloads the reviewed package, checks it and opens it as
 // a project (desktop/main/watchface/community.ts).
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +10,7 @@ import { language, locale, msg, t } from "@/lib/i18n";
 import type { WatchfaceTarget } from "../../watchface/watchfaceTargets";
 import { FaceView } from "./FaceView";
 import { Icon } from "./StudioIcon";
-import { communityAnimation, communityPicture, communityProgress, type CommunityFace, type CommunityGroup, type CommunityProgress } from "../studio";
+import { communityAnimation, communityPicture, communityProgress, type CommunityFace, type CommunityProgress } from "../studio";
 import { downloads, modelFor, useCommunityList } from "../studioCommunity";
 
 type Sort = "newest" | "trending" | "downloads";
@@ -42,7 +43,6 @@ export function CommunityTab({ target, opening, onOpen }: {
   /** "" = every watch. */
   const [watch, setWatch] = useState("");
   const [style, setStyle] = useState("");
-  const [group, setGroup] = useState<CommunityGroup | null>(null);
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState(false);
@@ -76,7 +76,7 @@ export function CommunityTab({ target, opening, onOpen }: {
     return () => { removeEventListener("click", close); removeEventListener("keydown", key); };
   }, [menu]);
 
-  const list = useCommunityList({ q: search || undefined, model: watch || undefined, style: style || undefined, sort, ...(group ? { group: group.slug } : { view: "designs" as const }) });
+  const list = useCommunityList({ q: search || undefined, model: watch || undefined, style: style || undefined, sort });
   const faces = list.page?.items ?? [];
   const styles = list.page?.facets.styles ?? [];
   const total = list.page?.pagination.total ?? 0;
@@ -118,7 +118,6 @@ export function CommunityTab({ target, opening, onOpen }: {
     return progress.totalBytes ? t("Downloading {percent}%", { percent: Math.round((progress.receivedBytes / progress.totalBytes) * 100) }) : t("Downloading…");
   };
   const open = (face: CommunityFace) => {
-    if (!group && (face.group?.variantCount ?? 0) > 1) { setGroup(face.group!); toTop(); return; }
     const { model: version, fits } = modelFor(face.models, target.label);
     onOpen(face, version, fits);
   };
@@ -130,12 +129,6 @@ export function CommunityTab({ target, opening, onOpen }: {
   return (
     <div className="st-tab stc">
       <div ref={top} className="stc-top" aria-hidden="true" />
-      {group ? (
-        <div className="st-filter-row">
-          <button type="button" className="st-back" onClick={() => setGroup(null)}><Icon name="chevL" size={16} />{t("Community")}</button>
-          <b className="st-group-name">{group.name}</b><span className="st-hint">{t("{n} variants", { n: group.variantCount })}</span>
-        </div>
-      ) : null}
 
       <section className="stc-tools" aria-label={t("Find community faces")}>
         <div className="stc-row">
@@ -184,18 +177,16 @@ export function CommunityTab({ target, opening, onOpen }: {
 
       <div className="st-grid">
         {faces.map((face) => {
-          const variants = !group && (face.group?.variantCount ?? 0) > 1 ? face.group!.variantCount : 0;
           const busy = status(face);
           const fresh = isNew(face);
           const notListed = !watch && known && !face.models.some(mine);
           const animated = isAnimated(face);
           return (
             <article key={face.id} className="st-card stc-card">
-              <button type="button" className="st-stage" disabled={!!opening} onClick={() => open(face)} aria-label={variants ? t("{n} variants of {title}", { n: variants, title: face.title }) : t("Open {name}", { name: face.title })}>
+              <button type="button" className="st-stage" disabled={!!opening} onClick={() => open(face)} aria-label={t("Open {name}", { name: face.title })}>
                 {animated ? <AnimatedFace face={face} /> : <FaceView src={communityPicture(face)} size={140} label={face.title} />}
                 {animated ? <span className="stc-ribbon">{t("Animated")}</span> : null}
                 {fresh ? <span className={`stc-badges${animated ? " stc-badges-after" : ""}`}><span className="stc-badge stc-new">{t("New")}</span></span> : null}
-                {variants ? <span className="st-badge st-badge-right"><Icon name="layers" size={12} />{variants}</span> : null}
                 {notListed ? <span className="stc-unlisted"><Icon name="warn" size={12} width={2.2} />{t("Not listed for {watch}", { watch: target.label })}</span> : null}
               </button>
               <div className="st-card-foot">
@@ -203,7 +194,7 @@ export function CommunityTab({ target, opening, onOpen }: {
                   <h3>{face.title}</h3>
                   <span>{busy ?? meta(face)}</span>
                 </div>
-                <button type="button" className="st-pill" disabled={!!opening} onClick={() => open(face)}>{variants ? t("View") : t("Open")}</button>
+                <button type="button" className="st-pill" disabled={!!opening} onClick={() => open(face)}>{t("Open")}</button>
               </div>
             </article>
           );

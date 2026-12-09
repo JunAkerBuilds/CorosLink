@@ -7,9 +7,10 @@ import "./dialog.css";
  * A modal dialog on the browser's own <dialog>: focus stays inside it, Escape closes it, and focus goes back
  * to the control that opened it. `children` get a `close` to call from their own buttons. `mayClose`, when given,
  * is asked before Escape, the backdrop or × close it (false keeps it open: unsaved changes, say); `close` doesn't ask.
+ * `className` is for a dialog that lays itself out (a table with a fixed header).
  */
-export function Dialog({ title, onClose, children, mayClose, wide }: {
-  title: string; onClose: () => void; children: (close: () => void) => ReactNode; mayClose?: () => boolean; wide?: boolean;
+export function Dialog({ title, onClose, children, mayClose, wide, className }: {
+  title: string; onClose: () => void; children: (close: () => void) => ReactNode; mayClose?: () => boolean; wide?: boolean; className?: string;
 }) {
   const [el, setEl] = useState<HTMLDialogElement | null>(null);
   const titleId = useId();
@@ -27,7 +28,7 @@ export function Dialog({ title, onClose, children, mayClose, wide }: {
   return (
     <dialog
       ref={setEl}
-      className={wide ? "dlg dlg-wide" : "dlg"}
+      className={`${wide ? "dlg dlg-wide" : "dlg"}${className ? ` ${className}` : ""}`}
       aria-labelledby={titleId}
       onClose={onClose}
       // With `mayClose`, Escape is asked here: the browser lets a page keep a dialog open on `cancel` only once between

@@ -212,6 +212,112 @@ describe("writing a COROS program", () => {
     expect(read.blocks[1].steps[0].intensity.gradeOffset).toBe(2);
   });
 
+  it("opens and saves a climb COROS made, whose warm-up and rest carry no grade", () => {
+    const made: HubWorkout = { name: "Ropes", sport: "indoorClimb", description: "", blocks: [
+      { repeats: null, steps: [{ kind: "warmup", target: "time", seconds: 600, intensity: { kind: "grade", grade: "5.8" } }] },
+      { repeats: 3, steps: [
+        { kind: "training", target: "routes", count: 2, intensity: { kind: "grade", grade: "5.10a" } },
+        { kind: "rest", target: "time", seconds: 180, intensity: { kind: "grade", grade: "5.8" } }] },
+      { repeats: null, steps: [{ kind: "training", target: "routes", count: 1, intensity: { kind: "grade", grade: "5.9" } }] },
+    ] };
+    const source = buildProgram(made);
+    const steps = rows(source).filter((row) => row.isGroup !== true);
+    // As COROS stores them: no target on the warm-up and the rest, and on one climb.
+    for (const row of [steps[0], steps[2], steps[3]]) Object.assign(row, { intensityType: 0, intensityValue: 0, gradeSystem: 0 });
+    const read = roundTrip(source);
+    expect(read.blocks[0].steps[0].intensity.kind).toBe("none");
+    expect(read.blocks[1].steps[1].intensity.kind).toBe("none");
+    expect(read.blocks[2].steps[0].intensity.kind).toBe("none");
+    expect(hubWorkoutProblem(read)).toBeNull();
+    read.blocks[1].steps[0].count = 4;
+    const saved = rows(buildProgram(attachSources(read, source), source)).filter((row) => row.isGroup !== true);
+    expect(saved[1]).toMatchObject({ targetType: 9, targetValue: 4, intensityType: 10 });
+    expect(saved.map((row) => row.intensityType)).toEqual([0, 10, 0, 0]);
+    // A rest can wait for the heart rate to come down, as in Training Hub; a climb can't.
+    read.blocks[1].steps[1] = { kind: "rest", target: "hrRecovery", bpm: 110, intensity: { kind: "none" } };
+    expect(hubWorkoutProblem(read)).toBeNull();
+    expect(rows(buildProgram(attachSources(read, source), source)).filter((row) => row.isGroup !== true)[2]).toMatchObject({ targetType: 7, targetValue: 110, intensityType: 0 });
+    expect(hubWorkoutProblem({ ...read, blocks: [{ repeats: null, steps: [{ kind: "training", target: "hrRecovery", bpm: 110, intensity: { kind: "grade", grade: "5.9" } }] }] })).toBe("A step ends on something this sport doesn't support.");
+    // A new climb can go without a grade too (Training Hub's "Not set").
+    read.blocks[2].steps[0] = { kind: "training", target: "routes", count: 1, intensity: { kind: "none" } };
+    expect(hubWorkoutProblem(read)).toBeNull();
+    // A step graded in another system than the workout's keeps its own system, read and written.
+    const mixed = buildProgram(made);
+    const french = rows(mixed).filter((row) => row.isGroup !== true)[3];
+    Object.assign(french, { gradeSystem: 2, intensityValue: 7, onsightGradeOffset: 0 });
+    const other = roundTrip(mixed);
+    expect(other.gradeSystem).toBe("yds");
+    expect(other.blocks[2].steps[0].intensity).toEqual({ kind: "grade", grade: "6a", gradeSystem: "french" });
+    expect(other.blocks[1].steps[0].intensity).toEqual({ kind: "grade", grade: "5.10a" });
+    expect(hubWorkoutProblem(other)).toBeNull();
+    other.blocks[2].steps[0].intensity = { kind: "grade", grade: "VII+", gradeSystem: "uiaa" };
+    other.blocks[0].steps[0].intensity = { kind: "grade", gradeOffset: -2, gradeSystem: "ewbank" };
+    const regraded = rows(buildProgram(attachSources(other, mixed), mixed)).filter((row) => row.isGroup !== true);
+    expect(regraded[3]).toMatchObject({ gradeSystem: 9, intensityValue: 7, intensityType: 10, onsightGradeOffset: 0 });
+    expect(regraded[0]).toMatchObject({ gradeSystem: 10, onsightGradeOffset: 30 });
+    expect(regraded[1]).toMatchObject({ gradeSystem: 1 });
+    // A grade has to be one of its own system's.
+    other.blocks[2].steps[0].intensity = { kind: "grade", grade: "5.9", gradeSystem: "french" };
+    expect(hubWorkoutProblem(other)).toBe("Pick a grade.");
+    // Out-of-range onsightGradeOffset degrades to "kept" instead of blocking save.
+    const outOfRange = buildProgram(made);
+    rows(outOfRange).filter((row) => row.isGroup !== true)[0].onsightGradeOffset = 50;
+    expect(roundTrip(outOfRange).blocks[0].steps[0].intensity).toEqual({ kind: "kept" });
+  });
+
+  it("writes and reads percentage, effort-pace and FTP targets as Training Hub stores them", () => {
+    const step = (intensity: HubWorkout["blocks"][0]["steps"][0]["intensity"]): HubWorkout["blocks"][0] =>
+      ({ repeats: null, steps: [{ kind: "training", target: "time", seconds: 600, intensity }] });
+    const run: HubWorkout = { name: "Zones", sport: "run", description: "", blocks: [
+      step({ kind: "heartRatePercent", basis: "maxHr", zoneId: 3, low: 71, high: 80, valueLow: 135, valueHigh: 152 }),
+      step({ kind: "heartRatePercent", basis: "lthr", low: 100, high: 104 }),
+      step({ kind: "thresholdPacePercent", zoneId: 3, low: 95, high: 108, valueLow: 250, valueHigh: 284.2 }),
+      step({ kind: "effortPacePercent", low: 90, high: 100, valueLow: 270, valueHigh: 300 }),
+      step({ kind: "effortPace", low: 280, high: 300 }),
+    ] };
+    expect(hubWorkoutProblem(run)).toBeNull();
+    const program = buildProgram(run);
+    const made = rows(program);
+    expect(made[0]).toMatchObject({ intensityType: 2, hrType: 1, isIntensityPercent: true, intensityCustom: 3, intensityPercent: 71_000, intensityPercentExtend: 80_000, intensityValue: 135, intensityValueExtend: 152 });
+    expect(made[1]).toMatchObject({ intensityType: 2, hrType: 3, isIntensityPercent: true, intensityCustom: 0, intensityPercent: 100_000, intensityPercentExtend: 104_000, intensityValue: 0 });
+    expect(made[2]).toMatchObject({ intensityType: 3, isIntensityPercent: true, intensityCustom: 3, intensityPercent: 95_000, intensityValue: 250_000, intensityValueExtend: 284_200, intensityMultiplier: 1000, intensityDisplayUnit: 1 });
+    expect(made[3]).toMatchObject({ intensityType: 8, isIntensityPercent: true, intensityPercent: 90_000, intensityPercentExtend: 100_000, intensityValue: 270_000 });
+    expect(made[4]).toMatchObject({ intensityType: 8, isIntensityPercent: false, intensityValue: 280_000, intensityValueExtend: 300_000, intensityMultiplier: 1000 });
+    // Effort pace needs COROS's newer program version.
+    expect(program.pbVersion).toBe(3);
+    const read = roundTrip(program);
+    expect(read.blocks.map((block) => block.steps[0].intensity)).toEqual([
+      { kind: "heartRatePercent", basis: "maxHr", zoneId: 3, low: 71, high: 80, valueLow: 135, valueHigh: 152 },
+      { kind: "heartRatePercent", basis: "lthr", low: 100, high: 104 },
+      { kind: "thresholdPacePercent", zoneId: 3, low: 95, high: 108, valueLow: 250, valueHigh: 284.2 },
+      { kind: "effortPacePercent", low: 90, high: 100, valueLow: 270, valueHigh: 300 },
+      { kind: "effortPace", low: 280, high: 300 },
+    ]);
+    // COROS may send the percent flag as 1; it is still a percentage, never a plain heart rate.
+    rows(program)[0].isIntensityPercent = 1;
+    expect(roundTrip(program).blocks[0].steps[0].intensity.kind).toBe("heartRatePercent");
+    // Saved without the athlete's numbers: COROS's own bpm stay while the range is the same, and go when it changes.
+    const edited = roundTrip(program);
+    delete edited.blocks[0].steps[0].intensity.valueLow; delete edited.blocks[0].steps[0].intensity.valueHigh;
+    expect(rows(buildProgram(attachSources(edited, program), program))[0]).toMatchObject({ intensityValue: 135, intensityValueExtend: 152, intensityPercent: 71_000 });
+    edited.blocks[0].steps[0].intensity = { kind: "heartRatePercent", basis: "maxHr", zoneId: 4, low: 81, high: 90 };
+    expect(rows(buildProgram(attachSources(edited, program), program))[0]).toMatchObject({ intensityCustom: 4, intensityValue: 0, intensityValueExtend: 0, intensityPercent: 81_000 });
+    // %FTP is a ride's; a run can't carry it, and a range needs both ends in order.
+    const ride: HubWorkout = { name: "Sweet spot", sport: "bike", description: "", blocks: [step({ kind: "ftpPercent", zoneId: 3, low: 76, high: 90, valueLow: 190, valueHigh: 225 })] };
+    expect(rows(buildProgram(ride))[0]).toMatchObject({ intensityType: 9, isIntensityPercent: true, intensityCustom: 3, intensityPercent: 76_000, intensityPercentExtend: 90_000, intensityValue: 190, intensityValueExtend: 225 });
+    expect(buildProgram(ride).pbVersion).toBe(6);
+    expect(roundTrip(buildProgram(ride)).blocks[0].steps[0].intensity).toEqual({ kind: "ftpPercent", zoneId: 3, low: 76, high: 90, valueLow: 190, valueHigh: 225 });
+    expect(hubWorkoutProblem({ ...ride, sport: "run" })).toBe("That target isn't available for this step.");
+    expect(hubWorkoutProblem({ ...ride, blocks: [step({ kind: "ftpPercent", low: 90, high: 76 })] })).toBe("A custom range needs both ends, low then high.");
+    // Recovery 0% zones keep derived high values (valueLow = 0, valueHigh > 0) on both encode and decode.
+    const recovery: HubWorkout = { name: "Easy", sport: "run", description: "", blocks: [
+      step({ kind: "heartRatePercent", basis: "maxHr", zoneId: 6, low: 0, high: 50, valueLow: 0, valueHigh: 95 }),
+    ] };
+    const recProgram = buildProgram(recovery);
+    expect(rows(recProgram)[0]).toMatchObject({ intensityType: 2, intensityCustom: 6, intensityValue: 0, intensityValueExtend: 95 });
+    expect(roundTrip(recProgram).blocks[0].steps[0].intensity).toEqual({ kind: "heartRatePercent", basis: "maxHr", zoneId: 6, low: 0, high: 50, valueLow: 0, valueHigh: 95 });
+  });
+
   it("writes trail elevation and cross-country skiing", () => {
     const trail: HubWorkout = { name: "Hills", sport: "trailRun", description: "", blocks: [
       { repeats: null, steps: [{ kind: "training", target: "elevationGain", meters: 300, intensity: { kind: "none" } }] }] };

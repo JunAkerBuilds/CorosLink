@@ -8,7 +8,7 @@ import {
   NATIVE_CHART_BAR_PAGES, NATIVE_CHART_FIXED_EQUIVALENTS, NATIVE_CHART_PAGES, NATIVE_DATA_BY_ID, nativeChartReadoutLabel, nativeChartRepresentation,
 } from "../watchface/watchfaceNativeCatalog";
 import {
-  chartReadoutHidden, chartReadoutPage, chartSourceOf, chartStoredReadout, dropChartReadout, removeChartPage, setChartReadoutShown, swapChartReadout,
+  chartReadoutHidden, chartReadoutOnly, chartReadoutPage, chartSourceOf, chartStoredReadout, dropChartReadout, hiddenChartReadout, removeChartPage, setChartReadoutShown, swapChartReadout,
 } from "../watchface/engine/chartReadouts";
 import { nativePageRule } from "../watchface/engine/nativeData";
 import { templateChartPages } from "../watchface/engine/templateChartPages";
@@ -209,6 +209,24 @@ export function nextChartPage(rows: ChartPageRow[]): string | null {
 export function showTemplateChartPage(design: Design, readout: Style): Design {
   const chart = chartOf(design);
   return chart ? withChart(design, swapChartReadout(chart, readout)) : design;
+}
+
+/** Stores a recovered template readout on the chart layer without switching the edited readout. */
+export function attachChartReadout(design: Design, readout: Style): Design {
+  const chart = chartOf(design);
+  if (!chart) return design;
+  const source = chartSourceOf(readout);
+  if (chartSourceOf(chart) === source || chart.readouts?.[source]) return design;
+  return withChart(design, { ...chart, readouts: { ...chart.readouts, [source]: chartReadoutOnly(readout) } });
+}
+
+/** Copies a template readout onto the chart layer hidden, so preview and export suppress it without losing the page. */
+export function hideTemplateChartReadout(design: Design, readout: Style): Design {
+  const chart = chartOf(design);
+  if (!chart) return design;
+  const source = chartSourceOf(readout);
+  if (chartSourceOf(chart) === source) return setChartReadout(design, source, false, { width: 0, height: 0 });
+  return withChart(design, { ...chart, readouts: { ...chart.readouts, [source]: hiddenChartReadout(readout) } });
 }
 
 type LoadAssets = (paths: string[]) => Promise<CorosWatchfaceTemplateAsset[]>;

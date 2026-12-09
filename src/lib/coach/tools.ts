@@ -57,7 +57,7 @@ const WORKOUT = {
                   type: "object",
                   properties: {
                     kind: { type: "string", enum: ["none", "heartRate", "pace", "power", "speed", "cadence", "stroke", "bodyweight", "weight", "rpe", "grade"] },
-                    low: { type: "number" }, high: { type: "number" }, grade: { type: "string" }, gradeOffset: { type: "integer" }, stroke: { type: "string", enum: ["freestyle", "breaststroke", "backstroke", "butterfly", "mix", "individualMedley", "drills"] },
+                    low: { type: "number" }, high: { type: "number" }, grade: { type: "string" }, gradeOffset: { type: "integer" }, gradeSystem: { type: "string", enum: ["yds", "french", "uiaa", "ewbank", "vScale", "font"] }, stroke: { type: "string", enum: ["freestyle", "breaststroke", "backstroke", "butterfly", "mix", "individualMedley", "drills"] },
                   },
                   required: ["kind"],
                 },

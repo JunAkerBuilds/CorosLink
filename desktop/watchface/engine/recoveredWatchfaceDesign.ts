@@ -416,6 +416,7 @@ async function recoverChart(config: Record<string, string>, source: (key: string
   parts.plot = { ...parts.plot, color: color("chart_curves_upper_color", "#ffffff") };
   return {
     enabled: true, ...origin, scale: 1, color: "#ffffff", chartSource, chartWidth: box.x1 - box.x0, chartHeight: box.y1 - box.y0, parts, assets,
+    ...(moon && assets.states && Object.keys(assets.states).length ? { stateCount: Object.keys(assets.states).length } : {}),
     chartStyle: {
       // Keep an explicit 0: official SATISFY 1/2 turn bars off (curve only)
       // and SATISFY 3 turns the curve off. A default would make the watch

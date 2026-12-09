@@ -5,7 +5,7 @@ import { blankWatchfaceDesign } from "../watchface/engine/watchfaceBlankStart";
 import { deriveEditorLayers } from "../watchface/engine/watchfaceEditorModel";
 import { chartPageFillers, chartReadoutHidden, chartSourceOf } from "../watchface/engine/chartReadouts";
 import { addChartPageField, addNativeField, chartPagesOnFace, libraryItems, type LibraryContext } from "./studioLibrary";
-import { chartFixBlock, chartPageRows, chartStartOptions, chartStylesInUse, fixChartReadout, fixedChartReadouts, unfixChartReadout, nextChartPage, removeChartReadout, setChartPageOn, setChartReadout, showChartPage } from "./studioCharts";
+import { attachChartReadout, chartFixBlock, chartPageRows, chartStartOptions, chartStylesInUse, fixChartReadout, fixedChartReadouts, hideTemplateChartReadout, unfixChartReadout, nextChartPage, removeChartReadout, setChartPageOn, setChartReadout, showChartPage } from "./studioCharts";
 
 /** A small template with no chart of its own: time at 800 and 416. */
 function template(extra: Record<string, string> = {}): CorosWatchfaceTemplateDetails {
@@ -221,5 +221,32 @@ describe("the chart's pages", () => {
     const bars = startWith("bars");
     expect(chartFixBlock(bars, details, "chart_baro")).toBe("The chart's last readout stays on it.");
     expect(fixChartReadout(bars, "chart_baro", details)).toBe(bars);
+  });
+
+  it("Moon readouts have no fixed twins, and template readouts can be hidden or pinned directly", () => {
+    const moon = row(startWith("moon"), "moon").readouts;
+    expect(moon.map((r) => [r.source, r.required, r.hasFixedTwin])).toEqual([
+      ["chart_moonrise", true, false],
+      ["chart_moon", false, false],
+      ["chart_moon_percent", false, false],
+    ]);
+
+    const font = (s: string) => ({ [`${s}_font`]: "digits", [`${s}_rect`]: "{0,0,40,20,left|vcenter}" });
+    const withDaily = template({ ...font("chart_stress"), ...font("chart_stamina"), ...font("chart_elevation") });
+    const start = blankWatchfaceDesign({ ...makeDefaultDesign(), artwork: null }, withDaily);
+    const design = addChartPageField(start, "sun", ctxFor(start, withDaily));
+    const recoveredStress = { ...design.nativeData!.chart!, chartSource: "chart_stress" };
+
+    const hidden = hideTemplateChartReadout(design, recoveredStress);
+    expect(chartSourceOf(hidden.nativeData!.chart!)).toBe("chart_sunrise");
+    expect(row(hidden, "daily-a", withDaily).readouts.find((r) => r.source === "chart_stress")?.state).toBe("hidden");
+    expect(on(hidden, withDaily)).toEqual(["sun", "daily-a"]);
+
+    const attached = attachChartReadout(design, recoveredStress);
+    expect(chartSourceOf(attached.nativeData!.chart!)).toBe("chart_sunrise");
+    expect(chartFixBlock(attached, withDaily, "chart_stress")).toBeNull();
+    const pinned = fixChartReadout(attached, "chart_stress", withDaily);
+    expect(pinned.nativeData!.stress?.enabled).toBe(true);
+    expect(row(pinned, "daily-a", withDaily).readouts.find((r) => r.source === "chart_stress")?.state).toBe("fixed");
   });
 });

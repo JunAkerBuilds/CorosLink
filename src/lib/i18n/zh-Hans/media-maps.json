@@ -708,5 +708,21 @@
   "Add your Mapbox token first.": "请先添加你的 Mapbox 令牌。",
   "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "Mapbox 已不再接受保存的令牌。请粘贴新令牌，或将其移除。",
   "{watch} doesn't show offline maps, so map areas can't go on it.": "{watch} 不显示离线地图，因此无法添加地图区域。",
-  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} 只支持整片地图区域包，不支持地图区域。请改用 COROS 地图。"
+  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} 只支持整片地图区域包，不支持地图区域。请改用 COROS 地图。",
+  "Pick your watch model, or connect your watch.": "请选择手表型号，或连接手表。",
+  "Map areas are already being downloaded.": "地图区域已在下载。",
+  "Stopped. Files already downloaded are kept.": "已停止。已下载的文件会保留。",
+  "That download isn't on this computer any more.": "该下载已不在本机。",
+  "Wait for the running download or copy to finish.": "请等待正在进行的下载或复制完成。",
+  "Nothing is being copied or downloaded.": "当前没有正在复制或下载的内容。",
+  "Plug the watch in to copy maps": "插入手表后才能复制地图",
+  "Delete {name} from this computer": "从本机删除{name}",
+  "Delete from this computer": "从本机删除",
+  "Watch model": "手表型号",
+  "Pick your watch": "选择你的手表",
+  "This computer downloads the maps now. Copy them to the watch whenever it's plugged in.": "本机现在下载地图。插入手表后再复制到手表。",
+  "Pick your watch to see the size": "选择手表以查看大小",
+  "Downloading {name}": "正在下载{name}",
+  "Download to this computer": "下载到本机",
+  "No watch needed. Plug it in later to copy them over.": "无需手表。之后插入手表即可复制。"
 }

@@ -145,4 +145,19 @@ assert.deepEqual([recoveredLunar.lunar_year.x, recoveredLunar.lunar_year.y, reco
 assert.deepEqual(recoveredLunar.lunar_year.parts.states, { enabled: true, x: 0, y: 0, width: 44, height: 48 });
 assert.equal(Object.keys(recoveredLunar.lunar_day.assets.states).length, 30, "Every lunar day frame is kept");
 assert.equal(recoveredLunar.lunar_month, undefined, "A table the face lacks is not invented");
+// A recovered Moon phase table with a non-30 frame count keeps its exact frame count.
+const withCustomMoon = structuredClone(plain);
+withCustomMoon.resolutions[0].directory = directory;
+Object.assign(withCustomMoon.resolutions[0].config, {
+  chart_rect: "{40,120,300,220,left|vcenter}",
+  chart_curves_width: "2",
+  chart_moon_icon_pos: "{60,50}",
+  chart_moon_icon: "moon_phases"
+});
+withCustomMoon.resolutions[0].spriteFolders = [folder("moon_phases", 12, 48, 48)];
+const recoveredMoon = (await recoverWatchfaceDesign(withCustomMoon, loadAssets, "chart_moon")).nativeData.chart;
+assert.equal(recoveredMoon.chartSource, "chart_moon");
+assert.equal(recoveredMoon.stateCount, 12, "Recovered Moon phase keeps its template frame count");
+assert.equal(Object.keys(recoveredMoon.assets.states).length, 12);
+assert.equal(recoveredMoon.parts.plot.enabled, true, "Recovered Moon phase keeps the shared Moon graph enabled");
 console.log("Recovered weekly-load, AQI and lunar artwork tests passed");

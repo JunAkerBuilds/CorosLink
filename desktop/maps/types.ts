@@ -159,6 +159,8 @@ export interface Tile { x: number; y: number }
 
 export interface AreaPreview {
   id: string;
+  /** The watch the size was asked for ("PACE Pro"). */
+  watch?: string;
   tiles: Tile[];
   fileCount: number;
   sizeBytes: number;
@@ -186,10 +188,23 @@ export interface AreasStatus {
   readiness?: WifiReadiness;
   /** USB copy in progress. */
   copy?: CopyProgress;
+  /** A download to this computer, for copying to the watch later. */
+  download?: CopyProgress;
+  /** Map areas downloaded to this computer, newest first: copied to a watch over USB whenever one is plugged in. */
+  saved: SavedAreas[];
   /** Map areas put on the watch from here, newest first. */
   history: AreaHistory[];
+  /** The watch last connected or picked here, for when none is connected. */
+  lastWatch?: KnownWatch;
+  /** The watches map areas can be downloaded for with none connected ("PACE Pro"). */
+  pickable: string[];
   checkedAt: string;
 }
+
+export interface SavedAreas { id: string; label: string; tiles: Tile[]; fileCount: number; sizeBytes: number; at: string }
+
+/** A watch C-LINK knows by name without it being connected. */
+export interface KnownWatch { name: string; model: string; mapVersion: number }
 
 export interface AreaHistory { id: string; label: string; tiles: Tile[]; fileCount: number; sizeBytes: number; via: "wifi" | "usb"; at: string }
 

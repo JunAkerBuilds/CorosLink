@@ -1,5 +1,6 @@
 "use client";
 import { msg } from "@/lib/i18n";
+import { askedText } from "@/lib/coach/context";
 import { createStore } from "./store";
 
 /** A message typed here. Coach has not answered it: there is no Coach server for the web yet. */
@@ -56,7 +57,7 @@ export function markNotConnected(id: string): void {
 }
 
 export function titleFrom(text: string): string {
-  const line = text.trim().split("\n")[0].trim();
+  const line = askedText(text).trim().split("\n")[0].trim();
   return line.length > 60 ? `${line.slice(0, 59).trimEnd()}…` : line;
 }
 

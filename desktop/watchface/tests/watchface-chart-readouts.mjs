@@ -206,3 +206,22 @@ console.log("watchface chart readouts: ok");
   assert.equal(off.config.chart_stress_font, undefined, "The template's own readouts go too");
   assert.deepEqual(onChartPageIds(templateChartPages(off, { "daily-a": "hidden" })), ["daily-a"], "A page kept hidden on purpose stays");
 }
+
+// Moon phase keeps the shared Moon graph enabled across readout switches and preserves a custom stateCount.
+{
+  const moonPage = addChartPage(layer, "moon", face);
+  assert.equal(moonPage.chartSource, "chart_moonrise");
+  const moonPlot = plotOnFace(moonPage);
+  const withPhase = swapChartReadout(moonPage, { ...newChartReadout(moonPage, "chart_moon", face), stateCount: 12 });
+  assert.equal(withPhase.chartSource, "chart_moon");
+  assert.equal(nativePart("chart", withPhase, "plot").enabled, true, "Editing Moon phase keeps the shared graph on");
+  assert.deepEqual(plotOnFace(withPhase), moonPlot, "The Moon graph keeps its box while editing Moon phase");
+  assert.ok(chartGraphBounds(withPhase), "Moon phase exposes graph bounds");
+  const withPercent = swapChartReadout(withPhase, newChartReadout(withPhase, "chart_moon_percent", face));
+  assert.equal(nativePart("chart", withPercent, "plot").enabled, true, "Switching away from Moon phase keeps the shared graph on");
+  assert.deepEqual(plotOnFace(withPercent), moonPlot);
+  assert.equal(withPercent.stateCount, undefined, "Moon phase stateCount does not leak onto another readout");
+  assert.equal(withPercent.readouts.chart_moon.stateCount, 12, "Stored Moon phase keeps its custom frame count");
+  const backToPhase = swapChartReadout(withPercent, chartStoredReadout(withPercent, "chart_moon"));
+  assert.equal(backToPhase.stateCount, 12, "Swapping back to Moon phase restores its custom frame count");
+}

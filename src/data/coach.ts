@@ -13,6 +13,7 @@ import { units } from "@/lib/units";
 import { fromSample, fromSynced, NotWiredError, type Loaded } from "./core";
 import { hubCalendar, hubDeleteWorkout, hubMoveScheduled, hubRemoveScheduled, hubSaveWorkout, hubScheduleWorkout, hubSession, hubUpdateScheduled, type HubCalendarDay, type HubSport, type HubWorkout } from "./hub";
 import { titleFrom } from "./local/coach";
+import { askedText, titleWithoutContext } from "@/lib/coach/context";
 import { planDraftStore, putPlan, savedPlans } from "./local/plans";
 import { createStore } from "./local/store";
 import { planBrief } from "@/lib/coach/plans";
@@ -530,7 +531,7 @@ export function conversationsFrom(conversations: readonly Item<CoachConversation
     .map((c) => {
       const at = refToMs(c.body.updatedAt ?? c.body.startedAt ?? 0);
       return {
-        id: c.id, title: c.body.title, group: groupOf(at, now), stamp: stampOf(at, now),
+        id: c.id, title: titleWithoutContext(c.body.title), group: groupOf(at, now), stamp: stampOf(at, now),
         messages: byConversation.get(c.id)!.sort((a, b) => a.body.n - b.body.n).map((m) => m.body.message as CoachMessage),
         suggestions: Array.isArray(c.body.suggestions) ? c.body.suggestions.filter((s) => typeof s === "string") : [],
         sources: Array.isArray(c.body.sources) ? c.body.sources : [],
@@ -824,7 +825,7 @@ async function nameConversation(conversationId: string, madeFrom: string, questi
     const response = await fetch("/api/ai/title", {
       method: "POST", credentials: "same-origin", cache: "no-store",
       signal: AbortSignal.timeout(NAMING_MS),
-      headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify({ question, answer }),
+      headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify({ question: askedText(question), answer }),
     });
     const title = response.ok ? ((await response.json()) as { title?: unknown }).title : null;
     if (typeof title !== "string" || !title) return;

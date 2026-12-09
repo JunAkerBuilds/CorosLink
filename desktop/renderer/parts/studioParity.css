@@ -2,16 +2,7 @@
    sections. Kept apart from studio.css; same tokens. */
 
 /* Simulation */
-.st-sim-date, .st-sim-time { height: 32px; box-sizing: border-box; padding: 0 9px; border-radius: 9px; border: 1px solid var(--field-border); background: var(--field-bg); color: var(--fg); font: 500 13px Inter, sans-serif; font-variant-numeric: tabular-nums; }
-.st-sim-date { width: 138px; }
-.st-sim-time { width: 112px; }
-.st-sim-steps { gap: 6px; }
-.st-sim-num { display: inline-flex; width: 150px; }
-.st-sim-num .st-num { width: 100%; }
-.st-sim-toggle { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.st-sim-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-.st-sim-values { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 168px; overflow-y: auto; padding-top: 10px; border-top: 1px solid var(--line); }
-.st-sim-values .st-sim-num { width: auto; }
+.st-sim-date, .st-sim-time { width: 100%; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 9px; border-radius: 9px; border: 1px solid var(--field-border); background: var(--field-bg); color: var(--fg); font: 500 13px Inter, sans-serif; font-variant-numeric: tabular-nums; }
 .st-sim-field { display: flex; align-items: center; gap: 6px; height: 32px; box-sizing: border-box; padding: 0 9px; border-radius: 9px; border: 1px solid var(--field-border); background: var(--field-bg); }
 .st-sim-field span { flex: none; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; color: var(--dim); }
 .st-sim-field input.st-sim-value { flex: 1 1 auto; min-width: 0; width: 100%; height: auto; padding: 0; border: 0; outline: 0; box-shadow: none; background: transparent; color: var(--fg); font: 500 13px Inter, sans-serif; font-variant-numeric: tabular-nums; }
@@ -61,4 +52,8 @@
 .st-np-cell[data-custom] small { color: var(--h-mint-ink); font-weight: 700; }
 .st-np-cell:focus-visible { outline: 2px solid var(--h-mint); outline-offset: 1px; }
 .st-np-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-np-valign { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st-np-valign .st-align { flex: 1 1 116px; min-width: 0; }
+.st-np-valign .st-align .st-icon-btn { min-width: 0; padding: 0; }
+.st-np-valign .st-chip-btn { flex: 0 0 auto; white-space: nowrap; }
 .st-np-reset { align-self: flex-start; }

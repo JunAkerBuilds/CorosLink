@@ -708,5 +708,21 @@
   "Add your Mapbox token first.": "Adicione primeiro seu token do Mapbox.",
   "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "O Mapbox não aceita mais o token salvo. Cole um novo ou remova-o.",
   "{watch} doesn't show offline maps, so map areas can't go on it.": "O {watch} não mostra mapas offline, então não aceita áreas de mapa.",
-  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "O {watch} aceita regiões de mapa inteiras, não áreas de mapa. Use os Mapas COROS."
+  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "O {watch} aceita regiões de mapa inteiras, não áreas de mapa. Use os Mapas COROS.",
+  "Pick your watch model, or connect your watch.": "Escolha o modelo do seu relógio ou conecte-o.",
+  "Map areas are already being downloaded.": "Áreas de mapa já estão sendo baixadas.",
+  "Stopped. Files already downloaded are kept.": "Interrompido. Os arquivos já baixados são mantidos.",
+  "That download isn't on this computer any more.": "Esse download não está mais neste computador.",
+  "Wait for the running download or copy to finish.": "Aguarde o download ou a cópia em andamento terminar.",
+  "Nothing is being copied or downloaded.": "Nada está sendo copiado nem baixado.",
+  "Plug the watch in to copy maps": "Conecte o relógio para copiar mapas",
+  "Delete {name} from this computer": "Excluir {name} deste computador",
+  "Delete from this computer": "Excluir deste computador",
+  "Watch model": "Modelo do relógio",
+  "Pick your watch": "Escolha seu relógio",
+  "This computer downloads the maps now. Copy them to the watch whenever it's plugged in.": "Este computador baixa os mapas agora. Copie-os para o relógio quando ele estiver conectado.",
+  "Pick your watch to see the size": "Escolha seu relógio para ver o tamanho",
+  "Downloading {name}": "Baixando {name}",
+  "Download to this computer": "Baixar neste computador",
+  "No watch needed. Plug it in later to copy them over.": "Não precisa do relógio. Conecte-o depois para copiá-los."
 }

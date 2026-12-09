@@ -27,6 +27,16 @@ describe("Nominatim", () => {
     expect(url.searchParams.get("q")).toBe("Stanley Park");
   });
 
+  it("names the street at a point, or the region around it when asked for a coarser zoom", async () => {
+    const zooms: (string | null)[] = [];
+    const places = new Nominatim(netWith(async (url) => { zooms.push(new URL(String(url)).searchParams.get("zoom")); return Response.json({ name: "x", display_name: "x" }); }));
+    await places.reverse(49.8, -122.35);
+    await places.reverse(49.8, -122.35, 8);
+    await places.reverse(49.8, -122.35, 99);
+    await places.reverse(49.8, -122.35, Number.NaN);
+    expect(zooms).toEqual(["16", "8", "18", "16"]);
+  });
+
   it("doesn't call for one letter, and names a point when nothing is there", async () => {
     let calls = 0;
     const places = new Nominatim(netWith(async () => { calls++; return Response.json({ error: "Unable to geocode" }); }));

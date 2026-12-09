@@ -1,17 +1,19 @@
 "use client";
 import Link from "next/link";
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Card, CountUp, LinkButton, OriginBadge } from "@/components/ui";
+import { Dialog } from "@/components/ui/Dialog";
 import { ActivityChartStack, type ChartRow } from "@/components/viz/ActivityChartStack";
 import { ActivityRoutePlayback } from "@/components/viz/ActivityRoutePlayback";
-import { compareActivity, exportActivityFit, getActivity, type ActivityDetail, type Lap, type Sport, type Streams, type ZoneTime } from "@/data/activities";
+import { compareActivity, exportActivityFit, getActivity, knownToCoros, MAX_ACTIVITY_NAME, renameActivity, writeNoteAgain, type ActivityDetail, type Lap, type Sport, type Streams, type ZoneTime } from "@/data/activities";
 import { useLoaded, type Origin } from "@/data/core";
+import { useHubSession } from "@/data/hub";
 import { axisTicks, formatDayTime, formatDistance, formatPaceValue, nearestSample, paceOver, paceUnit, parseStart } from "@/lib/activities";
 import {
-  decoupling, decouplingTitle, EFFORT_LEVELS, effortIndex, exact, findClimbs, hrZoneOf, hrZoneRange, hrZonesFromThreshold, intensityLabel,
+  decoupling, decouplingNote, EFFORT_LEVELS, effortIndex, exact, findClimbs, hrZoneOf, hrZoneRange, hrZonesFromThreshold, intensityLabel,
   lapsAreAutomatic, pacingFinding, pacingSplit, paceZoneOf, paceZoneRange, PACE_ZONE_RATIOS, powerNumbers, powerZoneOf, POWER_ZONE_NAMES, powerZoneRange,
-  muscleLevel, rowsFromLaps, setTimings, splitsFromTrack, swimNumbers, thresholdPaceSentence, thresholdPercent, timeInZones, totalRow, trackOf,
-  variabilityLabel, workoutKind, ZONE_HUES, zoneShares, type Climb, type Finding, type SplitRow, type Track,
+  muscleLevel, rowsFromLaps, setTimings, splitsFromTrack, swimNumbers, thresholdPaceFigures, thresholdPaceSentence, thresholdPercent, timeInZones, totalRow, trackOf,
+  variabilityLabel, workoutKind, ZONE_HUES, zoneShares, type Climb, type SplitRow, type Track,
 } from "@/lib/activityDetail";
 import { extent } from "@/lib/chart";
 import { clock, thousands } from "@/lib/format";
@@ -24,10 +26,11 @@ import {
   swimIn, swimPaceIn, swimPaceUnitLabel, swimUnit, weightIn, weightUnit,
 } from "@/lib/units";
 import {
-  EffortCard, FindingsCard, GearCard, JournalCard, MissingCard, RecordsCard, RelativeEffortCard, StatGrid, SummaryCard, ThresholdMeter, TimeCard, WeatherCard, WeekCard,
+  EffortCard, FindingsCard, type FindingTile, GearCard, JournalCard, MissingCard, RecordsCard, RelativeEffortCard, StatGrid, CoachCard, ThresholdMeter, TimeCard, type TimeFacts, WeatherCard, WeekCard,
   sportWord, ZoneBar, ZoneCard, ZoneRows, type Stat, type ZoneLine,
 } from "./parts";
 import { SplitsCard, type SplitChoice } from "./SplitsCard";
+import { HowItWent } from "./HowItWent";
 import { ExerciseList, WorkoutHero, type HeroMuscle, type HeroStat } from "@/components/strength/WorkoutParts";
 import { TurntableFigure } from "@/components/viz/TurntableFigure";
 import { exerciseColor, MusclesCard, restStats, SessionEffortCard, TimelineCard } from "./StrengthSections";
@@ -76,6 +79,19 @@ export function ActivityScreen({ id }: { id: string }) {
   return frame(<Detail key={id} detail={state.data} origin={state.origin} />);
 }
 
+const PENCIL = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
+
+/** The activity's name being typed: taken on Enter or when the box is left, dropped on Escape. */
+function NameBox({ value, onDone }: { value: string; onDone: (name: string | null) => void }) {
+  const [text, setText] = useState(value);
+  const commit = () => { const name = text.trim(); onDone(name && name !== value ? name : null); };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") { e.preventDefault(); commit(); }
+    if (e.key === "Escape") { e.preventDefault(); onDone(null); }
+  };
+  return <input type="text" className="field ad-name" aria-label={t("Activity name")} autoFocus value={text} maxLength={MAX_ACTIVITY_NAME} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={onKey} />;
+}
+
 /** Everything the layouts share, worked out once from the detail. */
 interface Model {
   detail: ActivityDetail;
@@ -107,6 +123,13 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
   const index = Math.min(picked, Math.max(0, n - 1));
   const [chosen, setChosen] = useState<SplitChoice>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Renaming goes to the COROS account, so it needs Training Hub and an activity COROS knows.
+  const hubOn = useHubSession()?.state === "signedIn";
+  const canRename = hubOn && origin === "synced" && knownToCoros(a.id);
+  const [naming, setNaming] = useState(false);
+  /** The name just sent, shown until the activity comes back with it. */
+  const [sent, setSent] = useState<string | null>(null);
+  const name = sent ?? a.name;
   const track = useMemo(() => (streams ? trackOf(streams, a.sport, a.durationS) : null), [streams, a.sport, a.durationS]);
   const thresholdHr = detail.thresholds?.hr;
   const hrZones = useMemo(() => {
@@ -133,6 +156,12 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
   };
 
   const refuse = (e: unknown) => setNotice(e instanceof Error ? e.message : String(e));
+  const rename = (next: string | null) => {
+    setNaming(false);
+    if (!next) return;
+    setSent(next);
+    renameActivity(a.id, next).catch((e: unknown) => { setSent(null); refuse(e); });
+  };
   const HostExport = platformSlots.activityExport;
   const share = async () => {
     const url = window.location.href;
@@ -174,7 +203,13 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
             <span>{formatDayTime(a.start)}{detail.extras?.device ? ` · ${detail.extras.device}` : ""}</span>
           </nav>
           <h1 className="ad-title">
-            {a.name}
+            {naming ? <NameBox value={name} onDone={rename} /> : name}
+            {origin === "synced" && !naming ? (
+              <button type="button" className="ad-rename" data-off={canRename ? undefined : ""} aria-label={t("Rename")} title={t("Rename")}
+                onClick={() => (canRename ? setNaming(true) : setNotice(hubOn ? t("COROS doesn't have this activity yet. It can be renamed once it has synced to COROS.") : t("Names are kept on your COROS account. Sign in to COROS on Connections to rename.")))}>
+                <svg viewBox="0 0 24 24" width={16} height={16} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PENCIL} /></svg>
+              </button>
+            ) : null}
             <span className="ad-chip" style={{ background: style.tint, color: `var(--h-${style.hue}-ink)` }}>{a.sportName ?? sportWord(a.sport)}</span>
             {percent != null ? (
               <span className="ad-chip" style={{ background: EFFORT_TINT[level], color: `var(--h-${EFFORT_LEVELS[level].hue}-ink)` }}>{t("{level} effort", { level: t(EFFORT_LEVELS[level].title) })}</span>
@@ -259,6 +294,67 @@ function HrZones({ m, style, missing }: { m: Model; style?: React.CSSProperties;
       title={t("Heart rate zones")} aside={thr ? t("Threshold {hr} bpm", { hr: Math.round(thr) }) : undefined} zones={lines} style={style}
       sentence={five ? mostly(lines, EFFORT_LEVELS.map((l) => l.title), EFFORT_LEVELS.map((l) => l.meaning)) : undefined}
     />
+  );
+}
+
+/** Rows the Laps card shows beside Time and Effort, so it stays about their height; the rest open in a dialog. */
+const LAPS_SHOWN = 5;
+
+/** The watch's laps: the first few in the card, all of them in a dialog whose column heads and total stay in view. */
+function WatchLapsCard({ laps, sport, quickest }: { laps: readonly Lap[]; sport: Sport; quickest: number }) {
+  const [open, setOpen] = useState(false);
+  const grid = { gridTemplateColumns: "44px repeat(4, minmax(0, 1fr))" };
+  const pace = (distanceM: number | null | undefined, durationS: number) => formatPaceValue(sport, paceOver(sport, distanceM ?? null, durationS));
+  const table = (shown: number, whole: boolean) => (
+    <div role="table" aria-label={t("Laps")}>
+      <div className="ad-th" role="row" style={grid}>
+        <span role="columnheader">{t("Lap")}</span><span role="columnheader" className="ad-r">{t("Dist")}</span><span role="columnheader" className="ad-r">{t("Time")}</span>
+        <span role="columnheader" className="ad-r">{sport === "Ride" ? t("Speed") : t("Pace")}</span><span role="columnheader" className="ad-r">{t("HR")}</span>
+      </div>
+      {laps.slice(0, shown).map((l, k) => (
+        <div key={k} className="ad-tr" role="row" title={l.name} data-current={whole && k === quickest} style={{ ...grid, minHeight: 40, whiteSpace: "nowrap" }}>
+          <span role="cell" className="ad-dimcell">{l.n}</span>
+          <span role="cell" className="ad-r">{l.distanceM != null ? `${distanceIn(l.distanceM).toFixed(2)} ${distanceUnit()}` : "—"}</span>
+          <span role="cell" className="ad-r ad-b">{exact(l.durationS)}</span>
+          <span role="cell" className="ad-r" style={k === quickest ? { color: "var(--h-rose-ink)", fontWeight: 700 } : undefined}>{pace(l.distanceM, l.durationS)}</span>
+          <span role="cell" className="ad-r">{l.avgHr ?? "—"}</span>
+        </div>
+      ))}
+      {whole ? <LapsTotal laps={laps} grid={grid} pace={pace} /> : null}
+    </div>
+  );
+  // One or two rows over the limit are shown rather than hidden behind a button.
+  const long = laps.length > LAPS_SHOWN + 2;
+  return (
+    <Card aria-label={t("Laps from your watch")} className="ad-table" style={{ flex: "1.3 1 360px", display: "flex", flexDirection: "column" }}>
+      <div style={{ minWidth: 340, flex: 1, display: "flex", flexDirection: "column" }}>
+        <div className="ad-head"><h2 className="h2">{t("Laps")}</h2><span className="ad-sub">{t("{n} from your watch", { n: laps.length })}</span></div>
+        {table(long ? LAPS_SHOWN : laps.length, false)}
+        {long ? <button type="button" className="ad-more" style={{ marginTop: "auto" }} aria-haspopup="dialog" onClick={() => setOpen(true)}>{t("Show all {n} rows", { n: laps.length })}</button> : null}
+      </div>
+      {open ? (
+        <Dialog className="ad-laps-dlg" title={t("Laps")} onClose={() => setOpen(false)}>
+          {() => <div className="ad-laps-scroll" tabIndex={0} data-autofocus>{table(laps.length, true)}</div>}
+        </Dialog>
+      ) : null}
+    </Card>
+  );
+}
+
+/** The laps summed: distance and time added up, pace over the whole, heart rate weighted by each lap's time. */
+function LapsTotal({ laps, grid, pace }: { laps: readonly Lap[]; grid: { gridTemplateColumns: string }; pace: (distanceM: number | null | undefined, durationS: number) => string }) {
+  const durationS = laps.reduce((s, l) => s + l.durationS, 0);
+  const distanceM = laps.reduce((s, l) => s + (l.distanceM ?? 0), 0);
+  const timed = laps.filter((l) => l.avgHr != null && l.durationS > 0);
+  const hrS = timed.reduce((s, l) => s + l.durationS, 0);
+  return (
+    <div className="ad-total" role="row" style={grid}>
+      <span role="cell">{t("Total")}</span>
+      <span role="cell" className="ad-r">{distanceM > 0 ? `${distanceIn(distanceM).toFixed(2)} ${distanceUnit()}` : "—"}</span>
+      <span role="cell" className="ad-r">{exact(durationS)}</span>
+      <span role="cell" className="ad-r">{distanceM > 0 ? pace(distanceM, durationS) : "—"}</span>
+      <span role="cell" className="ad-r">{hrS > 0 ? Math.round(timed.reduce((s, l) => s + (l.avgHr as number) * l.durationS, 0) / hrS) : "—"}</span>
+    </div>
   );
 }
 
@@ -393,27 +489,29 @@ function MapCard({ m }: { m: Model }) {
   );
 }
 
+/** What the Time card leads with; `timeRows` are the figures under it. */
+const timeFacts = (m: Model): TimeFacts => ({ movingS: m.detail.activity.durationS, elapsedS: m.detail.extras?.elapsedS, start: m.detail.activity.start });
+
 function timeRows(m: Model): Stat[] {
-  const { activity: a, extras } = m.detail;
-  const rows: Stat[] = [{ label: t("Moving time"), value: exact(a.durationS) }];
-  if (extras?.elapsedS != null && extras.elapsedS - a.durationS >= 0.5) {
-    rows.push({ label: t("Elapsed time"), value: clock(Math.round(extras.elapsedS)), note: t("{time} stopped", { time: clock(Math.round(extras.elapsedS - a.durationS)) }) });
-  }
+  const { extras } = m.detail;
+  const rows: Stat[] = [];
   if (extras?.watchTempC) {
     const [lo, hi] = extras.watchTempC;
-    rows.push({ label: t("Temperature"), value: lo === hi ? `${lo}°` : `${lo}–${hi}°`, note: t("The watch's sensor, warmed by your wrist") });
+    rows.push({ icon: "temp", label: t("Temperature"), value: lo === hi ? `${lo}°` : `${lo}–${hi}°`, note: t("The watch's sensor, warmed by your wrist") });
   }
   return rows;
 }
 
-function Closing({ m, time, children }: { m: Model; time?: Stat[]; children?: ReactNode }) {
+/** The last row of cards. `time` false leaves the Time card out: the layout showed it higher up, beside the charts. */
+function Closing({ m, time, children }: { m: Model; time?: Stat[] | false; children?: ReactNode }) {
   const { activity: a, thresholds, week } = m.detail;
   const pace = a.sport === "Run" ? paceOver(a.sport, a.distanceM, a.durationS) : null;
+  const figures = thresholdPaceFigures(pace, thresholds?.paceSPerKm);
   return (
     <div className="ad-cols">
       {children}
-      <TimeCard rows={time ?? timeRows(m)} style={{ flex: "1 1 240px" }} />
-      {m.percent != null ? <EffortCard percent={m.percent} level={m.level} sentence={thresholdPaceSentence(pace, thresholds?.paceSPerKm)} style={{ flex: "1 1 280px" }} /> : m.miss(t("Effort"), "1 1 280px", 150)}
+      {time === false ? null : time ? <TimeCard rows={time} style={{ flex: "1 1 240px" }} /> : <TimeCard rows={timeRows(m)} facts={timeFacts(m)} style={{ flex: "1 1 240px" }} />}
+      {m.percent != null ? <EffortCard percent={m.percent} level={m.level} sentence={thresholdPaceSentence(pace, thresholds?.paceSPerKm)} figures={figures ? [{ label: t("Pace"), ...figures.pace }, { label: t("Threshold pace"), ...figures.threshold }] : undefined} style={{ flex: "1 1 280px" }} /> : m.miss(t("Effort"), "1 1 280px", 150)}
       {week ? <WeekCard week={week} style={{ flex: "1 1 240px" }} /> : m.miss(t("In the week"), "1 1 240px", 150)}
     </div>
   );
@@ -455,37 +553,40 @@ function PaceLayout({ m }: { m: Model }) {
   const climb = streams && track ? totalClimb(m, streams) : null;
 
   const details: Stat[] = [];
-  if (gap != null) details.push({ label: t("Avg grade-adjusted pace"), value: `${clock(Math.round(paceIn(gap)))} ${paceUnitLabel()}` });
-  if (a.elevationGainM != null) details.push({ label: t("Elevation gain"), value: height(a.elevationGainM), note: climb ? t("Loss {height}", { height: height(climb.down) }) : "" });
-  if (a.avgHr != null) details.push({ label: t("Avg heart rate"), value: `${a.avgHr} bpm`, note: thr?.maxHr ? t("{pct}% of the max", { pct: Math.floor((a.avgHr / thr.maxHr) * 100) }) : "" });
-  if (a.maxHr != null) details.push({ label: t("Max heart rate"), value: `${a.maxHr} bpm` });
-  if (ride && enough(streams?.pace)) details.push({ label: t("Max speed"), value: speedText(Math.max(...streams.pace)) });
-  if (a.calories != null) details.push({ label: t("Calories"), value: `${thousands(a.calories)} kcal` });
-  if (a.load != null) details.push({ label: t("Training load"), value: String(a.load), note: t("From time and heart rate") });
-  if (a.cadence != null) details.push({ label: t("Avg cadence"), value: `${a.cadence} ${ride ? "rpm" : "spm"}`, note: enough(streams?.cadence) ? t("Max {value}", { value: Math.round(Math.max(...streams.cadence)) }) : "" });
+  if (gap != null) details.push({ icon: "pace", label: t("Avg grade-adjusted pace"), value: `${clock(Math.round(paceIn(gap)))} ${paceUnitLabel()}` });
+  if (a.elevationGainM != null) details.push({ icon: "climb", label: t("Elevation gain"), value: height(a.elevationGainM), note: climb ? t("Loss {height}", { height: height(climb.down) }) : "" });
+  if (a.avgHr != null) details.push({ icon: "heart", label: t("Avg heart rate"), value: `${a.avgHr} bpm`, note: thr?.maxHr ? t("{pct}% of the max", { pct: Math.floor((a.avgHr / thr.maxHr) * 100) }) : "" });
+  if (a.maxHr != null) details.push({ icon: "pulse", label: t("Max heart rate"), value: `${a.maxHr} bpm` });
+  if (ride && enough(streams?.pace)) details.push({ icon: "speed", label: t("Max speed"), value: speedText(Math.max(...streams.pace)) });
+  if (a.calories != null) details.push({ icon: "flame", label: t("Calories"), value: `${thousands(a.calories)} kcal` });
+  if (a.load != null) details.push({ icon: "load", label: t("Training load"), value: String(a.load), note: t("From time and heart rate") });
+  if (a.cadence != null) details.push({ icon: "cadence", label: t("Avg cadence"), value: `${a.cadence} ${ride ? "rpm" : "spm"}`, note: enough(streams?.cadence) ? t("Max {value}", { value: Math.round(Math.max(...streams.cadence)) }) : "" });
   const avgPower = a.avgPowerW ?? power?.avg ?? null;
-  if (avgPower != null) details.push({ label: t("Avg power"), value: `${Math.round(avgPower)} W`, note: power ? t("Max {value}", { value: Math.round(power.max) }) : "" });
-  if (run && whole?.strideM != null) details.push({ label: t("Avg stride length"), value: `${heightIn(whole.strideM).toFixed(2)} ${heightUnit()}` });
-  if (whole?.groundContactMs != null) details.push({ label: t("Avg ground contact"), value: `${Math.round(whole.groundContactMs)} ms` });
+  if (avgPower != null) details.push({ icon: "power", label: t("Avg power"), value: `${Math.round(avgPower)} W`, note: power ? t("Max {value}", { value: Math.round(power.max) }) : "" });
+  if (run && whole?.strideM != null) details.push({ icon: "stride", label: t("Avg stride length"), value: `${heightIn(whole.strideM).toFixed(2)} ${heightUnit()}` });
+  if (whole?.groundContactMs != null) details.push({ icon: "contact", label: t("Avg ground contact"), value: `${Math.round(whole.groundContactMs)} ms` });
 
-  // Analysis rows, in the phone's order.
-  const findings: Finding[] = [];
+  // The analysis, in the phone's order: the kind of workout as a chip, the rest as figures.
+  const tiles: FindingTile[] = [];
   const kind = track ? workoutKind({ sport: a.sport, laps: laps ?? [], hr: streams?.hr ?? null, dt: track.dt, movingS: a.durationS, thresholdHr: thr?.hr, avgHr: a.avgHr }) : null;
-  if (kind) findings.push({ title: t(kind), note: t("Workout type") });
   if (track && streams && kind !== "Intervals") {
     const drift = run && track.dist ? decoupling(track, track.speed, streams.hr) : ride && enough(streams.power) ? decoupling(track, streams.power, streams.hr) : null;
-    if (drift != null) findings.push({ title: decouplingTitle(drift), note: ride ? t("Heart rate against power") : t("Heart rate against pace") });
+    if (drift != null) tiles.push({ label: ride ? t("Heart rate against power") : t("Heart rate against pace"), value: `${Math.abs(drift).toFixed(1)}%`, note: decouplingNote(drift), good: drift < -2 });
     const split = run ? pacingSplit(track, streams.elevation) : null;
-    if (split != null) findings.push(pacingFinding(split));
+    if (split != null) { const f = pacingFinding(split); tiles.push({ label: t("Pacing"), value: f.title, note: f.note, good: split < -2 }); }
   }
   if (gap != null && pace != null && Math.abs(pace - gap) >= 3) {
-    findings.push({ title: t("Grade-adjusted pace {pace}", { pace: `${clock(Math.round(paceIn(gap)))} ${paceUnitLabel()}` }), note: pace > gap ? t("{amount} of climbing", { amount: paceGap(pace - gap) }) : t("{amount} from the descents", { amount: paceGap(gap - pace) }) });
+    tiles.push({ label: t("Grade-adjusted pace"), value: `${clock(Math.round(paceIn(gap)))} ${paceUnitLabel()}`, note: pace > gap ? t("{amount} of climbing", { amount: paceGap(pace - gap) }) : t("{amount} from the descents", { amount: paceGap(gap - pace) }) });
   }
   if (run && a.distanceM != null && a.distanceM >= 3000 && a.durationS >= 1200 && a.avgHr) {
-    findings.push({ title: t("{distance} per heartbeat", { distance: `${heightIn(((a.distanceM / a.durationS) * 60) / a.avgHr).toFixed(2)} ${heightUnit()}` }), note: t("Efficiency") });
+    tiles.push({ label: t("Efficiency"), value: `${heightIn(((a.distanceM / a.durationS) * 60) / a.avgHr).toFixed(2)} ${heightUnit()}`, note: t("Per heartbeat") });
   }
-  if (ride && power?.intensity != null) findings.push({ title: intensityLabel(power.intensity), note: t("Intensity factor {n}", { n: power.intensity.toFixed(2) }) });
-  if (ride && power?.variability != null && a.durationS >= 1200) findings.push({ title: variabilityLabel(power.variability), note: t("Variability {n}", { n: power.variability.toFixed(2) }) });
+  if (ride && power?.intensity != null) tiles.push({ label: t("Intensity factor"), value: power.intensity.toFixed(2), note: intensityLabel(power.intensity) });
+  if (ride && power?.variability != null && a.durationS >= 1200) tiles.push({ label: t("Variability"), value: power.variability.toFixed(2), note: variabilityLabel(power.variability) });
+  const kindChip = kind ? { text: t(kind), hue: m.percent != null ? EFFORT_LEVELS[m.level].hue : m.hue } : undefined;
+  const coach = (style?: React.CSSProperties) => (extras?.summary
+    ? <CoachCard text={extras.summary} style={style} {...(m.origin === "synced" ? { onAgain: () => writeNoteAgain(a.id), askHref: `/coach?ask=${encodeURIComponent(t("How did my workout “{name}” on {day} go?", { name: a.name, day: formatDayTime(a.start) }))}` } : {})} />
+    : null);
 
   // Pace zones: runs with a threshold pace, counting only the samples that were moving.
   const paceLines: ZoneLine[] = [];
@@ -577,10 +678,10 @@ function PaceLayout({ m }: { m: Model }) {
         </div>
       ) : null}
 
-      {extras?.summary || findings.length > 0 || extras?.relativeEffort || m.origin === "synced" ? (
+      {extras?.summary || tiles.length > 0 || kindChip || extras?.relativeEffort || m.origin === "synced" ? (
         <div className="ad-cols">
-          {extras?.summary ? <SummaryCard text={extras.summary} style={{ flex: "1.3 1 380px" }} /> : m.miss(t("Summary"), "1.3 1 380px", 150)}
-          {findings.length > 0 ? <FindingsCard findings={findings} style={{ flex: "1 1 300px" }} /> : m.miss(t("Analysis"), "1 1 300px", 150)}
+          {coach({ flex: "1.3 1 380px" }) ?? m.miss(t("Summary"), "1.3 1 380px", 150)}
+          {tiles.length > 0 || kindChip ? <FindingsCard kind={kindChip} tiles={tiles} style={{ flex: "1 1 300px" }} /> : m.miss(t("Analysis"), "1 1 300px", 150)}
           {extras?.relativeEffort ? <RelativeEffortCard effort={extras.relativeEffort} link style={{ flex: "1 1 300px" }} /> : m.miss(t("Relative Effort"), "1 1 300px", 150)}
         </div>
       ) : null}
@@ -598,7 +699,7 @@ function PaceLayout({ m }: { m: Model }) {
       />
 
       {streams ? (
-        <div className="ad-cols" data-top>
+        <div className="ad-cols">
           <ChartsCard m={m} marks={lapMarks(laps, streams)} />
           <div className="ad-stack" style={{ flex: "1 1 360px" }}>
             <HrZones m={m} missing />
@@ -609,6 +710,8 @@ function PaceLayout({ m }: { m: Model }) {
               />
             ) : run ? m.miss(t("Pace zones"), undefined, 220) : null}
             {sideRecords ? <RecordsCard title={t("Ride records")} rows={records} /> : ride ? m.miss(t("Ride records"), undefined, 150) : null}
+            {/* The zones are shorter than the charts beside them: Time fills the gap, and takes what height is left over. */}
+            <TimeCard rows={timeRows(m)} facts={timeFacts(m)} compact style={{ flex: 1 }} />
           </div>
         </div>
       ) : (
@@ -629,26 +732,8 @@ function PaceLayout({ m }: { m: Model }) {
         </Card>
       ) : run ? m.miss(t("Running dynamics"), undefined, 150) : null}
 
-      <Closing m={m}>
-        {laps ? (
-          <Card aria-label={t("Laps from your watch")} className="ad-table" style={{ flex: "1.3 1 360px" }}>
-            <div style={{ minWidth: 340 }}>
-              <div className="ad-head"><h2 className="h2">{t("Laps")}</h2><span className="ad-sub">{t("{n} from your watch", { n: laps.length })}</span></div>
-              <div className="ad-th" style={{ gridTemplateColumns: "30px repeat(4, minmax(0, 1fr))" }}>
-                <span>#</span><span className="ad-r">{t("Dist")}</span><span className="ad-r">{t("Time")}</span><span className="ad-r">{ride ? t("Speed") : t("Pace")}</span><span className="ad-r">{t("HR")}</span>
-              </div>
-              {laps.map((l, k) => (
-                <div key={k} className="ad-tr" title={l.name} style={{ gridTemplateColumns: "30px repeat(4, minmax(0, 1fr))", minHeight: 40, whiteSpace: "nowrap" }}>
-                  <span className="ad-dimcell">{l.n}</span>
-                  <span className="ad-r">{l.distanceM != null ? `${distanceIn(l.distanceM).toFixed(2)} ${distanceUnit()}` : "—"}</span>
-                  <span className="ad-r ad-b">{exact(l.durationS)}</span>
-                  <span className="ad-r" style={k === quickest ? { color: "var(--h-rose-ink)", fontWeight: 700 } : undefined}>{formatPaceValue(a.sport, paceOver(a.sport, l.distanceM, l.durationS))}</span>
-                  <span className="ad-r">{l.avgHr ?? "—"}</span>
-                </div>
-              ))}
-            </div>
-          </Card>
-        ) : null}
+      <Closing m={m} time={streams ? false : undefined}>
+        {laps ? <WatchLapsCard laps={laps} sport={a.sport} quickest={quickest} /> : null}
       </Closing>
 
       {(records.length > 0 && !sideRecords) || extras?.weather || extras?.journal || extras?.gear || m.origin === "synced" ? (
@@ -657,7 +742,7 @@ function PaceLayout({ m }: { m: Model }) {
           {extras?.weather ? <WeatherCard weather={extras.weather} style={{ flex: "1 1 280px" }} /> : m.miss(t("Weather"), "1 1 280px", 200)}
           {extras?.journal || extras?.gear || m.origin === "synced" ? (
             <div className="ad-stack" style={{ flex: "1 1 300px" }}>
-              {extras?.journal ? <JournalCard journal={extras.journal} /> : m.miss(t("How it went"), undefined, 110)}
+              {m.origin === "synced" ? <HowItWent key={`${a.id}:${extras?.journal?.felt ?? ""}:${extras?.journal?.note ?? ""}`} id={a.id} journal={extras?.journal} /> : extras?.journal ? <JournalCard journal={extras.journal} /> : null}
               {extras?.gear ? <GearCard gear={extras.gear} /> : m.miss(t("Gear"), undefined, 80)}
             </div>
           ) : null}
@@ -699,7 +784,7 @@ function SwimLayout({ m }: { m: Model }) {
   const hrRow = chartRows(m).filter((r) => r.key === "hr").map((r) => ({ ...r, draw: { kind: "line" as const, color: "var(--h-rose)", area: true } }));
   const others = chartRows(m).filter((r) => r.key !== "hr");
   const time: Stat[] = numbers
-    ? [{ label: t("Moving time"), value: exact(numbers.activeS) }, { label: t("Elapsed time"), value: exact(a.durationS), ...(numbers.restS > 0 ? { note: t("{time} resting at the wall", { time: clock(Math.round(numbers.restS)) }) } : {}) }]
+    ? [{ icon: "clock", label: t("Moving time"), value: exact(numbers.activeS) }, { icon: "stopwatch", label: t("Elapsed time"), value: exact(a.durationS), ...(numbers.restS > 0 ? { note: t("{time} resting at the wall", { time: clock(Math.round(numbers.restS)) }) } : {}) }]
     : timeRows(m);
   const pool = a.sportName !== "Open water" && !detail.route;
 
@@ -714,7 +799,9 @@ function SwimLayout({ m }: { m: Model }) {
     <>
       {heart}
       {extras?.records?.length ? <RecordsCard title={t("Swim records")} rows={extras.records} /> : m.miss(t("Swim records"), undefined, 150)}
-      {extras?.summary ? <SummaryCard text={extras.summary} /> : m.miss(t("Summary"), undefined, 150)}
+      {extras?.summary
+        ? <CoachCard text={extras.summary} {...(m.origin === "synced" ? { onAgain: () => writeNoteAgain(a.id), askHref: `/coach?ask=${encodeURIComponent(t("How did my workout “{name}” on {day} go?", { name: a.name, day: formatDayTime(a.start) }))}` } : {})} />
+        : m.miss(t("Summary"), undefined, 150)}
     </>
   );
 
@@ -765,7 +852,7 @@ function SwimLayout({ m }: { m: Model }) {
         </>
       )}
       <Closing m={m} time={time}>{null}</Closing>
-      {extras?.journal ? <JournalCard journal={extras.journal} /> : m.miss(t("How it went"), undefined, 110)}
+      {m.origin === "synced" ? <HowItWent key={`${a.id}:${extras?.journal?.felt ?? ""}:${extras?.journal?.note ?? ""}`} id={a.id} journal={extras?.journal} /> : extras?.journal ? <JournalCard journal={extras.journal} /> : null}
     </>
   );
 }

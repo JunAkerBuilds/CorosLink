@@ -51,7 +51,7 @@ export function nativePart(id: string, style: Style, part: Part) {
   }[part];
   const custom = style.parts?.[part], field = NATIVE_DATA_BY_ID.get(id);
   return {
-    enabled: custom?.enabled ?? (!["background", "mask", "noDataMask"].includes(part) && !(chartMoon && part === "plot") && !(["stamina", "weather_uv", "stress", "weather_aqi", "week_tl"].includes(id) && part === "states") &&
+    enabled: custom?.enabled ?? (!["background", "mask", "noDataMask"].includes(part) && !(["stamina", "weather_uv", "stress", "weather_aqi", "week_tl"].includes(id) && part === "states") &&
       !(part === "decimal" && field?.decimalKey && !field.decimalShown)),
     color: custom?.color ?? style.color, fontFamily: custom?.fontFamily || style.fontFamily || "Arial",
     fontWeight: custom?.fontWeight ?? style.fontWeight ?? 400,
@@ -140,7 +140,7 @@ export function withNativeFont(style: Style, fontFamily: string, part?: Part): P
 
 /** Recovered faces keep their original state-table size (official NOMAD ships eight wind directions). */
 export function nativeStateCount(id: string, style: Style): number {
-  return style.stateCount ?? NATIVE_DATA_BY_ID.get(id)?.stateCount ?? 1;
+  return style.stateCount ?? (id === "chart" ? 30 : NATIVE_DATA_BY_ID.get(id)?.stateCount ?? 1);
 }
 export function nativePartHasPosition(part: Part): boolean { return !["unit", "symbols", "decimal", "separator"].includes(part); }
 
@@ -170,7 +170,7 @@ export function nativeAssetText(id: string, style: Style, role: Role, index: num
 
 export function nativeRoleIndices(id: string, style: Style, role: Role): number[] {
   if (role === "digits") return Array.from({ length: 10 }, (_, i) => i);
-  if (role === "states") return Array.from({ length: id === "chart" ? 30 : nativeStateCount(id, style) }, (_, i) => i);
+  if (role === "states") return Array.from({ length: nativeStateCount(id, style) }, (_, i) => i);
   if (role === "symbols") return id.startsWith("weather_temp") ? [0] : id === "sunriseset" ? [3] : [0, 1, 2, 3];
   if (role === "icon") return isNativeTime(id, style) ? [0, 1] : [0];
   if (role === "progress" || (role === "unit" && (id.startsWith("weather_temp") || NATIVE_DATA_BY_ID.get(id)?.unitKey))) return [0, 1];

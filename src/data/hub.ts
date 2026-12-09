@@ -30,7 +30,10 @@ export type HubStepKind = "warmup" | "training" | "rest" | "cooldown";
  */
 export type HubStepTarget = "time" | "distance" | "open" | "reps" | "load" | "hrRecovery" | "elevationGain" | "routes";
 /** `kept` is a COROS target this app can't show (zones as percentages, effort pace…): it is saved back untouched. */
-export type HubIntensityKind = "none" | "heartRate" | "pace" | "power" | "speed" | "cadence" | "stroke" | "bodyweight" | "weight" | "rpe" | "grade" | "kept";
+export type HubIntensityKind = "none" | "heartRate" | "pace" | "power" | "speed" | "cadence" | "stroke" | "bodyweight" | "weight" | "rpe" | "grade"
+  | "heartRatePercent" | "thresholdPacePercent" | "effortPacePercent" | "effortPace" | "ftpPercent" | "kept";
+/** What a % heart rate target is a percentage of. */
+export type HubHeartBasis = "maxHr" | "reserve" | "lthr";
 export type HubStroke = "freestyle" | "breaststroke" | "backstroke" | "butterfly" | "mix" | "individualMedley" | "drills";
 export type HubClimbSystem = "yds" | "french" | "uiaa" | "ewbank" | "vScale" | "font";
 
@@ -55,11 +58,23 @@ export interface HubIntensity {
    */
   low?: number;
   high?: number;
+  /**
+   * The percentage targets (`heartRatePercent`, `thresholdPacePercent`, `effortPacePercent`, `ftpPercent`): `low`
+   * and `high` are the percentages, `zoneId` COROS's own zone when the range is one of its zones (left out for a
+   * custom range), `basis` what a heart rate percentage is of, and `valueLow`/`valueHigh` what the range comes to
+   * for this athlete (bpm, seconds per km, watts) when that is known. `effortPace` is a pace, as `pace` is.
+   */
+  basis?: HubHeartBasis;
+  zoneId?: number;
+  valueLow?: number;
+  valueHigh?: number;
   stroke?: HubStroke;
   /** A climbing grade in the workout's `gradeSystem`… */
   grade?: string;
   /** …or grades relative to the athlete's onsight grade (−8…+4). */
   gradeOffset?: number;
+  /** The system this step's own grade is in, when it isn't the workout's (Training Hub lets each step pick). */
+  gradeSystem?: HubClimbSystem;
 }
 
 export interface HubWorkoutStep {
@@ -349,9 +364,17 @@ export async function hubCalendar(from: HubDay, to: HubDay): Promise<Loaded<HubC
   return fromCoros((await call<{ days: HubCalendarDay[] }>(`calendar?${query({ from, to })}`)).days);
 }
 
-/** Plans a new workout on `day` (COROS takes days from today on). Resolves to its `idInPlan`. */
-export async function hubScheduleWorkout(day: HubDay, workout: HubWorkout, units: HubUnits = {}): Promise<Loaded<string>> {
-  return fromCoros((await call<{ idInPlan: string }>("schedule", { method: "POST", body: { day, workout, ...withUnits(units) } })).idInPlan);
+/**
+ * Plans a new workout on `day` (COROS takes days from today on). Resolves to its `idInPlan`. `from` is the saved
+ * workout it is a copy of: its steps keep their `id`, so what this app can't show about them goes into the copy.
+ */
+export async function hubScheduleWorkout(day: HubDay, workout: HubWorkout, units: HubUnits = {}, from?: string): Promise<Loaded<string>> {
+  return fromCoros((await call<{ idInPlan: string }>("schedule", { method: "POST", body: { day, workout, ...(from ? { from } : {}), ...withUnits(units) } })).idInPlan);
+}
+
+/** Puts a copy of a planned workout on `day`, exactly as COROS has it (any sport). Resolves to the copy's `idInPlan`. */
+export async function hubCopyScheduled(planned: Pick<HubPlannedWorkout, "day" | "idInPlan" | "name">, day: HubDay): Promise<Loaded<string>> {
+  return fromCoros((await call<{ idInPlan: string }>("schedule", { method: "POST", body: { day, copy: { day: planned.day, idInPlan: planned.idInPlan, name: planned.name } } })).idInPlan);
 }
 
 /**
@@ -396,9 +419,9 @@ export async function hubWorkout(id: string): Promise<Loaded<HubSavedWorkout>> {
   return fromCoros((await call<{ workout: HubSavedWorkout }>(`workouts?${query({ id })}`)).workout);
 }
 
-/** Saves a new workout to the COROS workout library, without putting it on a day. */
-export async function hubSaveWorkout(workout: HubWorkout, units: HubUnits = {}): Promise<Loaded<HubSavedWorkout>> {
-  return fromCoros((await call<{ workout: HubSavedWorkout }>("workouts", { method: "POST", body: { workout, ...withUnits(units) } })).workout);
+/** Saves a new workout to the COROS workout library, without putting it on a day. `from`: the saved workout it copies, as in `hubScheduleWorkout`. */
+export async function hubSaveWorkout(workout: HubWorkout, units: HubUnits = {}, from?: string): Promise<Loaded<HubSavedWorkout>> {
+  return fromCoros((await call<{ workout: HubSavedWorkout }>("workouts", { method: "POST", body: { workout, ...(from ? { from } : {}), ...withUnits(units) } })).workout);
 }
 
 /** Takes a workout out of the COROS workout library. Calendar entries made from it stay. */
@@ -409,6 +432,16 @@ export async function hubDeleteWorkout(id: string): Promise<void> {
 /** COROS's exercise catalog for strength workouts and HYROX stations (stations have a `kind`), with the person's own exercises. */
 export async function hubExercises(sport: "strength" | "hyrox" = "strength"): Promise<Loaded<HubExercise[]>> {
   return fromCoros((await call<{ exercises: HubExercise[] }>(`exercises?${query({ sport })}`)).exercises);
+}
+
+/** Renames a recorded activity on the COROS account and on this computer. `id` is COROS's own (digits). */
+export async function hubRenameActivity(id: string, name: string): Promise<{ name: string; kept: boolean }> {
+  return call<{ name: string; kept: boolean }>("activities", { method: "PUT", body: { id, name } });
+}
+
+/** Saves how a recorded activity felt (0 none … 5 max effort) and its note on the COROS account. `id` is COROS's own. */
+export async function hubSaveFeeling(id: string, felt: number, note: string): Promise<void> {
+  await call<{ ok: true }>("activities", { method: "PUT", body: { id, felt, note } });
 }
 
 /** COROS's lap table for an activity. Not connected (COROS serves it outside Training Hub): throws `NotWiredError`. */

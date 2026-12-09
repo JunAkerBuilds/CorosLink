@@ -134,6 +134,35 @@ describe("activities from the COROS account", () => {
     expect(fresh.store.list("activity").map((a) => a.id)).toEqual(["481944391810842725"]);
   });
 
+  it("takes a name changed on COROS since the last run, and leaves every other figure as it was", async () => {
+    const { store, importer, state } = setup();
+    await importer.run();
+    const first = store.get("activity", "481944391810842725")!;
+    expect(first).toMatchObject({ name: "Morning Run" });
+
+    // Renamed in Training Hub.
+    state.list = [listed({ name: "Ski tour: Paradise Glacier" })];
+    state.nowMs += 3 * 60_000;
+    expect(await importer.run()).toMatchObject({ added: 0 });
+    expect(store.get("activity", "481944391810842725")).toEqual({ ...first, name: "Ski tour: Paradise Glacier" });
+    expect(store.list("activity")).toHaveLength(1);
+  });
+
+  it("keeps the name a phone gave its copy until COROS's own name changes", async () => {
+    const { store, importer, state } = setup();
+    store.write([{ collection: "activity", id: "481944391810842725", body: { id: "481944391810842725", name: "From the phone", sport: "run", start: UNIX - REFERENCE_EPOCH } }]);
+    await importer.run();
+    state.nowMs += 3 * 60_000;
+    await importer.run();
+    // COROS said "Morning Run" both times: nothing was renamed there.
+    expect(store.get("activity", "481944391810842725")).toMatchObject({ name: "From the phone" });
+
+    state.list = [listed({ name: "Tempo by the river" })];
+    state.nowMs += 3 * 60_000;
+    await importer.run();
+    expect(store.get("activity", "481944391810842725")).toMatchObject({ name: "Tempo by the river" });
+  });
+
   it("merges with the watch's copy of the same run, keeping COROS's id", async () => {
     const { store, importer } = setup();
     const watch = { id: `coros-${UNIX + 30}-0`, name: "Run", sport: "run", sportCode: 100, start: UNIX + 30 - REFERENCE_EPOCH, durationSeconds: 2398, averageCadence: 172 };

@@ -708,5 +708,21 @@
   "Add your Mapbox token first.": "Ajoutez d'abord votre jeton Mapbox.",
   "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "Mapbox n'accepte plus le jeton enregistré. Collez-en un nouveau ou supprimez-le.",
   "{watch} doesn't show offline maps, so map areas can't go on it.": "{watch} n'affiche pas de cartes hors ligne ; il n'est donc pas possible d'y ajouter des zones de carte.",
-  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} prend en charge des régions de carte entières, pas des zones de carte. Utilisez plutôt Cartes COROS."
+  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} prend en charge des régions de carte entières, pas des zones de carte. Utilisez plutôt Cartes COROS.",
+  "Pick your watch model, or connect your watch.": "Choisissez le modèle de votre montre ou connectez-la.",
+  "Map areas are already being downloaded.": "Des zones de carte sont déjà en cours de téléchargement.",
+  "Stopped. Files already downloaded are kept.": "Arrêté. Les fichiers déjà téléchargés sont conservés.",
+  "That download isn't on this computer any more.": "Ce téléchargement n'est plus sur cet ordinateur.",
+  "Wait for the running download or copy to finish.": "Attendez la fin du téléchargement ou de la copie en cours.",
+  "Nothing is being copied or downloaded.": "Aucune copie ni aucun téléchargement n'est en cours.",
+  "Plug the watch in to copy maps": "Branchez la montre pour copier des cartes",
+  "Delete {name} from this computer": "Supprimer {name} de cet ordinateur",
+  "Delete from this computer": "Supprimer de cet ordinateur",
+  "Watch model": "Modèle de montre",
+  "Pick your watch": "Choisissez votre montre",
+  "This computer downloads the maps now. Copy them to the watch whenever it's plugged in.": "Cet ordinateur télécharge les cartes maintenant. Copiez-les sur la montre dès qu'elle est branchée.",
+  "Pick your watch to see the size": "Choisissez votre montre pour voir la taille",
+  "Downloading {name}": "Téléchargement de {name}",
+  "Download to this computer": "Télécharger sur cet ordinateur",
+  "No watch needed. Plug it in later to copy them over.": "Pas besoin de la montre. Branchez-la plus tard pour les copier."
 }

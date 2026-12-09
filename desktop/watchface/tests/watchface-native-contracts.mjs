@@ -86,6 +86,12 @@ assert.equal(role("lunar_year", "states").verification.supported, false, "lunar 
 assert.equal(role("sedentary", "states").states[6].meaning, "Inactive (dimmed)");
 assert.ok(role("sleep_hrv_level", "states").states.every(state => state.meaningSource === "unknown"));
 assert.equal(role("chart", "states", { chartSource: "chart_moon" }).spriteCount, 30);
+assert.equal(parts.nativePart("chart", { ...parts.defaultNativeDataStyle("chart"), chartSource: "chart_moon" }, "plot").enabled, true, "Moon phase keeps the shared Moon graph enabled");
+const customMoon = role("chart", "states", { chartSource: "chart_moon", stateCount: 12 });
+assert.equal(customMoon.spriteCount, 12, "Custom Moon phase templates keep their frame count");
+assert.equal(customMoon.countSource, "recovered-or-configured-stateCount");
+assert.deepEqual(customMoon.verification.scenarios.map(sample => sample.scenario.values.chart_moon), ["0", "6", "11"]);
+assert.match(customMoon.states[6].meaning, /of 12.*full at 6/);
 const recovered = role("weather_direction", "states", { stateCount: 8 });
 assert.equal(recovered.spriteCount, 8);
 // Fails in CorosLink c2ff5110 too (an eight-frame wind table still gets the 16-direction meanings). Kept off so the

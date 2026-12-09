@@ -5,7 +5,7 @@ import type { HubSession, TrainingHub } from "./client";
 import { HubMoveFailed, HubProblem } from "./errors";
 import { at, int, isObject, list, num, text, word, type Json, type JsonObject } from "./json";
 import { hubTotals, sportOfCode, usesExercises } from "./rules";
-import { attachSources, buildProgram, readCatalog, readProgram, toWeb, type Units } from "./workout";
+import { attachSources, buildProgram, readCatalog, readProgram, toWeb, type SourcedWorkout, type Units } from "./workout";
 import { t } from "@/lib/i18n";
 
 /** A workout on the COROS calendar as Training Hub lists it: the entry (`entity`) and its program. */
@@ -126,6 +126,8 @@ async function calculate(hub: TrainingHub, session: HubSession, program: JsonObj
 export function resetForCreate(program: JsonObject): JsonObject {
   const result = { ...program };
   delete result.exerciseBarChart;
+  delete result.planId;
+  delete result.planProgramId;
   Object.assign(result, { id: "0", idInPlan: "0", authorId: "0", userId: "0", createTimestamp: 0, deleted: 0, status: 1, version: 0, star: 0, nickname: "" });
   const rows = (list(result.exercises) ?? []).map((row) => (isObject(row) ? { ...row } : {}));
   const ids = new Map<string, string>();
@@ -141,10 +143,34 @@ export function resetForCreate(program: JsonObject): JsonObject {
   return result;
 }
 
-/** Puts a new workout on `day`; returns its `idInPlan`. COROS takes days from today on. */
-export async function schedule(hub: TrainingHub, session: HubSession, workout: HubWorkout, day: HubDay, units: Units): Promise<string> {
-  const program = await calculate(hub, session, resetForCreate(buildProgram(workout, null, units)));
+/**
+ * A copy of the saved workout `from` with COROS's rows put back: a step that kept its `id` takes the library's
+ * own row, so what this editor can't show (a zone target, a percentage) goes into the copy as COROS has it.
+ */
+async function copyOf(hub: TrainingHub, session: HubSession, workout: HubWorkout, from: string | undefined): Promise<SourcedWorkout> {
+  if (from === undefined) return workout;
+  return attachSources(workout, await hub.get("training/program/detail", { id: from, supportRestExercise: "1" }, session) ?? undefined);
+}
+
+/**
+ * Puts a new workout on `day`; returns its `idInPlan`. COROS takes days from today on. `from` is the saved
+ * workout it is a copy of, when it is one.
+ */
+export async function schedule(hub: TrainingHub, session: HubSession, workout: HubWorkout, day: HubDay, units: Units, from?: string): Promise<string> {
+  const program = await calculate(hub, session, resetForCreate(buildProgram(await copyOf(hub, session, workout, from), null, units)));
   return put(hub, session, program, day);
+}
+
+/**
+ * Puts a copy of a scheduled workout on `day`, from the program COROS has for it now: every step goes over as
+ * COROS holds it (any sport, and targets this editor can't show). Returns the copy's `idInPlan`.
+ */
+export async function copyScheduled(hub: TrainingHub, session: HubSession, where: { day: HubDay; idInPlan: string; name: string }, day: HubDay): Promise<string> {
+  const entry = await scheduledOne(hub, session, where.day, where.idInPlan, where.name);
+  if (!isObject(entry.program) || !Array.isArray(entry.program.exercises)) {
+    throw new HubProblem(t("COROS gave no steps for {name}, so C-LINK can't copy it. Copy it in the COROS app.", { name: entry.name }));
+  }
+  return put(hub, session, await calculate(hub, session, resetForCreate(entry.program)), day);
 }
 
 /** Puts a program on `day` as a new calendar entry; returns its `idInPlan`. */
@@ -278,8 +304,8 @@ export async function libraryProgram(hub: TrainingHub, session: HubSession, id: 
  * Saves a new workout to the COROS workout library and returns its ID. COROS answers with the ID, or with
  * nothing: then the newest saved workout of that name is the one.
  */
-export async function addToLibrary(hub: TrainingHub, session: HubSession, workout: HubWorkout, units: Units): Promise<string> {
-  const program = await calculate(hub, session, resetForCreate(buildProgram(workout, null, units)));
+export async function addToLibrary(hub: TrainingHub, session: HubSession, workout: HubWorkout, units: Units, from?: string): Promise<string> {
+  const program = await calculate(hub, session, resetForCreate(buildProgram(await copyOf(hub, session, workout, from), null, units)));
   const answer = await hub.post("training/program/add", program, session);
   const given = word(answer) ?? word(at(answer, "id"));
   if (given !== undefined && given !== "0" && given !== "") return given;

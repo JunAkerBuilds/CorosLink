@@ -708,5 +708,21 @@
   "Add your Mapbox token first.": "Añade primero tu token de Mapbox.",
   "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "Mapbox ya no acepta el token guardado. Pega uno nuevo o quítalo.",
   "{watch} doesn't show offline maps, so map areas can't go on it.": "{watch} no muestra mapas sin conexión, así que no admite zonas de mapa.",
-  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} admite regiones de mapa completas, no zonas de mapa. Usa Mapas COROS."
+  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "{watch} admite regiones de mapa completas, no zonas de mapa. Usa Mapas COROS.",
+  "Pick your watch model, or connect your watch.": "Elige el modelo de tu reloj o conéctalo.",
+  "Map areas are already being downloaded.": "Ya se están descargando zonas de mapa.",
+  "Stopped. Files already downloaded are kept.": "Detenido. Los archivos ya descargados se conservan.",
+  "That download isn't on this computer any more.": "Esa descarga ya no está en este ordenador.",
+  "Wait for the running download or copy to finish.": "Espera a que termine la descarga o la copia en curso.",
+  "Nothing is being copied or downloaded.": "No se está copiando ni descargando nada.",
+  "Plug the watch in to copy maps": "Conecta el reloj para copiar mapas",
+  "Delete {name} from this computer": "Eliminar {name} de este ordenador",
+  "Delete from this computer": "Eliminar de este ordenador",
+  "Watch model": "Modelo de reloj",
+  "Pick your watch": "Elige tu reloj",
+  "This computer downloads the maps now. Copy them to the watch whenever it's plugged in.": "Este ordenador descarga los mapas ahora. Cópialos al reloj cuando lo conectes.",
+  "Pick your watch to see the size": "Elige tu reloj para ver el tamaño",
+  "Downloading {name}": "Descargando {name}",
+  "Download to this computer": "Descargar en este ordenador",
+  "No watch needed. Plug it in later to copy them over.": "No hace falta el reloj. Conéctalo más tarde para copiarlos."
 }

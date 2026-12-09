@@ -26,12 +26,16 @@ export class Nominatim {
     return (Array.isArray(found) ? found : []).flatMap((f) => toPlace(f) ?? []);
   }
 
-  async reverse(lat: number, lon: number): Promise<Place> {
+  /**
+   * The place at a point. `zoom` is how fine: 16 (the default) names the street or path there, for a route's start;
+   * 8 names the region, for a map area some 200 km wide, whose middle would otherwise be whatever track runs there.
+   */
+  async reverse(lat: number, lon: number, zoom = 16): Promise<Place> {
     const url = new URL(`${BASE}/reverse`);
     url.searchParams.set("lat", lat.toFixed(6));
     url.searchParams.set("lon", lon.toFixed(6));
     url.searchParams.set("format", "jsonv2");
-    url.searchParams.set("zoom", "16");
+    url.searchParams.set("zoom", String(Number.isInteger(zoom) ? Math.max(3, Math.min(18, zoom)) : 16));
     const found = await this.get<Found>(url).catch((e: unknown) => {
       if (e instanceof RoutingProblem && e.code === "not_found") return {} as Found;
       throw e;

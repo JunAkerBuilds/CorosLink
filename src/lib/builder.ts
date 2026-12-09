@@ -5,7 +5,7 @@
  * shows that the server can't save yet (percentage targets, effort pace, swim send-offs), and marks it so.
  */
 import type {
-  HubClimbSystem, HubExercise, HubIntensity, HubIntensityKind, HubSport, HubStepKind, HubStepTarget, HubStroke, HubWorkout, HubWorkoutBlock, HubWorkoutStep,
+  HubClimbSystem, HubExercise, HubHeartBasis, HubIntensity, HubIntensityKind, HubSport, HubStepKind, HubStepTarget, HubStroke, HubWorkout, HubWorkoutBlock, HubWorkoutStep,
 } from "@/data/hub";
 import { thousands } from "@/lib/format";
 import { distance, imperial, MILE_M, paceFromInput, paceIn, paceText, paceUnitLabel, swimDistance } from "@/lib/units";
@@ -21,15 +21,11 @@ import { HUB_CLIMB_GRADES, defaultGradeSystem, hubIntensitiesFor, hubTargetsFor,
 
 /** A step's kind. `sendOff` is the pool swim send-off, which COROS has and this app can't save yet. */
 export type BuilderKind = HubStepKind | "sendOff";
-/** Targets CorosLink's builder offers that the server here doesn't write yet. */
-export type UnwiredIntensity = "heartRatePercent" | "thresholdPacePercent" | "effortPacePercent" | "effortPace" | "ftpPercent";
-export type BuilderIntensityKind = HubIntensityKind | UnwiredIntensity;
-export type HeartBasis = "maxHr" | "reserve" | "lthr";
+export type BuilderIntensityKind = HubIntensityKind;
+export type HeartBasis = HubHeartBasis;
 
-export interface BuilderIntensity extends Omit<HubIntensity, "kind"> {
+export interface BuilderIntensity extends Omit<HubIntensity, "kind" | "zoneId" | "valueLow" | "valueHigh"> {
   kind: BuilderIntensityKind;
-  /** % Heart Rate: what the percentage is of. */
-  basis?: HeartBasis;
   /** Percentage targets: a zone's key, or "custom" with `low`/`high` as the percentages. */
   zone?: string;
 }
@@ -162,20 +158,14 @@ const INTENSITY_ORDER: readonly BuilderIntensityKind[] = [
   "none", "heartRate", "heartRatePercent", "thresholdPacePercent", "ftpPercent", "pace", "effortPacePercent", "effortPace", "speed", "power", "cadence",
   "stroke", "weight", "bodyweight", "rpe", "grade",
 ];
-const RUN_EXTRA: readonly UnwiredIntensity[] = ["heartRatePercent", "thresholdPacePercent", "effortPacePercent", "effortPace"];
-const UNWIRED: readonly BuilderIntensityKind[] = ["heartRatePercent", "thresholdPacePercent", "effortPacePercent", "effortPace", "ftpPercent"];
-export const isUnwired = (kind: BuilderIntensityKind): kind is UnwiredIntensity => UNWIRED.includes(kind);
+const PERCENT: readonly BuilderIntensityKind[] = ["heartRatePercent", "thresholdPacePercent", "effortPacePercent", "ftpPercent"];
+/** A target given as a percentage of the athlete's own number (a zone, or a custom range). */
+export const isPercent = (kind: BuilderIntensityKind): boolean => PERCENT.includes(kind);
 
-/** The targets a step may carry: the server's list for the sport, with the ones only CorosLink writes so far. */
+/** The targets a step may carry: the server's list for the sport, in the order the editor shows them. */
 export function intensitiesFor(sport: HubSport, step: Pick<BuilderStep, "kind" | "station" | "exercise">): BuilderIntensityKind[] {
-  const station = stationKind(step as BuilderStep);
-  const wired: BuilderIntensityKind[] = hubIntensitiesFor(sport, hubKind(step.kind), station);
-  let extra: readonly UnwiredIntensity[] = [];
-  if (sport === "run" || sport === "trailRun" || (sport === "hyrox" && !step.station)) extra = RUN_EXTRA;
-  else if (sport === "bike") extra = ["heartRatePercent", "ftpPercent"];
-  else if (sport === "xcSki") extra = ["heartRatePercent"];
-  const all = new Set<BuilderIntensityKind>([...wired, ...extra]);
-  return INTENSITY_ORDER.filter((k) => all.has(k));
+  const allowed = hubIntensitiesFor(sport, hubKind(step.kind), stationKind(step as BuilderStep));
+  return INTENSITY_ORDER.filter((k) => allowed.includes(k));
 }
 
 export const STROKES: readonly { stroke: HubStroke; label: string }[] = [
@@ -190,13 +180,37 @@ export const GRADE_SYSTEMS: readonly { system: HubClimbSystem; label: string }[]
 ];
 
 export const gradeSystemOf = (doc: Pick<BuilderDoc, "sport" | "gradeSystem">): HubClimbSystem => doc.gradeSystem ?? defaultGradeSystem(doc.sport);
-export const gradesOf = (doc: Pick<BuilderDoc, "sport" | "gradeSystem">): readonly string[] => HUB_CLIMB_GRADES[gradeSystemOf(doc)];
+/** Grades relative to the athlete's onsight grade, easiest first as Training Hub lists them: COROS takes −8 to +4. */
+export const GRADE_OFFSETS: readonly number[] = [-8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4];
+/** A relative grade in Training Hub's words: "2 grades easier than onsight", "Onsight Grade", "1 grade harder than onsight". */
+export function gradeOffsetText(offset: number): string {
+  if (offset === 0) return t("Onsight Grade");
+  const n = Math.abs(offset);
+  if (offset < 0) return n === 1 ? t("1 grade easier than onsight") : t("{n} grades easier than onsight", { n });
+  return n === 1 ? t("1 grade harder than onsight") : t("{n} grades harder than onsight", { n });
+}
+/** The system a step's grade is in: its own, else the workout's. */
+export const stepGradeSystem = (doc: Pick<BuilderDoc, "sport" | "gradeSystem">, intensity: Pick<BuilderIntensity, "gradeSystem">): HubClimbSystem => intensity.gradeSystem ?? gradeSystemOf(doc);
+export const gradesOf = (doc: Pick<BuilderDoc, "sport" | "gradeSystem">, intensity: Pick<BuilderIntensity, "gradeSystem"> = {}): readonly string[] => HUB_CLIMB_GRADES[stepGradeSystem(doc, intensity)];
+/** The systems a step can be graded in: rock systems for ropes, boulder systems for bouldering, as Training Hub offers them. */
+export const stepGradeSystems = (sport: HubSport): readonly HubClimbSystem[] => (sport === "bouldering" ? ["vScale", "font"] : ["yds", "french", "uiaa", "ewbank"]);
+/** A step's grade moved to another system: a relative grade stays, a fixed one starts again in the new system. */
+export function withStepGradeSystem(doc: Pick<BuilderDoc, "sport" | "gradeSystem">, intensity: BuilderIntensity, system: HubClimbSystem): BuilderIntensity {
+  const next: BuilderIntensity = { ...intensity };
+  if (system === gradeSystemOf(doc)) delete next.gradeSystem; else next.gradeSystem = system;
+  if (next.gradeOffset === undefined) next.grade = midGrade(system);
+  return next;
+}
 
 /* ───────────── Percentage zones (CorosLink's presets) ───────────── */
 
-export interface Zone { key: string; label: string; low: number; high: number }
+/** A zone: `id` is COROS's own number for it (its `intensityCustom`). */
+export interface Zone { key: string; label: string; low: number; high: number; id: number }
 
-const zones = (rows: [string, string, number, number][]): Zone[] => rows.map(([key, label, low, high]) => ({ key, label, low, high }));
+const HEART_ID: Record<string, number> = { recovery: 6, warmUp: 1, fatBurn: 2, aerobicEndurance: 3, threshold: 4, anaerobic: 5 };
+const PACE_ID: Record<string, number> = { recovery: 7, aerobicEndurance: 1, aerobicPower: 2, threshold: 3, anaerobicEndurance: 5, anaerobicPower: 6 };
+const FTP_ID: Record<string, number> = { recovery: 1, aerobicEndurance: 2, aerobicPower: 3, threshold: 4, anaerobicEndurance: 5, anaerobicPower: 6, sprint: 7 };
+const zones = (rows: [string, string, number, number][], ids: Record<string, number> = HEART_ID): Zone[] => rows.map(([key, label, low, high]) => ({ key, label, low, high, id: ids[key] }));
 
 export const HEART_BASES: readonly { basis: HeartBasis; label: string }[] = [
   { basis: "maxHr", label: msg("% Max Heart Rate") }, { basis: "reserve", label: msg("% Heart Rate Reserve") }, { basis: "lthr", label: msg("% Lactate Threshold HR") },
@@ -207,8 +221,8 @@ export const HEART_ZONES: Record<HeartBasis, readonly Zone[]> = {
   reserve: zones([["recovery", msg("Recovery"), 0, 59], ["warmUp", msg("Warm Up"), 60, 74], ["fatBurn", msg("Fat Burn"), 75, 84], ["aerobicEndurance", msg("Aerobic Endurance"), 85, 88], ["threshold", msg("Threshold"), 89, 95], ["anaerobic", msg("Anaerobic"), 96, 100]]),
   lthr: zones([["recovery", msg("Recovery"), 0, 80], ["warmUp", msg("Warm Up"), 81, 90], ["fatBurn", msg("Fat Burn"), 91, 95], ["aerobicEndurance", msg("Aerobic Endurance"), 96, 102], ["threshold", msg("Threshold"), 103, 106], ["anaerobic", msg("Anaerobic"), 107, 120]]),
 };
-export const PACE_ZONES: readonly Zone[] = zones([["recovery", msg("Recovery"), 0, 77], ["aerobicEndurance", msg("Aerobic Endurance"), 78, 87], ["aerobicPower", msg("Aerobic Power"), 88, 94], ["threshold", msg("Threshold"), 95, 108], ["anaerobicEndurance", msg("Anaerobic Endurance"), 109, 118], ["anaerobicPower", msg("Anaerobic Power"), 119, 200]]);
-export const FTP_ZONES: readonly Zone[] = zones([["recovery", msg("Recovery"), 0, 55], ["aerobicEndurance", msg("Aerobic Endurance"), 56, 75], ["aerobicPower", msg("Aerobic Power"), 76, 90], ["threshold", msg("Threshold"), 91, 105], ["anaerobicEndurance", msg("Anaerobic Endurance"), 106, 120], ["anaerobicPower", msg("Anaerobic Power"), 121, 150], ["sprint", msg("Sprint"), 151, 300]]);
+export const PACE_ZONES: readonly Zone[] = zones([["recovery", msg("Recovery"), 0, 77], ["aerobicEndurance", msg("Aerobic Endurance"), 78, 87], ["aerobicPower", msg("Aerobic Power"), 88, 94], ["threshold", msg("Threshold"), 95, 108], ["anaerobicEndurance", msg("Anaerobic Endurance"), 109, 118], ["anaerobicPower", msg("Anaerobic Power"), 119, 200]], PACE_ID);
+export const FTP_ZONES: readonly Zone[] = zones([["recovery", msg("Recovery"), 0, 55], ["aerobicEndurance", msg("Aerobic Endurance"), 56, 75], ["aerobicPower", msg("Aerobic Power"), 76, 90], ["threshold", msg("Threshold"), 91, 105], ["anaerobicEndurance", msg("Anaerobic Endurance"), 106, 120], ["anaerobicPower", msg("Anaerobic Power"), 121, 150], ["sprint", msg("Sprint"), 151, 300]], FTP_ID);
 
 export const CUSTOM_ZONE = "custom";
 
@@ -284,10 +298,41 @@ export function defaultTarget(target: HubStepTarget, sport: HubSport, kind: Buil
   }
 }
 
+/**
+ * Where an Add button puts a new step or repeat: a warm-up at the top (after any already there), a cool-down at
+ * the end, anything else before a cool-down that ends the workout. So a warm-up thought of late never has to be
+ * dragged past the rest of the workout.
+ */
+export function addInPlace(items: readonly BuilderItem[], item: BuilderItem): BuilderItem[] {
+  const is = (candidate: BuilderItem | undefined, kind: BuilderKind) => candidate?.type === "step" && candidate.kind === kind;
+  let at = items.length;
+  if (is(item, "warmup")) { at = 0; while (is(items[at], "warmup")) at += 1; }
+  else if (!is(item, "cooldown")) { while (at > 0 && is(items[at - 1], "cooldown")) at -= 1; }
+  return [...items.slice(0, at), item, ...items.slice(at)];
+}
+
+/** The grade a new climbing step starts with, as in Training Hub: the climb at onsight, every other step two grades easier. */
+const climbGrade = (kind: BuilderKind): BuilderIntensity => ({ kind: "grade", gradeOffset: kind === "training" ? 0 : -2 });
+/** The routes a new climbing step starts with, as in Training Hub. */
+const CLIMB_ROUTES: Record<HubStepKind, number> = { warmup: 2, training: 4, rest: 1, cooldown: 2 };
+
+/**
+ * A step ending on something else. A climbing rest follows Training Hub: it carries a grade only while it counts
+ * routes, so a timed rest has none and gets its grade back with its routes.
+ */
+export function withTarget(doc: Pick<BuilderDoc, "sport">, step: BuilderStep, target: HubStepTarget): Partial<BuilderStep> {
+  const patch = defaultTarget(target, doc.sport, step.kind);
+  if (!isClimb(doc.sport) || step.kind === "sendOff") return patch;
+  if (target === "routes") patch.count = CLIMB_ROUTES[step.kind];
+  if (step.kind !== "rest" || step.intensity.kind === "kept") return patch;
+  if (target !== "routes") return { ...patch, intensity: { kind: "none" } };
+  return step.intensity.kind === "none" ? { ...patch, intensity: climbGrade(step.kind) } : patch;
+}
+
 /** A fresh step of a kind for a sport. */
 export function newStep(id: string, kind: BuilderKind, doc: Pick<BuilderDoc, "sport" | "gradeSystem">, station = false): BuilderStep {
   const sport = doc.sport;
-  const intensity: BuilderIntensity = isClimb(sport) ? defaultIntensity("grade", doc) : { kind: "none" };
+  const intensity: BuilderIntensity = isClimb(sport) ? climbGrade(kind) : { kind: "none" };
   const base = { type: "step" as const, id, kind, intensity };
   const time = (seconds: number): BuilderStep => ({ ...base, target: "time", seconds });
   const distance = (meters: number): BuilderStep => ({ ...base, target: "distance", meters });
@@ -296,8 +341,9 @@ export function newStep(id: string, kind: BuilderKind, doc: Pick<BuilderDoc, "sp
     if (kind === "training") return { ...base, target: sport === "hyrox" ? "time" : "reps", ...(sport === "hyrox" ? { seconds: 60, station: true } : { count: 10 }), sets: sport === "hyrox" ? 1 : 3, restSeconds: 60 };
     return time(kind === "rest" ? 60 : 300);
   }
-  if (kind === "rest") return time(sport === "swim" ? 20 : isClimb(sport) ? 180 : 60);
-  if (isClimb(sport)) return kind === "training" ? { ...base, target: "routes", count: 3 } : time(600);
+  // Every climbing step counts routes to begin with, as Training Hub's do.
+  if (isClimb(sport)) return { ...base, target: "routes", count: CLIMB_ROUTES[kind] };
+  if (kind === "rest") return time(sport === "swim" ? 20 : 60);
   if (sport === "swim") return distance(kind === "warmup" ? 400 : kind === "cooldown" ? 200 : 100);
   if (sport === "run" || sport === "trailRun") return distance(kind === "training" ? 1000 : 2000);
   return time(600);
@@ -341,7 +387,14 @@ export function fitToSport(doc: BuilderDoc, sport: HubSport, nextId: () => strin
     if (isCard(fresh, sport) || isCard(step, doc.sport) || !targetsFor(sport, plain).includes(plain.target)) return fresh;
     // Distances are typed in metres for the pool and in kilometres elsewhere: keep the number sensible.
     if (plain.target === "distance" && (sport === "swim") !== (doc.sport === "swim")) return fresh;
-    return intensitiesFor(sport, plain).includes(plain.intensity.kind) ? plain : { ...plain, intensity: fresh.intensity };
+    if (!intensitiesFor(sport, plain).includes(plain.intensity.kind)) return { ...plain, intensity: fresh.intensity };
+    // Ropes and boulders are graded in different systems: a fixed grade starts again, a relative one loses its own system.
+    if (plain.intensity.kind === "grade") {
+      if (plain.intensity.gradeOffset === undefined) return { ...plain, intensity: fresh.intensity };
+      const { gradeSystem: _own, ...rest } = plain.intensity;
+      return { ...plain, intensity: rest };
+    }
+    return plain;
   };
   next.items = doc.items.flatMap((item): BuilderItem[] => {
     if (item.type === "step") return [fit(item)];
@@ -370,7 +423,13 @@ export function withKind(doc: Pick<BuilderDoc, "sport" | "gradeSystem">, step: B
 
 /** The workout graded in another climbing system: every grade starts again in the new one. */
 export function withGradeSystem(doc: BuilderDoc, system: HubClimbSystem): BuilderDoc {
-  const regrade = (s: BuilderStep): BuilderStep => (s.intensity.kind === "grade" && s.intensity.gradeOffset === undefined ? { ...s, intensity: defaultIntensity("grade", { sport: doc.sport, gradeSystem: system }) } : s);
+  // Every step follows: one graded in its own system comes back to the workout's.
+  const regrade = (s: BuilderStep): BuilderStep => {
+    if (s.intensity.kind !== "grade") return s;
+    if (s.intensity.gradeOffset === undefined) return { ...s, intensity: defaultIntensity("grade", { sport: doc.sport, gradeSystem: system }) };
+    const { gradeSystem: _own, ...rest } = s.intensity;
+    return { ...s, intensity: rest };
+  };
   return { ...doc, gradeSystem: system, items: doc.items.map((item) => (item.type === "step" ? regrade(item) : { ...item, steps: item.steps.map(regrade) })) };
 }
 
@@ -383,23 +442,53 @@ export function listSteps(items: readonly BuilderItem[]): BuilderStep[] {
 
 const everyStep = listSteps;
 
-function toHubIntensity(intensity: BuilderIntensity): HubIntensity {
-  if (isUnwired(intensity.kind)) return { kind: "none" };
-  const kind = intensity.kind as HubIntensityKind;
+/** What a percentage range comes to for this athlete (bpm, seconds per km fast end first, or watts), when their number is known. */
+export function percentValues(intensity: BuilderIntensity, numbers: AthleteNumbers | null | undefined): { low: number; high: number } | null {
+  const range = percentRange(intensity);
+  if (!range || !numbers) return null;
+  if (intensity.kind === "heartRatePercent") {
+    const basis = intensity.basis ?? "maxHr";
+    if (basis === "reserve") {
+      const { maxHr, restingHr } = numbers;
+      return maxHr && restingHr ? { low: Math.round(restingHr + ((maxHr - restingHr) * range.low) / 100), high: Math.round(restingHr + ((maxHr - restingHr) * range.high) / 100) } : null;
+    }
+    const reference = basis === "lthr" ? numbers.lthr : numbers.maxHr;
+    return reference ? { low: Math.round((reference * range.low) / 100), high: Math.round((reference * range.high) / 100) } : null;
+  }
+  if (intensity.kind === "ftpPercent") return numbers.ftp ? { low: Math.round((numbers.ftp * range.low) / 100), high: Math.round((numbers.ftp * range.high) / 100) } : null;
+  // A higher percentage of threshold pace is a faster pace: fewer seconds per km.
+  if (!numbers.thresholdPace || range.low <= 0) return null;
+  return { low: (numbers.thresholdPace * 100) / range.high, high: (numbers.thresholdPace * 100) / range.low };
+}
+
+function toHubIntensity(intensity: BuilderIntensity, numbers?: AthleteNumbers | null): HubIntensity {
+  const kind = intensity.kind;
   const out: HubIntensity = { kind };
-  if (["heartRate", "pace", "power", "speed", "cadence"].includes(kind)) { out.low = intensity.low; out.high = intensity.high; }
+  if (isPercent(kind)) {
+    const range = percentRange(intensity);
+    if (range) { out.low = range.low; out.high = range.high; }
+    if (kind === "heartRatePercent") out.basis = intensity.basis ?? "maxHr";
+    // One of COROS's own zones goes with its number; a custom range has none.
+    const zone = intensity.zone === CUSTOM_ZONE ? undefined : zonesFor(intensity).find((z) => z.key === intensity.zone);
+    if (zone) out.zoneId = zone.id;
+    const values = percentValues(intensity, numbers);
+    if (values) { out.valueLow = values.low; out.valueHigh = values.high; }
+    return out;
+  }
+  if (["heartRate", "pace", "effortPace", "power", "speed", "cadence"].includes(kind)) { out.low = intensity.low; out.high = intensity.high; }
   if (kind === "weight" || kind === "rpe") out.low = intensity.low;
   if (kind === "stroke") out.stroke = intensity.stroke;
   if (kind === "grade") {
     if (intensity.gradeOffset !== undefined) out.gradeOffset = intensity.gradeOffset;
     else out.grade = intensity.grade;
+    if (intensity.gradeSystem) out.gradeSystem = intensity.gradeSystem;
   }
   for (const key of ["low", "high", "stroke", "grade"] as const) if (out[key] === undefined) delete out[key];
   return out;
 }
 
-function toHubStep(step: BuilderStep, sport: HubSport): HubWorkoutStep {
-  const out: HubWorkoutStep = { ...(step.coros ? { id: step.coros } : {}), kind: hubKind(step.kind), target: step.target, intensity: toHubIntensity(step.intensity) };
+function toHubStep(step: BuilderStep, sport: HubSport, numbers?: AthleteNumbers | null): HubWorkoutStep {
+  const out: HubWorkoutStep = { ...(step.coros ? { id: step.coros } : {}), kind: hubKind(step.kind), target: step.target, intensity: toHubIntensity(step.intensity, numbers) };
   if (step.target === "time" && step.seconds !== undefined) out.seconds = step.seconds;
   if ((step.target === "distance" || step.target === "elevationGain") && step.meters !== undefined) out.meters = step.meters;
   if ((step.target === "reps" || step.target === "routes") && step.count !== undefined) out.count = step.count;
@@ -422,7 +511,6 @@ export function docUnwired(doc: BuilderDoc): string[] {
   const found = new Set<string>();
   for (const step of everyStep(doc.items)) {
     if (step.kind === "sendOff") found.add(t("Send-off steps"));
-    if (isUnwired(step.intensity.kind)) found.add(t("{kind} targets", { kind: t(INTENSITY_LABEL[step.intensity.kind]) }));
     // A target only COROS can show survives an edit of the same workout, not a copy onto another day.
     if (step.intensity.kind === "kept" && !step.coros) found.add(t("Targets only the COROS app can show"));
   }
@@ -430,11 +518,11 @@ export function docUnwired(doc: BuilderDoc): string[] {
 }
 
 /** The workout as COROS takes it. Only for a workout with nothing in `docUnwired`. */
-export function docToHub(doc: BuilderDoc): HubWorkout {
+export function docToHub(doc: BuilderDoc, numbers?: AthleteNumbers | null): HubWorkout {
   const blocks: HubWorkoutBlock[] = doc.items.map((item) =>
     item.type === "step"
-      ? { repeats: null, steps: [toHubStep(item, doc.sport)] }
-      : { ...(item.coros ? { id: item.coros } : {}), repeats: item.count, steps: item.steps.map((s) => toHubStep(s, doc.sport)) });
+      ? { repeats: null, steps: [toHubStep(item, doc.sport, numbers)] }
+      : { ...(item.coros ? { id: item.coros } : {}), repeats: item.count, steps: item.steps.map((s) => toHubStep(s, doc.sport, numbers)) });
   return {
     name: doc.name.trim() || DEFAULT_NAME, sport: doc.sport, description: doc.description.trim().slice(0, DESCRIPTION_MAX), blocks,
     ...(isClimb(doc.sport) ? { gradeSystem: gradeSystemOf(doc) } : {}),
@@ -442,10 +530,20 @@ export function docToHub(doc: BuilderDoc): HubWorkout {
   };
 }
 
+/** A COROS target as the builder holds it: a percentage that is one of COROS's zones by the zone's key, any other as a custom range. */
+function fromHubIntensity(intensity: HubIntensity): BuilderIntensity {
+  const { zoneId, valueLow: _low, valueHigh: _high, ...rest } = intensity;
+  if (!isPercent(intensity.kind)) return rest;
+  const zone = zonesFor(rest).find((z) => z.id === zoneId && z.low === intensity.low && z.high === intensity.high);
+  if (!zone) return { ...rest, zone: CUSTOM_ZONE };
+  const { low: _from, high: _to, ...named } = rest;
+  return { ...named, zone: zone.key };
+}
+
 /** A COROS workout for the builder. `keepIds` false makes a new workout of it (a library workout planned afresh). */
 export function docFromHub(workout: HubWorkout, nextId: () => string, keepIds = true): BuilderDoc {
   const step = (s: HubWorkoutStep): BuilderStep => {
-    const out: BuilderStep = { type: "step", id: nextId(), kind: s.kind, target: s.target, intensity: { ...s.intensity } };
+    const out: BuilderStep = { type: "step", id: nextId(), kind: s.kind, target: s.target, intensity: fromHubIntensity(s.intensity) };
     if (keepIds && s.id) out.coros = s.id;
     for (const key of ["seconds", "meters", "count", "load", "bpm", "sets", "restSeconds"] as const) if (s[key] !== undefined) out[key] = s[key];
     if (s.name) out.name = s.name;
@@ -504,7 +602,7 @@ export function legacyDoc(workout: { name: string; sport: Sport; items: readonly
 
 /** One target in words, for a calendar line or Coach: "Heart Rate 124–143 bpm", "% Heart Rate · Fat Burn". */
 export function intensityText(intensity: BuilderIntensity): string {
-  if (!isUnwired(intensity.kind)) return intensity.kind === "kept" ? t(INTENSITY_LABEL.kept) : intensityLabel(toHubIntensity(intensity));
+  if (!isPercent(intensity.kind) && intensity.kind !== "effortPace") return intensity.kind === "kept" ? t(INTENSITY_LABEL.kept) : intensityLabel(toHubIntensity(intensity));
   if (intensity.kind === "effortPace") return intensity.low && intensity.high ? t("Effort Pace {range}", { range: formatPaceRange(intensity.low, intensity.high) }) : t(INTENSITY_LABEL.effortPace);
   const range = percentRange(intensity);
   const zone = zonesFor(intensity).find((z) => z.key === intensity.zone);
@@ -545,7 +643,7 @@ export function stepProblem(doc: BuilderDoc, step: BuilderStep, browser = false)
   const i = step.intensity;
   if (i.kind === "effortPace") {
     if (!(i.low && i.high && i.low >= 60 && i.high <= 3600 && i.low <= i.high)) return imperial() ? t("Paces go from {fast} to {slow}, fast to slow.", { fast: paceText(60), slow: paceText(3600) }) : t("Paces go from 1:00 to 60:00 per km, fast to slow.");
-  } else if (isUnwired(i.kind) && !percentRange(i)) return t("A custom range needs both ends, low then high.");
+  } else if (isPercent(i.kind) && !percentRange(i)) return t("A custom range needs both ends, low then high.");
   if (!intensitiesFor(sport, step).includes(i.kind) && i.kind !== "kept") return t("That target isn't available for this step.");
   if (step.kind === "sendOff" && !(step.sendOffSeconds && step.sendOffSeconds >= 1 && step.sendOffSeconds <= 3600)) return t("A send-off needs its time.");
   const named = Boolean(step.name?.trim());

@@ -9,7 +9,7 @@ import { chartDragSplit } from "../watchface/engine/chartReadouts";
 import { makeWatchfaceDragForegroundDesign } from "../watchface/engine/watchfaceDragIsolation";
 import type { WatchfacePreviewScenario } from "../watchface/engine/watchfaceSimulation";
 import { allLayersOf, editMode, layersOf, masterSize, renderFace, renderFaceCanvas, rowsOf, spotsOf, type Design, type EditorLayer, type FaceSource, type Mode, type SpotChoice } from "./studioFace";
-import { nudge } from "./studioEdits";
+import { nudge, type ChartDragPart } from "./studioEdits";
 import { inkIn, separable, type Box } from "./studioSnap";
 
 /** The face without the moving layers, and the moving layers alone, both `size` px square. */
@@ -31,8 +31,8 @@ export interface DragFrames {
 }
 
 /** Frames are good for these layers at this size, with these states of the shared spots showing. */
-export const dragKey = (ids: string[], mode: Mode, size: number, choice: SpotChoice = {}) =>
-  `${mode}:${size}:${[...ids].sort().join(",")}:${Object.entries(choice).sort().map(([spot, key]) => `${spot}=${key}`).join(",")}`;
+export const dragKey = (ids: string[], mode: Mode, size: number, choice: SpotChoice = {}, chartPart?: ChartDragPart | null) =>
+  `${mode}:${size}:${[...ids].sort().join(",")}:${Object.entries(choice).sort().map(([spot, key]) => `${spot}=${key}`).join(",")}${chartPart ? `:chart=${chartPart}` : ""}`;
 
 /**
  * The layers that move when these do: them, and any that share their place on the watch (Bluetooth's on, off and
@@ -51,7 +51,7 @@ export function movingWith(source: FaceSource, root: Design, mode: Mode, layers:
 }
 
 /** The design with the given layers taken off the face, wherever the design keeps each one. */
-export function withoutLayers(design: Design, layers: EditorLayer[]): Design {
+export function withoutLayers(design: Design, layers: EditorLayer[], chartPart?: ChartDragPart | null): Design {
   const groups = new Set(layers.map((l) => l.layoutGroupId).filter((g): g is string => !!g));
   const sprites = new Set(layers.map((l) => l.spriteId).filter(Boolean));
   const elements = new Set(layers.map((l) => l.backgroundElementId).filter(Boolean));
@@ -64,10 +64,12 @@ export function withoutLayers(design: Design, layers: EditorLayer[]): Design {
     designSprites: (design.designSprites ?? []).filter((s) => !sprites.has(s.id)),
     backgroundElements: (design.backgroundElements ?? []).filter((e) => !elements.has(e.id)),
     staticSeparators: Object.fromEntries(Object.entries(design.staticSeparators ?? {}).map(([id, s]) => [id, separators.has(id as never) ? { ...s, enabled: false } : s])) as Design["staticSeparators"],
-    // The chart keeps the readouts it isn't editing in place on the face: only the edited readout and the graph move
-    // with it, so only they come off (turning the chart off would lift every readout on the page with them).
+    // The chart keeps the readouts it isn't editing in place on the face; when dragging only the graph or only the
+    // readout, the other half stays in the base too so they move apart without ghosts.
     nativeData: design.nativeData ? Object.fromEntries(Object.entries(design.nativeData).map(([id, n]) => [id, !natives.has(id) ? n
-      : id === "chart" ? chartDragSplit(chartDragSplit(n, "readout", false), "graph", false) : { ...n, enabled: false }])) : design.nativeData,
+      : id === "chart"
+        ? chartPart ? chartDragSplit(n, chartPart, false) : chartDragSplit(chartDragSplit(n, "readout", false), "graph", false)
+        : { ...n, enabled: false }])) : design.nativeData,
     weatherIndicator: has("weatherIndicator") && design.weatherIndicator ? { ...design.weatherIndicator, enabled: false } : design.weatherIndicator,
     ampmIndicator: has("ampmIndicator") && design.ampmIndicator ? { ...design.ampmIndicator, enabled: false } : design.ampmIndicator,
     animation: has("animation") && design.animation ? { ...design.animation, enabled: false } : design.animation,
@@ -97,10 +99,10 @@ async function breathe(live: () => boolean): Promise<void> {
  */
 export async function composeDragFrames(
   source: FaceSource, root: Design, mode: Mode, layers: EditorLayer[], size: number, scenario?: WatchfacePreviewScenario, choice?: SpotChoice,
-  live: () => boolean = () => true,
+  live: () => boolean = () => true, chartPart?: ChartDragPart | null,
 ): Promise<DragFrames> {
-  const lifted = movingWith(source, root, mode, layers);
-  const without = (d: Design) => withoutLayers(d, lifted);
+  const lifted = chartPart ? layers : movingWith(source, root, mode, layers);
+  const without = (d: Design) => withoutLayers(d, lifted, chartPart);
   const foreground = (d: Design) => makeWatchfaceDragForegroundDesign(d);
   // One drawing at a time, with the window free between them.
   await breathe(live);
@@ -132,7 +134,7 @@ export async function composeDragFrames(
   }
   const overlapping = targets.filter((t) => !apart.has(t.id));
   const frames: DragFrames = {
-    key: dragKey(layers.map((l) => l.id), mode, size, choice), design: root, base, sprite, size, lifted: [...liftedIds],
+    key: dragKey(layers.map((l) => l.id), mode, size, choice, chartPart), design: root, base, sprite, size, lifted: [...liftedIds],
     ink: { moving: sprite ? toBox({ x0: sprite.x, y0: sprite.y, x1: sprite.x + sprite.w, y1: sprite.y + sprite.h }) : null, targets: measured },
   };
   // A layer whose box overlaps another's (the hour's digit cells and the colon) can't be told apart in one drawing, and
@@ -174,13 +176,13 @@ export async function refineDragInk(frames: DragFrames, live: () => boolean): Pr
 }
 
 /**
- * Drag frames for one part of a layer that moves on its own (an icon apart from its number): the face with that part
- * taken away (`away`, which must leave everything else where it is), and the part alone on a sprite. Nothing snaps
- * to anything; the frames only spare the face a redraw for every pointer move.
+ * Drag frames for one part of a layer that moves on its own (an icon or digits apart from its sibling): the face with
+ * that part taken away (`away`, which must leave everything else where it is), the part alone on a sprite, and the
+ * drawn ink of non-overlapping snap targets (including the sibling part) so dragging snaps ink-to-ink.
  */
 export async function composePartFrames(
   source: FaceSource, root: Design, mode: Mode, key: string, away: (d: Design) => Design, size: number, scenario?: WatchfacePreviewScenario, choice?: SpotChoice,
-  live: () => boolean = () => true,
+  live: () => boolean = () => true, targets: { id: string; box: Box }[] = [],
 ): Promise<DragFrames> {
   const foreground = (d: Design) => makeWatchfaceDragForegroundDesign(d);
   await breathe(live);
@@ -190,12 +192,21 @@ export async function composePartFrames(
   await breathe(live);
   const base = await renderFace(source, editMode(root, mode, away), mode, size, scenario, true, choice);
   await breathe(live);
-  const { sprite } = difference(fg, fgBase, size);
+  const { sprite, rest } = difference(fg, fgBase, size);
   await Promise.all([base, sprite?.src].map((src) => (src ? decode(src).then((img) => img.decode()).catch(() => {}) : null)));
   const toMaster = masterSize(source, mode) / size;
+  const toFrame = (b: Box): Box => ({ x0: b.x0 / toMaster, y0: b.y0 / toMaster, x1: b.x1 / toMaster, y1: b.y1 / toMaster });
+  const toBox = (b: Box): Box => ({ x0: b.x0 * toMaster, y0: b.y0 * toMaster, x1: b.x1 * toMaster, y1: b.y1 * toMaster });
+  const apart = separable(targets);
+  const measured = new Map<string, Box>();
+  for (const tm of targets) {
+    if (!apart.has(tm.id)) continue;
+    const ink = inkIn(rest, size, size, toFrame(tm.box));
+    if (ink) measured.set(tm.id, toBox(ink));
+  }
   return {
     key, design: root, base, sprite, size, lifted: [],
-    ink: { moving: sprite ? { x0: sprite.x * toMaster, y0: sprite.y * toMaster, x1: (sprite.x + sprite.w) * toMaster, y1: (sprite.y + sprite.h) * toMaster } : null, targets: new Map() },
+    ink: { moving: sprite ? toBox({ x0: sprite.x, y0: sprite.y, x1: sprite.x + sprite.w, y1: sprite.y + sprite.h }) : null, targets: measured },
   };
 }
 

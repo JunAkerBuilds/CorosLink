@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const signedIn = vi.hoisted(() => ({ clink: false }));
-vi.mock("@/data/sync", () => ({ syncView: async () => (signedIn.clink ? {} : null) }));
+vi.mock("@/data/sync", () => ({ syncView: async () => (signedIn.clink ? { all: () => [] } : null) }));
 vi.mock("@/data/hub", async (original) => ({ ...(await original<typeof import("@/data/hub")>()), hubSession: async () => ({ state: "signedOut" }) }));
 
 import { loadAddToCalendar } from "./workouts";

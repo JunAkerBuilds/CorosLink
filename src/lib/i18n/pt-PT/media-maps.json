@@ -708,5 +708,21 @@
   "Add your Mapbox token first.": "Adiciona primeiro o teu token do Mapbox.",
   "Mapbox doesn't accept the saved token any more. Paste a new one, or remove it.": "O Mapbox já não aceita o token guardado. Cola um novo ou remove-o.",
   "{watch} doesn't show offline maps, so map areas can't go on it.": "O {watch} não mostra mapas offline, por isso não aceita zonas de mapa.",
-  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "O {watch} aceita regiões de mapa completas, não zonas de mapa. Utilize os Mapas COROS."
+  "{watch} takes whole map regions, not map areas. Use COROS Maps instead.": "O {watch} aceita regiões de mapa completas, não zonas de mapa. Utilize os Mapas COROS.",
+  "Pick your watch model, or connect your watch.": "Escolha o modelo do seu relógio ou ligue-o.",
+  "Map areas are already being downloaded.": "Já estão a ser transferidas zonas de mapa.",
+  "Stopped. Files already downloaded are kept.": "Parado. Os ficheiros já transferidos são mantidos.",
+  "That download isn't on this computer any more.": "Essa transferência já não está neste computador.",
+  "Wait for the running download or copy to finish.": "Aguarde que a transferência ou a cópia em curso termine.",
+  "Nothing is being copied or downloaded.": "Nada está a ser copiado nem transferido.",
+  "Plug the watch in to copy maps": "Ligue o relógio para copiar mapas",
+  "Delete {name} from this computer": "Eliminar {name} deste computador",
+  "Delete from this computer": "Eliminar deste computador",
+  "Watch model": "Modelo do relógio",
+  "Pick your watch": "Escolha o seu relógio",
+  "This computer downloads the maps now. Copy them to the watch whenever it's plugged in.": "Este computador transfere os mapas agora. Copie-os para o relógio quando o ligar.",
+  "Pick your watch to see the size": "Escolha o seu relógio para ver o tamanho",
+  "Downloading {name}": "A transferir {name}",
+  "Download to this computer": "Transferir para este computador",
+  "No watch needed. Plug it in later to copy them over.": "Não é preciso o relógio. Ligue-o mais tarde para os copiar."
 }

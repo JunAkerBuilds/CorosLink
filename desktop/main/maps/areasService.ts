@@ -1,20 +1,23 @@
 // Maps' watch side at /api/desktop/maps: the watch itself (Local mode's Bluetooth link and/or the watch as a USB
 // drive), routes sent to it over Bluetooth (CorosKit's HTRK file 0x14, skipped when the same track ID and CRC16 are
 // there), and map areas, either downloaded by the watch over its own Wi-Fi (COROS task id → B6 0A) or copied here
-// over USB to Map/VSM and Map/VCM. The watch doesn't take routes over USB. See docs/maps-port.md.
+// over USB to Map/VSM and Map/VCM. With no watch connected, map areas are downloaded to this computer for the watch
+// last seen (or one picked by name) and copied over USB later. The watch doesn't take routes over USB. See
+// docs/maps-port.md.
 import { createHash, randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import {
   mapVersionFor, mapAreasRefusal, mapAreasTested,
-  type AreaPreview, type AreasStatus, type CopyProgress, type MapsWatch, type RouteSync, type WatchRoute, type WifiReadiness, type WifiTask,
+  type AreaPreview, type AreasStatus, type CopyProgress, type KnownWatch, type MapsWatch, type RouteSync, type WatchRoute, type WifiReadiness, type WifiTask,
 } from "../../maps/types";
 import { HelperProblem } from "../watch/helper";
 import { isMapTaskId, type LocalWatch, type RouteInventory } from "../watch/service";
 import { AreasProblem, MapPackageClient } from "./areas/client";
+import type { AreaFile } from "./areas/client";
 import { AreasHistory } from "./areas/history";
-import { modelCode } from "./areas/models";
-import { CopyCancelled, bytesStillNeeded, copyAreas, removeAreaFiles, watchMapFolder, type AreasDrive } from "./areas/usb";
+import { areaWatches, modelCode } from "./areas/models";
+import { CopyCancelled, bytesStillNeeded, copyAreas, downloadAreas, removeAreaFiles, removeCachedAreas, watchMapFolder, type AreasDrive } from "./areas/usb";
 import { msg, t } from "@/lib/i18n";
 
 /** A saved route as Route Studio keeps it (desktop/main/maps/routes.ts). */
@@ -40,6 +43,9 @@ export interface AreasHost {
   fetch?: typeof fetch;
   log?: (line: string) => void;
 }
+
+/** What a copy or a download is about: the areas as previewed. */
+interface AreasJob { label: string; tiles: AreaPreview["tiles"]; fileCount: number; sizeBytes: number; files: AreaFile[]; model: string }
 
 export const MIN_ROUTE_POINTS = 2;
 export const MAX_ROUTE_POINTS = 40_000;
@@ -67,7 +73,9 @@ export class AreasService {
   private syncCancelled = false;
   private inventory: RouteInventory | null = null;
   private copy: CopyProgress | undefined;
+  private download: CopyProgress | undefined;
   private copyAbort: AbortController | null = null;
+  private starting = false;
   private mapFiles: { root: string; at: number; count: number } | null = null;
 
   constructor(private readonly host: AreasHost) {
@@ -95,6 +103,7 @@ export class AreasService {
     const label = link?.model ?? status?.model ?? link?.display ?? "COROS watch";
     const model = modelCode(link?.model) ?? modelCode(status?.model);
     const refusal = mapAreasRefusal(label);
+    if (model && refusal !== "noMaps") this.history.noteWatch({ name: label, model });
     const out: MapsWatch = {
       name: label, ...(model ? { model } : {}), linked: !!link?.usable, connected: !!link?.connected, usb: !!status,
       ...(link && !link.usable && link.reason ? { linkNote: link.reason } : {}),
@@ -199,13 +208,46 @@ export class AreasService {
 
   // ── Map areas ──
 
-  /** The watch's model code for map packages, or why there's none. */
-  private async areaModel(): Promise<{ watch: MapsWatch; model: string }> {
+  /**
+   * The model code map packages are asked for, or why there's none: the connected watch's; with none connected, the
+   * watch picked by name ("PACE Pro"), else the one last seen.
+   */
+  private async areaModel(picked?: unknown): Promise<{ watch: MapsWatch | null; name: string; model: string }> {
     const watch = await this.watchInfo();
-    if (!watch) throw new AreasProblem(t("Connect your watch: Local mode over Bluetooth, or its USB cable."), "noWatch");
-    if (!watch.areas) throw new AreasProblem(t(watch.areasWhyNot === "corosMaps" ? REGIONS_ONLY : NO_MAPS, { watch: watch.name }), "unsupported");
-    if (!watch.model) throw new AreasProblem(t("C-LINK can't tell which watch this is. Pair it in Local mode so its model is known."), "noModel");
-    return { watch, model: watch.model };
+    if (watch) {
+      if (!watch.areas) throw new AreasProblem(t(watch.areasWhyNot === "corosMaps" ? REGIONS_ONLY : NO_MAPS, { watch: watch.name }), "unsupported");
+      if (!watch.model) throw new AreasProblem(t("C-LINK can't tell which watch this is. Pair it in Local mode so its model is known."), "noModel");
+      return { watch, name: watch.name, model: watch.model };
+    }
+    if (typeof picked === "string" && picked.trim()) {
+      const name = areaWatches().find((w) => w.toLowerCase() === picked.trim().toLowerCase());
+      const model = modelCode(name);
+      if (!name || !model) throw new AreasProblem(t("Map areas aren't made for this watch."), "unsupported");
+      this.history.noteWatch({ name, model });
+      return { watch: null, name, model };
+    }
+    const last = this.history.watch();
+    if (!last || mapAreasRefusal(last.name)) throw new AreasProblem(t("Pick your watch model, or connect your watch."), "noWatch");
+    return { watch: null, ...last };
+  }
+
+  /** The watch last connected or picked, for the page when none is connected. */
+  private lastWatch(): KnownWatch | null {
+    const last = this.history.watch();
+    if (!last) return null;
+    // By the name the page's list has for that model ("APEX 4 46mm" → "APEX 4"), when it has one.
+    const name = areaWatches().find((w) => w.toLowerCase() === last.name.toLowerCase()) ?? areaWatches().find((w) => modelCode(w) === last.model) ?? last.name;
+    return { name, model: last.model, mapVersion: mapVersionFor(name) };
+  }
+
+  /** Remembers a watch picked while none is connected, so COROS Maps and future visits match it immediately. */
+  private pickWatch(picked: unknown): KnownWatch {
+    const wanted = typeof picked === "string" ? picked.trim() : "";
+    const name = areaWatches().find((w) => w.toLowerCase() === wanted.toLowerCase());
+    const model = modelCode(name);
+    if (!name || !model) throw new AreasProblem(t("Map areas aren't made for this watch."), "unsupported");
+    this.history.noteWatch({ name, model });
+    return this.lastWatch()!;
   }
 
   async areas(refresh = false): Promise<AreasStatus> {
@@ -227,14 +269,18 @@ export class AreasService {
         this.log(`Map areas: the watch's downloads couldn't be read: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    return { watch, tasks, ...(readiness ? { readiness } : {}), ...(this.copy ? { copy: this.copy } : {}), history: this.history.areas(), checkedAt: new Date().toISOString() };
+    const last = this.lastWatch();
+    return {
+      watch, tasks, ...(readiness ? { readiness } : {}), ...(this.copy ? { copy: this.copy } : {}), ...(this.download ? { download: this.download } : {}),
+      saved: this.history.saved(), history: this.history.areas(), ...(last ? { lastWatch: last } : {}), pickable: areaWatches(), checkedAt: new Date().toISOString(),
+    };
   }
 
-  private async preview(tiles: unknown): Promise<AreaPreview> {
-    const { watch, model } = await this.areaModel();
+  private async preview(tiles: unknown, picked?: unknown): Promise<AreaPreview> {
+    const { watch, name, model } = await this.areaModel(picked);
     const preview = await this.client.preview(tiles, model);
-    const out: AreaPreview = { id: preview.id, tiles: preview.tiles, fileCount: preview.fileCount, sizeBytes: preview.sizeBytes };
-    if (watch.usb) {
+    const out: AreaPreview = { id: preview.id, watch: name, tiles: preview.tiles, fileCount: preview.fileCount, sizeBytes: preview.sizeBytes };
+    if (watch?.usb) {
       const root = await this.host.drive()?.root().catch(() => null);
       if (root) out.neededBytes = await bytesStillNeeded(preview.files, await watchMapFolder(root));
     }
@@ -244,7 +290,7 @@ export class AreasService {
   private async start(body: Record<string, unknown>): Promise<AreasStatus> {
     const previewId = String(body.previewId ?? "");
     const label = String(body.label ?? "").trim().slice(0, 120) || "Map areas";
-    const { model } = await this.areaModel();
+    const { model } = await this.areaModel(body.watch);
     const preview = this.client.take(previewId, model);
     if (body.via === "wifi") {
       const local = this.linked();
@@ -256,8 +302,53 @@ export class AreasService {
       this.history.addArea({ id: randomUUID(), label, tiles: preview.tiles, fileCount: preview.fileCount, sizeBytes: preview.sizeBytes, via: "wifi", at: new Date().toISOString(), files: preview.files, taskId, model });
       return this.areas(true);
     }
+    const about = { label, tiles: preview.tiles, fileCount: preview.fileCount, sizeBytes: preview.sizeBytes, files: preview.files, model };
+    if (body.via === "computer") {
+      this.assertIdle();
+      this.client.forget(previewId);
+      this.startDownload(about);
+      return this.areas();
+    }
     if (body.via !== "usb") throw new AreasProblem(t("Pick Wi-Fi or USB."));
-    if (this.copy?.state === "copying") throw new AreasProblem(t("Map areas are already being copied to the watch."), "busy", 409);
+    await this.withStarting(() => this.startCopy(about, () => this.client.forget(previewId)));
+    return this.areas();
+  }
+
+  private assertIdle(busyMessage?: string): void {
+    if (this.starting || this.copy?.state === "copying") throw new AreasProblem(busyMessage ?? t("Map areas are already being copied to the watch."), "busy", 409);
+    if (this.download?.state === "copying") throw new AreasProblem(busyMessage ?? t("Map areas are already being downloaded."), "busy", 409);
+  }
+
+  /** Serializes async cache/USB work and setup, so two requests can't both pass `assertIdle`. */
+  private async withStarting<T>(work: () => Promise<T>, busyMessage?: string): Promise<T> {
+    this.assertIdle(busyMessage);
+    this.starting = true;
+    try { return await work(); } finally { this.starting = false; }
+  }
+
+  /** Downloads the areas' files to this computer, with no watch needed, and keeps them for a USB copy later. */
+  private startDownload(about: AreasJob): void {
+    const abort = new AbortController();
+    this.copyAbort = abort;
+    this.download = { state: "copying", label: about.label, copiedBytes: 0, totalBytes: 0, files: about.files.length, filesDone: 0 };
+    void downloadAreas({
+      label: about.label, files: about.files, cache: this.cache, fetch: this.host.fetch, signal: abort.signal,
+      onProgress: (p) => { if (this.copyAbort === abort) this.download = p; },
+    }).then((done) => {
+      const { label, tiles, fileCount, sizeBytes, files, model } = about;
+      this.history.addSaved({ id: randomUUID(), label, tiles, fileCount, sizeBytes, at: new Date().toISOString(), files, model });
+      this.download = done;
+    }).catch((error: unknown) => {
+      const base = this.download ?? { label: about.label, copiedBytes: 0, totalBytes: 0, files: about.files.length, filesDone: 0 };
+      this.download = error instanceof CopyCancelled || abort.signal.aborted
+        ? { ...base, state: "cancelled", message: t("Stopped. Files already downloaded are kept.") }
+        : { ...base, state: "failed", message: error instanceof Error ? error.message : String(error) };
+    }).finally(() => { if (this.copyAbort === abort) this.copyAbort = null; });
+  }
+
+  /** Copies the areas' files the plugged-in watch lacks, downloading any this computer doesn't hold yet. */
+  private async startCopy(about: AreasJob, started?: () => void): Promise<void> {
+    const { label, files } = about;
     const drive = this.host.drive();
     const root = await drive?.root().catch(() => null);
     if (!drive || !root) throw new AreasProblem(t("Plug in your watch with its USB cable first."), "noUsb");
@@ -265,17 +356,17 @@ export class AreasService {
     const mapFolder = await watchMapFolder(root);
     const abort = new AbortController();
     this.copyAbort = abort;
-    this.copy = { state: "copying", label, copiedBytes: 0, totalBytes: 0, files: preview.files.length, filesDone: 0 };
-    this.client.forget(previewId);
+    this.copy = { state: "copying", label, copiedBytes: 0, totalBytes: 0, files: files.length, filesDone: 0 };
+    started?.();
     const run = () => copyAreas({
-      label, files: preview.files, mapFolder, cache: this.cache, freeBytes: status.freeBytes, fetch: this.host.fetch, signal: abort.signal,
+      label, files, mapFolder, cache: this.cache, freeBytes: status.freeBytes, fetch: this.host.fetch, signal: abort.signal,
       onProgress: (p) => { if (this.copyAbort === abort) this.copy = p; },
     });
     void (drive.exclusive ? drive.exclusive(run) : run()).then((done) => {
+      this.history.addArea({ id: randomUUID(), label, tiles: about.tiles, fileCount: about.fileCount, sizeBytes: about.sizeBytes, via: "usb", at: new Date().toISOString(), files, model: about.model });
       this.copy = done;
-      this.history.addArea({ id: randomUUID(), label, tiles: preview.tiles, fileCount: preview.fileCount, sizeBytes: preview.sizeBytes, via: "usb", at: new Date().toISOString(), files: preview.files, model });
-    }, (error: unknown) => {
-      const base = this.copy ?? { label, copiedBytes: 0, totalBytes: 0, files: preview.files.length, filesDone: 0 };
+    }).catch((error: unknown) => {
+      const base = this.copy ?? { label, copiedBytes: 0, totalBytes: 0, files: files.length, filesDone: 0 };
       this.copy = error instanceof CopyCancelled || abort.signal.aborted
         ? { ...base, state: "cancelled", message: t("Stopped. Files already copied stay on the watch.") }
         : { ...base, state: "failed", message: error instanceof Error ? error.message : String(error) };
@@ -284,6 +375,30 @@ export class AreasService {
       drive.invalidate?.();
       this.mapFiles = null;
     });
+  }
+
+  /** Copies a download kept on this computer to the plugged-in watch. It stays here, for another watch or another time. */
+  private async copySaved(id: string): Promise<AreasStatus> {
+    const record = this.history.savedArea(id);
+    if (!record) throw new AreasProblem(t("That download isn't on this computer any more."), "notFound", 404);
+    await this.withStarting(async () => {
+      const watch = await this.watchInfo();
+      if (watch && !watch.areas) throw new AreasProblem(t(watch.areasWhyNot === "corosMaps" ? REGIONS_ONLY : NO_MAPS, { watch: watch.name }), "unsupported");
+      await this.startCopy({ ...record, model: watch?.model ?? record.model });
+    });
+    return this.areas();
+  }
+
+  /** Forgets a download and takes its files off this computer, except those another download still uses. */
+  private async removeSaved(id: string): Promise<AreasStatus> {
+    if (!this.history.savedArea(id)) throw new AreasProblem(t("That download isn't on this computer any more."), "notFound", 404);
+    await this.withStarting(async () => {
+      const record = this.history.savedArea(id);
+      if (!record) throw new AreasProblem(t("That download isn't on this computer any more."), "notFound", 404);
+      const keep = this.history.savedFilesBesides(id);
+      await removeCachedAreas(record.files.filter((f) => !keep.has(`${f.layer}/${f.name}`)), this.cache);
+      this.history.removeSaved(id);
+    }, t("Wait for the running download or copy to finish."));
     return this.areas();
   }
 
@@ -294,7 +409,7 @@ export class AreasService {
       await this.linked().removeMapTask(body.taskId);
       return this.areas(true);
     }
-    if (!this.copyAbort) throw new AreasProblem(t("Nothing is being copied."), "idle");
+    if (!this.copyAbort) throw new AreasProblem(t("Nothing is being copied or downloaded."), "idle");
     this.copyAbort.abort();
     return this.areas();
   }
@@ -303,7 +418,7 @@ export class AreasService {
     const record = this.history.area(id);
     if (!record) throw new AreasProblem(t("Those map areas aren't in the list any more."), "notFound", 404);
     if (!forget) {
-      if (this.copy?.state === "copying") throw new AreasProblem(t("Wait for the copy to the watch to finish."), "busy", 409);
+      if (this.starting || this.copy?.state === "copying") throw new AreasProblem(t("Wait for the copy to the watch to finish."), "busy", 409);
       const drive = this.host.drive();
       const root = await drive?.root().catch(() => null);
       if (!drive || !root) throw new AreasProblem(t("Plug in your watch with its USB cable to take map areas off it."), "noUsb");
@@ -326,18 +441,23 @@ export class AreasService {
     const body = async () => (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const routeSync = /^\/routes\/([^/]+)\/sync$/.exec(sub);
     const historyItem = /^\/areas\/history\/([^/]+)$/.exec(sub);
-    const owned = ["/watch", "/watch/routes", "/sync", "/sync/cancel", "/areas", "/areas/preview", "/areas/start", "/areas/cancel"].includes(sub) || routeSync || historyItem;
+    const savedItem = /^\/areas\/saved\/([^/]+)(\/copy)?$/.exec(sub);
+    const owned = ["/watch", "/watch/last", "/watch/routes", "/sync", "/sync/cancel", "/areas", "/areas/preview", "/areas/start", "/areas/cancel"].includes(sub) || routeSync || historyItem || savedItem;
     if (!owned) return null;
     try {
       if (routeSync && method === "POST") return await this.startSync(decodeURIComponent(routeSync[1]));
       if (historyItem && method === "DELETE") return json(await this.removeHistory(decodeURIComponent(historyItem[1]), url.searchParams.get("forget") === "1"));
+      if (savedItem?.[2] && method === "POST") return json(await this.copySaved(decodeURIComponent(savedItem[1])));
+      if (savedItem && !savedItem[2] && method === "DELETE") return json(await this.removeSaved(decodeURIComponent(savedItem[1])));
       switch (`${method} ${sub}`) {
         case "GET /watch": return json(await this.watchInfo());
+        case "GET /watch/last": return json(this.lastWatch());
+        case "PUT /watch/last": { const b = await body(); return json(this.pickWatch(b.watch)); }
         case "GET /sync": return json(this.sync);
         case "POST /sync/cancel": return json(await this.cancelSync());
         case "GET /watch/routes": return json({ routes: await this.watchRoutes() });
         case "GET /areas": return json(await this.areas(url.searchParams.get("refresh") === "1"));
-        case "POST /areas/preview": return json(await this.preview((await body()).tiles));
+        case "POST /areas/preview": { const b = await body(); return json(await this.preview(b.tiles, b.watch)); }
         case "POST /areas/start": return json(await this.start(await body()));
         case "POST /areas/cancel": return json(await this.cancel(await body()));
         default: return problem(t("Not a Maps action."), "method", 405);

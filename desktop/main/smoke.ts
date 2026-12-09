@@ -292,7 +292,7 @@ export async function runSmoke(window: BrowserWindow, origin: string, folder: st
     log.push(`--- studio parts: controls ${await run(partControls)}`);
     await run(`document.querySelector(".st-insp .st-np-grid")?.scrollIntoView({ block: "start" })`);
     window.webContents.invalidate(); await wait(400); await shot("studio-parts-states.png");
-    log.push(`--- studio parts: icon ${await click('.st-insp [aria-label="Part"] button', "Icon")}; own font ${await click('.st-insp [aria-label="Icon own font"]')}`); await wait(1200);
+    log.push(`--- studio parts: icon ${await click('.st-insp [aria-label="Part"] button', "Icon")}; own font ${await run(`Boolean(document.querySelector('.st-insp [aria-label="Icon weight"]'))`)}`); await wait(1200);
     log.push(`--- studio parts: icon controls ${await run(partControls)}`);
     await run(`document.querySelector(".st-insp .st-np-grid")?.scrollIntoView({ block: "start" })`);
     window.webContents.invalidate(); await wait(400); await shot("studio-parts-icon.png");
@@ -364,7 +364,7 @@ export async function runSmoke(window: BrowserWindow, origin: string, folder: st
     }
     await click(".st-tools .chip", "Simulate");
     await wait(600);
-    log.push(`--- studio spot: simulation ${await run(`[...document.querySelectorAll(".st-sim .st-range")].map((l) => l.querySelector("span")?.textContent + ": " + [...l.querySelectorAll('[role="group"] button')].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : "")).join("/")).join(" | ")`)}`);
+    log.push(`--- studio spot: simulation ${await run(`[...document.querySelectorAll(".st-sim .st-row")].map((l) => l.querySelector("span")?.textContent + ": " + [...l.querySelectorAll('[role="group"] button')].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : "")).join("/")).join(" | ")`)}`);
     log.push(`--- studio spot: simulate Off ${await click('.st-sim [aria-label="Bluetooth state"] button', "Off")}`);
     await wait(1200); window.webContents.invalidate(); await wait(300); await shot("studio-spot-sim.png");
     log.push(`--- studio spot: after the simulation ${await spotState()}`);

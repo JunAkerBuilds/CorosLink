@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { makeDefaultDesign } from "../watchface/engine/watchfaceBackground";
+import { nativeDataBounds, nativeDataSize } from "../watchface/engine/nativeData";
 import type { EditorLayer } from "../watchface/engine/watchfaceEditorModel";
 import {
   addShadow, addStroke, align, assetKey, baseline, canMove, distribute, nudge, panelOf, replaceAsset, restoreAsset, setLocked, isLocked, setStrokes,
-  setTypo, shadowsOf, strokesOf, typoOf, isPercentLayer, percentOf, setPercent, resizeBy, canResize, moveNativeIcon, nativeIconBox,
+  setTypo, shadowsOf, strokesOf, typoOf, isPercentLayer, percentOf, setPercent, resizeBy, canResize, resizeAxis, canResizeAxis,
+  rotationOf, setRotation, canRotate, chartPartBounds, moveChartPart, moveNativeIcon, moveNativeValue, nativeIconBox, nativeValueBox,
 } from "./studioEdits";
 
 const base = () => ({ ...makeDefaultDesign(), staticSeparators: { colon: { enabled: true, x: 400, y: 300, size: 80, color: "#ffffff" }, dateSlash: { enabled: false, x: 0, y: 0, size: 20, color: "#ffffff" } } });
@@ -188,5 +190,172 @@ describe("a native field's icon on the face", () => {
     expect(moveNativeIcon(locked, chart, 5, 5)).toBe(locked);
     const alone = { ...withChart(), nativeData: { chart: { ...withChart().nativeData.chart, parts: { value: { enabled: false } } } } };
     expect(nativeIconBox(alone, chart)).toBeNull();
+    expect(nativeValueBox(alone, chart)).toBeNull();
+  });
+
+  it("gives the digits their own grip beside the icon and moves only them", () => {
+    const d = withChart(2);
+    expect(nativeValueBox(d, chart)).toEqual({ x0: 380, y0: 400, x1: 572, y1: 496 });
+    const moved = moveNativeValue(d, chart, -20, 30);
+    expect(moved.nativeData!.chart.parts?.value).toMatchObject({ x: 30, y: 15 });
+    expect(nativeValueBox(moved, chart)).toEqual({ x0: 360, y0: 430, x1: 552, y1: 526 });
+    expect(moved.nativeData!.chart.parts?.icon).toBeUndefined();
+    expect(moved.nativeData!.chart).toMatchObject({ x: 300, y: 400 });
+
+    const iconOff = { ...withChart(), nativeData: { chart: { ...withChart().nativeData.chart, parts: { icon: { enabled: false } } } } };
+    expect(nativeValueBox(iconOff, chart)).toBeNull();
+    const locked = setLocked(withChart(), chart, true);
+    expect(nativeValueBox(locked, chart)).toBeNull();
+    expect(moveNativeValue(locked, chart, 5, 5)).toBe(locked);
+  });
+
+  it("keeps the field's bounds wrapped around its icon and digits after moving them separately", () => {
+    const stress = layer({ id: "native:stress", kind: "metric", nativeDataId: "stress" });
+    const start = { ...base(), nativeData: { stress: { enabled: true, x: 280, y: 500, scale: 1, color: "#ffffff" } } };
+    // Moving both parts right and up (negative Shift Y) must move the selection box with them instead of collapsing it at the original origin.
+    const bothMoved = moveNativeValue(moveNativeIcon(start, stress, 116, -43), stress, 116, -43);
+    expect(nativeDataBounds("stress", bothMoved.nativeData!)).toEqual({ x0: 396, y0: 457, x1: 532, y1: 505 });
+    expect(nativeDataSize("stress", bothMoved.nativeData!.stress)).toEqual({ width: 136, height: 48 });
+
+    // Moving only the icon above/left expands the bounds to cover both icon and digits without leaving dead space at the origin.
+    const iconOnly = moveNativeIcon(start, stress, -40, -60);
+    expect(nativeDataBounds("stress", iconOnly.nativeData!)).toEqual({ x0: 240, y0: 440, x1: 416, y1: 548 });
+
+    // Moving with a scale keeps bounds matching the union of the icon and digit boxes.
+    const scaled = { ...base(), nativeData: { stress: { enabled: true, x: 280, y: 500, scale: 2, color: "#ffffff" } } };
+    const scaledMoved = moveNativeValue(moveNativeIcon(scaled, stress, 40, -80), stress, 20, -100);
+    const iconBox = nativeIconBox(scaledMoved, stress)!;
+    const valueBox = nativeValueBox(scaledMoved, stress)!;
+    expect(nativeDataBounds("stress", scaledMoved.nativeData!)).toEqual({
+      x0: Math.min(iconBox.x0, valueBox.x0),
+      y0: Math.min(iconBox.y0, valueBox.y0),
+      x1: Math.max(iconBox.x1, valueBox.x1),
+      y1: Math.max(iconBox.y1, valueBox.y1),
+    });
+  });
+});
+
+describe("resizing a chart layer from the canvas", () => {
+  const chart = layer({ id: "native:chart", kind: "metric", nativeDataId: "chart" });
+  const baro = () => ({
+    ...base(),
+    nativeData: { chart: { enabled: true, x: 280, y: 500, scale: 1, color: "#ffffff", chartSource: "chart_baro", chartWidth: 240, chartHeight: 120 } },
+  });
+
+  it("scales both the readout and the graph on a graph page without changing scale", () => {
+    const d = baro();
+    expect(canResize(d, chart, null)).toBe(true);
+    expect(canResize(setLocked(d, chart, true), chart, null)).toBe(false);
+    const big = resizeBy(d, chart, 1.5, null)!;
+    const c = big.nativeData!.chart;
+    expect(c.scale).toBe(1);
+    expect(c.parts?.plot).toMatchObject({ x: 0, y: 87, width: 360, height: 180 });
+    expect(c.parts?.icon).toMatchObject({ x: 0, y: 0, width: 54, height: 72 });
+    expect(c.parts?.value).toMatchObject({ x: 60, y: 0, width: 144, height: 72, digitWidth: 36 });
+    expect(c.parts?.background).toBeUndefined();
+  });
+
+  it("scales enabled graph backdrops and masks along with the plot", () => {
+    const d = {
+      ...baro(),
+      nativeData: { chart: { ...baro().nativeData.chart, parts: { background: { enabled: true, x: 0, y: 58, width: 240, height: 120 } } } },
+    };
+    const big = resizeBy(d, chart, 1.5, null)!;
+    expect(big.nativeData!.chart.parts?.background).toMatchObject({ x: 0, y: 87, width: 360, height: 180 });
+  });
+
+  it("scales only the readout on a daily page that draws no graph", () => {
+    const d = {
+      ...base(),
+      nativeData: { chart: { enabled: true, x: 280, y: 500, scale: 1, color: "#ffffff", chartSource: "chart_stress", chartWidth: 240, chartHeight: 120 } },
+    };
+    const big = resizeBy(d, chart, 1.5, null)!;
+    expect(big.nativeData!.chart.parts?.value).toMatchObject({ width: 144, height: 72 });
+    expect(big.nativeData!.chart.parts?.plot).toBeUndefined();
+  });
+
+  it("moves and resizes the chart's graph and readout independently", () => {
+    const d = baro();
+    const graphBefore = chartPartBounds(d, "graph")!;
+    const readoutBefore = chartPartBounds(d, "readout")!;
+
+    const movedGraph = moveChartPart(d, "graph", -20, -100);
+    expect(chartPartBounds(movedGraph, "graph")).toEqual({
+      x0: graphBefore.x0 - 20, y0: graphBefore.y0 - 100, x1: graphBefore.x1 - 20, y1: graphBefore.y1 - 100,
+    });
+    expect(chartPartBounds(movedGraph, "readout")).toEqual(readoutBefore);
+
+    const movedReadout = moveChartPart(d, "readout", 30, -15);
+    expect(chartPartBounds(movedReadout, "readout")).toEqual({
+      x0: readoutBefore.x0 + 30, y0: readoutBefore.y0 - 15, x1: readoutBefore.x1 + 30, y1: readoutBefore.y1 - 15,
+    });
+    expect(chartPartBounds(movedReadout, "graph")).toEqual(graphBefore);
+
+    const widerGraph = resizeAxis(d, chart, "x", 1.5, null, "graph")!;
+    expect(widerGraph.nativeData!.chart.parts?.plot).toMatchObject({ width: 360 });
+    expect(widerGraph.nativeData!.chart.parts?.plot?.height).toBeUndefined();
+    expect(widerGraph.nativeData!.chart.parts?.value).toBeUndefined();
+
+    const tallerGraph = resizeAxis(d, chart, "y", 0.5, null, "graph")!;
+    expect(tallerGraph.nativeData!.chart.parts?.plot).toMatchObject({ height: 60 });
+    expect(tallerGraph.nativeData!.chart.parts?.plot?.width).toBeUndefined();
+
+    expect(canResizeAxis(d, chart, null, "graph")).toBe(true);
+    expect(canResizeAxis(d, chart, null, "readout")).toBe(false);
+    expect(canResizeAxis(d, chart, null, null)).toBe(false);
+
+    const biggerReadout = resizeBy(d, chart, 1.5, null, "readout")!;
+    expect(biggerReadout.nativeData!.chart.parts?.value).toMatchObject({ width: 144, height: 72 });
+    expect(biggerReadout.nativeData!.chart.parts?.plot).toBeUndefined();
+  });
+});
+
+describe("edge resize and canvas rotation", () => {
+  it("stretches shapes, imported images and template PNG dates along one axis only", () => {
+    const d = base();
+    const shape = layer({ id: "el", kind: "configAsset", backgroundElementId: "r1" });
+    const withRect = { ...d, backgroundElements: [{ id: "r1", kind: "rect" as const, x: 100, y: 100, rotation: 0, width: 100, height: 40, cornerRadius: 0, fill: "#fff" }] };
+    expect(canResizeAxis(withRect, shape, null)).toBe(true);
+    expect(resizeAxis(withRect, shape, "x", 2, null)!.backgroundElements![0]).toMatchObject({ width: 200, height: 40 });
+    expect(resizeAxis(withRect, shape, "y", 0.5, null)!.backgroundElements![0]).toMatchObject({ width: 100, height: 20 });
+
+    const spriteLayer = layer({ id: "sp", kind: "customSprite", spriteId: "s1" });
+    const withSprite = {
+      ...d,
+      designSprites: [{ id: "s1", dataUrl: "data:image/png;base64,", sourceWidth: 100, sourceHeight: 80, width: 100, height: 80, x: 50, y: 50, scale: 1, rotation: 0 }],
+    };
+    expect(canResizeAxis(withSprite, spriteLayer, null)).toBe(true);
+    expect(resizeAxis(withSprite, spriteLayer, "x", 1.5, null)!.designSprites[0]).toMatchObject({ width: 150, height: 80, scale: 1 });
+    expect(resizeAxis(withSprite, spriteLayer, "y", 0.5, null)!.designSprites[0]).toMatchObject({ width: 100, height: 40, scale: 1 });
+
+    // 90°/270° rotated shapes swap screen X/Y against local width/height; oblique angles disable edge stretching.
+    const turned = setRotation(withRect, shape, 90);
+    expect(canResizeAxis(turned, shape, null)).toBe(true);
+    expect(resizeAxis(turned, shape, "x", 2, null)!.backgroundElements![0]).toMatchObject({ width: 100, height: 80 });
+    expect(resizeAxis(turned, shape, "y", 0.5, null)!.backgroundElements![0]).toMatchObject({ width: 50, height: 40 });
+    expect(canResizeAxis(setRotation(withRect, shape, 35), shape, null)).toBe(false);
+
+    // Time digits only scale uniformly.
+    expect(canResizeAxis(d, layer({ id: "hours", timePartId: "hours" }), null)).toBe(false);
+  });
+
+  it("reads and writes normalised rotation for rotatable layers and refuses locked or non-rotatable ones", () => {
+    const d = base();
+    const hours = layer({ id: "hours", timePartId: "hours" });
+    expect(canRotate(d, hours)).toBe(true);
+    expect(rotationOf(d, hours)).toBe(0);
+    expect(rotationOf(setRotation(d, hours, -15), hours)).toBe(345);
+    expect(rotationOf(setRotation(d, hours, 405), hours)).toBe(45);
+    expect(canRotate(setLocked(d, hours, true), hours)).toBe(false);
+
+    const shape = layer({ id: "el", kind: "configAsset", backgroundElementId: "r1" });
+    const withRect = { ...d, backgroundElements: [{ id: "r1", kind: "rect" as const, x: 100, y: 100, rotation: 30, width: 100, height: 40, cornerRadius: 0, fill: "#fff" }] };
+    expect(rotationOf(withRect, shape)).toBe(30);
+    expect(setRotation(withRect, shape, 30)).toBe(withRect);
+    expect(setRotation(withRect, shape, 90).backgroundElements![0]).toMatchObject({ rotation: 90 });
+
+    const colon = layer({ id: "staticColon", kind: "separators", staticSeparatorId: "colon" });
+    expect(canRotate(d, colon)).toBe(false);
+    expect(rotationOf(d, colon)).toBeNull();
   });
 });

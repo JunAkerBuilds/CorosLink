@@ -6,6 +6,8 @@ import { addMinutes, weatherFrom, weatherUrl } from "@/lib/openMeteo";
 import { SAMPLE_ACTIVITIES, sampleActivityDetail } from "@/data/sample/activities";
 import { syncView } from "@/data/sync";
 import { syncNow } from "@/data/sync/engine";
+import { hubRenameActivity, hubSaveFeeling, hubSession } from "@/data/hub";
+import { put, remove } from "@/data/sync/engine";
 import { trainingOfAsync } from "@/data/sync/trainingLocal";
 import {
   activitiesFromItems, activityFromNative, detailFromBody, exerciseNames, gymWorkoutFromWatch, matchGymWorkout, strengthFromGym, strengthFromWatch,
@@ -175,7 +177,13 @@ export interface StrengthSession {
 export interface Weather {
   tempC: number; feelsC?: number; humidityPct?: number; dewPointC?: number;
   windKmh?: number; windFrom?: string; gustKmh?: number; finishTempC?: number; sky?: string; note?: string;
+  /** What kind of sky `sky` names, for its icon. */
+  skyKind?: SkyKind;
+  /** Where the reading is from, as a caption. */
+  source?: string;
 }
+
+export type SkyKind = "clear" | "cloud" | "fog" | "rain" | "snow" | "storm";
 
 /** Things only some sources hold. Every one is left out when the source has nothing, and its card is not drawn. */
 export interface ActivityExtras {
@@ -186,7 +194,7 @@ export interface ActivityExtras {
   watchTempC?: [number, number];
   summary?: string;
   weather?: Weather;
-  journal?: { felt?: number; tags?: string[]; note?: string };
+  journal?: { felt?: number; tags?: string[]; note?: string; /** COROS has the same. */ coros?: boolean };
   gear?: { name: string; note?: string };
   records?: RecordRow[];
   relativeEffort?: { score: number; harderThanPct: number | null; basis: string };
@@ -279,6 +287,8 @@ export async function getActivity(id: string): Promise<Loaded<ActivityDetail | n
   const lang = language();
   const base = lang.split("-")[0];
   const note = notes.find((n) => n.language.split("-")[0] === base) ?? notes.sort((a, b) => b.writtenAt - a.writtenAt)[0];
+  const journal = view.get("activity.journal", id);
+  if (journal && (journal.felt || journal.note)) detail.extras = { ...detail.extras, journal: { felt: journal.felt, note: journal.note, coros: journal.coros === true } };
   if (note) detail.extras = { ...detail.extras, summary: note.text };
   else askForNote(id, lang);
   if (!detail.extras?.weather) {
@@ -289,7 +299,7 @@ export async function getActivity(id: string): Promise<Loaded<ActivityDetail | n
 }
 
 /** Weather already read for an activity, kept in this browser so a visit asks Open-Meteo once. */
-const weatherStore = createStore<Record<string, Weather>>("activity.weather.v1", {});
+const weatherStore = createStore<Record<string, Weather>>("activity.weather.v2", {});
 
 /**
  * The weather at the start of an outdoor activity's route, from Open-Meteo. Null for one without a route,
@@ -333,17 +343,26 @@ function askForNote(id: string, language: string): void {
   }).then((response) => { if (response.ok) void syncNow().catch(() => {}); }, () => {});
 }
 
-export const IMPORT_TYPES = [".fit", ".gpx", ".tcx"] as const;
-
-/** Reading activity files is not built: this always throws, so the screen can say so. */
-export async function importActivityFile(file: { name: string }): Promise<never> {
-  const known = IMPORT_TYPES.some((ext) => file.name.toLowerCase().endsWith(ext));
-  throw new NotWiredError(
-    "activities.import",
-    known
-      ? t("Importing files is not connected yet. {file} was not added.", { file: file.name })
-      : t("{file} is not a .fit, .gpx or .tcx file, and importing is not connected yet.", { file: file.name }),
-  );
+/**
+ * Has the server write this workout's note again, whatever it wrote before; the new one arrives as a synced item.
+ * Throws with the server's sentence when it can't (no AI picked, the AI unreachable).
+ */
+export async function writeNoteAgain(id: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch("/api/ai/note", {
+      method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" },
+      body: JSON.stringify({ kind: "workout", key: id, language: language(), imperial: imperial(), utcOffsetMinutes: -new Date().getTimezoneOffset(), again: true }),
+    });
+  } catch {
+    throw new Error(t("C-LINK couldn't be reached. Try again."));
+  }
+  if (!response.ok) {
+    const said = ((await response.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message;
+    throw new Error(said ?? t("C-LINK couldn't finish that. Try again."));
+  }
+  await syncNow().catch(() => {});
 }
 
 export async function exportActivityFit(id: string): Promise<never> {
@@ -375,3 +394,41 @@ export function loadMapToken(): Promise<string | null> {
 
 /** Table columns the person chose to hide, saved in this browser. */
 export const hiddenColumnsStore = createStore<string[]>("activities.hiddenColumns", []);
+
+/** The longest name COROS takes for an activity. */
+export const MAX_ACTIVITY_NAME = 150;
+
+/** Whether COROS knows the activity by this id (its own are digits; one read straight off the watch has none yet). */
+export const knownToCoros = (id: string): boolean => /^\d{1,40}$/.test(id);
+
+/** Renames a recorded activity on the COROS account, then here. Needs Training Hub signed in. */
+export async function renameActivity(id: string, name: string): Promise<void> {
+  await hubRenameActivity(id, name);
+  await syncNow().catch(() => {});
+}
+
+/** The longest note kept with an activity. */
+export const MAX_ACTIVITY_NOTE = 500;
+
+/**
+ * Keeps how an activity went: how hard it felt (1 very light … 5 max effort, null for not said) and a note. Kept on
+ * this computer always; also sent to the COROS account when Training Hub is signed in and COROS knows the activity.
+ * Answers whether COROS has it; throws COROS's refusal after the copy here is kept.
+ */
+export async function saveJournal(id: string, felt: number | null, note: string): Promise<{ coros: boolean }> {
+  const text = note.trim().slice(0, MAX_ACTIVITY_NOTE);
+  const keep = (coros: boolean) => {
+    if (felt == null && !text) remove("activity.journal", id);
+    else put("activity.journal", id, { ...(felt != null ? { felt } : {}), ...(text ? { note: text } : {}), ...(coros ? { coros: true } : {}) });
+  };
+  const signedIn = knownToCoros(id) && (await hubSession().catch(() => null))?.state === "signedIn";
+  if (!signedIn) { keep(false); return { coros: false }; }
+  try {
+    await hubSaveFeeling(id, felt ?? 0, text);
+  } catch (e) {
+    keep(false);
+    throw e;
+  }
+  keep(true);
+  return { coros: true };
+}

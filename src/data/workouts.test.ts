@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleLibrary } from "@/data/sample/workoutLibrary";
 import { sampleProfile } from "@/data/sample/workouts";
-import { savedFromDoc, workoutEntries } from "./workouts";
+import { athleteNumbers, savedFromDoc, workoutEntries } from "./workouts";
 
 const doc = (id: string) => sampleLibrary.find((w) => w.id === id)!.doc;
 const at = new Date("2026-11-20T08:00:00Z");
@@ -28,5 +28,21 @@ describe("a builder workout in this browser's calendar", () => {
   it("keeps a weekly repeat the first builder set", () => {
     const saved = savedFromDoc(doc("sample-lib-long"), "2026-11-22", "w-3", null, 4, at);
     expect(workoutEntries(saved).map((e) => e.date)).toEqual(["2026-11-22", "2026-11-29", "2026-12-06", "2026-12-13"]);
+  });
+});
+
+describe("the athlete's own numbers, from what the phone sent", () => {
+  const day = (d: number, restingHR?: number) => ({ day: { year: 2026, month: 12, day: d }, ...(restingHR === undefined ? {} : { restingHR }) });
+
+  it("takes max and threshold heart rate, threshold pace and FTP from the training view, and the latest resting heart rate", () => {
+    const training = { maxHr: 189, thresholdHr: 168, thresholdPaceSecPerKm: 268.4, ftp: 236 };
+    expect(athleteNumbers(training, [day(7, 47), day(5, 51), day(8)])).toEqual({ maxHr: 189, restingHr: 47, lthr: 168, thresholdPace: 268.4, ftp: 236 });
+  });
+
+  it("leaves out what the phone hasn't sent, and is null when it sent nothing", () => {
+    expect(athleteNumbers({ maxHr: 189, ftp: 0 }, [])).toEqual({ maxHr: 189 });
+    expect(athleteNumbers(undefined, [day(8, 50)])).toEqual({ restingHr: 50 });
+    expect(athleteNumbers(undefined, [])).toBeNull();
+    expect(athleteNumbers({}, [day(8)])).toBeNull();
   });
 });

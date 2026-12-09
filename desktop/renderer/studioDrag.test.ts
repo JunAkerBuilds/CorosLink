@@ -47,10 +47,19 @@ describe("studio drag isolation", () => {
     expect(chart.enabled).toBe(true);
     expect(Object.keys(chart.readouts ?? {})).toEqual(["chart_heart", "chart_step"]);
     for (const part of ["icon", "value", "plot"] as const) expect(chart.parts?.[part]?.enabled).toBe(false);
+
+    // Dragging only the graph leaves the readout in the base; dragging only the readout leaves the graph.
+    const withoutGraph = withoutLayers(design, [layer({ id: "native:chart", nativeDataId: "chart" })], "graph").nativeData!.chart!;
+    expect(withoutGraph.parts?.plot?.enabled).toBe(false);
+    expect(withoutGraph.parts?.value?.enabled).not.toBe(false);
+    const withoutReadout = withoutLayers(design, [layer({ id: "native:chart", nativeDataId: "chart" })], "readout").nativeData!.chart!;
+    expect(withoutReadout.parts?.value?.enabled).toBe(false);
+    expect(withoutReadout.parts?.plot?.enabled).not.toBe(false);
   });
 
   it("keys drag frames by the layers, whatever order they were picked in", () => {
     expect(dragKey(["b", "a"], "current", 800)).toBe(dragKey(["a", "b"], "current", 800));
     expect(dragKey(["a"], "current", 800)).not.toBe(dragKey(["a"], "aod", 800));
+    expect(dragKey(["native:chart"], "current", 800, {}, "graph")).not.toBe(dragKey(["native:chart"], "current", 800, {}, "readout"));
   });
 });

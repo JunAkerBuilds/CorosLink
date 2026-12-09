@@ -122,7 +122,7 @@ function morningTempo(activity: Activity): ActivityDetail {
     extras: {
       device: "PACE Pro", elapsedS: 2341.52, watchTempC: [17, 24],
       summary: "A controlled tempo. You held the four middle kilometres within 3.42 s of each other at 4:34, right on threshold pace, and your heart rate rose only 9 bpm across them. The second half was 0.4% faster than the first for the same effort. Keep tomorrow easy.",
-      weather: { tempC: 9, feelsC: 7, humidityPct: 81, dewPointC: 6, windKmh: 11, windFrom: "NW", gustKmh: 19, finishTempC: 10, sky: "Clear", note: "Cool and dry enough that heat cost you nothing on pace." },
+      weather: { tempC: 9, feelsC: 7, humidityPct: 81, dewPointC: 6, windKmh: 11, windFrom: "NW", gustKmh: 19, finishTempC: 10, sky: "Clear", skyKind: "clear", note: "Cool and dry enough that heat cost you nothing on pace." },
       journal: { felt: 4, tags: ["One gel at 5 km", "Fuel sat well"], note: "Legs came round after the second kilometre. Held back on the last rep." },
       gear: { name: "Tempo shoes, blue pair", note: `${odometer(412_600)} · learned from your workouts` },
       records: [
@@ -172,7 +172,7 @@ function hillRide(activity: Activity): ActivityDetail {
     extras: {
       device: "PACE Pro", elapsedS: 5900.02, watchTempC: [14, 19],
       summary: "A steady hill session. You rode all three climbs within 13 W of each other, the last one the strongest, and spent 16% of the ride at threshold.",
-      weather: { tempC: 12, feelsC: 10, humidityPct: 68, dewPointC: 6, windKmh: 14, windFrom: "W", gustKmh: 26, finishTempC: 11, sky: "Partly cloudy" },
+      weather: { tempC: 12, feelsC: 10, humidityPct: 68, dewPointC: 6, windKmh: 14, windFrom: "W", gustKmh: 26, finishTempC: 11, sky: "Partly cloudy", skyKind: "cloud" },
       journal: { felt: 4, note: "Good legs on the second climb. Cold on the last descent." },
       gear: { name: "Road bike", note: `${odometer(1_284_300)} · learned from your workouts` },
       records: [

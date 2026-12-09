@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMinutes, compass, sky, weatherFrom, weatherUrl, currentWeatherUrl, weatherNowFrom } from "./openMeteo";
+import { addMinutes, compass, sky, skyKind, weatherFrom, weatherUrl, currentWeatherUrl, weatherNowFrom } from "./openMeteo";
 
 const hours = Array.from({ length: 48 }, (_, i) => `2026-11-${i < 24 ? "20" : "21"}T${String(i % 24).padStart(2, "0")}:00`);
 const answer = {
@@ -25,7 +25,8 @@ describe("Open-Meteo weather", () => {
   });
   it("reads the start between hours and the finish", () => {
     const w = weatherFrom(answer, "2026-11-20T07:30", "2026-11-20T09:00")!;
-    expect(w).toMatchObject({ tempC: 7.5, feelsC: 5.5, humidityPct: 80, dewPointC: 4, windKmh: 12, gustKmh: 30, windFrom: "SW", finishTempC: 9, sky: "Rain" });
+    expect(w).toMatchObject({ tempC: 7.5, feelsC: 5.5, humidityPct: 80, dewPointC: 4, windKmh: 12, gustKmh: 30, windFrom: "SW", finishTempC: 9, sky: "Rain", skyKind: "rain", source: "Open-Meteo · where the route starts" });
+    expect(w.note).toBeUndefined();
   });
   it("crosses midnight", () => {
     expect(weatherFrom(answer, "2026-11-20T23:30", "2026-11-21T00:40")?.finishTempC).toBeCloseTo(24 + 40 / 60, 6);
@@ -38,6 +39,10 @@ describe("Open-Meteo weather", () => {
   it("names wind and sky", () => {
     expect([compass(0), compass(350), compass(90), compass(200)]).toEqual(["N", "N", "E", "S"]);
     expect([sky(0), sky(3), sky(45), sky(95)]).toEqual(["Clear", "Overcast", "Fog", "Thunderstorm"]);
+    // Every code with a word has an icon; one without has neither.
+    expect([0, 1, 2, 3, 45, 55, 63, 81, 73, 86, 96].map(skyKind)).toEqual(["clear", "clear", "cloud", "cloud", "fog", "rain", "rain", "rain", "snow", "snow", "storm"]);
+    expect([sky(20), skyKind(20)]).toEqual(["", null]);
+    for (let code = 0; code <= 100; code++) expect(skyKind(code) !== null).toBe(sky(code) !== "");
   });
 });
 

@@ -45,7 +45,7 @@ function nativeSpriteMeaning(id: string, style: CorosWatchfaceNativeDataStyle, r
     if (id === "weather_direction") return index < 8
       ? known(`Wind from ${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][index]} (the watch picks frame 0–7 by the sector the wind comes from); Studio's arrow points downwind`)
       : known("Unused: the watch only draws frames 0–7");
-    if (id === "chart" && style.chartSource === "chart_moon") return preview(`Moon phase index ${index} of 30; editor cycle starts dark at 0, full at 15; firmware phase mapping unverified`);
+    if (id === "chart" && style.chartSource === "chart_moon") return preview(`Moon phase index ${index} of ${count}; editor cycle starts dark at 0, full at ${Math.floor(count / 2)}; firmware phase mapping unverified`);
     if (id === "sedentary" && count === 7) return { meaning: index < 5 ? `Seated with filling ring, state ${index}; timing threshold unknown` : index === 5 ? "Move reminder" : "Inactive (dimmed)", meaningSource: "recovered-template" as const };
   }
   return unknown();
@@ -97,7 +97,7 @@ export function describeNativeDataComponents(id: string, style: CorosWatchfaceNa
         stateIndices,
         spriteCount: stateIndices.length,
         ...(["digits", "symbols", "decimal", "unit", "separator"].includes(assetRole) ? { orderedValues: stateIndices.map(index => nativeAssetText(id, style, assetRole, Number(index))) } : {}),
-        countSource: assetRole === "states" && id !== "chart" ? style.stateCount !== undefined ? "recovered-or-configured-stateCount" : "catalog-default; confirm against template" : "exporter",
+        countSource: assetRole === "states" ? style.stateCount !== undefined ? "recovered-or-configured-stateCount" : "catalog-default; confirm against template" : "exporter",
         states: stateIndices.map(index => ({ index, ...nativeSpriteMeaning(id, style, assetRole, Number(index), stateIndices.length) })),
         stateOrder: "Each state is a separate PNG at its exact canonical index key. Indices may be sparse (the sunrise colon is key '3'); never renumber. Export filenames are zero-padded indices. Preserve unknown template states rather than guessing or repeating one image.",
         requiredImageSize: { width: Math.max(1, Math.round((assetRole === "digits" ? effectiveStyle.digitWidth : effectiveStyle.width) * style.scale)), height: Math.max(1, Math.round(effectiveStyle.height * style.scale)), coordinateSpace: "master pixels; exporter scales for each resolution" },

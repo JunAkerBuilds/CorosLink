@@ -183,6 +183,16 @@ export interface NativeActivity {
   averagePower?: number;
 }
 
+/**
+ * How a workout went, as the athlete put it on this computer: how hard it felt (1 very light … 5 max effort) and a
+ * note. `coros` is set once COROS has the same. Made here; the sync contract has no collection for it yet.
+ */
+export interface ActivityJournalBody {
+  felt?: number;
+  note?: string;
+  coros?: boolean;
+}
+
 /** Contract 5.1. Streams run along `x`; one that was not recorded is left out. */
 export interface ActivityDetailBody {
   laps?: { n: number; distanceM?: number; durationS: number; avgHr?: number; maxHr?: number; cadence?: number; elevationM?: number; name?: string }[];
@@ -402,6 +412,7 @@ export interface SyncBodies {
   "feel.check": FeelCheckBody;
   "activity": NativeActivity;
   "activity.detail": ActivityDetailBody;
+  "activity.journal": ActivityJournalBody;
   "health.day": NativeDayVitals;
   "health.night": NativeSleepNight;
   "energy.day": EnergyDayBody;
@@ -429,4 +440,4 @@ export interface SyncBodies {
 export type Collection = keyof SyncBodies;
 
 /** Collections the web writes (contract section 4). Everything else is read-only here. */
-export const WEB_WRITES: readonly Collection[] = ["fuel.entry", "fuel.food", "fuel.profile", "gym.planned", "body.goals", "body.measurement", "body.illness", "feel.check", "strength.correction", "watch.change", "coach.conversation", "coach.message", "coach.brief", "coach.memory", "training.plan", "training.workout", "training.library"];
+export const WEB_WRITES: readonly Collection[] = ["fuel.entry", "fuel.food", "fuel.profile", "gym.planned", "body.goals", "body.measurement", "body.illness", "feel.check", "strength.correction", "activity.journal", "watch.change", "coach.conversation", "coach.message", "coach.brief", "coach.memory", "training.plan", "training.workout", "training.library"];
