@@ -3,6 +3,34 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.15] - 2026-12-08
+
+### New
+- Rename an activity and say how it went: a pencil by the name renames it here and on COROS, and "How it went" takes
+  how hard it felt and a note, which go to your COROS account when you're signed in. .fit and .tcx files on this
+  computer can be imported to COROS.
+- The workout builder matches Training Hub: steps, targets and intensities are the ones COROS offers, so a workout
+  made on either side can be edited on the other. Climbs have onsight and level grades, routes, and rests with no
+  grade; targets can be a percent of max heart rate, heart rate reserve, threshold heart rate, threshold pace or FTP,
+  or an Effort Pace. What the editor can't show is kept as COROS has it.
+- Download map areas now, copy them later: map areas can be kept on this computer, so the watch doesn't have to be
+  plugged in while they download. Pick your watch model when none is connected, copy a download to the watch when you
+  plug it in, and delete one you no longer need.
+- Shape a watch face by dragging: handles on the face stretch and rotate a part and move its digits, and it lines up
+  with the others as you drag. A part can match another's height, and the inspector gains the backdrop, masks and a
+  chart's graph.
+- Windows on ARM has its own installer (`-arm64.exe`). Download it from this page once; after that it updates itself.
+  The x64 installer is now named `-x64.exe`.
+
+### Fixes
+- Activities: the Weather, Time, Effort and In the week cards are redrawn, and Summary is now Coach's take.
+- An activity renamed on COROS takes its new name here.
+- Workouts: a climb made in Training Hub can be saved from C-LINK.
+- Workouts: a warm-up can go ahead of a workout that opens with a repeat.
+- Coach: a question from the phone shows the question, and names the data sent with it.
+- Maps: a copy to the watch that fails says so, and a stopped download leaves no half file.
+- Studio: Community shows every face as its own card.
+
 ## [0.2.0-clink.14] - 2026-12-07
 
 ### New
