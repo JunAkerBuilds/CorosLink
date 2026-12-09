@@ -3,7 +3,7 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
-## [0.2.0-clink.17] - 2026-12-09
+## [0.2.0-clink.16] - 2026-12-09
 
 ### New
 - Studio: Watchmaker, the AI designer, also runs on the Claude Code you installed and signed in to, as well as on the
@@ -21,10 +21,6 @@ C-LINK betas, and to anyone who downloads them from the release page. Each secti
   their place, size and crop. The watch gets the same face: every picture is drawn at the watch's own size.
 - Studio: Replace on an image layer takes JPEG and WebP as well as PNG, and scales a large picture down as Add → Image
   does. It used to keep any PNG under 5 MB at its full pixel size.
-
-## [0.2.0-clink.16] - 2026-12-09
-
-### Fixes
 - Maps: map areas download for a paired watch that isn't linked. The watch's model is read from its name; when the
   name doesn't say, pick the model from the list, as with no watch at all.
 - Watch sign-in: a COROS server that doesn't answer is passed over and asked once more when the others don't know the

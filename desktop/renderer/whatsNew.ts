@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.17";
+export const RELEASE = "0.2.0-clink.16";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -73,6 +73,9 @@ export const FEATURES: Feature[] = [
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
+  msg("Maps: map areas download for a paired watch that isn't linked"),
+  msg("Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it"),
+  msg("COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code"),
   msg("Studio: a face opened with pictures over 1600 px has them scaled down, so editing stays fast"),
   msg("Studio: replacing an image layer's picture takes JPEG and WebP, and scales a large one down"),
 ];
