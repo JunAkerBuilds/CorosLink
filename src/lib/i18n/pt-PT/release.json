@@ -267,5 +267,7 @@
   "Windows on ARM has its own installer": "O Windows em ARM tem o seu próprio instalador",
   "Maps: map areas download for a paired watch that isn't linked": "Mapas: as áreas de mapa são transferidas para um relógio emparelhado que não está ligado",
   "Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it": "Início de sessão do relógio: um servidor da COROS que não responde é ignorado, e a mensagem indica qual é",
-  "COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code": "Inícios de sessão da COROS: cada passo e a resposta da COROS vão para Diagnóstico, nunca o teu e-mail, palavra-passe ou código"
+  "COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code": "Inícios de sessão da COROS: cada passo e a resposta da COROS vão para Diagnóstico, nunca o teu e-mail, palavra-passe ou código",
+  "Studio: a face opened with pictures over 1600 px has them scaled down, so editing stays fast": "Studio: ao abrir um mostrador, as imagens com mais de 1600 px são reduzidas para a edição continuar fluida",
+  "Studio: replacing an image layer's picture takes JPEG and WebP, and scales a large one down": "Studio: ao substituir a imagem de uma camada, são aceites JPEG e WebP, e uma imagem grande é reduzida"
 }

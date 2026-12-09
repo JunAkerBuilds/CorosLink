@@ -267,5 +267,7 @@
   "Windows on ARM has its own installer": "Windows auf ARM hat ein eigenes Installationsprogramm",
   "Maps: map areas download for a paired watch that isn't linked": "Karten: Kartenbereiche laden auch für eine gekoppelte Uhr, die nicht verbunden ist",
   "Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it": "Uhr-Anmeldung: Ein COROS-Server, der nicht antwortet, wird übergangen, und die Meldung nennt ihn",
-  "COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code": "COROS-Anmeldungen: Jeder Schritt und die Antwort von COROS gehen in die Diagnose, nie deine E-Mail, dein Passwort oder dein Code"
+  "COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code": "COROS-Anmeldungen: Jeder Schritt und die Antwort von COROS gehen in die Diagnose, nie deine E-Mail, dein Passwort oder dein Code",
+  "Studio: a face opened with pictures over 1600 px has them scaled down, so editing stays fast": "Studio: Bilder über 1600 px werden beim Öffnen eines Zifferblatts verkleinert, damit das Bearbeiten flüssig bleibt",
+  "Studio: replacing an image layer's picture takes JPEG and WebP, and scales a large one down": "Studio: Beim Ersetzen des Bildes einer Bildebene gehen auch JPEG und WebP, und ein großes Bild wird verkleinert"
 }

@@ -3,6 +3,15 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.17] - 2026-12-09
+
+### Fixes
+- Studio: a face opened with pictures over 1600 px on their long side has them scaled down to it and is saved that
+  way, so editing stays fast. Image layers and the background picture, on the Current and Always-on screens, keep
+  their place, size and crop. The watch gets the same face: every picture is drawn at the watch's own size.
+- Studio: Replace on an image layer takes JPEG and WebP as well as PNG, and scales a large picture down as Add → Image
+  does. It used to keep any PNG under 5 MB at its full pixel size.
+
 ## [0.2.0-clink.16] - 2026-12-09
 
 ### Fixes
