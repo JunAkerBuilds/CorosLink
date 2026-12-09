@@ -21,6 +21,7 @@ import {
   type CorosCatalog, type CorosRegion,
 } from "./corosMobile";
 import { t } from "@/lib/i18n";
+import { brief, hubTrace, netCause } from "@/server/hub/trace";
 
 export const MAX_OFFICIAL_PACKAGE = 25 * 1024 * 1024;
 
@@ -171,7 +172,7 @@ export class CorosAccount {
         body: init.body,
         signal: AbortSignal.timeout(15_000),
       });
-    } catch { throw new AccountProblem(t("COROS couldn't be reached. Check the connection and try again."), "offline", 502); }
+    } catch (cause) { throw Object.assign(new AccountProblem(t("COROS couldn't be reached. Check the connection and try again."), "offline", 502), { cause }); }
     const raw = await answer.text();
     if (!answer.ok) throw new AccountProblem(t("COROS answered {status}.", { status: answer.status }), "coros", 502);
     let payload: { result?: unknown; apiCode?: unknown; message?: string; data?: T };
@@ -204,19 +205,25 @@ export class CorosAccount {
     let unknown: AccountProblem | undefined, unreached: AccountProblem | undefined;
     for (const region of [first, ...COROS_REGIONS.filter((r) => r !== first)]) {
       checkRevision();
+      const started = Date.now();
+      // Diagnostics (hub/trace.ts): the server and COROS's answer, never the email, password or token.
+      const say = (what: string) => hubTrace(`Studio COROS sign-in: ${new URL(mobileBase(region)).host} ${what} (${Date.now() - started} ms)`);
       let envelope: Awaited<ReturnType<typeof login>>;
       try {
         envelope = await login(region, 1);
         // 1115 "User logged in" is the client's session-conflict checkpoint; retrying with checkStatus 0 is the app's own next step.
         if (envelope.result === "1115") {
+          say("COROS 1115: signed in somewhere else; taking over");
           checkRevision();
           envelope = await login(region, 0);
         }
       } catch (error) {
         if (!(error instanceof AccountProblem) || error.status !== 502) throw error;
+        say(`no usable reply (${error.code}${error.cause ? `, ${netCause(error.cause)}` : ""})`);
         unreached ??= error;
         continue;
       }
+      say(envelope.result === API_SUCCESS ? `signed in${envelope.data?.accessToken?.trim() ? "" : ", but COROS sent no session"}` : `COROS ${envelope.result || "unknown"}: ${brief(envelope.message) || "no message"}`);
       if (envelope.result !== API_SUCCESS) {
         const problem = refused(envelope.result, envelope.message);
         if (envelope.result !== "1031" && !/not registered/i.test(envelope.message ?? "")) throw problem;

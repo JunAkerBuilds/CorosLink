@@ -53,8 +53,10 @@ export default function MapAreas({ watch, readWatch }: { watch: MapsWatch | null
   const pickedKeys = useMemo(() => new Set(picked.map(key)), [picked]);
   // With no watch connected, the model the areas are sized for: the one picked here, else the watch last seen.
   const remembered = status?.lastWatch && status.pickable.includes(status.lastWatch.name) ? status.lastWatch.name : null;
-  const model = watch ? null : chosen ?? remembered;
-  const needsModel = watch === null && status !== null && !model;
+  // The same goes for a paired watch whose model isn't known.
+  const pickModel = status !== null && watch !== undefined && !watch?.model;
+  const model = pickModel ? chosen ?? remembered : null;
+  const needsModel = pickModel && !model;
   const supports = watch ? watch.areas : true;
   const untested = watch ? !watch.areasTested : model ? !mapAreasTested(model) : false;
 
@@ -291,7 +293,7 @@ export default function MapAreas({ watch, readWatch }: { watch: MapsWatch | null
             <span><b>{watch?.name ?? t("No watch")}<i data-on={watch && (watch.linked || watch.usb) ? "" : undefined} aria-hidden="true" /></b><small>{!watch ? t("Turn on Local mode or plug the watch in") : [watchLine(watch), watch.battery != null && `${watch.battery}%${watch.charging ? ` · ${t("charging")}` : ""}`].filter(Boolean).join(" · ")}</small></span>
           </div>
           {watch?.storage && <StorageBar storage={watch.storage} />}
-          {watch === null && status && (
+          {pickModel && status && (
             <Select field className="mp-select" aria-label={t("Watch model")} value={model ?? ""} onChange={(e) => {
               const next = e.target.value || null;
               setProblem(null); setChosen(next);

@@ -11,6 +11,7 @@ import { setMapTokenSource } from "@/server/local/mapToken";
 import { sampleServer } from "./sampleExit";
 import { hostAI } from "@/server/ai/host";
 import { setHubLogin } from "@/server/hub/login";
+import { setHubTrace } from "@/server/hub/trace";
 import { readShared, SHARED_COLLECTION, SHARED_ID } from "@/server/hub/shared";
 import { ChatGPTAccount } from "./ai/chatgpt";
 import { AntigravityAccount } from "./ai/antigravity";
@@ -632,6 +633,8 @@ void app.whenReady().then(async () => {
   // account" on Connections, or CorosLink's saved login brought over by the move): sealed with the keychain (corosLogin.ts).
   const corosLogin = new CorosLogin(path.join(data, "coros-login.bin"), { sealer: keychain, secure: keychainSecure, store: () => store, log: (line) => errors.add("app", line) });
   setHubLogin(corosLogin);
+  // Each COROS sign-in step and what COROS answered, in Diagnostics (hub/trace.ts): never the email, password or code.
+  setHubTrace((line) => errors.add("app", line));
   // Activities from the COROS account, for someone with the COROS app and no phone paired here: Connected mode only,
   // signed in to COROS on Connections (activities/corosImport.ts).
   const corosImport = new CorosImport({

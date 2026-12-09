@@ -283,7 +283,11 @@ export class LocalWatch {
   private async signIn(email: string, password: string, region: Region, takeOver: boolean): Promise<void> {
     const helper = this.need();
     this.saved.installId ??= cryptoId();
-    const answer = await helper.call<{ key: string; account: string }>("signIn", { email, password, region, takeOver, installId: this.saved.installId });
+    const answer = await helper.call<{ key: string; account: string }>("signIn", { email, password, region, takeOver, installId: this.saved.installId }).catch((error: unknown) => {
+      // What each COROS server answered, for Diagnostics. The engine's messages never carry the email or password.
+      if (error instanceof HelperProblem) this.host.log(`Watch sign-in: ${error.message.replace(/\s*\n+\s*/g, " ")}`);
+      throw error;
+    });
     await this.saveKey(answer.key, answer.account);
   }
 

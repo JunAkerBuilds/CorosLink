@@ -3,6 +3,7 @@
 import { bcryptHash, bcryptSalt } from "./bcrypt";
 import { HubExpired, HubInvalid, HubProblem, HubRefused } from "./errors";
 import { at, text, type Json, type JsonObject } from "./json";
+import { brief, hubTrace, netCause } from "./trace";
 import { msg, t } from "@/lib/i18n";
 
 /** A Training Hub sign-in. The token is a bearer credential: it lives only in the sealed session cookie. */
@@ -83,6 +84,14 @@ export function dataOf(payload: Json, signedIn: boolean): Json | undefined {
 
 type Fetch = typeof fetch;
 
+/** An error as Diagnostics words it: COROS's code and message, or why no answer came. In English, whatever the app's language. */
+function traced(error: unknown): string {
+  if (error instanceof HubRefused) return `COROS ${error.code}: ${brief(error.message)}`;
+  if (error instanceof HubProblem && error.kind === "unreachable") return `no reply (${netCause(error.cause)})`;
+  if (error instanceof Error) return `${error.name}: ${brief(error.message)}`;
+  return "unknown error";
+}
+
 export class TrainingHub {
   /** `fetchImpl` is for tests; the real one is Node's. */
   constructor(private readonly fetchImpl: Fetch = (...args) => fetch(...args)) {}
@@ -105,11 +114,18 @@ export class TrainingHub {
       const secret = bcryptHash(passwordHash, salt);
       if (!secret) throw new HubProblem(t("C-LINK couldn't prepare the sign-in."));
       const body = { account, accountType: 2, p1: secret, p2: salt, rmbm: 1 };
+      const started = Date.now();
+      const say = (what: string) => hubTrace(`Training Hub sign-in${options.quiet ? " (saved login)" : ""}: ${new URL(base).host} ${what} (${Date.now() - started} ms)`);
       try {
         const data = await this.exchange(new URL(base + "/account/login"), "POST", body, null, null, false);
         if (data === undefined) throw new HubProblem(t("COROS's sign-in answer was incomplete."));
-        return await this.finish(account, data, base, !options.quiet);
+        const result = await this.finish(account, data, base, !options.quiet);
+        say(result.kind === "signedIn"
+          ? `signed in, account region ${result.session.regionId} on ${new URL(result.session.baseURL).host}`
+          : `took the password and wants the emailed code (two-step sign-in, region ${result.challenge.regionId}); code ${options.quiet ? "not asked for" : "sent"}`);
+        return result;
       } catch (error) {
+        say(traced(error));
         if (error instanceof HubRefused) {
           // A later region's "not registered" mustn't hide the useful answer from the right one.
           if (!refusal || refusal.code === "1031") refusal = error;
@@ -141,17 +157,34 @@ export class TrainingHub {
   /** Asks COROS to email the 6-digit code (again). */
   async sendCode(challenge: HubChallenge): Promise<void> {
     const body = { account: challenge.account, codeType: 20, lengthType: 2, accountType: challenge.accountType };
-    await this.exchange(new URL(challenge.baseURL + "/account/captcha"), "POST", body, null, null, false);
+    const started = Date.now();
+    const say = (what: string) => hubTrace(`Training Hub sign-in code: ${new URL(challenge.baseURL).host} ${what} (${Date.now() - started} ms)`);
+    try {
+      await this.exchange(new URL(challenge.baseURL + "/account/captcha"), "POST", body, null, null, false);
+      say("COROS says it emailed the code");
+    } catch (error) {
+      say(`didn't send the code: ${traced(error)}`);
+      throw error;
+    }
   }
 
   async verify(code: string, challenge: HubChallenge): Promise<HubSession> {
     const trimmed = code.trim();
     if (!/^[0-9]{6}$/.test(trimmed)) throw new HubInvalid(t("Enter the 6-digit code COROS emailed you."));
     const body = { loginTicket: challenge.loginTicket, appKey: challenge.appKey, code: trimmed };
-    const data = await this.exchange(new URL(challenge.baseURL + "/account/2fa/login/verify"), "POST", body, null, null, true);
-    const token = text(at(data, "accessToken"));
-    if (!token) throw new HubProblem(t("COROS didn't send a session for that code."));
-    return this.session(token, text(at(data, "userId")) ?? challenge.userId, text(at(data, "regionId")) ?? challenge.regionId, challenge.baseURL);
+    const started = Date.now();
+    const say = (what: string) => hubTrace(`Training Hub sign-in code: ${new URL(challenge.baseURL).host} ${what} (${Date.now() - started} ms)`);
+    try {
+      const data = await this.exchange(new URL(challenge.baseURL + "/account/2fa/login/verify"), "POST", body, null, null, true);
+      const token = text(at(data, "accessToken"));
+      if (!token) throw new HubProblem(t("COROS didn't send a session for that code."));
+      const session = await this.session(token, text(at(data, "userId")) ?? challenge.userId, text(at(data, "regionId")) ?? challenge.regionId, challenge.baseURL);
+      say(`code taken, signed in, account region ${session.regionId} on ${new URL(session.baseURL).host}`);
+      return session;
+    } catch (error) {
+      say(`code not taken: ${traced(error)}`);
+      throw error;
+    }
   }
 
   /** The session, on the region that answers for this token, with the account's own user ID. */
@@ -226,10 +259,11 @@ export class TrainingHub {
       bytes = await response.arrayBuffer();
     } catch (error) {
       if (error instanceof HubProblem) throw error;
-      if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-        throw new HubProblem(t("COROS didn't answer within 30 seconds. Check your connection and try again."), "unreachable");
-      }
-      throw new HubProblem(t("COROS couldn't be reached. Check your connection and try again."), "unreachable");
+      const problem = new HubProblem(error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+        ? t("COROS didn't answer within 30 seconds. Check your connection and try again.")
+        : t("COROS couldn't be reached. Check your connection and try again."), "unreachable");
+      problem.cause = error; // For Diagnostics (trace.ts netCause).
+      throw problem;
     }
     if (bytes.byteLength > MAX_BYTES) throw new HubProblem(t("COROS sent an unexpected response."));
     // A redirect is never followed: with `redirect: "manual"` it arrives as its own 3xx answer and stops here.

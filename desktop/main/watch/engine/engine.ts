@@ -89,7 +89,7 @@ export class WatchEngine implements WatchDriver {
       case "signIn":
         // The COROS sign-in the iPhone uses for its watch key. Only the key comes back; the password and COROS's
         // session token are dropped here.
-        return signIn(fields);
+        return signIn(fields, undefined, (line) => this.onLog(line));
       case "connect": {
         const name = typeof fields.name === "string" ? fields.name : "";
         const keyText = typeof fields.key === "string" ? fields.key : "";

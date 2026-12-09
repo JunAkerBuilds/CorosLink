@@ -101,7 +101,8 @@ export class AreasService {
     const { drive, status } = await this.driveStatus();
     if (!link?.name && !status) return null;
     const label = link?.model ?? status?.model ?? link?.display ?? "COROS watch";
-    const model = modelCode(link?.model) ?? modelCode(status?.model);
+    // A watch paired before its model was kept (or adopted from the phone) still says it in its name ("COROS NOMAD 81D0").
+    const model = modelCode(link?.model) ?? modelCode(status?.model) ?? modelCode(link?.display) ?? modelCode(link?.name?.replace(/\s+[0-9A-F]{4,8}$/i, ""));
     const refusal = mapAreasRefusal(label);
     if (model && refusal !== "noMaps") this.history.noteWatch({ name: label, model });
     const out: MapsWatch = {
@@ -209,26 +210,25 @@ export class AreasService {
   // ── Map areas ──
 
   /**
-   * The model code map packages are asked for, or why there's none: the connected watch's; with none connected, the
-   * watch picked by name ("PACE Pro"), else the one last seen.
+   * The model code map packages are asked for, or why there's none: the connected watch's; with none connected (or one
+   * whose model isn't known), the watch picked by name ("PACE Pro"), else the one last seen.
    */
   private async areaModel(picked?: unknown): Promise<{ watch: MapsWatch | null; name: string; model: string }> {
     const watch = await this.watchInfo();
     if (watch) {
       if (!watch.areas) throw new AreasProblem(t(watch.areasWhyNot === "corosMaps" ? REGIONS_ONLY : NO_MAPS, { watch: watch.name }), "unsupported");
-      if (!watch.model) throw new AreasProblem(t("C-LINK can't tell which watch this is. Pair it in Local mode so its model is known."), "noModel");
-      return { watch, name: watch.name, model: watch.model };
+      if (watch.model) return { watch, name: watch.name, model: watch.model };
     }
     if (typeof picked === "string" && picked.trim()) {
       const name = areaWatches().find((w) => w.toLowerCase() === picked.trim().toLowerCase());
       const model = modelCode(name);
       if (!name || !model) throw new AreasProblem(t("Map areas aren't made for this watch."), "unsupported");
       this.history.noteWatch({ name, model });
-      return { watch: null, name, model };
+      return { watch, name, model };
     }
     const last = this.history.watch();
     if (!last || mapAreasRefusal(last.name)) throw new AreasProblem(t("Pick your watch model, or connect your watch."), "noWatch");
-    return { watch: null, ...last };
+    return { watch, ...last };
   }
 
   /** The watch last connected or picked, for the page when none is connected. */

@@ -264,5 +264,8 @@
   "Coach: a question from the phone shows the question, and names the data sent with it": "教练：来自手机的提问会显示问题本身，并注明随问题发送的数据",
   "Maps: a copy to the watch that fails says so, and a stopped download leaves no half file": "地图：复制到手表失败时会有提示，中断的下载不会留下半个文件",
   "Studio: Community shows every face as its own card": "Studio：社区里每个表盘都是单独的卡片",
-  "Windows on ARM has its own installer": "ARM 版 Windows 有了自己的安装程序"
+  "Windows on ARM has its own installer": "ARM 版 Windows 有了自己的安装程序",
+  "Maps: map areas download for a paired watch that isn't linked": "地图：已配对但未连接的手表也能下载地图区域",
+  "Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it": "手表登录：没有响应的 COROS 服务器会被跳过，提示中会写明是哪一台",
+  "COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code": "COROS 登录：每一步和 COROS 的回应都会记入诊断，绝不包含你的邮箱、密码或验证码"
 }

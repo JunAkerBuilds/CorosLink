@@ -1,7 +1,8 @@
 // The Training Hub client against a mocked fetch. Nothing here reaches COROS and no real account is used.
 import { describe, expect, it } from "vitest";
 import { bcryptHash } from "./bcrypt";
-import { HUB_HOSTS, TrainingHub, assertHubURL, dataOf, regionBaseURL, regionName, type HubSession } from "./client";
+import { HUB_HOSTS, TrainingHub, assertHubURL, dataOf, regionBaseURL, regionName, type HubChallenge, type HubSession } from "./client";
+import { setHubTrace } from "./trace";
 import { HubExpired, HubForbidden, HubInvalid, HubMoveFailed, HubNotWired, HubProblem, HubRefused, HubSignedOut, errorResponse } from "./errors";
 import type { Json, JsonObject } from "./json";
 
@@ -197,5 +198,48 @@ describe("what the browser is told", () => {
     const move = { from: "2026-11-23", to: "2026-11-27", name: "Tempo", idInPlan: "7", targetBefore: ["8"], newIdInPlan: "9", removed: false };
     expect(errorResponse(new HubMoveFailed(new HubProblem("HTTP 500"), move))).toEqual({ status: 502, body: { error: { code: "coros", message: "HTTP 500", move } } });
     expect(errorResponse(new HubMoveFailed(new HubExpired(), move))).toMatchObject({ status: 401, body: { error: { code: "expired", move } } });
+  });
+});
+
+describe("sign-in diagnostics", () => {
+  const traced = async (work: () => Promise<unknown>): Promise<string[]> => {
+    const lines: string[] = [];
+    setHubTrace((line) => lines.push(line.replace(/\(\d+ ms\)/, "(ms)")));
+    try { await work().catch(() => undefined); } finally { setHubTrace(undefined); }
+    return lines;
+  };
+
+  it("says what each region answered, through the emailed code, and never the email, hash, code or token", async () => {
+    const { hub } = mocked((request) => {
+      if (request.url.pathname === "/account/login") {
+        if (request.url.host === "teamapi.coros.com") return Response.json({ result: "1031", message: "Not registered" });
+        if (request.url.host === "teameuapi.coros.com") throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("getaddrinfo ENOTFOUND teameuapi.coros.com"), { code: "ENOTFOUND" }) });
+        return ok({ loginTicket: "ticket-SECRET", appKey: "k", account: "r***@example.com", regionId: 2, userId: "77" });
+      }
+      if (request.url.pathname === "/account/captcha") return ok(null);
+      if (request.url.pathname === "/account/2fa/login/verify") return Response.json({ result: "1039", message: "Verification code error" });
+      return ok({ userId: "77" });
+    });
+    let challenge: HubChallenge | undefined;
+    const lines = await traced(async () => {
+      const result = await hub.signIn("runner@example.com", MD5);
+      if (result.kind === "needsCode") challenge = result.challenge;
+      await hub.verify("123456", challenge!);
+    });
+    expect(lines).toEqual([
+      "Training Hub sign-in: teamapi.coros.com COROS 1031: Not registered (ms)",
+      "Training Hub sign-in: teameuapi.coros.com no reply (ENOTFOUND) (ms)",
+      "Training Hub sign-in code: teamcnapi.coros.com COROS says it emailed the code (ms)",
+      "Training Hub sign-in: teamcnapi.coros.com took the password and wants the emailed code (two-step sign-in, region 2); code sent (ms)",
+      "Training Hub sign-in code: teamcnapi.coros.com code not taken: COROS 1039: Verification code error (ms)",
+    ]);
+    expect(lines.join("\n")).not.toMatch(new RegExp(`runner@|example\\.com|${MD5}|123456|ticket-SECRET`));
+  });
+
+  it("marks a saved login's quiet sign-in and a plain success", async () => {
+    const { hub } = mocked((request) => (request.url.pathname === "/account/login" ? ok({ accessToken: "tok-SECRET", userId: "77", regionId: 3 }) : ok({ userId: "4242" })));
+    const lines = await traced(() => hub.signIn("runner@example.com", MD5, { quiet: true }));
+    expect(lines).toEqual(["Training Hub sign-in (saved login): teamapi.coros.com signed in, account region 3 on teameuapi.coros.com (ms)"]);
+    expect(lines.join("\n")).not.toMatch(/tok-SECRET|runner@/);
   });
 });

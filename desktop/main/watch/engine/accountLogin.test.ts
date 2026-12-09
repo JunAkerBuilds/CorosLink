@@ -96,13 +96,87 @@ group("COROS account sign-in (CorosKit CorosAccountLoginTests)", () => {
     expect(suggestedRegion("zh_CN")).toBe("cn");
   });
 
-  // Not in CorosKit's tests: an unreachable server and an empty form.
+  // Not in CorosKit's tests: unreachable servers and an empty form.
   it("reports no reply and asks for both fields", async () => {
     const fetchImpl = (async () => { throw new TypeError("fetch failed"); }) as Fetch;
     await expect(watchKey({ installId: newInstallId(), fetchImpl }, "jay@example.com", "x", "cn"))
-      .rejects.toThrow("Couldn't reach COROS. Check your connection and try again.\n\nServers tried: China: no reply");
+      .rejects.toThrow("Couldn't reach COROS. Check your connection and try again.\n\nServers tried: China: no reply · Global: no reply · Europe: no reply · Singapore: no reply");
     await expect(watchKey({ installId: newInstallId(), fetchImpl }, "  ", "x", "us")).rejects.toThrow("Enter your COROS email and password.");
     expect(newInstallId()).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  /** A stub whose China server fails `failures` times before answering. */
+  const flakyChina = (failures: number, then: string) => {
+    let left = failures;
+    const s = stub((url) => {
+      if (url.host !== "apicn.coros.com") return { body: notRegistered };
+      if (left-- > 0) throw new TypeError("fetch failed");
+      return { body: then };
+    });
+    return s;
+  };
+
+  it("passes over a server that doesn't answer", async () => {
+    const s = stub((url) => {
+      if (url.host === "apicn.coros.com") throw new TypeError("fetch failed");
+      return { body: url.host === "apisg.coros.com" ? v.response : notRegistered };
+    });
+    const key = await watchKey(login(s), "jay@example.com", "password", "cn");
+    expect(String(key.accountUserId)).toBe("470158221903216640");
+    expect(s.seen.map((r) => r.url.host)).toEqual(["apicn.coros.com", "api.coros.com", "apieu.coros.com", "apisg.coros.com"]);
+  });
+
+  it("asks a silent server again when the others don't know the account", async () => {
+    const s = flakyChina(1, v.response);
+    const key = await watchKey(login(s), "jay@example.com", "password", "sg");
+    expect(String(key.accountUserId)).toBe("470158221903216640");
+    expect(s.seen.map((r) => r.url.host)).toEqual(["apisg.coros.com", "api.coros.com", "apieu.coros.com", "apicn.coros.com", "apicn.coros.com"]);
+  });
+
+  it("names the server that stayed silent, not the connection", async () => {
+    const s = flakyChina(2, v.response);
+    const error = await watchKey(login(s), "jay@example.com", "password", "sg").catch((e: unknown) => e);
+    expect((error as Error).message).toBe("COROS's China server didn't answer, and the others don't know this email. Try again, or check the email.\n\nServers tried: Singapore: not registered · Global: not registered · Europe: not registered · China: no reply");
+    expect(s.seen).toHaveLength(5);
+  });
+});
+
+group("sign-in diagnostics", () => {
+  const SECRETS = /jay@example\.com|hunter2|password|accessToken|privateKey/i;
+
+  it("says what each server did, with the network's reason for no reply, and never the email or password", async () => {
+    const lines: string[] = [];
+    const s = stub((url) => {
+      if (url.host === "apicn.coros.com") throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ETIMEDOUT 8.8.8.8:443"), { code: "ETIMEDOUT" }) });
+      if (url.host === "apieu.coros.com") return { status: 502, body: "<html>" };
+      return { body: notRegistered };
+    });
+    await expect(signIn({ email: "jay@example.com", password: "hunter2", region: "sg", installId: "ab".repeat(16) }, s.fetchImpl, (line) => lines.push(line))).rejects.toBeInstanceOf(SignInFailed);
+    const text = lines.map((l) => l.replace(/\(\d+ ms\)/, "(ms)").replace(/clock .*/, "clock"));
+    expect(text).toEqual([
+      "sign-in: starting on Singapore; this computer's clock",
+      "sign-in: Singapore (apisg.coros.com) COROS 1030: Account is not registered (ms)",
+      "sign-in: Global (api.coros.com) COROS 1030: Account is not registered (ms)",
+      "sign-in: Europe (apieu.coros.com) unexpected reply (HTTP 502, application/json) (ms)",
+      "sign-in: China (apicn.coros.com) no reply (ETIMEDOUT) (ms)",
+      "sign-in: Europe (apieu.coros.com) unexpected reply (HTTP 502, application/json) (ms)",
+      "sign-in: China (apicn.coros.com) no reply (ETIMEDOUT) (ms)",
+    ]);
+    expect(lines.join("\n")).not.toMatch(SECRETS);
+  });
+
+  it("names a two-step sign-in and a key that didn't unwrap by COROS's field names only", async () => {
+    const lines: string[] = [];
+    const twoStep = stub(() => ({ body: `{"result":"0000","data":{"loginTicket":"T-SECRET-1","appKey":"k","userId":"77"}}` }));
+    await expect(signIn({ email: "jay@example.com", password: "hunter2", region: "us" }, twoStep.fetchImpl, (line) => lines.push(line))).rejects.toThrow(/two-step sign-in/);
+    expect(lines[1]).toMatch(/^sign-in: Global \(api\.coros\.com\) took the password but no usable key: COROS wants its emailed code \(two-step sign-in\); appKey\[1\] loginTicket\[10\] userId\[2\] \(\d+ ms\)$/);
+    expect(lines.join("\n")).not.toMatch(/T-SECRET|jay@|hunter2/);
+
+    lines.length = 0;
+    const ok = stub(() => ({ body: v.response }));
+    await signIn({ email: "jay@example.com", password: "password", region: "us" }, ok.fetchImpl, (line) => lines.push(line));
+    expect(lines[1]).toMatch(/^sign-in: Global \(api\.coros\.com\) signed in, watch key unwrapped \(\d+ ms\)$/);
+    expect(lines.join("\n")).not.toMatch(/jay@|privateKey|userKey"/);
   });
 });
 

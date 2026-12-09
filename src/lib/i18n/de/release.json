@@ -264,5 +264,8 @@
   "Coach: a question from the phone shows the question, and names the data sent with it": "Coach: Eine Frage vom Telefon zeigt die Frage und nennt die mitgesendeten Daten",
   "Maps: a copy to the watch that fails says so, and a stopped download leaves no half file": "Karten: Eine fehlgeschlagene Kopie auf die Uhr sagt es, und ein abgebrochener Download hinterlässt keine halbe Datei",
   "Studio: Community shows every face as its own card": "Studio: Die Community zeigt jedes Zifferblatt als eigene Karte",
-  "Windows on ARM has its own installer": "Windows auf ARM hat ein eigenes Installationsprogramm"
+  "Windows on ARM has its own installer": "Windows auf ARM hat ein eigenes Installationsprogramm",
+  "Maps: map areas download for a paired watch that isn't linked": "Karten: Kartenbereiche laden auch für eine gekoppelte Uhr, die nicht verbunden ist",
+  "Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it": "Uhr-Anmeldung: Ein COROS-Server, der nicht antwortet, wird übergangen, und die Meldung nennt ihn",
+  "COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code": "COROS-Anmeldungen: Jeder Schritt und die Antwort von COROS gehen in die Diagnose, nie deine E-Mail, dein Passwort oder dein Code"
 }

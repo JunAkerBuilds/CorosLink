@@ -3,6 +3,16 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.16] - 2026-12-09
+
+### Fixes
+- Maps: map areas download for a paired watch that isn't linked. The watch's model is read from its name; when the
+  name doesn't say, pick the model from the list, as with no watch at all.
+- Watch sign-in: a COROS server that doesn't answer is passed over and asked once more when the others don't know the
+  account, and the message names it instead of blaming the connection.
+- COROS sign-ins (the watch key, Training Hub and Studio): each step and COROS's answer go to Diagnostics. Never your
+  email, password, code or token.
+
 ## [0.2.0-clink.15] - 2026-12-08
 
 ### New

@@ -264,5 +264,8 @@
   "Coach: a question from the phone shows the question, and names the data sent with it": "Coach: uma pergunta vinda do celular mostra a pergunta e diz quais dados foram enviados com ela",
   "Maps: a copy to the watch that fails says so, and a stopped download leaves no half file": "Mapas: uma cópia para o relógio que falha avisa, e um download interrompido não deixa arquivo pela metade",
   "Studio: Community shows every face as its own card": "Studio: a Comunidade mostra cada mostrador em seu próprio cartão",
-  "Windows on ARM has its own installer": "O Windows em ARM tem seu próprio instalador"
+  "Windows on ARM has its own installer": "O Windows em ARM tem seu próprio instalador",
+  "Maps: map areas download for a paired watch that isn't linked": "Mapas: as áreas de mapa são baixadas para um relógio pareado que não está vinculado",
+  "Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it": "Login do relógio: um servidor da COROS que não responde é ignorado, e a mensagem diz qual é",
+  "COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code": "Logins da COROS: cada etapa e a resposta da COROS vão para Diagnóstico, nunca seu e-mail, senha ou código"
 }

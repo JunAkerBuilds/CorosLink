@@ -4,6 +4,7 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, randomBytes, type KeyObject } from "node:crypto";
 import { CorosError } from "./bytes";
 import { secondsFromGMT, type WatchAccountKey } from "./systemBind";
+import { brief, netCause } from "@/server/hub/trace";
 
 export type Fetch = typeof fetch;
 
@@ -78,37 +79,63 @@ export interface LoginOptions {
   fetchImpl?: Fetch;
   /** Tests only; replaces every regional host. */
   baseOverride?: string;
+  /** Diagnostics: one line per server asked. Never the email, password, key or token. */
+  trace?: (line: string) => void;
 }
 
-/** Signs in and returns the account key, trying the other regions in turn when `region` doesn't know the account. */
+/**
+ * Signs in and returns the account key, trying the other regions in turn when `region` doesn't know the account.
+ * A server that doesn't answer is passed over, since the account may be on another; when the rest then don't know
+ * the account it is asked once more, as it may be the one that does.
+ */
 export async function watchKey(options: LoginOptions, email: string, password: string, region: Region, takeOverSession = false): Promise<WatchAccountKey> {
   const account = email.trim();
   if (!account || !password) throw new CorosError("Enter your COROS email and password.");
   const hash = passwordHash(password);
   const answers: { region: Region; answer: Answer }[] = [];
-  let lastMessage = "COROS couldn't find that account.";
-  for (const candidate of [region, ...REGIONS.filter((r) => r !== region)]) {
+  let unknown: string | null = null, silent: string | null = null;
+  /** The key, or null once `candidate`'s answer is noted. An answer about the account itself ends the search. */
+  const ask = async (candidate: Region): Promise<WatchAccountKey | null> => {
     try {
       return await signInOnce(options, account, hash, candidate, takeOverSession);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
+      const earlier = answers.findIndex((a) => a.region === candidate);
+      if (earlier >= 0) answers.splice(earlier, 1);
       answers.push({ region: candidate, answer: error.answer });
-      lastMessage = error.message;
-      if (error.answer.kind === "notRegistered") continue;
-      throw new SignInFailed(lastMessage, answers);
+      if (error.answer.kind === "refused") throw new SignInFailed(error.message, answers);
+      if (error.answer.kind === "notRegistered") unknown = error.message;
+      else silent = error.message;
+      return null;
+    }
+  };
+  for (const candidate of [region, ...REGIONS.filter((r) => r !== region)]) {
+    const key = await ask(candidate);
+    if (key) return key;
+  }
+  const quiet = () => answers.filter((a) => a.answer.kind !== "notRegistered").map((a) => a.region);
+  if (unknown !== null) {
+    for (const candidate of quiet()) {
+      const key = await ask(candidate);
+      if (key) return key;
     }
   }
-  throw new SignInFailed(lastMessage, answers);
+  const left = quiet();
+  if (!left.length) throw new SignInFailed(unknown ?? "COROS couldn't find that account.", answers);
+  if (unknown === null) throw new SignInFailed(silent ?? UNREACHABLE, answers);
+  const names = left.map((r) => REGION_LABELS[r]).join(", ");
+  throw new SignInFailed(`COROS's ${names} server${left.length > 1 ? "s" : ""} didn't answer, and the others don't know this email. Try again, or check the email.`, answers);
 }
 
 /** The helper's `signIn` command: the key as CorosKit's JSONEncoder writes it, and the masked account. */
-export async function signIn(fields: Record<string, unknown>, fetchImpl?: Fetch): Promise<{ key: string; account: string }> {
+export async function signIn(fields: Record<string, unknown>, fetchImpl?: Fetch, trace?: (line: string) => void): Promise<{ key: string; account: string }> {
   const { email, password, region } = fields;
   if (typeof email !== "string" || typeof password !== "string" || typeof region !== "string" || !(REGIONS as readonly string[]).includes(region)) {
     throw new CorosError("Email, password and region are needed.");
   }
   const installId = typeof fields.installId === "string" ? fields.installId : newInstallId();
-  const key = await watchKey({ installId, fetchImpl }, email, password, region as Region, fields.takeOver === true);
+  trace?.(`sign-in: starting on ${REGION_LABELS[region as Region]}${fields.takeOver === true ? ", taking over the other session" : ""}; this computer's clock ${new Date().toISOString()}`);
+  const key = await watchKey({ installId, fetchImpl, trace }, email, password, region as Region, fields.takeOver === true);
   return { key: encodeWatchKey(key), account: maskedAccount(key) };
 }
 
@@ -138,26 +165,43 @@ class Refused extends Error {
 
 async function signInOnce(options: LoginOptions, account: string, hash: string, region: Region, takeOverSession: boolean): Promise<WatchAccountKey> {
   const body = JSON.stringify(loginPayload(account, hash, takeOverSession ? 0 : 1));
+  const started = Date.now();
+  const say = (what: string) => options.trace?.(`sign-in: ${REGION_LABELS[region]} (${new URL(BASE_URLS[region]).host}) ${what} (${Date.now() - started} ms)`);
   let raw: string, object: Json;
   try {
     ({ raw, object } = await post(options, "user/login", body, region));
   } catch (error) {
     if (!(error instanceof CorosError)) throw error;
+    say(error.message === UNREACHABLE ? `no reply (${netCause(error.cause)})` : `unexpected reply (${error.cause instanceof Error ? netCause(error.cause) : String(error.cause ?? "unreadable")})`);
     throw new Refused({ kind: error.message === UNREACHABLE ? "noReply" : "unexpectedReply" }, error.message);
   }
   const result = resultCode(object);
-  if (result === "1115") throw new SessionConflict();
+  if (result === "1115") {
+    say("COROS 1115: signed in somewhere else; waiting for the go-ahead to take over");
+    throw new SessionConflict();
+  }
   if (result !== "0000") {
     const message = typeof object.message === "string" ? object.message.trim() : null;
     const code = result || "unknown";
+    say(`COROS ${code}: ${brief(message) || "no message"}`);
     const text = `${message ? message : "COROS refused the sign-in."} (COROS ${code})`;
     const notRegistered = !!message && /not registered/i.test(message);
     throw new Refused(notRegistered ? { kind: "notRegistered" } : { kind: "refused", code, message: message || null }, text);
   }
-  if (!isObject(object.data)) throw keyError("no data", null);
-  const userId = decimal("userId", raw);
-  if (userId === null) throw keyError("no account ID", object.data);
-  return decodeKey(object.data, userId);
+  try {
+    if (!isObject(object.data)) throw keyError("no data", null);
+    // Two-step sign-in: COROS took the password and holds the key back until its emailed code is typed.
+    if (typeof object.data.loginTicket === "string" && typeof object.data.userKey !== "string") throw keyError("COROS wants its emailed code (two-step sign-in)", object.data);
+    const userId = decimal("userId", raw);
+    if (userId === null) throw keyError("no account ID", object.data);
+    const key = decodeKey(object.data, userId);
+    say("signed in, watch key unwrapped");
+    return key;
+  } catch (error) {
+    // keyError's details: which check failed and the names, types and lengths of COROS's fields, never their values.
+    say(`took the password but no usable key: ${error instanceof Error ? brief(error.message.split("Details: ")[1] ?? error.message) : "unknown"}`);
+    throw error;
+  }
 }
 
 async function post(options: LoginOptions, path: string, body: string, region: Region): Promise<{ raw: string; object: Json }> {
@@ -179,18 +223,20 @@ async function post(options: LoginOptions, path: string, body: string, region: R
       cache: "no-store",
       signal: AbortSignal.timeout(20_000),
     });
-  } catch {
-    throw new CorosError(UNREACHABLE);
+  } catch (cause) {
+    throw new CorosError(UNREACHABLE, { cause });
   }
+  // What came back instead of COROS's JSON, for Diagnostics: the status and the kind of body, never the body.
+  const shape = `HTTP ${response.status}, ${brief(response.headers.get("content-type")) || "no content type"}`;
   let raw: string, object: unknown;
   try {
     const bytes = new Uint8Array(await response.arrayBuffer());
     raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     object = JSON.parse(raw);
   } catch {
-    throw new CorosError(UNEXPECTED);
+    throw new CorosError(UNEXPECTED, { cause: shape });
   }
-  if (response.status < 200 || response.status >= 300 || !isObject(object)) throw new CorosError(UNEXPECTED);
+  if (response.status < 200 || response.status >= 300 || !isObject(object)) throw new CorosError(UNEXPECTED, { cause: shape });
   return { raw, object };
 }
 

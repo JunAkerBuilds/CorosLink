@@ -278,6 +278,29 @@ describe("Maps: the watch, routes and map areas", () => {
     expect(existsSync(fileIn(path.join(root, "map"), "VSM"))).toBe(true);
   });
 
+  it("downloads for a paired watch whose model was never kept: read from its name, else picked", async () => {
+    local = false;
+    const pair = (paired: object) => writeFileSync(path.join(dir, "watch", "pairing.json"), JSON.stringify({ paired: { ...paired, pairedAt: "2026-11-01T00:00:00Z" }, autoSyncHours: 0 }));
+    // Paired without a model (adopted from the phone, or an older pairing): the name still says which watch it is.
+    pair({ name: "COROS NOMAD 81D0", display: "NOMAD" });
+    let { ask, coros } = make({});
+    expect((await ask<MapsWatch>("GET", "/watch")).body).toMatchObject({ name: "NOMAD", model: "W942", linked: false });
+    const preview = (await ask<{ id: string; watch: string }>("POST", "/areas/preview", { tiles: [{ x: 20, y: 43 }] })).body;
+    expect(preview.watch).toBe("NOMAD");
+    expect(coros.calls.find((c) => c.body?.action === "check")?.body).toMatchObject({ deviceModel: "W942" });
+    await ask("POST", "/areas/start", { previewId: preview.id, label: "Home", via: "computer" });
+    await vi.waitFor(async () => expect((await ask<AreasStatus>("GET", "/areas")).body.download?.state).toBe("done"), { timeout: 10_000 });
+
+    // A name that says nothing: the model is picked, as with no watch at all.
+    rmSync(path.join(dir, "maps"), { recursive: true, force: true });
+    pair({ name: "My watch", display: "My watch" });
+    ({ ask, coros } = make({}));
+    expect((await ask<MapsWatch>("GET", "/watch")).body.model).toBeUndefined();
+    expect((await ask<{ error: { code: string } }>("POST", "/areas/preview", { tiles: [{ x: 20, y: 43 }] })).body.error.code).toBe("noWatch");
+    expect((await ask<{ watch: string }>("POST", "/areas/preview", { tiles: [{ x: 20, y: 43 }], watch: "PACE Pro" })).body.watch).toBe("PACE Pro");
+    expect(coros.calls.filter((c) => c.body?.action === "check").at(-1)?.body).toMatchObject({ deviceModel: "W332" });
+  });
+
   it("downloads for the watch last seen when it's unplugged, and stops when asked", async () => {
     local = false;
     usb = { root: path.join(dir, "usb"), free: 1e9 };

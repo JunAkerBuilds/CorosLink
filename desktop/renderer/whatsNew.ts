@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.15";
+export const RELEASE = "0.2.0-clink.16";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -58,59 +58,13 @@ export const ICON = {
 };
 
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
-export const FEATURES: Feature[] = [
-  {
-    id: "activity-edit", icon: ICON.tag, tint: "blue", open: "/activities",
-    title: msg("Rename an activity and say how it went"),
-    detail: msg("An activity's name, how hard it felt and a note can be changed here, and go to your COROS account."),
-    points: [
-      { icon: ICON.tag, text: msg("A pencil by the name renames it here and on COROS") },
-      { icon: ICON.tick, text: msg("How it went: how hard it felt, and a note") },
-      { icon: ICON.download, text: msg("Import .fit and .tcx files from this computer to COROS") },
-    ],
-  },
-  {
-    id: "builder-training-hub", icon: ICON.mountain, tint: "amber", open: "/calendar",
-    title: msg("The workout builder matches Training Hub"),
-    detail: msg("Steps, targets and intensities are the ones COROS offers, so a workout made on either side can be edited on the other."),
-    points: [
-      { icon: ICON.mountain, text: msg("Climbs: onsight and level grades, routes, and rests with no grade") },
-      { icon: ICON.chart, text: msg("Targets as a percent of max heart rate, threshold pace or FTP, and Effort Pace") },
-      { icon: ICON.tick, text: msg("What the editor can't show is kept as COROS has it") },
-    ],
-  },
-  {
-    id: "map-areas-saved", icon: ICON.download, tint: "mint", open: "/maps",
-    title: msg("Download map areas now, copy them later"),
-    detail: msg("Map areas can be kept on this computer, so the watch doesn't have to be plugged in while they download."),
-    points: [
-      { icon: ICON.watch, text: msg("Pick your watch model when none is connected") },
-      { icon: ICON.usb, text: msg("Copy a download to the watch when you plug it in") },
-      { icon: ICON.tick, text: msg("Delete a download you no longer need") },
-    ],
-  },
-  {
-    id: "studio-handles", icon: ICON.grip, tint: "violet", open: "/studio",
-    title: msg("Shape a watch face by dragging"),
-    detail: msg("Handles on the face stretch and rotate a part, and it lines up with the others as you drag."),
-    points: [
-      { icon: ICON.grip, text: msg("Stretch, rotate and move digits right on the face") },
-      { icon: ICON.ruler, text: msg("Match one part's height to another's") },
-      { icon: ICON.chart, text: msg("Backdrop, masks and a chart's graph in the inspector") },
-    ],
-  },
-];
+export const FEATURES: Feature[] = [];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Activities: the Weather, Time, Effort and In the week cards are redrawn, and Summary is now Coach's take"),
-  msg("An activity renamed on COROS takes its new name here"),
-  msg("Workouts: a climb made in Training Hub can be saved from C-LINK"),
-  msg("Workouts: a warm-up can go ahead of a workout that opens with a repeat"),
-  msg("Coach: a question from the phone shows the question, and names the data sent with it"),
-  msg("Maps: a copy to the watch that fails says so, and a stopped download leaves no half file"),
-  msg("Studio: Community shows every face as its own card"),
-  msg("Windows on ARM has its own installer"),
+  msg("Maps: map areas download for a paired watch that isn't linked"),
+  msg("Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it"),
+  msg("COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";
