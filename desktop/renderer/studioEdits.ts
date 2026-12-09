@@ -822,7 +822,7 @@ const readDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
 });
 
 /** The longest side a picture keeps: twice the 800 master, so a photo doesn't weigh the project down. */
-const PICTURE_MAX = 1600;
+export const PICTURE_MAX = 1600;
 
 /**
  * A PNG, JPEG or WebP chosen on this computer, as the engine keeps artwork: a PNG data URL. A PNG within the limit is

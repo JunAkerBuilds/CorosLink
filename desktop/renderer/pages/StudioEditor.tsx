@@ -59,6 +59,7 @@ import { addOfficialImage, officialArtwork } from "../studioOfficial";
 import { openGoogleFonts } from "../studioGoogleFonts";
 import { watchfaceSpriteLayerId } from "../../watchface/engine/watchfaceArtworkLayers";
 import { navigate, useRouteParams } from "../router";
+import { shrinkOversizedPictures } from "../studioImageLimit";
 import { backButtonTried, downloadBin, markBackButtonTried, downloadEditable, downloadFinal, openProject, said, saveProject, type OfficialFrames, type StoredProject } from "../studio";
 import { useAutomationHost } from "../useAutomationHost";
 import "./studio.css";
@@ -165,7 +166,9 @@ export default function StudioEditor() {
     (async () => {
       const { project: stored } = await openProject(id);
       const faceSource = await openFaceSource(id, stored.firmwareType);
-      const opened = await initialDesign(faceSource, stored.design, stored.startedFrom, stored.carried);
+      const set = await initialDesign(faceSource, stored.design, stored.startedFrom, stored.carried);
+      // Pictures over the size Studio keeps (studioImageLimit.ts) come down to it, and the face is saved that way.
+      const opened = await shrinkOversizedPictures(set);
       // Google fonts the face names load before it is first drawn; ones that arrive later redraw it (studioGoogleFonts.ts).
       const fonts = await openGoogleFonts(opened, (message) => { if (!live) return; setSource((s) => (s ? { ...s } : s)); if (message) setToast(message); });
       if (!live) return;
@@ -173,8 +176,8 @@ export default function StudioEditor() {
       setProject(stored); setSource(faceSource);
       setDoc({ now: { name: stored.name, design: opened }, past: [], future: [] });
       // A face set up just now from its template is saved straight away, so it opens the same next time.
-      dirty.current = !!stored.startedFrom;
-      if (stored.startedFrom) setSaving("saving");
+      dirty.current = !!stored.startedFrom || opened !== set;
+      if (dirty.current) setSaving("saving");
     })().catch((e) => { if (live) setProblem(said(e)); });
     return () => { live = false; };
   }, [id]);

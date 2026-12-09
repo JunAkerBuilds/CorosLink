@@ -33,7 +33,7 @@ import { WEATHER_ASSET_COUNTS, weatherAssetUrl } from "../../watchface/engine/we
 import { FontPicker, LayerFontPicker, loadImage, type LoadAssets } from "./StudioFontPicker";
 import {
   addShadow, addStroke, align, assetOf, baseline, canMove, distribute, elementOf, familyOf, fontSizeOf, isLocked, nativeOf, panelOf, partsOf,
-  progressBarOn, progressColour, progressKind, progressOf, readArtwork, replaceAsset, restoreAsset, scaleOf, setAsset, setBatteryStates, setDate, setSpotScale,
+  progressBarOn, progressColour, progressKind, progressOf, readArtwork, readPicture as readLayerPicture, replaceAsset, restoreAsset, scaleOf, setAsset, setBatteryStates, setDate, setSpotScale,
   setDelays, setElement, setFontSize, setLocked, setNative, setPart, setPercent, setProgress, setScale, setShadows, setSprite, setStrokes, setTypo,
   isPercentLayer, percentOf,
   shadowsOf, spriteOf, strokesOf, typoOf, typographyOf, nudge, positionOf, type Ink, type PanelKind,
@@ -745,7 +745,7 @@ function SpriteTop({ design, edit, layer, fail }: LayerInspectorProps & { fail: 
         <button type="button" className="chip st-chip-btn" onClick={() => edit((x) => setSprite(x, layer, (v) => ({ ...v, width: v.sourceWidth, height: v.sourceHeight, scale: 1 })))}>{t("Use imported size")}</button>
       </span>
     </div>
-    <input ref={input} type="file" hidden accept="image/png" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readArtwork(f).then((art) => edit((x) => setSprite(x, layer, (v) => ({ ...v, dataUrl: art.dataUrl, sourceWidth: art.width, sourceHeight: art.height, crop: undefined })))).catch(fail); }} />
+    <input ref={input} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readLayerPicture(f).then((art) => edit((x) => setSprite(x, layer, (v) => ({ ...v, dataUrl: art.dataUrl, sourceWidth: art.width, sourceHeight: art.height, crop: undefined })))).catch(fail); }} />
     <Slider label={t("Scale")} value={Math.round(s.scale * 100)} min={20} max={300} unit="%" onCommit={(v) => edit((x) => setSprite(x, layer, (o) => ({ ...o, scale: v / 100 })))} />
     <div className="st-nums">
       <NumberField label={t("Rotation")} unit="°" value={Math.round(s.rotation)} min={0} max={360} onChange={(v) => edit((x) => setSprite(x, layer, (o) => ({ ...o, rotation: v })))} />
