@@ -94,6 +94,7 @@
   "Add a cool-down at the end": "Adicione um desaquecimento no final",
   "Add a duration to log this activity.": "Adicione uma duração para registrar esta atividade.",
   "Add a measurement first, so the goal has a weight to start from.": "Adicione primeiro uma medição, para a meta ter um peso de partida.",
+  "Set up Fuel in the C-LINK app on your phone first: height and goal are kept in its profile.": "Configure primeiro a Nutrição no app C-LINK do seu celular: altura e meta ficam no perfil dele.",
   "Add a plan name.": "Dê um nome ao plano.",
   "Add a warm-up before the hard work": "Adicione um aquecimento antes da parte forte",
   "Add “{name}”": "Adicionar “{name}”",
@@ -1375,5 +1376,19 @@
   "Finding best efforts": "Buscando melhores esforços",
   "Finding the intervals": "Buscando os intervalos",
   "Adding up time in zones": "Somando o tempo em zonas",
-  "Reading strength progress": "Lendo o progresso de força"
+  "Reading strength progress": "Lendo o progresso de força",
+  "{race} prediction over six weeks, from {from} on {date} to {to}. Faster is higher.": "Previsão de {race} ao longo de seis semanas, de {from} em {date} para {to}. Mais rápido fica mais alto.",
+  "On climbs like it: {now} against {before} before, {percent}% slower.": "Em subidas parecidas: {now} contra {before} antes, {percent}% mais lento.",
+  "On climbs like it: {now}, the same as before.": "Em subidas parecidas: {now}, igual a antes.",
+  "Needs a hard 200 m and 400 m.": "Precisa de 200 m e 400 m fortes.",
+  "Critical swim speed over six weeks, from {from} to {to} per 100 yd. Faster is higher.": "Velocidade crítica de natação ao longo de seis semanas, de {from} para {to} por 100 yd. Mais rápido fica mais alto.",
+  "Critical swim speed over six weeks, from {from} to {to} per 100 m. Faster is higher.": "Velocidade crítica de natação ao longo de seis semanas, de {from} para {to} por 100 m. Mais rápido fica mais alto.",
+  "Needs a swim of 50 m or more with its recording.": "Precisa de uma natação de 50 m ou mais com o registro.",
+  "Needs pool swims with their lengths, which come in from your COROS account.": "Precisa de natações em piscina com as piscinas registradas, que chegam da sua conta COROS.",
+  "Less smooth": "Menos fluido",
+  "Your SWOLF is down {n} at the same pace": "Seu SWOLF caiu {n} no mesmo ritmo",
+  "Your SWOLF is up {n} at the same pace": "Seu SWOLF subiu {n} no mesmo ritmo",
+  "SWOLF {value} on your freestyle": "SWOLF de {value} no seu nado livre",
+  "More strokes or more time per length than before.": "Mais braçadas ou mais tempo por piscina do que antes.",
+  "SWOLF at the same pace, week by week, from {from} to {to}. Lower is higher on the chart.": "SWOLF no mesmo ritmo, semana a semana, de {from} para {to}. Mais baixo fica mais alto no gráfico."
 }

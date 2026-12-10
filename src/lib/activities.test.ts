@@ -5,7 +5,7 @@ import {
   DEFAULT_FILTERS, axisTicks, filterActivities, filtersToQuery, formatDay, formatDayTime, formatDistance, formatLapPace, formatPace,
   formatTime, formatTotals, generateDetail, inDateRange, inDistanceBand, kmMarkers, lapBars, lapIndexAt, lapSpans, matchesSearch,
   dayStrip, groupByWeek, isPlaced, mergeLaps, nearestSample, nextSort, parseFilters, routeLngLatAt, routeLngLatSlice, routePositionAt, routeSlice, seededRandom, sortActivities, splitWhole, toCsv,
-  totals, weekKey, weekTitle, zoneLabel, distanceBands, distanceMarkers, formatElevation, formatLapDistance, formatPosition, recordPace,
+  shareableUrl, totals, weekKey, weekTitle, zoneLabel, distanceBands, distanceMarkers, formatElevation, formatLapDistance, formatPosition, recordPace,
 } from "./activities";
 import { useUnitsNow } from "./units";
 
@@ -373,5 +373,12 @@ describe("imperial units", () => {
     expect(distanceMarkers(8020)).toEqual([{ label: "2", metres: 2000 }, { label: "4", metres: 4000 }, { label: "6", metres: 6000 }]);
     expect(formatElevation(64)).toBe("+64 m");
     expect(recordPace(268.9, 1000)).toBe("4:29 /km");
+  });
+
+  it("shares only an address somebody else can open", () => {
+    expect(shareableUrl("https://c-link.example/activities/42")).toBe("https://c-link.example/activities/42");
+    expect(shareableUrl("http://localhost:3000/activities/42")).toBe("http://localhost:3000/activities/42");
+    expect(shareableUrl("clink://app/activities/42")).toBeNull();
+    expect(shareableUrl("not an address")).toBeNull();
   });
 });

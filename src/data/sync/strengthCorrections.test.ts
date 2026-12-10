@@ -224,3 +224,30 @@ describe("a set whose category a correction can't carry", () => {
     expect(replaced(draft[0], { id: "x", name: "Rower", family: 2 })).not.toHaveProperty("shown");
   });
 });
+
+describe("a correction with no watch sets here", () => {
+  // What a phone saved for a workout whose recording it sent without the watch's sets.
+  const phone: NativeStrengthCorrection = {
+    count: 4, editedAt: NOW,
+    sets: [{ exercise: 0, repetitions: 10, source: 0, weightKg: 25 }, { exercise: 0, repetitions: 4, source: 1, weightKg: 25 }, { exercise: 0, repetitions: 5, source: 2, weightKg: 25 }, { exercise: 0, source: 3, weightKg: 25 }],
+  };
+
+  it("reads as the athlete left it, with no times", () => {
+    expect(correctedSets(undefined, phone)).toEqual([
+      { startS: 0, durationS: 0, untimed: true, reps: 10, weightKg: 25, category: 0 },
+      { startS: 0, durationS: 0, untimed: true, reps: 4, weightKg: 25, category: 0 },
+      { startS: 0, durationS: 0, untimed: true, reps: 5, weightKg: 25, category: 0 },
+      { startS: 0, durationS: 0, untimed: true, weightKg: 25, category: 0 },
+    ]);
+  });
+
+  it("keeps a set added by hand that has numbers, and drops a set named twice or past the count", () => {
+    const sets = correctedSets([], { ...phone, count: 2, sets: [{ source: 0, repetitions: 8 }, { repetitions: 6 }, {}, { source: 0, repetitions: 9 }, { source: 2, repetitions: 3 }] });
+    expect(sets.map((s) => s.reps)).toEqual([8, 6]);
+  });
+
+  it("isn't a correction to edit: there are no watch sets to count it against", () => {
+    expect(correctionFor(undefined, phone)).toBeNull();
+    expect(correctedSets(undefined, { ...phone, count: 0 })).toEqual([]);
+  });
+});

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { isMissing } from "@/data/sports";
 import { PHONE_ONLY } from "@/data/training";
 import { athleteItems } from "@/lib/coach/items";
 import { readTraining } from "@/lib/coach/read";
@@ -210,7 +211,7 @@ describe("personal bests on desktop", () => {
     if (!("missing" in sports.run!.engine)) {
       expect(sports.run!.engine.bests.find((b) => b.name === "5K")).toMatchObject({ value: "20:00.00", date: "12 May 2024", fresh: false });
     } else throw new Error("expected running engine card with personal bests");
-    expect(sports.swim!.records.sample).toBeUndefined();
+    expect(isMissing(sports.swim!.records)).toBe(false);
 
     // Activity page's effortsFor compares against running bests only (swim 400 m never collides with run 400 m).
     const slowRun = runAct("slow", at(2026, 12, 5), { distanceMeters: 1000, durationSeconds: 300 });

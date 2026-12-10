@@ -10,6 +10,7 @@ import { guardFetch, savedMode, type Blocked, type DataMode } from "./dataMode";
 import type { ErrorLog } from "./errorLog";
 import type { LocalStore } from "./localStore";
 import { isLang, msg, t, type Lang } from "@/lib/i18n";
+import { isUnits, useUnitsNow as applyUnits, type Units } from "@/lib/units";
 
 /**
  * `intro`: the first-run intro (desktop/renderer/pages/Intro.tsx). "pending" on the very first launch (no settings
@@ -23,7 +24,7 @@ import { isLang, msg, t, type Lang } from "@/lib/i18n";
  * off (pages/Intro.tsx); changed after in Privacy.
  */
 /** `whatsNew`: the release whose What's new sheet was last shown (desktop/renderer/whatsNew.ts); "" for none yet. */
-interface Saved { dataMode: DataMode; blocked: Blocked[]; intro: "pending" | "seen"; privacy: "pending" | "seen"; language: Lang; usage: boolean; crashReports: boolean; whatsNew: string }
+interface Saved { dataMode: DataMode; blocked: Blocked[]; intro: "pending" | "seen"; privacy: "pending" | "seen"; language: Lang; units: Units; usage: boolean; crashReports: boolean; whatsNew: string }
 
 /** What the main process lends the settings: dialogs and the file manager come from Electron. */
 export interface SettingsHost {
@@ -98,7 +99,7 @@ const problem = (message: string, code = "problem", status = 400) => json({ erro
 
 export class DesktopSettings {
   private readonly file: string;
-  private saved: Saved = { dataMode: "connected", blocked: [], intro: "seen", privacy: "pending", language: "en", usage: false, crashReports: false, whatsNew: "" };
+  private saved: Saved = { dataMode: "connected", blocked: [], intro: "seen", privacy: "pending", language: "en", units: "metric", usage: false, crashReports: false, whatsNew: "" };
 
   readonly guard: ModeGuard = {
     localOnly: () => this.saved.dataMode === "localOnly",
@@ -122,6 +123,7 @@ export class DesktopSettings {
       if (Array.isArray(parsed.blocked)) this.saved.blocked = parsed.blocked.slice(-MAX_BLOCKED);
       if (parsed.intro === "pending") this.saved.intro = "pending";
       if (isLang(parsed.language)) this.saved.language = parsed.language;
+      if (isUnits(parsed.units)) this.saved.units = parsed.units;
       if (typeof parsed.whatsNew === "string") this.saved.whatsNew = parsed.whatsNew.slice(0, 64);
       // Only an answer to the privacy question turns either on; a file from before it was asked keeps both off.
       if (parsed.privacy === "seen") {
@@ -132,6 +134,7 @@ export class DesktopSettings {
     }
     if (options.replayIntro) this.saved.intro = "pending";
     else if (options.skipIntro) { this.saved.intro = "seen"; this.saved.privacy = "seen"; }
+    applyUnits(this.saved.units);
     guardFetch(this.guard.localOnly, this.guard.blocked);
   }
 
@@ -221,13 +224,19 @@ export class DesktopSettings {
           if (typeof body.shown === "string" && body.shown.length <= 64 && body.shown !== this.saved.whatsNew) { this.saved.whatsNew = body.shown; this.save(); }
           return json({ shown: this.saved.whatsNew });
         }
-        // The page says which language it speaks on every load (desktop/renderer/main.tsx).
+        // The page says which language and units it uses on every load (desktop/renderer/main.tsx).
         case "POST /language": {
+          let changed = false;
           if (isLang(body.language)) {
-            if (body.language !== this.saved.language) { this.saved.language = body.language; this.save(); }
+            if (body.language !== this.saved.language) { this.saved.language = body.language; changed = true; }
             this.host.languageChanged(body.language);
           }
-          return json({ language: this.saved.language });
+          if (isUnits(body.units)) {
+            if (body.units !== this.saved.units) { this.saved.units = body.units; changed = true; }
+            applyUnits(body.units);
+          }
+          if (changed) this.save();
+          return json({ language: this.saved.language, units: this.saved.units });
         }
         case "POST /blocked/clear": this.saved.blocked = []; this.save(); return json(this.state());
         case "GET /storage": return json({ folder: tilde(this.folder), places: await this.places() });

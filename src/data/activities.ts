@@ -4,7 +4,7 @@ import { language, t } from "@/lib/i18n";
 import { imperial } from "@/lib/units";
 import { addMinutes, weatherFrom, weatherUrl } from "@/lib/openMeteo";
 import { SAMPLE_ACTIVITIES, sampleActivityDetail } from "@/data/sample/activities";
-import { syncView } from "@/data/sync";
+import { syncView, type SyncView } from "@/data/sync";
 import { syncNow } from "@/data/sync/engine";
 import { hubRenameActivity, hubSaveFeeling, hubSession } from "@/data/hub";
 import { put, remove } from "@/data/sync/engine";
@@ -217,6 +217,8 @@ export interface ActivityDetail {
   scales: ChartScales | null;
   route: RoutePoint[] | null;
   zones: ZoneTime[];
+  /** The heart-rate zones set on the watch, with no time in them: the page sorts the recording into these when it has them. */
+  watchZones?: ZoneTime[];
   /** Spoken descriptions of the drawings, when someone wrote them. */
   labels?: { route?: string; pace?: string; hr?: string; elevation?: string };
   /**
@@ -242,9 +244,17 @@ export async function listActivities(): Promise<Loaded<Activity[]>> {
 export async function getActivity(id: string): Promise<Loaded<ActivityDetail | null>> {
   const view = await syncView();
   if (!view) return fromSample(sampleActivityDetail(id));
+  return fromSynced(await syncedDetail(view, id, true));
+}
+
+/**
+ * An activity from the store, as its page shows it. `page` also asks for its note when there is none yet and reads the
+ * weather when none is kept; without it (Compare) only what is already on this computer is used.
+ */
+export async function syncedDetail(view: SyncView, id: string, page: boolean): Promise<ActivityDetail | null> {
   const body = view.get("activity", id);
   const activity = body ? activityFromNative(id, body) : null;
-  if (!body || !activity) return fromSynced(null);
+  if (!body || !activity) return null;
   const gym = matchGymWorkout(body, view.all("gym.workout").map((w) => w.body));
   const recording = view.get("activity.detail", id);
   const correction = view.get("strength.correction", id);
@@ -290,12 +300,12 @@ export async function getActivity(id: string): Promise<Loaded<ActivityDetail | n
   const journal = view.get("activity.journal", id);
   if (journal && (journal.felt || journal.note)) detail.extras = { ...detail.extras, journal: { felt: journal.felt, note: journal.note, coros: journal.coros === true } };
   if (note) detail.extras = { ...detail.extras, summary: note.text };
-  else askForNote(id, lang);
+  else if (page) askForNote(id, lang);
   if (!detail.extras?.weather) {
-    const weather = await weatherFor(detail);
+    const weather = page ? await weatherFor(detail) : weatherStore.get()[id] ?? null;
     if (weather) detail.extras = { ...detail.extras, weather };
   }
-  return fromSynced(detail);
+  return detail;
 }
 
 /** Weather already read for an activity, kept in this browser so a visit asks Open-Meteo once. */
@@ -368,11 +378,6 @@ export async function writeNoteAgain(id: string): Promise<void> {
 export async function exportActivityFit(id: string): Promise<never> {
   void id;
   throw new NotWiredError("activities.exportFit", t("Export FIT is not connected yet. The original file stays on your COROS account."));
-}
-
-export async function compareActivity(id: string): Promise<never> {
-  void id;
-  throw new NotWiredError("activities.compare", t("Compare is not connected yet."));
 }
 
 let mapToken: Promise<string | null> | null = null;

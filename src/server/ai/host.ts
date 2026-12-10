@@ -3,6 +3,7 @@
 import type { CoachModel, ExtraTools } from "@/lib/coach/loop";
 import type { CoachFile } from "@/lib/coach/files";
 import { withFiles } from "@/lib/coach/files";
+import type { CoachPrefs } from "@/lib/coach/prompt";
 
 export interface HostModel {
   model: CoachModel;
@@ -17,6 +18,8 @@ export interface HostAI {
   model(): Promise<HostModel | null>;
   /** Tools the athlete added on that computer (MCP servers), for Coach's answers; null or absent for none. */
   tools?(): Promise<ExtraTools | null>;
+  /** What the athlete set for Coach itself: their own instructions, and charts on or off. */
+  prefs?(): CoachPrefs;
 }
 
 export const hostAI: { current: HostAI | null } = { current: null };

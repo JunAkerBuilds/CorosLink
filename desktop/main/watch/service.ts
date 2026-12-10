@@ -13,6 +13,7 @@ import type { LocalStore } from "../localStore";
 import { parseWatchKey } from "./engine/systemBind";
 import { inspectKeyBackup, KeyBackupProblem, keyBackupFileName, keyPassphrase, openKeyBackup, readKeyBackupFile, sealKeyBackup, watchKeyId, writeKeyBackupFile } from "./keyBackup";
 import { HelperProblem, type HelperEvent, type WatchDriver } from "./helper";
+import { inTheirLanguage } from "./helperText";
 import { t } from "@/lib/i18n";
 
 export type Region = "us" | "eu" | "sg" | "cn";
@@ -168,7 +169,7 @@ export class LocalWatch {
         if (!(AUTO_SYNC_MINUTES as readonly number[]).includes(this.saved.autoSyncMinutes)) this.saved.autoSyncMinutes = 5;
       }
     } catch { /* starts unpaired */ }
-    this.helper = host.engine ? host.engine((e) => this.onEvent(e), (line) => host.log(`watch engine: ${line}`)) : null;
+    this.helper = host.engine ? inTheirLanguage(host.engine((e) => this.onEvent(e), (line) => host.log(`watch engine: ${line}`))) : null;
     this.schedule();
   }
 
@@ -179,6 +180,8 @@ export class LocalWatch {
 
   /** A new link (connected, or gone) is a new session: what was read over the old one isn't trusted after it. */
   private generation = 0;
+  /** Whether the link was let go from here (Disconnect, Cancel, leaving Local mode) rather than lost. */
+  private letGo = false;
   private setConnected(info: WatchInfo | null): void {
     if (!info || !this.connected) this.generation++;
     this.connected = info;
@@ -442,8 +445,16 @@ export class LocalWatch {
 
   /** Connects to the paired watch (or `name`, when pairing), signed in with the saved key. */
   private async connect(name: string): Promise<WatchInfo> {
+    this.letGo = false;
     await this.hello();
-    const info = await this.need().call<WatchInfo>("connect", { name, key: await this.key() });
+    if (this.letGo) throw new HelperProblem("Stopped.");
+    const key = await this.key();
+    if (this.letGo) throw new HelperProblem("Stopped.");
+    const info = await this.need().call<WatchInfo>("connect", { name, key });
+    if (this.letGo) {
+      this.helper?.stop();
+      throw new HelperProblem("Stopped.");
+    }
     this.setConnected(info);
     // The watch took the key: what the Watch key card shows as "Last used".
     if (this.saved.keyInfo) { this.saved.keyInfo.lastUsed = { at: new Date().toISOString(), watch: info.name }; this.save(); }
@@ -462,6 +473,22 @@ export class LocalWatch {
     void this.sync().catch(() => undefined);
   }
 
+  /**
+   * Runs `work` over the link to `name`, connecting first if there is none. A link found gone on the way (the watch
+   * walked off since the last request) is made again and `work` run once more; one let go from here is not.
+   */
+  private async overLink<T>(name: string, work: () => Promise<T>): Promise<T> {
+    const fresh = !this.connected;
+    if (fresh) { this.step = { step: "searching" }; await this.connect(name); }
+    try { return await work(); } catch (error) {
+      if (fresh || this.connected || this.letGo) throw error;
+      this.host.log(`The watch's link had dropped (${error instanceof Error ? error.message : String(error)}): connecting again.`);
+      this.step = { step: "searching" };
+      await this.connect(name);
+      return work();
+    }
+  }
+
   /** Connects to the paired watch if it isn't connected, in Local mode only. */
   private async ensureConnected(): Promise<void> {
     const paired = this.saved.paired;
@@ -472,18 +499,30 @@ export class LocalWatch {
     if (!this.connected) await this.run("connecting", () => this.connect(paired.name));
   }
 
-  /** One command on the paired watch, connecting first if needed. While a sync runs, it waits behind it in the helper. */
+  /**
+   * One command on the paired watch, connecting first if needed. While a sync runs, it waits behind it in the helper.
+   * A link found gone on the way is made again and the command sent once more, as `overLink` does.
+   */
   private async onWatch<T>(cmd: string, fields: Record<string, unknown> = {}): Promise<T> {
+    const fresh = !this.connected;
     await this.ensureConnected();
-    return this.need().call<T>(cmd, fields);
+    try { return await this.need().call<T>(cmd, fields); } catch (error) {
+      if (fresh || this.connected || this.letGo) throw error;
+      this.host.log(`The watch's link had dropped (${error instanceof Error ? error.message : String(error)}): connecting again.`);
+      await this.ensureConnected();
+      return this.need().call<T>(cmd, fields);
+    }
   }
 
-  /** Whether Studio can install on the paired watch, and if not, why (Studio's Send → Watch). */
-  faceConnection(): { connected: boolean; reason?: string; model?: string } {
+  /**
+   * Whether Studio can install on the paired watch, and if not, why (Studio's Send → Watch). `connected` is that it
+   * can (paired, in Local mode: the link is made when needed); `linked` is that the link is up now.
+   */
+  faceConnection(): { connected: boolean; linked?: boolean; reason?: string; model?: string } {
     if (!this.helper) return { connected: false, reason: t("Installing over Bluetooth needs Local mode, which needs the Bluetooth helper.") };
     if (!this.host.localMode()) return { connected: false, reason: t("Installing over Bluetooth needs Local mode: turn it on from the Watch page.") };
     if (!this.saved.paired) return { connected: false, reason: t("Pair your watch on the Watch page to install faces over Bluetooth.") };
-    return { connected: true, model: this.saved.paired.model };
+    return { connected: true, linked: this.connected !== null, model: this.saved.paired.model };
   }
 
   /** The watch's face slots and the face on screen. */
@@ -491,14 +530,19 @@ export class LocalWatch {
 
   /** Installs a compiled BIN: into the first empty slot, or the chosen one if it still holds what it held when read. */
   async installFace(bin: Buffer, target?: FaceTarget): Promise<FaceSlots> {
-    await this.ensureConnected();
-    return this.run("installing", async () => {
+    if (!this.saved.paired) throw new HelperProblem(t("Pair a watch first."));
+    if (!this.host.localMode()) throw new HelperProblem(t("Turn on Local mode to change the watch from here."));
+    for (let waited = 0; this.busy && waited < 120_000; waited += 250) await new Promise((r) => setTimeout(r, 250));
+    const paired = this.saved.paired;
+    if (!paired) throw new HelperProblem(t("Pair a watch first."));
+    if (!this.host.localMode()) throw new HelperProblem(t("Turn on Local mode to change the watch from here."));
+    return this.run("installing", () => this.overLink(paired.name, async () => {
       const file = path.join(this.folder, `face-${cryptoId()}.bin`);
       await writeFile(file, bin);
       try {
         return await this.need().call<FaceSlots>("install", { path: file, ...(target ? { slot: target.slot, expectedFaceId: target.expectedFaceId ?? undefined, replace: target.replace } : {}) });
       } finally { rmSync(file, { force: true }); }
-    });
+    }));
   }
 
   // ── Maps: routes and the watch's Wi-Fi map downloads ──
@@ -569,6 +613,7 @@ export class LocalWatch {
 
   /** Disconnects; the pairing stays, so the next sync connects again. */
   disconnect(): void {
+    this.letGo = true;
     this.stopWatchingChanges();
     this.usbQuestion?.abort();
     this.helper?.stop();
@@ -599,13 +644,16 @@ export class LocalWatch {
     const store = this.host.store();
     if (!store) throw new HelperProblem(t("This app isn't keeping data on this computer."));
     return this.run("syncing", async () => {
-      if (!this.connected) { this.step = { step: "searching" }; await this.connect(paired.name); }
-      const changes = store.list("watch.change").map((c) => ({ id: c.id, body: JSON.stringify(c.body), version: c.version }));
-      const answer = await this.need().call<SyncAnswer>("sync", {
-        folder: this.folder, stepGoal: this.saved.stepGoal ?? undefined, weather: this.saved.weather ?? undefined,
-        changes: changes.map(({ id, body }) => ({ id, body })),
+      let changes: { id: string; body: string; version: number }[] = [];
+      const answer = await this.overLink(paired.name, () => {
+        changes = store.list("watch.change").map((c) => ({ id: c.id, body: JSON.stringify(c.body), version: c.version }));
+        return this.need().call<SyncAnswer>("sync", {
+          folder: this.folder, stepGoal: this.saved.stepGoal ?? undefined, weather: this.saved.weather ?? undefined,
+          changes: changes.map(({ id, body }) => ({ id, body })),
+        });
       });
-      this.setConnected(answer.watch);
+      // A link that dropped as the sync ended stays dropped.
+      if (this.connected) this.setConnected(answer.watch);
       const now = Date.now();
       this.noteChanges(answer.applied, answer.refused, changes, now);
       const before = store.count("activity");
@@ -670,9 +718,8 @@ export class LocalWatch {
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
-    this.stopWatchingChanges();
-    this.usbQuestion?.abort();
-    this.helper?.stop();
+    this.timer = null;
+    this.disconnect();
   }
 
   // ── Page ──

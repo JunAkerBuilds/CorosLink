@@ -61,6 +61,34 @@ function eased(per: readonly number[], n: number, perStep: number, ease: number,
   return out;
 }
 
+/** The river loop the tempo runs go round, as the canvas draws it, `totalM` long. */
+function riverLoop(totalM: number): RoutePoint[] {
+  const k = totalM / 8020;
+  return routeFromCubics(
+    [120, 330],
+    [
+      [170, 240, 240, 295, 300, 230],
+      [360, 165, 410, 150, 480, 125],
+      [550, 100, 620, 112, 655, 170],
+      [682, 218, 640, 270, 580, 258],
+      [518, 246, 462, 200, 406, 226],
+      [350, 252, 310, 330, 240, 352],
+      [190, 366, 148, 356, 120, 330],
+    ],
+    [2000 * k, null, 4000 * k, null, 6000 * k, null, totalM],
+  );
+}
+
+/**
+ * Which of the sample athlete's activities went the same way round the same ground: the two tempos on the river
+ * loop, and the 6 km easy runs on the park laps. Compare's picker reads it in place of GPS.
+ */
+const SAMPLE_ROUTES: Record<string, string> = {
+  "2026-11-19-morning-tempo": "river", "2026-11-05-tempo-run": "river",
+  "2026-11-18-easy-run": "park", "2026-11-04-easy-run": "park", "2026-10-28-easy-run": "park",
+};
+export const sampleRoute = (id: string): string | null => SAMPLE_ROUTES[id] ?? null;
+
 /** Morning tempo, exactly as the canvas draws it. */
 function morningTempo(activity: Activity): ActivityDetail {
   const N = 81;
@@ -99,19 +127,7 @@ function morningTempo(activity: Activity): ActivityDetail {
       groundContact: eased(col(6), N, 10, 0.6, 2.4), verticalOsc: eased(col(7), N, 10, 0.6, 0.09), stride: eased(col(5), N, 10, 0.6, 0.012),
     },
     scales: { pace: [262, 318], hr: [110, 180], elevation: [0, 45] },
-    route: routeFromCubics(
-      [120, 330],
-      [
-        [170, 240, 240, 295, 300, 230],
-        [360, 165, 410, 150, 480, 125],
-        [550, 100, 620, 112, 655, 170],
-        [682, 218, 640, 270, 580, 258],
-        [518, 246, 462, 200, 406, 226],
-        [350, 252, 310, 330, 240, 352],
-        [190, 366, 148, 356, 120, 330],
-      ],
-      [2000, null, 4000, null, 6000, null, 8020],
-    ),
+    route: riverLoop(8020),
     zones: zonesWith([65, 550, 320, 865, 494.52]),
     labels: {
       route: "Route: a loop that follows the river out and returns through the park",
@@ -327,6 +343,8 @@ export function sampleActivityDetail(id: string): ActivityDetail | null {
   if (!detail) {
     const activity = { ...row, ...MORE[id] };
     detail = (BUILT[id] ?? ((a: Activity) => generateDetail(a, SAMPLE_ZONE_BOUNDS)))(activity);
+    // A run on the river loop is drawn on it, so it can be raced against the canvas's tempo.
+    if (sampleRoute(id) === "river" && !BUILT[id] && activity.distanceM) detail.route = riverLoop(activity.distanceM);
     detail.thresholds = SAMPLE_THRESHOLDS;
     const week = weekShare(activity, SAMPLE_ACTIVITIES);
     if (week) detail.week = week;

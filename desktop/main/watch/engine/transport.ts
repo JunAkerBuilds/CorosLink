@@ -2,7 +2,7 @@
 // SyncData reads — as clink-ble's JSON-lines operations. clink-ble only moves GATT frames; the watch key never
 // reaches it (the engine signs the watch's challenge and sends the answer through `exchange`).
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { createInterface } from "node:readline";
+import { createInterface, type Interface as ReadlineInterface } from "node:readline";
 import { CorosError, u32 } from "./bytes";
 import type { DeviceInfo } from "./models";
 
@@ -57,8 +57,12 @@ export type BleEvent = { event: string; detail?: Record<string, unknown>; subtyp
 /** SFT file indexes and the clink-ble operation that sends each. */
 const FILE_OPERATIONS: Record<number, string> = { 8: "watchfaceBlock", 0x14: "routeBlock", 93: "musicDelete" };
 
+/** The operations that may start clink-ble. */
+const STARTS = new Set(["hello", "scan", "connect"]);
+
 export class BleLink {
   private child: ChildProcessWithoutNullStreams | null = null;
+  private outReader: ReadlineInterface | null = null;
   private next = 1;
   private readonly waiting = new Map<number, { resolve: (a: BleAnswer) => void; reject: (e: Error) => void }>();
   private state: BleState = {};
@@ -71,19 +75,28 @@ export class BleLink {
     if (this.child) return this.child;
     const child = this.start();
     this.child = child;
-    createInterface({ input: child.stdout }).on("line", (line) => this.take(line));
+    const out = createInterface({ input: child.stdout });
+    this.outReader = out;
+    out.on("line", (line) => { if (this.child === child) this.take(line); });
+    // Let stderr drain until EOF so a helper panic written right before exit still reaches the log.
     createInterface({ input: child.stderr }).on("line", (line) => this.log(line.slice(0, 300)));
-    const ended = (why: string) => {
-      if (this.child !== child) return;
-      this.child = null;
-      this.state = {};
-      for (const w of this.waiting.values()) w.reject(new BleProblem(why));
-      this.waiting.clear();
-      this.onEvent({ event: "disconnected", detail: { reason: why } });
-    };
-    child.on("exit", (code, signal) => ended(signal === "SIGTERM" ? "Stopped." : `The Bluetooth helper stopped (${signal ?? code}).`));
-    child.on("error", (error) => ended(`The Bluetooth helper couldn't start: ${error.message}`));
+    // Writing to a helper that has gone fails on its own event: the exit that follows is what ends the link.
+    child.stdin.on("error", () => {});
+    child.on("exit", (code, signal) => this.ended(child, signal === "SIGTERM" ? "Stopped." : `The Bluetooth helper stopped (${signal ?? code}).`));
+    child.on("error", (error) => this.ended(child, `The Bluetooth helper couldn't start: ${error.message}`));
     return child;
+  }
+
+  /** `child` is no longer the link: whatever waited on it fails with `why`, and the drop is said once. */
+  private ended(child: ChildProcessWithoutNullStreams, why: string): void {
+    if (this.child !== child) return;
+    this.child = null;
+    this.outReader?.close();
+    this.outReader = null;
+    this.state = {};
+    for (const w of this.waiting.values()) w.reject(new BleProblem(why));
+    this.waiting.clear();
+    this.onEvent({ event: "disconnected", detail: { reason: why } });
   }
 
   private take(line: string): void {
@@ -105,14 +118,31 @@ export class BleLink {
 
   /** One clink-ble operation; it runs them one at a time, in order. */
   private async request(operation: string, fields: Record<string, unknown> = {}): Promise<BleAnswer> {
+    // Only these begin a link. Anything else with no helper is the tail of work that was stopped: it must not
+    // start a new helper, nor write to the one just stopped.
+    if (!this.child && !STARTS.has(operation)) throw new BleProblem("Stopped.");
     const child = this.ensure();
     const id = this.next++;
     const answer = await new Promise<BleAnswer>((resolve, reject) => {
       this.waiting.set(id, { resolve, reject });
       child.stdin.write(JSON.stringify({ ...fields, id, operation }) + "\n");
     });
-    if (typeof answer.error === "string") throw new BleProblem(answer.error, answer.detail);
+    if (typeof answer.error === "string") {
+      this.noteDrop(answer.detail);
+      throw new BleProblem(answer.error, answer.detail);
+    }
     return answer;
+  }
+
+  /**
+   * clink-ble sends `disconnected` only between requests. A request that finds the watch gone just fails, naming the
+   * link's state in `detail.peripheralState`: that is the link dropping too, said once.
+   */
+  private noteDrop(detail: Record<string, unknown> | undefined): void {
+    const gone = detail?.peripheralState === "none" || detail?.peripheralState === "disconnected";
+    if (!gone || this.state.connected !== true) return;
+    this.state = { ...this.state, connected: false, phase: "disconnected" };
+    this.onEvent({ event: "disconnected", detail: {} });
   }
 
   private payload(answer: BleAnswer): Buffer {
@@ -177,6 +207,9 @@ export class BleLink {
   stop(): void {
     const child = this.child;
     if (!child) return;
+    // The link ends here, not when the helper's exit arrives: until then a request still on its way (signing in
+    // after a connect, say) would write to the closed pipe, which Node throws as an uncaught "write after end".
+    this.ended(child, "Stopped.");
     child.stdin.end();
     child.kill("SIGTERM");
   }

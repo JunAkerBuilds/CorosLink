@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Bars, BarsLegend, DISCLAIMER, Figures, Icon, NotYourSport, Ring, SampleBlock, Section, Split, SportHead, Stats, Tiles, TrendLine } from "@/components/sports/parts";
+import { Bars, BarsLegend, DISCLAIMER, Figures, Icon, NotYourSport, Ring, Section, Split, SportHead, Stats, Tiles, TrendLine } from "@/components/sports/parts";
 import { CountUp, Segmented } from "@/components/ui";
 import { useLoaded, type Origin } from "@/data/core";
 import { coachHref, isMissing, loadSports, type Hue, type RunPage } from "@/data/sports";
@@ -113,7 +113,7 @@ function RunScreen({ run, families, origin }: { run: RunPage; families: readonly
           ask={[t("How do I raise my VO₂ max?"), t("Which race suits me now?")]}>
           {isMissing(engine) ? null : (
             <>
-              {engine.trend ? <TrendLine chart={engine.trend} hue="run" /> : null}
+              {engine.trend ? <><div className="sp-side-head"><b>{t("Over six weeks")}</b></div><TrendLine chart={engine.trend} hue="run" height={120} /></> : null}
               {engine.predictions.length ? (
                 <div className="sp-boxes">
                   {engine.predictions.map((p) => (
@@ -126,13 +126,10 @@ function RunScreen({ run, families, origin }: { run: RunPage; families: readonly
                   <span aria-hidden="true" style={{ display: "flex", color: "var(--h-violet-ink)" }}><Icon name="lungs" width={2} /></span>
                   <span className="sp-note">{t("VO₂ max on your runs")}</span>
                   <b className="num" style={{ marginLeft: "auto", fontSize: 17 }}>{engine.vo2}</b>
-                  {engine.vo2Change ? <span style={{ fontSize: 13, fontWeight: 600, color: "var(--h-mint-ink)" }}>{engine.vo2Change}</span> : null}
+                  {engine.vo2Change ? <span style={{ fontSize: 13, fontWeight: 600, color: engine.vo2Change.startsWith("+") ? "var(--h-mint-ink)" : undefined }}>{engine.vo2Change}</span> : null}
                 </div>
               ) : null}
               {engine.marks.length ? <Stats items={engine.marks} /> : null}
-              {!engine.trend && engine.sampleTrend ? (
-                <SampleBlock title={t("Over six weeks")}><TrendLine chart={engine.sampleTrend.chart} hue="slate" height={120} /><p>{engine.sampleTrend.text}</p></SampleBlock>
-              ) : null}
             </>
           )}
         </Section>

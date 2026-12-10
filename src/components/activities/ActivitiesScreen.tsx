@@ -10,6 +10,7 @@ import {
   DATE_RANGES, DEFAULT_FILTERS, dayStrip, distanceBands, filterActivities, filtersToQuery, formatDay, formatDistance, formatElevation, formatPace,
   formatTime, formatTotals, groupByWeek, nextSort, parseFilters, sortActivities, toCsv, totals, weekTitle, type DateRange, type DistanceBand, type Filters, type SortKey,
 } from "@/lib/activities";
+import { compareHref, MAX_OTHERS } from "@/lib/compare";
 import { dayKey, thousands } from "@/lib/format";
 import { distanceIn, distanceUnit } from "@/lib/units";
 import { locale, msg, t } from "@/lib/i18n";
@@ -138,6 +139,9 @@ export function ActivitiesScreen() {
   };
 
   const open = (a: Activity) => router.push(`/activities/${a.id}`);
+  // Two to four of one sport compare like for like; two of different sports compare only what they share.
+  const comparable = picked.length >= 2 && picked.length <= MAX_OTHERS + 1 && (picked.length === 2 || picked.every((x) => x.sport === picked[0].sport));
+  const compare = () => router.push(compareHref([...picked].sort((x, y) => (x.start < y.start ? 1 : x.start > y.start ? -1 : 0)).map((x) => x.id)));
   const HostExport = platformSlots.activitiesExport;
 
   return (
@@ -229,6 +233,9 @@ export function ActivitiesScreen() {
           <strong>{t("{n} selected", { n: picked.length })}</strong>
           <span>{formatTotals(totals(picked)).split(" · ").slice(1).join(" · ")}</span>
           <div>
+            {picked.length >= 2 ? (
+              <button type="button" onClick={compare} disabled={!comparable} title={comparable ? undefined : t("Pick 2 to 4 of one sport, or 2 of any")}>{t("Compare")}</button>
+            ) : null}
             <button type="button" onClick={exportCsv}>{t("Export CSV")}</button>
             <button type="button" onClick={() => setSelected(new Set())}>{t("Clear")}</button>
           </div>

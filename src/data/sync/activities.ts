@@ -1,9 +1,10 @@
 // Synced `activity` and `activity.detail` items → the Activities table and the activity page.
 import type {
-  Activity, ActivityDetail, ActivityExtras, ChartScales, Lap, RecordRow, RoutePoint, Sport, Streams, StrengthExercise, StrengthSession, Thresholds, ZoneTime,
+  Activity, ActivityDetail, ActivityExtras, ChartScales, Lap, RecordRow, RoutePoint, Sport, Streams, StrengthExercise, StrengthSession, Stroke, SwimData, Thresholds,
+  ZoneTime,
 } from "@/data/activities";
 import { formatDistance, paceUnit, recordPace, scalesFor } from "@/lib/activities";
-import { maxHrFor, muscleWork, relativeEffort, weekShare } from "@/lib/activityDetail";
+import { hrZonesFromWatch, maxHrFor, muscleWork, relativeEffort, weekShare } from "@/lib/activityDetail";
 import { bestEfforts, timesFromDistance } from "@/lib/bestEfforts";
 import { clock } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
@@ -12,8 +13,8 @@ import { projectRoute, SPORT_TITLE } from "./geo";
 import gymMuscles from "./gymMuscles.json";
 import gymExercises from "./gymExercises.json";
 import {
-  refToDate, type ActivityDetailBody, type NativeActivity, type NativeGymWorkout, type NativeSport, type NativeStrengthCorrection, type RefDate, type SyncBodies,
-  type ViewStrengthBody, type ViewTrainingBody,
+  refToDate, type ActivityDetailBody, type NativeActivity, type NativeGymWorkout, type NativeSport, type NativeStrengthCorrection, type RefDate, type SwimStrokeName,
+  type SyncBodies, type ViewStrengthBody, type ViewTrainingBody,
 } from "./native";
 import { correctedSets, type CorrectedSet } from "./strengthCorrections";
 
@@ -367,7 +368,7 @@ export function strengthFromWatch(
       name: watchExerciseName(run, names),
       ...(run.superset != null ? { superset: run.superset } : {}),
       sets: run.sets.map((set) => ({
-        weightKg: positive(set.weightKg), reps: positive(set.reps), seconds: set.durationS, endS: set.startS + set.durationS,
+        weightKg: positive(set.weightKg), reps: positive(set.reps), seconds: set.untimed ? null : set.durationS, endS: set.untimed ? null : set.startS + set.durationS,
         ...(easy(set) ? { warmUp: true } : {}),
       })),
     };
@@ -437,7 +438,7 @@ export function gymWorkoutFromWatch(
         id: `${id}-${k}-${n}`, kind: easy(set) ? "warmUp" as const : "normal" as const,
         ...(positive(set.weightKg) != null ? { weightKg: set.weightKg } : {}),
         ...(positive(set.reps) != null ? { reps: set.reps } : {}),
-        seconds: set.durationS, doneAt: start + set.startS + set.durationS,
+        ...(set.untimed ? { untimed: true as const } : { seconds: set.durationS }), doneAt: start + set.startS + set.durationS,
       })),
     };
   });
@@ -455,6 +456,8 @@ export function detailFromBody(activity: Activity, body: ActivityDetailBody | un
   const detail = recordingFromBody(activity, body);
   const thresholds = thresholdsFrom(context.training);
   if (Object.keys(thresholds).length > 0) detail.thresholds = thresholds;
+  const watchZones = hrZonesFromWatch(context.training?.hrZones?.zones);
+  if (watchZones) detail.watchZones = watchZones;
   const week = context.all ? weekShare(activity, context.all) : null;
   if (week) detail.week = week;
   const extras: ActivityExtras = {};
@@ -469,8 +472,37 @@ export function detailFromBody(activity: Activity, body: ActivityDetailBody | un
     const effort = relativeEffort({ activity, streams: detail.streams, all: context.all, maxHr, exercises: strength?.exercises, setScores: context.setScores });
     if (effort) extras.relativeEffort = effort;
   }
+  const swim = activity.sport === "Swim" ? swimFromBody(body, activity.distanceM) : null;
+  if (swim) extras.swim = swim;
   if (Object.keys(extras).length > 0) detail.extras = extras;
   return detail;
+}
+
+const STROKES: Record<SwimStrokeName, Stroke> = {
+  freestyle: "Freestyle", backstroke: "Backstroke", breaststroke: "Breaststroke", butterfly: "Butterfly", drill: "Drill", medley: "Medley", mixed: "Medley",
+};
+
+/**
+ * A pool swim's lengths as its swim cards read them, from the lengths its FIT file gave: each length's rest is the gap
+ * from its end to the next one's start (none after the last). The pool is the file's, else the distance over the
+ * lengths; null without lengths or with a pool shorter than 10 m or longer than 100 m.
+ */
+export function swimFromBody(body: ActivityDetailBody | undefined, distanceM: number | null): SwimData | null {
+  const given = body?.lengths;
+  const raw = (Array.isArray(given) ? given : []).filter((l) => l != null && finite(l.durationS) && l.durationS > 0);
+  if (raw.length === 0) return null;
+  const metres = positive(distanceM);
+  const poolM = positive(body?.poolM) ?? (metres != null ? metres / raw.length : null);
+  if (poolM == null || poolM < 10 || poolM > 100) return null;
+  return {
+    poolM,
+    lengths: raw.map((l, k) => {
+      const next = raw[k + 1];
+      // FIT keeps times to the millisecond; rounding there only drops the sum's float noise.
+      const rest = next && finite(next.startS) && finite(l.startS) ? Math.round((next.startS - l.startS - l.durationS) * 1000) / 1000 : 0;
+      return { stroke: STROKES[l.stroke as SwimStrokeName] ?? "Freestyle", seconds: l.durationS, strokes: positive(l.strokes), restAfterS: Math.max(0, rest) };
+    }),
+  };
 }
 
 function recordingFromBody(activity: Activity, body: ActivityDetailBody | undefined): ActivityDetail {

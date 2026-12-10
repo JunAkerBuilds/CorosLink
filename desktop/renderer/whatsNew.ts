@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.16";
+export const RELEASE = "0.2.0-clink.17";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -60,24 +60,45 @@ export const ICON = {
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
 export const FEATURES: Feature[] = [
   {
-    id: "watchmaker-claude", icon: ICON.sparkle, tint: "violet", open: "/studio",
-    title: msg("Watchmaker works with Claude Code"),
-    detail: msg("Studio's AI designer can run on the Claude Code you installed, as well as on Codex."),
+    id: "calendar-sync", icon: ICON.calendar, tint: "blue", open: "/connect#cn-calendars",
+    title: msg("Your training in your calendar"),
+    detail: msg("Activities and planned workouts go to Apple Calendar or Google Calendar, or out as an .ics file."),
     points: [
-      { icon: ICON.swap, text: msg("Switch between Codex and Claude Code in the AI tab") },
-      { icon: ICON.sparkle, text: msg("Pick the model each one uses") },
-      { icon: ICON.shield, text: msg("On a Mac or Linux, Claude Code gets a shell kept to a temporary folder") },
+      { icon: ICON.calendar, text: msg("Apple Calendar over iCloud, with an app-specific password") },
+      { icon: ICON.globe, text: msg("Google Calendar, signed in with your own Google Cloud client") },
+      { icon: ICON.swap, text: msg("Syncs by itself after a change, or from the Calendar page") },
+    ],
+  },
+  {
+    id: "compare", icon: ICON.chart, tint: "mint", open: "/activities",
+    title: msg("Compare activities"),
+    detail: msg("Put two to four activities side by side, from an activity's Compare button or picked on Activities."),
+    points: [
+      { icon: ICON.route, text: msg("Finds the same route from the GPS tracks") },
+      { icon: ICON.trophy, text: msg("Two runs race each other round the route, split by split") },
+      { icon: ICON.swim, text: msg("Swims compare rep by rep, strength set by set") },
+    ],
+  },
+  {
+    id: "coach-own", icon: ICON.chat, tint: "violet", open: "/coach/settings",
+    title: msg("Coach, your way"),
+    detail: msg("Write your own instructions for Coach, and choose whether it draws charts without being asked."),
+    points: [
+      { icon: ICON.chat, text: msg("Your instructions go with every question, the phone's too") },
+      { icon: ICON.chart, text: msg("Charts off: Coach draws one only when you ask") },
     ],
   },
 ];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Maps: map areas download for a paired watch that isn't linked"),
-  msg("Watch sign-in: a COROS server that doesn't answer is passed over, and the message names it"),
-  msg("COROS sign-ins: each step and COROS's answer go to Diagnostics, never your email, password or code"),
-  msg("Studio: a face opened with pictures over 1600 px has them scaled down, so editing stays fast"),
-  msg("Studio: replacing an image layer's picture takes JPEG and WebP, and scales a large one down"),
+  msg("Watch: closing C-LINK while the watch connects no longer shows an error"),
+  msg("Watch: a link that dropped is noticed, and a sync, a face install or a slot read connects again"),
+  msg("Studio: Send to watch says whether the watch is connected, connecting or not"),
+  msg("Activities: heart rate and pace use the six zones set on your watch"),
+  msg("Activities: a synced pool swim's lengths fill its own page"),
+  msg("Sports: your pages show your own numbers, never sample data"),
+  msg("Studio Community: the Animated ribbon marks the faces that are animated"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

@@ -408,6 +408,25 @@ group("FIT read back (ActivityRecordingTests)", () => {
     expect(recordingFromFit(fit(body))!.sets?.map((s) => s.start)).toEqual([10, 100]);
   });
 
+  it("keeps a pool swim's lengths, not its rests at the wall", () => {
+    const start = 1_100_000_000;
+    // The session's pool length, in centimetres.
+    let body = [0x40, 0, 0, ...le(18, 2), 1, 44, 2, 0x84, 0x00, ...le(2500, 2)];
+    // A length: timestamp, start time, timer time in ms, strokes, stroke, length type.
+    body = [...body, 0x41, 0, 0, ...le(101, 2), 6, 253, 4, 0x86, 2, 4, 0x86, 4, 4, 0x86, 5, 2, 0x84, 7, 1, 0x00, 12, 1, 0x00];
+    const length = (at: number, ms: number, strokes: number, stroke: number, type: number) => [0x01, ...le(Math.ceil(at + ms / 1000), 4), ...le(at, 4), ...le(ms, 4), ...le(strokes, 2), stroke, type];
+    body = [...body, ...length(start, 23_500, 18, 0, 1), ...length(start + 24, 30_000, 0xffff, 0xff, 0), ...length(start + 54, 31_250, 11, 2, 1)];
+    const recording = recordingFromFit(fit(body))!;
+    expect(recording.lengths).toEqual([{ start: 0, seconds: 23.5, strokes: 18, stroke: "freestyle" }, { start: 54, seconds: 31.25, strokes: 11, stroke: "breaststroke" }]);
+    expect(recording.poolMeters).toBe(25);
+    expect(activityDetailBody(recording, "poolSwim")).toMatchObject({
+      lengths: [{ startS: 0, durationS: 23.5, strokes: 18, stroke: "freestyle" }, { startS: 54, durationS: 31.25, strokes: 11, stroke: "breaststroke" }], poolM: 25,
+    });
+    // A pool swim whose file has no lengths says so; another sport says nothing.
+    expect(activityDetailBody(makeRecording([]), "poolSwim").lengths).toEqual([]);
+    expect(activityDetailBody(makeRecording([]), "run").lengths).toBeUndefined();
+  });
+
   it("reads nothing from what isn't FIT", () => {
     expect(recordingFromFit(Buffer.from("PK\u0003\u0004 not a fit file"))).toBeNull();
     expect(recordingFromFit(fit([]))).toBeNull();

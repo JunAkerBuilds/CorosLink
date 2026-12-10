@@ -681,5 +681,9 @@
   ".fit or .tcx. Each goes to your COROS account and shows up here once COROS has read it.": ".fit 或 .tcx。每个文件都会发送到你的 COROS 账号，COROS 读取后会显示在这里。",
   "Choose files…": "选择文件…",
   "Files": "文件",
-  "Sent to COROS": "已发送到 COROS"
+  "Sent to COROS": "已发送到 COROS",
+  "days|1 trained": "已训练 1 天",
+  "days|{n} trained": "已训练 {n} 天",
+  "days|1 planned": "计划 1 天",
+  "days|{n} planned": "计划 {n} 天"
 }

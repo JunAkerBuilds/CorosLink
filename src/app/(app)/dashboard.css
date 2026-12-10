@@ -260,8 +260,41 @@
 .db-share-row > span:nth-child(3) { text-align: right; font-weight: 700; }
 .db-share-row > span:nth-child(4) { text-align: right; color: var(--soft); }
 
-.db-rows .row { margin: 0 -8px; padding: 0 8px; border-bottom: 0; border-top: 1px solid var(--line-soft); border-radius: 6px; }
 .db-new { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--db-new-bg); color: var(--db-new-ink); }
+
+/* Personal bests: a sport's tiles under its name, as many to a line as fit. Tiles keep the card about as tall as
+   its neighbours, where a row a distance left the rest of the line half empty. */
+.db-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.db-group > h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.db-best-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+/* A tile measures itself, so its time shrinks to fit a narrow card rather than leave it two tiles to a line. */
+.db-best {
+  container-type: inline-size;
+  display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 9px 10px 10px; border-radius: 12px;
+  background: var(--db-inset-bg); border: 1px solid var(--db-inset-border); color: inherit; text-decoration: none;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+a.db-best:hover { background: var(--hover); border-color: var(--line); color: inherit; }
+.db-best[data-new] { background: color-mix(in srgb, var(--db-new-bg) 55%, var(--db-inset-bg)); border-color: color-mix(in srgb, var(--db-new-ink) 22%, transparent); }
+.db-best-name { font-size: 12.5px; font-weight: 600; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-best-time { font-size: clamp(13px, 17.5cqi, 17px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.db-best-time > small { font-size: 0.7em; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.db-best-when { display: flex; align-items: center; gap: 6px; min-height: 18px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.db-best-when > .db-new { height: 18px; padding: 0 7px; font-size: 10.5px; }
+
+/* Race predictions: two to a line. The section takes the card's spare height and its tiles grow into it, the race at
+   a tile's top and its time and pace at the foot, so a card stretched by a taller neighbour isn't left empty. */
+.db-races-group { flex: 1 1 auto; }
+.db-races { flex: 1 1 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.db-race {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 0; padding: 11px 13px 12px;
+  border-radius: 12px; background: var(--db-inset-bg); border: 1px solid var(--db-inset-border);
+}
+.db-race-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.db-race-top > span:first-child { min-width: 0; font-weight: 600; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-race-top > span:nth-child(2) { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.db-race-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.db-race-time { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: var(--h-gold-ink); white-space: nowrap; }
 
 .db-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .db-month > span {
@@ -273,6 +306,12 @@
 .db-month > span[data-today] { box-shadow: 0 0 0 2px var(--h-mint); font-weight: 700; }
 .db-month-head { font-weight: 600; text-align: center; font-size: 11px; }
 .db-month-head > span { aspect-ratio: auto; }
+/* The key sits at the card's foot, as Today's week does, so a card stretched by a taller neighbour still ends on it. */
+.db-month-key { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; font-weight: 600; color: var(--soft); }
+.db-month-key > span { display: inline-flex; align-items: center; gap: 7px; }
+.db-month-key i { width: 12px; height: 12px; border-radius: 999px; }
+.db-month-key i[data-done] { background: var(--db-done-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--h-mint) 45%, transparent); }
+.db-month-key i[data-planned] { box-shadow: inset 0 0 0 1px var(--db-plan-ring); }
 
 .db-chart-focus { border-radius: 8px; cursor: crosshair; }
 

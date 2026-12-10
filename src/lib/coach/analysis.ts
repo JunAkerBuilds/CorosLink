@@ -6,6 +6,7 @@
 // Names the athlete typed go through `quoted`.
 import type { NativeActivity } from "@/data/sync/native";
 import { clock as clockText } from "@/lib/format";
+import { metresBetween as metres, routeOverlap } from "@/lib/routeMatch";
 import { activityRange, findActivity, metricSeries, speedWords, trackOf, type HealthMetric, type Track } from "./read";
 import { dayLabel, dayOfRef, familyOf, finite, isDay, mondayOfDay, quoted, SPORT_WORDS, today, type AthleteItems, type Clock, type Family } from "./items";
 import type { HrZone } from "./zones";
@@ -154,25 +155,6 @@ function routeOf(items: AthleteItems, id: string): Point[] | null {
   if (!Array.isArray(r)) return null;
   const pts = r.filter((p): p is Point => Array.isArray(p) && finite(p[0]) && finite(p[1]));
   return pts.length >= 10 ? pts : null;
-}
-
-/** Metres between two points; flat-earth is plenty at route scale. */
-function metres(a: Point, b: Point): number {
-  const lat = ((b[0] - a[0]) * Math.PI) / 180, lon = (((b[1] - a[1]) * Math.PI) / 180) * Math.cos((((a[0] + b[0]) / 2) * Math.PI) / 180);
-  return 6_371_000 * Math.hypot(lat, lon);
-}
-
-const sample = (pts: Point[], k: number): Point[] => (pts.length <= k ? pts : Array.from({ length: k }, (_, i) => pts[Math.round((i * (pts.length - 1)) / (k - 1))]));
-
-/** How much two routes share: the smaller of each one's share of points within 150 m of the other. 0 to 1. */
-export function routeOverlap(a: Point[], b: Point[]): number {
-  const near = (from: Point[], to: Point[]) => {
-    const pts = sample(from, 24), ref = sample(to, 300);
-    let hit = 0;
-    for (const p of pts) if (ref.some((q) => metres(p, q) < 150)) hit++;
-    return hit / pts.length;
-  };
-  return Math.min(near(a, b), near(b, a));
 }
 
 /* ───────────── Comparison ───────────── */

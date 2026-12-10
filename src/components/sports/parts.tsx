@@ -320,15 +320,13 @@ export interface SectionProps {
   how?: string;
   flex: string;
   reading: Reading | Missing;
-  /** The whole card is the sample athlete's: it carries the "Sample data" label. */
-  sample?: boolean;
   /** Coach questions for the foot of the card; "Explain this" is added before them. */
   ask?: readonly string[];
   children?: ReactNode;
 }
 
 /** A card with the phone's section name, its tone chip, its headline, and Coach's questions at the foot. */
-export function Section({ id, title, icon, hue, how, flex, reading, sample, ask, children }: SectionProps) {
+export function Section({ id, title, icon, hue, how, flex, reading, ask, children }: SectionProps) {
   const none = isMissing(reading);
   return (
     <section id={id} aria-label={title} className="sp-card" style={{ flex }}>
@@ -336,8 +334,7 @@ export function Section({ id, title, icon, hue, how, flex, reading, sample, ask,
         <span aria-hidden="true" className="sp-icon sp-tint" data-hue={hue}><Icon name={icon} /></span>
         <h2>{title}</h2>
         <span className="sp-end">
-          {sample ? <OriginBadge origin="sample" /> : null}
-          {none || sample ? null : <ToneChip chip={reading.chip} />}
+          {none ? null : <ToneChip chip={reading.chip} />}
           {how ? (
             <button type="button" className="sp-how" aria-label={t("How {title} is read: {how}", { title, how })}>
               <Icon name="info" size={18} width={1.8} /><span className="tip">{how}</span>
@@ -349,7 +346,7 @@ export function Section({ id, title, icon, hue, how, flex, reading, sample, ask,
         <>
           <div className="sp-reading"><h3>{reading.headline}</h3>{reading.sub ? <p>{reading.sub}</p> : null}</div>
           {children}
-          {ask && !sample ? <CoachRow title={title} headline={reading.headline} questions={ask} /> : null}
+          {ask ? <CoachRow title={title} headline={reading.headline} questions={ask} /> : null}
         </>
       )}
     </section>
@@ -362,16 +359,6 @@ export function CoachRow({ title, headline, questions }: { title: string; headli
     <div className="sp-foot">
       <Link className="sp-ask strong" href={coachHref(t('Explain my "{title}" reading: {headline}', { title, headline }))}><Icon name="spark" size={15} width={2} />{t("Explain this")}</Link>
       {questions.map((q) => <Link key={q} className="sp-ask" href={coachHref(q)}>{q}</Link>)}
-    </div>
-  );
-}
-
-/** A block of the sample athlete's inside a card of the person's own readings, marked "Sample data". */
-export function SampleBlock({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="sp-sample">
-      <div className="sp-side-head"><b>{title}</b><OriginBadge origin="sample" /></div>
-      {children}
     </div>
   );
 }

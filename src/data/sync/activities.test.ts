@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { formatLapPace, metresAt } from "@/lib/activities";
+import { swimNumbers, swimSets } from "@/lib/activityDetail";
 import { seedItems } from "@/data/sampleSeed";
 import { setLanguageWords } from "@/lib/i18n";
 import {
   activitiesFromItems, activityFromNative, detailFromBody, distanceFromSpeed, gymWorkoutFromWatch, localStart, matchGymWorkout, paceFromSpeed, recordsFor, ROUTE_BOX,
-  SPORT_FAMILY, strengthFromGym, strengthFromWatch, thresholdsFrom,
+  SPORT_FAMILY, strengthFromGym, strengthFromWatch, swimFromBody, thresholdsFrom,
 } from "./activities";
 import { SPORT_TITLE } from "./geo";
 import { dateToRef, type ActivityDetailBody, type NativeActivity, type NativeGymWorkout, type NativeSport } from "./native";
@@ -265,6 +266,10 @@ describe("what the other items add to an activity", () => {
     expect(mixed.exercises[0].sets[0].warmUp).toBe(true);
     expect(mixed.exercises[1].sets[0].weightKg).toBe(60);
     expect(strengthFromWatch(undefined)).toBeNull();
+    // A phone's recording comes without the watch's sets: the sets the athlete corrected there still show, untimed.
+    const alone = strengthFromWatch(undefined, { count: 2, editedAt: 0, sets: [{ exercise: 0, repetitions: 10, source: 0, weightKg: 25 }, { exercise: 0, source: 1, weightKg: 25 }] })!;
+    expect(alone.exercises).toEqual([{ name: "Bench press", sets: [{ weightKg: 25, reps: 10, seconds: null, endS: null }, { weightKg: 25, reps: null, seconds: null, endS: null }] }]);
+    expect(alone.muscles?.length).toBeGreaterThan(0);
     expect(strengthFromWatch([])).toBeNull();
 
     const row = activityFromNative("S", { id: "S", name: "Strength", sport: "strength", start: REF, durationSeconds: 1261, averageHR: 132 })!;
@@ -403,6 +408,30 @@ describe("what the other items add to an activity", () => {
     expect(gymWorkoutFromWatch("R", { ...activity, sport: "run" }, undefined, names)).toBeNull();
   });
 
+  it("omits set timing and peak HR for phone-only corrected strength sets without watch timing", async () => {
+    const { workoutDetail } = await import("./strength");
+    const { setTimings } = await import("@/lib/activityDetail");
+    const activity: NativeActivity = { id: "S-phone", name: "Upper", sport: "strength", start: REF, durationSeconds: 1800 };
+    const correction = {
+      sets: [
+        { source: 0, repetitions: 10, weightKg: 60, exercise: 0, exerciseID: "bench", exerciseName: "Bench press" },
+        { source: 1, repetitions: 8, weightKg: 65, exercise: 0, exerciseID: "bench", exerciseName: "Bench press" },
+      ],
+      count: 2,
+      editedAt: REF + 60,
+    };
+    const names: Record<string, string> = {};
+    const workout = gymWorkoutFromWatch("S-phone", activity, undefined, names, correction)!;
+    expect(workout.entries?.[0].sets?.every((s) => s.untimed === true && s.seconds === undefined)).toBe(true);
+
+    const detail = workoutDetail(workout, [workout], names, undefined, REF);
+    expect(detail.exercises[0].sets.every((s) => s.endS === undefined)).toBe(true);
+
+    // Even with a live HR track starting at t=0, untimed sets must not get bogus t=0 Peak HR values.
+    const timings = setTimings(detail.exercises, [0, 1, 2, 3, 60], [118, 120, 122, 121, 130]);
+    expect(timings.every((ex) => ex.hr.every((v) => v == null) && ex.rest.every((v) => v == null))).toBe(true);
+  });
+
   it("adds thresholds, the week, records and effort without inventing the rest", () => {
     const row = activityFromNative("R", { id: "R", name: "Tempo", sport: "run", start: REF, distanceMeters: 8000, durationSeconds: 2300, averageHR: 158, maxHR: 172, calories: 512, averagePower: 286, trainingLoad: 96 })!;
     expect(row).toMatchObject({ calories: 512, avgPowerW: 286 });
@@ -412,6 +441,10 @@ describe("what the other items add to an activity", () => {
     const detail = detailFromBody(row, undefined, { all: [row], training });
     expect(detail.thresholds).toEqual({ hr: 168, maxHr: 186, paceSPerKm: 275 });
     expect(detail.week).toEqual({ index: 1, count: 1, time: 1, load: 1 });
+    // The zones set on the watch come with the page when the phone sent them, and are left out when it didn't.
+    expect(detail.watchZones).toBeUndefined();
+    const zones = [[null, 132], [133, 145], [146, 157], [158, 168], [169, 176], [177, null]].map(([fromBpm, toBpm], i) => ({ zone: i + 1, fromBpm, toBpm }));
+    expect(detailFromBody(row, undefined, { training: { ...training, hrZones: { basis: "reserve", zones } } }).watchZones).toEqual(zones.map((z) => ({ ...z, seconds: 0 })));
     expect(detail.extras?.records).toHaveLength(1);
     expect(detail.extras?.relativeEffort).toMatchObject({ basis: "From average heart rate", harderThanPct: null });
     for (const key of ["summary", "weather", "journal", "gear", "swim", "strength", "elapsedS", "watchTempC"] as const) expect(detail.extras?.[key]).toBeUndefined();
@@ -422,5 +455,76 @@ describe("what the other items add to an activity", () => {
     const row = activityFromNative("B", { id: "B", name: "Ride", sport: "bike", start: REF, distanceMeters: 20000, durationSeconds: 3000 })!;
     const detail = detailFromBody(row, { streams: { axis: "time", x: [0, 10, 20, 30], speedMps: [6, 7, 7, 6], powerW: [150, 180, 175, 160] } });
     expect(detail.streams?.power).toEqual([150, 180, 175, 160]);
+  });
+});
+
+describe("a pool swim's lengths from its FIT file", () => {
+  const START = 800_000_000;
+  const swim = activityFromNative("P", { id: "P", name: "Pool swim", sport: "poolSwim", start: START, distanceMeters: 150, durationSeconds: 260 })!;
+  const lengths: NonNullable<ActivityDetailBody["lengths"]> = [
+    { startS: 0, durationS: 27.5, strokes: 13, stroke: "freestyle" },
+    { startS: 27.5, durationS: 27.9, strokes: 14, stroke: "freestyle" },
+    { startS: 70.4, durationS: 31.2, strokes: 11, stroke: "breaststroke" },
+    { startS: 113.946, durationS: 30.8, strokes: 0, stroke: "mixed" },
+    { startS: 144.746, durationS: 33.1, stroke: "medley" },
+    { startS: 177.846, durationS: 29.4 },
+  ];
+
+  it("fills the swim cards with each length's stroke, time, strokes and the rest after it", () => {
+    const detail = detailFromBody(swim, { poolM: 25, lengths });
+    const data = detail.extras?.swim;
+    expect(data?.poolM).toBe(25);
+    expect(data?.lengths).toEqual([
+      { stroke: "Freestyle", seconds: 27.5, strokes: 13, restAfterS: 0 },
+      // 70.4 − (27.5 + 27.9): fifteen seconds at the wall, without the sum's float noise.
+      { stroke: "Freestyle", seconds: 27.9, strokes: 14, restAfterS: 15 },
+      // To the millisecond, as FIT keeps it.
+      { stroke: "Breaststroke", seconds: 31.2, strokes: 11, restAfterS: 12.346 },
+      { stroke: "Medley", seconds: 30.8, strokes: null, restAfterS: 0 },
+      { stroke: "Medley", seconds: 33.1, strokes: null, restAfterS: 0 },
+      // No stroke in the file reads as freestyle; nothing comes after the last length.
+      { stroke: "Freestyle", seconds: 29.4, strokes: null, restAfterS: 0 },
+    ]);
+    const numbers = swimNumbers(data!);
+    expect(numbers).toMatchObject({ lengths: 6, distanceM: 150, restS: 27.346 });
+    expect(numbers.activeS).toBeCloseTo(179.9, 9);
+    expect(numbers.strokesPerLength).toBeCloseTo(38 / 3, 9);
+    // The two rests of ten seconds or more end three repetitions: two lengths, one length, three lengths.
+    expect(swimSets(data!).flatMap((s) => s.reps.map((r) => r.lengths))).toEqual([2, 1, 3]);
+  });
+
+  it("keeps the rest of the page as it was", () => {
+    const detail = detailFromBody(swim, { poolM: 25, lengths, streams: { axis: "time", x: [0, 10, 20], hr: [120, 130, 140] } });
+    expect(detail.streams?.hr).toEqual([120, 130, 140]);
+    expect(Object.keys(detail.extras!)).toEqual(["swim"]);
+  });
+
+  it("works out the pool from the distance when the file doesn't say it", () => {
+    const two = [{ startS: 0, durationS: 30 }, { startS: 30, durationS: 30 }];
+    const row = { ...swim, distanceM: 50 };
+    expect(detailFromBody(row, { lengths: two }).extras?.swim?.poolM).toBe(25);
+    expect(detailFromBody(row, { lengths: two, poolM: 0 }).extras?.swim?.poolM).toBe(25);
+    expect(swimFromBody({ lengths: two }, 66.6)?.poolM).toBe(33.3);
+  });
+
+  it("turns down a pool that can't be right, and has nothing to show without lengths", () => {
+    const one = [{ startS: 0, durationS: 30 }];
+    // 400 m in one length, a 5 m pool, a 150 m pool: no swim cards rather than wrong ones.
+    expect(swimFromBody({ lengths: one }, 400)).toBeNull();
+    expect(swimFromBody({ lengths: one, poolM: 5 }, 25)).toBeNull();
+    expect(swimFromBody({ lengths: one, poolM: 150 }, 25)).toBeNull();
+    expect(swimFromBody({ lengths: one }, null)).toBeNull();
+    expect(swimFromBody({ lengths: [] }, 25)).toBeNull();
+    expect(swimFromBody({ lengths: [{ startS: 0, durationS: 0 }, { startS: 0, durationS: Number.NaN }] }, 25)).toBeNull();
+    expect(swimFromBody(undefined, 25)).toBeNull();
+    expect(detailFromBody(swim, { poolM: 150, lengths }).extras).toBeUndefined();
+    expect(detailFromBody(swim, undefined).extras).toBeUndefined();
+  });
+
+  it("never reads a rest below nothing, and leaves lengths off every other sport", () => {
+    const overlap = [{ startS: 0, durationS: 31 }, { startS: 30, durationS: 30 }];
+    expect(swimFromBody({ lengths: overlap, poolM: 25 }, 50)?.lengths.map((l) => l.restAfterS)).toEqual([0, 0]);
+    const run = activityFromNative("R", { id: "R", name: "Run", sport: "run", start: START, distanceMeters: 150, durationSeconds: 260 })!;
+    expect(detailFromBody(run, { poolM: 25, lengths }).extras).toBeUndefined();
   });
 });

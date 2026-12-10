@@ -86,6 +86,11 @@ export function profileWithEdit(profile: NativeFuelProfile, edit: ProfileEdit): 
   return heightCm === profile.heightCm && goal === profile.goal ? null : { ...profile, heightCm, goal };
 }
 
+/** Whether the edit changes what only the Fuel profile holds: height or goal. */
+export function editsFuelProfile(edit: ProfileEdit): boolean {
+  return real(edit.heightCm) || edit.goal != null;
+}
+
 /**
  * The goals with a new weight goal, as the phone sets one (BodyGoal): counted from the current weight, from now.
  * A date to be there by is kept; other goals stay. Null when the target is the one already there.

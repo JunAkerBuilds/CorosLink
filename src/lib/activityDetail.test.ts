@@ -4,11 +4,12 @@ import { SAMPLE_ACTIVITIES, SAMPLE_THRESHOLDS, sampleActivityDetail } from "@/da
 import {
   effortPosition,
   decoupling, decouplingTitle, effortFromAverage, effortIndex, exerciseOneRepMax, fastestIndex, findClimbs, flatMetres, gradeFactor, groupRows, harderThan,
-  hrZoneOf, hrZoneRange, hrZonesFromThreshold, lapsAreAutomatic, muscleLevel, muscleWork, normalizedPower, oneRepMax, pacingFinding, paceZoneOf, paceZoneRange,
+  hrZoneOf, hrZoneRange, hrZoneStyle, hrZonesFromThreshold, hrZonesFromWatch, lapsAreAutomatic, muscleLevel, muscleWork, normalizedPower, oneRepMax, pacingFinding, paceZoneOf, paceZoneRange,
   effortFromSamples, powerNumbers, powerZoneOf, powerZoneRange, relativeEffort, rowsFromLaps, sessionNumbers, showsGap, splitsFromTrack, swimNumbers, swimSets, swimSetText,
   thresholdPaceFigures, thresholdPaceSentence, thresholdPercent, timedSets, timeInZones, topSetIndex, totalRow, trackOf, valueAt, weekShare, workoutKind, zoneShares,
-  rowPace, setTimings, supersetBlocks,
+  rowPace, sameZoneBounds, setTimings, supersetBlocks, WATCH_PACE_STARTS, WATCH_ZONES, watchPaceZoneOf, watchPaceZoneRange,
 } from "./activityDetail";
+import { PACE_ZONES } from "./builder";
 import { MILE_M, useUnitsNow } from "./units";
 
 const cs = (s: number) => Math.round(s * 100);
@@ -25,8 +26,49 @@ describe("effort and zones", () => {
     const z = hrZonesFromThreshold(168);
     expect(z.map((x) => x.fromBpm)).toEqual([null, 136, 151, 158, 168]);
     expect(z.map((x) => x.toBpm)).toEqual([135, 150, 157, 167, null]);
-    expect(z.map(hrZoneRange)).toEqual(["under 136 bpm", "136–151 bpm", "151–158 bpm", "158–168 bpm", "168+ bpm"]);
+    expect(z.map((x) => hrZoneRange(x))).toEqual(["under 136 bpm", "136–151 bpm", "151–158 bpm", "158–168 bpm", "168+ bpm"]);
     expect([120, 136, 150.9, 158, 167, 168, 200].map((b) => hrZoneOf(z, b))).toEqual([0, 1, 1, 3, 3, 4, 4]);
+  });
+
+  it("sorts a recording into the six zones set on the watch", () => {
+    // Heart-rate reserve, max 183, resting 57: the zones COROS lists for this profile.
+    const sent = [[null, 132], [133, 145], [146, 157], [158, 168], [169, 176], [177, null]].map(([fromBpm, toBpm], i) => ({ zone: i + 1, fromBpm, toBpm }));
+    const z = hrZonesFromWatch(sent)!;
+    expect(z.map((x) => x.fromBpm)).toEqual([null, 133, 146, 158, 169, 177]);
+    expect(z.map((x) => hrZoneRange(x, true))).toEqual(["under 133 bpm", "133–145 bpm", "146–157 bpm", "158–168 bpm", "169–176 bpm", "177+ bpm"]);
+    expect(hrZoneStyle(z.length)!.map((x) => x.title)).toEqual(["Recovery", "Aerobic Endurance", "Aerobic Power", "Threshold", "Anaerobic Endurance", "Anaerobic Power"]);
+    expect([120, 132, 133, 145, 146, 168, 169, 176, 177, 190].map((b) => hrZoneOf(z, b))).toEqual([0, 0, 1, 1, 2, 3, 4, 4, 5, 5]);
+    expect(timeInZones([120, 140, 150, 160, 170, 180, 20], [10, 20, 30, 40, 50, 60, 70], (v) => hrZoneOf(z, v), z.length, (v) => v <= 30)).toEqual([10, 20, 30, 40, 50, 60]);
+    expect(sameZoneBounds(z, z.map((x) => ({ ...x, seconds: 9 })))).toBe(true);
+    expect(sameZoneBounds(z, hrZonesFromThreshold(166))).toBe(false);
+  });
+
+  it("takes no zones from a watch list that is short, out of order or open in the middle", () => {
+    expect(hrZonesFromWatch(undefined)).toBeNull();
+    expect(hrZonesFromWatch([{ zone: 1, fromBpm: null, toBpm: 132 }])).toBeNull();
+    expect(hrZonesFromWatch([{ zone: 1, fromBpm: null, toBpm: 132 }, { zone: 2, fromBpm: 146, toBpm: 157 }, { zone: 3, fromBpm: 133, toBpm: 145 }])).toBeNull();
+    expect(hrZonesFromWatch([{ zone: 1, fromBpm: null, toBpm: 132 }, { zone: 2, fromBpm: null, toBpm: 145 }, { zone: 3, fromBpm: 146, toBpm: null }])).toBeNull();
+    // Sent out of order by number: put back easiest first.
+    expect(hrZonesFromWatch([{ zone: 2, fromBpm: 133, toBpm: null }, { zone: 1, fromBpm: null, toBpm: 132 }])!.map((x) => x.toBpm)).toEqual([132, null]);
+    expect(hrZoneStyle(5)!.map((x) => x.title)).toEqual(["Easy", "Aerobic", "Tempo", "Threshold", "Hard"]);
+    expect(hrZoneStyle(4)).toBeNull();
+  });
+
+  it("puts paces in COROS's six pace zones", () => {
+    // The same starts the workout builder offers as Training Hub's pace zones.
+    expect(PACE_ZONES.slice(1).map((z) => z.low)).toEqual([...WATCH_PACE_STARTS]);
+    expect(PACE_ZONES.map((z) => z.label)).toEqual(WATCH_ZONES.map((z) => z.title));
+    // Threshold 5:50 /km: 78 % of that speed is 7:29 /km, 119 % is 4:54 /km.
+    expect([0, 1, 2, 3, 4, 5].map((i) => watchPaceZoneRange(i, 350))).toEqual(["slower than 7:29 /km", "6:38–7:29 /km", "6:08–6:38 /km", "5:21–6:08 /km", "4:54–5:21 /km", "faster than 4:54 /km"]);
+    expect([500, 449, 448, 398, 397, 369, 368, 350, 322, 321, 295, 294, 250].map((p) => watchPaceZoneOf(p, 350))).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 5, 5]);
+    useUnitsNow("imperial");
+    try {
+      expect(watchPaceZoneRange(0, 350)).toMatch(/^slower than \d+:\d{2} \/mi$/);
+      expect(watchPaceZoneRange(3, 350)).toMatch(/^\d+:\d{2}–\d+:\d{2} \/mi$/);
+      expect(watchPaceZoneRange(5, 350)).toMatch(/^faster than \d+:\d{2} \/mi$/);
+    } finally {
+      useUnitsNow("metric");
+    }
   });
 
   it("names the effort from percent of threshold", () => {

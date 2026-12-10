@@ -2,7 +2,7 @@
 // each filter choice owns its requests, so a late answer never lands in a newer list; coming back within 5 minutes
 // reuses what was loaded; a catalog that can't sort by popularity falls back to newest.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listCommunity, said, type CommunityPage, type CommunityQuery } from "./studio";
+import { listCommunity, said, type CommunityFace, type CommunityPage, type CommunityQuery } from "./studio";
 
 type Sort = NonNullable<CommunityQuery["sort"]>;
 interface Cached { page: CommunityPage; hasMore: boolean; sort: Sort; at: number }
@@ -92,3 +92,9 @@ export function modelFor(models: string[], watchLabel: string): { model: string 
   const fits = models.some((m) => m.toUpperCase() === watchLabel.toUpperCase());
   return { model: fits ? models.find((m) => m.toUpperCase() === watchLabel.toUpperCase()) : models[0], fits };
 }
+
+/**
+ * Whether the card wears the Animated ribbon and plays the face: only when the website's scanner found an animation in
+ * the package. Tags don't count: "anime" is a style, and an animated face needn't be tagged.
+ */
+export const isAnimated = (face: CommunityFace) => face.animated === true;

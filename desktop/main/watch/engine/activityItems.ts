@@ -81,6 +81,12 @@ export function activityDetailBody(recording: ActivityRecording, sport: Sport, t
     }));
   }
 
+  // A pool swim always says its lengths, an empty list when its file has none, so it is read for them only once.
+  if (recording.lengths?.length || sport === "poolSwim") {
+    members.lengths = (recording.lengths ?? []).map((l) => object({ startS: rounded(l.start, 10), durationS: rounded(l.seconds, 100), strokes: l.strokes, stroke: l.stroke }));
+    if (recording.lengths?.length && recording.poolMeters !== undefined) members.poolM = rounded(recording.poolMeters, 100);
+  }
+
   if (thresholdHR !== undefined && thresholdHR > 0) {
     const z = zones(recording.samples, thresholdHR);
     if (z) members.zones = z;

@@ -154,7 +154,7 @@ function SceneWelcome({ fromCorosLink }: { fromCorosLink: boolean | null }) {
           </div>
           <span className="ix-fine ix-in" data-d="3">{t("Activities, health, faces and Coach chats come along. CorosLink's folder isn't touched.")}</span>
         </>) : (<>
-          <h2 className="ix-h ix-in" data-d="1" data-lines="2">{t("Let's")}<br /><span className="ix-mint">{t("go.")}</span></h2>
+          <h2 className="ix-h ix-in" data-d="1" data-lines="1">{t("Let's")} <span className="ix-mint">{t("go.")}</span></h2>
           <div className="ix-ctas ix-in" data-d="2">
             <Button variant="primary" className="ix-cta" onClick={() => void leaveIntro("/setup")}>{t("Set up C-LINK")}<Icon d={ICON.arrow} size={22} width={2.6} /></Button>
           </div>

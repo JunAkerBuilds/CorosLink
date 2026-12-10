@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { CorosError } from "./bytes";
 import { describe as describeWatch } from "./engine";
 import { Kept } from "./kept";
 import { sync, type SyncResult } from "./sync";
@@ -84,10 +85,38 @@ describe("sync", () => {
     expect(result.items.at(-1)?.collection).toBe("watch.state");
   });
 
+  it("fails when the watch is gone, rather than counting as a sync that read nothing", async () => {
+    const { watch, run } = setup();
+    const read = watch.readSyncBlock.bind(watch);
+    watch.readSyncBlock = async (file, offset) => {
+      if (file === 14) { watch.isConnected = false; throw new CorosError("The watch disconnected. Keep it nearby and reconnect."); }
+      return read(file, offset);
+    };
+    await expect(run()).rejects.toThrow(/disconnected/);
+  });
+
   it("applies the web's changes first", async () => {
     const { run } = setup();
     const result = await run([{ id: "goal.calories", body: JSON.stringify({ key: "goal.calories", value: 650 }) }, { id: "x", body: "{}" }]);
     expect(result.refused).toContain("x");
     expect(result.applied.length + result.refused.length).toBe(2);
+  });
+
+  it("aborts sync when the watch disconnects during applyChanges (including goal.steps)", async () => {
+    const { watch, run } = setup();
+    const origExchange = watch.exchange.bind(watch);
+    watch.exchange = async (opcode, payload) => {
+      if (opcode === 0x8b) {
+        watch.isConnected = false;
+        throw new CorosError("The watch disconnected. Keep it nearby and reconnect.");
+      }
+      return origExchange(opcode, payload);
+    };
+    await expect(
+      run([
+        { id: "goal.steps", body: JSON.stringify({ key: "goal.steps", value: 10000 }) },
+        { id: "goal.calories", body: JSON.stringify({ key: "goal.calories", value: 600 }) },
+      ]),
+    ).rejects.toThrow(/disconnected/);
   });
 });

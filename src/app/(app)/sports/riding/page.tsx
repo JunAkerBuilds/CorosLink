@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Bars, BarsLegend, DISCLAIMER, HeroText, Icon, NotYourSport, SampleBlock, Section, Split, SportHead, Stats, Tiles, TrendLine } from "@/components/sports/parts";
+import { Bars, BarsLegend, DISCLAIMER, HeroText, Icon, NotYourSport, Section, Split, SportHead, Stats, Tiles, TrendLine } from "@/components/sports/parts";
 import { useLoaded, type Origin } from "@/data/core";
 import { isMissing, loadSports, type RidePage } from "@/data/sports";
 import { t } from "@/lib/i18n";
@@ -61,11 +61,12 @@ function RideScreen({ ride, families, origin }: { ride: RidePage; families: read
           {isMissing(climb) ? null : (
             <>
               <Bars chart={climb.weeks} hue="violet" width={520} height={180} />
-              {climb.sampleBiggest ? (
-                <SampleBlock title={t("Biggest climb, last 4 weeks")}>
-                  <b className="num">{climb.sampleBiggest.title} · {climb.sampleBiggest.detail} · {climb.sampleBiggest.tag}</b>
-                  <p>{climb.sampleBiggest.rate}</p>
-                </SampleBlock>
+              {climb.biggest ? (
+                <div className="sp-inset">
+                  <div className="sp-side-head"><b>{t("Biggest climb, last 4 weeks")}</b></div>
+                  <b className="num">{[climb.biggest.title, climb.biggest.detail, climb.biggest.tag].filter(Boolean).join(" · ")}</b>
+                  {climb.biggest.rate ? <p>{climb.biggest.rate}</p> : null}
+                </div>
               ) : null}
             </>
           )}

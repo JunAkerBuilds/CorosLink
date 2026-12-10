@@ -1,10 +1,11 @@
 import { fromCoros, fromSample, fromSynced, type Loaded } from "./core";
 import { hubCalendar, hubSession } from "./hub";
 import { sampleSportActivities, sampleSports, sampleSportsNow } from "./sample/sports";
-import { syncView } from "./sync";
+import { put, syncView, type SyncView } from "./sync";
+import { bestsFromViewAsync, mergeBests } from "./sync/bests";
 import { actFromNative, plannedFromHub, sportsFromItems, type PlannedWorkout } from "./sync/sports";
 import { trainingOfAsync } from "./sync/trainingLocal";
-import type { NativeActivity } from "./sync/native";
+import { refToDate, type NativeActivity, type TrainingSnapshotBody, type ViewTrainingBody } from "./sync/native";
 import { detectSports, type Family, type SportAct } from "@/lib/sports";
 import { dayKey } from "@/lib/format";
 
@@ -67,7 +68,8 @@ export interface RunPage {
   };
   coach: { headline: string; next: { title: string; chips: string[] } | null; facts: Figure[] };
   hard: (Reading & { split: SplitShare[]; weeks: { label: string; runs: { kind: string; day: number }[]; today: number | null }[] }) | Missing;
-  engine: (Reading & { trend: LineChart | null; predictions: { name: string; time: string; change: string | null; focus: boolean }[]; vo2: string | null; vo2Change: string | null; /** Shown marked "Sample data" while the six-week history has no source. */ sampleTrend: { chart: LineChart; text: string } | null; marks: Figure[]; bests: { name: string; value: string; date: string; fresh: boolean }[] }) | Missing;
+  /** `trend` is the focus race's prediction over six weeks and each `change` the move in them, from the figures kept here day by day (`training.snapshot`). */
+  engine: (Reading & { trend: LineChart | null; predictions: { name: string; time: string; change: string | null; focus: boolean }[]; vo2: string | null; vo2Change: string | null; marks: Figure[]; bests: { name: string; value: string; date: string; fresh: boolean }[] }) | Missing;
   durability: (Reading & { points: { top: string; label: string; percent: number; held: boolean }[]; label: string }) | Missing;
   efficiency: (Reading & { chart: LineChart }) | Missing;
 }
@@ -83,7 +85,8 @@ export interface RidePage {
   };
   tiles: Tile[];
   much: Reading & { weeks: BarChart; figures: Figure[] };
-  climb: (Reading & { weeks: BarChart; /** Marked "Sample data": climbs are not found in recordings on the web. */ sampleBiggest: { title: string; detail: string; tag: string; rate: string } | null }) | Missing;
+  /** `biggest` is the highest climb found in the last 4 weeks' recordings; null when none has one. */
+  climb: (Reading & { weeks: BarChart; biggest: { title: string; detail: string; tag: string | null; rate: string | null } | null }) | Missing;
   zones: (Reading & { rows: { zone: string; name: string; range: string; percent: number; text: string; hue: Hue }[] }) | Missing;
   ftp: (Reading & { trend: LineChart | null; figures: Figure[] }) | Missing;
   vo2: (Reading & { figures: Figure[] }) | Missing;
@@ -97,14 +100,14 @@ export interface RidePage {
 export interface SwimPage {
   hero: { chip: string; headline: string; text: string | null; figures: Figure[]; lanes: { label: string; value: string; share: number; now: boolean }[]; lanesLabel: string };
   tiles: Tile[];
-  /** `sample` marks a whole card that is the sample athlete's; `sampleTrend` a block inside a real one. */
-  css: Reading & { sample?: boolean; bands: { name: string; text: string; hue: Hue }[]; sampleTrend: LineChart | null };
+  /** `trend` is critical swim speed as the bests stood at the end of each of the last six weeks. */
+  css: (Reading & { bands: { name: string; text: string; hue: Hue }[]; trend: LineChart | null }) | Missing;
   /** Each swim's average pace per 100 m, rests included: all the activity list can say. */
   pace: (Reading & { chart: LineChart | null }) | Missing;
-  /** SWOLF and the stroke mix need each length of the pool, which no synced item holds: always the sample athlete's, marked so. */
-  swolf: Reading & { compare: Figure[]; chart: LineChart; stats: Figure[] };
-  strokes: Reading & { rows: SplitShare[] };
-  records: Reading & { sample?: boolean; rows: { name: string; value: string; date: string; fresh: boolean }[] };
+  /** SWOLF and the stroke mix read each length of the pool, which only a swim read from the watch's own file carries. */
+  swolf: (Reading & { compare: Figure[]; chart: LineChart | null; stats: Figure[] }) | Missing;
+  strokes: (Reading & { rows: SplitShare[] }) | Missing;
+  records: (Reading & { rows: { name: string; value: string; date: string; fresh: boolean }[] }) | Missing;
 }
 
 /* ───────────── Walking, Hiking, Skiing, Climbing ───────────── */
@@ -154,6 +157,37 @@ async function plannedThisWeek(now: Date): Promise<{ planned: PlannedWorkout[]; 
 }
 
 /**
+ * COROS's VO2 max and race predictions as kept day by day, for the Running page's six weeks. COROS sends only today's,
+ * so each time they differ from the last kept they are kept under today (`training.snapshot`): the history starts the
+ * day this first runs and is never filled in backwards.
+ */
+function trainingSnapshots(view: SyncView, now: Date): { day: string; body: TrainingSnapshotBody }[] {
+  const kept = view.all("training.snapshot").map((i) => ({ day: i.id, body: i.body })).sort((a, b) => (a.day < b.day ? -1 : 1));
+  const phone = view.get("view.training", "me");
+  const vo2max = typeof phone?.vo2max === "number" && phone.vo2max > 0 ? phone.vo2max : undefined;
+  const predictions = (phone?.predictions ?? []).filter((p) => p != null && p.seconds > 0 && p.meters > 0).map((p) => ({ name: p.name, meters: p.meters, seconds: p.seconds }));
+  if (vo2max == null && !predictions.length) return kept;
+  const body: TrainingSnapshotBody = { ...(vo2max != null ? { vo2max } : {}), ...(predictions.length ? { predictions } : {}) };
+  const last = kept[kept.length - 1];
+  if (last && JSON.stringify(last.body) === JSON.stringify(body)) return kept;
+  const today = dayKey(now);
+  try { put("training.snapshot", today, body); } catch { return kept; }
+  return [...kept.filter((k) => k.day !== today), { day: today, body }];
+}
+
+/** The personal bests as they stood at the end of each of the last six weeks, the last of them now's. */
+async function bestsOverSixWeeks(view: SyncView, training: ViewTrainingBody | undefined, now: Date): Promise<{ at: Date; bests: ViewTrainingBody["bests"] }[]> {
+  const phone = view.get("view.training", "me")?.bests;
+  const out: { at: Date; bests: ViewTrainingBody["bests"] }[] = [];
+  for (let back = 5; back >= 1; back--) {
+    const at = new Date(now.getTime() - back * 7 * 86_400_000);
+    // A best the phone sent with no date can't be placed, so it counts from the start.
+    out.push({ at, bests: mergeBests(phone?.filter((b) => b.at == null || refToDate(b.at).getTime() <= at.getTime()), await bestsFromViewAsync(view, at)) });
+  }
+  return [...out, { at: now, bests: training?.bests }];
+}
+
+/**
  * The Sports hub and each sport's page, worked out in the browser from what the phone synced
  * (activities, recordings, the training view) and, when Training Hub is connected, this week's planned workouts.
  */
@@ -162,10 +196,11 @@ export async function loadSports(): Promise<Loaded<Sports>> {
   if (!view) return fromSample(sampleSports());
   const now = new Date();
   const { planned, hub } = await plannedThisWeek(now);
+  const training = await trainingOfAsync(view, now);
   const data = sportsFromItems({
     activities: view.all("activity").map((i) => i.body),
     details: view.all("activity.detail").map((i) => ({ id: i.id, body: i.body })),
-    training: await trainingOfAsync(view, now),
+    training, snapshots: trainingSnapshots(view, now), bestsHistory: await bestsOverSixWeeks(view, training, now),
     strength: view.get("view.strength", "me"),
     body: view.get("view.body", "me"),
     gym: view.all("gym.workout").map((i) => i.body),

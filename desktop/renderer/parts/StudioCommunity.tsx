@@ -11,7 +11,7 @@ import type { WatchfaceTarget } from "../../watchface/watchfaceTargets";
 import { FaceView } from "./FaceView";
 import { Icon } from "./StudioIcon";
 import { communityAnimation, communityPicture, communityProgress, type CommunityFace, type CommunityProgress } from "../studio";
-import { downloads, modelFor, useCommunityList } from "../studioCommunity";
+import { downloads, isAnimated, modelFor, useCommunityList } from "../studioCommunity";
 
 type Sort = "newest" | "trending" | "downloads";
 const SORTS: { value: Sort; label: string; icon: string }[] = [
@@ -23,7 +23,6 @@ const ORDER_LINE: Record<Sort, string> = { newest: msg("newest first"), trending
 const COMMUNITY_WATCHES = ["PACE 3", "PACE 4", "PACE 4 Pro", "PACE Pro", "APEX 2", "APEX 2 Pro", "APEX 4", "NOMAD", "VERTIX 2", "VERTIX 2S", "VERTIX 4"];
 const DAY = 24 * 60 * 60 * 1000;
 const isNew = (face: CommunityFace) => !!face.publishedAt && Date.now() - Date.parse(face.publishedAt) < 3 * DAY;
-const isAnimated = (face: CommunityFace) => face.tags.some((tag) => /anim/i.test(tag));
 const ago = (iso: string | null) => {
   if (!iso) return null;
   const days = (Date.now() - Date.parse(iso)) / DAY;

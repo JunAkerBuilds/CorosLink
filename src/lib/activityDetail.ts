@@ -79,6 +79,40 @@ export function hrZonesFromThreshold(thresholdHr: number): ZoneTime[] {
   }));
 }
 
+/** The six heart-rate zones a COROS watch keeps, easiest first. */
+export const WATCH_ZONES: readonly { title: string; hue: string }[] = [
+  { title: msg("Recovery"), hue: "cyan" }, { title: msg("Aerobic Endurance"), hue: "mint" }, { title: msg("Aerobic Power"), hue: "gold" },
+  { title: msg("Threshold"), hue: "coral" }, { title: msg("Anaerobic Endurance"), hue: "rose" }, { title: msg("Anaerobic Power"), hue: "crimson" },
+];
+
+/**
+ * The zones set on the watch, easiest first, with no time in them yet. Null unless there are at least two and each
+ * one after the first starts above the one before.
+ */
+export function hrZonesFromWatch(zones: readonly { zone: number; fromBpm: number | null; toBpm: number | null }[] | null | undefined): ZoneTime[] | null {
+  if (!Array.isArray(zones) || zones.length < 2) return null;
+  const sorted = zones.filter((z) => z != null && Number.isFinite(z.zone)).sort((a, b) => a.zone - b.zone);
+  if (sorted.length !== zones.length) return null;
+  const lows = sorted.slice(1).map((z) => z.fromBpm);
+  if (!lows.every((low, i): low is number => typeof low === "number" && Number.isFinite(low) && low > (i === 0 ? 0 : (lows[i - 1] as number)))) return null;
+  return sorted.map((z, i) => ({
+    zone: i + 1,
+    fromBpm: i === 0 ? null : Math.round(lows[i - 1]),
+    toBpm: i === sorted.length - 1 ? null : Math.round(lows[i]) - 1,
+    seconds: 0,
+  }));
+}
+
+/** Whether two sets of zones are cut at the same heart rates. */
+export function sameZoneBounds(a: readonly ZoneTime[], b: readonly ZoneTime[]): boolean {
+  return a.length === b.length && a.every((z, i) => i === 0 || z.fromBpm === b[i].fromBpm);
+}
+
+/** What the zones of a set this size are called and coloured: the watch's six, the five effort levels, or nothing. */
+export function hrZoneStyle(count: number): readonly { title: string; hue: string }[] | null {
+  return count === WATCH_ZONES.length ? WATCH_ZONES : count === EFFORT_LEVELS.length ? EFFORT_LEVELS : null;
+}
+
 /** Index of the zone a heart rate falls in, from the zones' lower limits. */
 export function hrZoneOf(zones: readonly ZoneTime[], bpm: number): number {
   let k = 0;
@@ -93,6 +127,27 @@ export function paceZoneOf(paceS: number, thresholdS: number): number {
   const ratio = paceS / thresholdS;
   for (let i = 0; i < PACE_ZONE_RATIOS.length; i++) if (ratio >= PACE_ZONE_RATIOS[i]) return i;
   return PACE_ZONE_RATIOS.length;
+}
+
+/**
+ * Where COROS's six pace zones start after Recovery, as a percent of threshold speed: Aerobic Endurance, Aerobic
+ * Power, Threshold, Anaerobic Endurance, Anaerobic Power. The workout builder's PACE_ZONES hold the same numbers.
+ */
+export const WATCH_PACE_STARTS = [78, 88, 95, 109, 119] as const;
+
+/** Index of the COROS pace zone a pace falls in. A higher percent of threshold is a faster pace. */
+export function watchPaceZoneOf(paceS: number, thresholdS: number): number {
+  const percent = (thresholdS / paceS) * 100;
+  let k = 0;
+  for (let i = 0; i < WATCH_PACE_STARTS.length; i++) if (percent >= WATCH_PACE_STARTS[i]) k = i + 1;
+  return k;
+}
+
+export function watchPaceZoneRange(i: number, thresholdS: number): string {
+  const at = (percent: number) => clock(Math.round(paceIn((thresholdS * 100) / percent)));
+  if (i === 0) return t("slower than {pace}", { pace: `${at(WATCH_PACE_STARTS[0])} ${paceUnitLabel()}` });
+  if (i === WATCH_PACE_STARTS.length) return t("faster than {pace}", { pace: `${at(WATCH_PACE_STARTS[i - 1])} ${paceUnitLabel()}` });
+  return `${at(WATCH_PACE_STARTS[i])}–${at(WATCH_PACE_STARTS[i - 1])} ${paceUnitLabel()}`;
 }
 
 /** Power zone tops as a share of FTP; zone 7 is everything above the last. */
@@ -124,10 +179,11 @@ export function zoneShares<T extends { seconds: number }>(rows: readonly T[]): {
   return { rows: rows.map((r) => ({ ...r, share: total > 0 ? r.seconds / total : 0 })), main, total };
 }
 
-export function hrZoneRange(z: ZoneTime): string {
+/** `whole` ends a zone at its own last beat, as COROS lists the watch's zones; otherwise where the next begins. */
+export function hrZoneRange(z: ZoneTime, whole = false): string {
   if (z.fromBpm == null) return t("under {bpm} bpm", { bpm: (z.toBpm ?? 0) + 1 });
   if (z.toBpm == null) return `${z.fromBpm}+ bpm`;
-  return `${z.fromBpm}–${z.toBpm + 1} bpm`;
+  return `${z.fromBpm}–${z.toBpm + (whole ? 0 : 1)} bpm`;
 }
 
 export function paceZoneRange(i: number, thresholdS: number): string {

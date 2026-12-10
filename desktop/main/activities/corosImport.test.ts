@@ -194,6 +194,30 @@ describe("activities from the COROS account", () => {
     expect(calls.filter((c) => c === "/activity/detail/download").length).toBe(asked);
   });
 
+  it("reads a pool swim's lengths once into a detail that has none", async () => {
+    const lengths = [{ startS: 0, durationS: 23.5, strokes: 18, stroke: "freestyle" }];
+    const { store, importer, calls } = setup({ list: [listed({ sportType: 300, name: "Pool Swim", distance: 1000 })], detail: async () => ({ laps: [], lengths, poolM: 25 }) });
+    const id = "481944391810842725", old = { laps: [{ n: 1, durationS: 1261 }] };
+    store.write([{ collection: "activity", id, body: { id, name: "Pool Swim", sport: "poolSwim", sportCode: 300, start: UNIX - REFERENCE_EPOCH } }, { collection: "activity.detail", id, body: old }]);
+    await importer.run();
+    expect(store.get("activity.detail", id)).toEqual({ ...old, lengths, poolM: 25 });
+    const asked = calls.filter((c) => c === "/activity/detail/download").length;
+    expect(asked).toBe(1);
+    await importer.run();
+    expect(calls.filter((c) => c === "/activity/detail/download").length).toBe(asked);
+  });
+
+  it("marks a pool swim whose file has no lengths, so it isn't read again", async () => {
+    const { store, importer, calls } = setup({ list: [listed({ sportType: 300, name: "Pool Swim", distance: 1000 })], detail: async () => ({ laps: [] }) });
+    const id = "481944391810842725";
+    store.write([{ collection: "activity", id, body: { id, name: "Pool Swim", sport: "poolSwim", sportCode: 300, start: UNIX - REFERENCE_EPOCH } }, { collection: "activity.detail", id, body: { laps: [] } }]);
+    await importer.run();
+    expect(store.get("activity.detail", id)).toEqual({ laps: [], lengths: [] });
+    const asked = calls.filter((c) => c === "/activity/detail/download").length;
+    await importer.run();
+    expect(calls.filter((c) => c === "/activity/detail/download").length).toBe(asked);
+  });
+
   it("leaves a phone's run detail alone", async () => {
     const { store, importer, calls } = setup();
     const id = "481944391810842725";

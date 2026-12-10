@@ -47,6 +47,8 @@ export interface CommunityFace {
   packageSha256: string;
   validatorVersion: string | null;
   downloadCount?: number;
+  /** The face plays an animation on the watch, as the website's scanner found; sent only when true. */
+  animated?: true;
   group?: CommunityGroup;
 }
 export interface CommunityPage {
@@ -105,6 +107,7 @@ function face(value: unknown, at: string): CommunityFace {
     packageSha256: text(64, 64, /^[a-f0-9]{64}$/)(v.packageSha256, `${at}.packageSha256`),
     validatorVersion: nullable(text(0, 100))(v.validatorVersion, `${at}.validatorVersion`),
     ...(optional("downloadCount", int(0)) as { downloadCount?: number }),
+    ...(v.animated === true ? { animated: true as const } : {}),
     ...(group ? {
       group: {
         slug: text(1, 100, SLUG)(group.slug, `${at}.group.slug`),

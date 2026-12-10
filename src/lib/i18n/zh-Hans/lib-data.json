@@ -94,6 +94,7 @@
   "Add a cool-down at the end": "在结尾加入放松",
   "Add a duration to log this activity.": "添加时长以记录此活动。",
   "Add a measurement first, so the goal has a weight to start from.": "请先添加一次测量，让目标有起始体重。",
+  "Set up Fuel in the C-LINK app on your phone first: height and goal are kept in its profile.": "请先在手机上的 C-LINK 应用中设置营养：身高和目标保存在它的个人资料里。",
   "Add a plan name.": "请填写计划名称。",
   "Add a warm-up before the hard work": "在高强度部分前加入热身",
   "Add “{name}”": "添加“{name}”",
@@ -1375,5 +1376,19 @@
   "Finding best efforts": "正在查找最佳成绩",
   "Finding the intervals": "正在查找间歇",
   "Adding up time in zones": "正在统计各区间时间",
-  "Reading strength progress": "正在读取力量进步"
+  "Reading strength progress": "正在读取力量进步",
+  "{race} prediction over six weeks, from {from} on {date} to {to}. Faster is higher.": "六周内的 {race} 预测，从 {date} 的 {from} 到 {to}。越快越高。",
+  "On climbs like it: {now} against {before} before, {percent}% slower.": "在类似爬坡上：{now}，之前为 {before}，慢了 {percent}%。",
+  "On climbs like it: {now}, the same as before.": "在类似爬坡上：{now}，与之前相同。",
+  "Needs a hard 200 m and 400 m.": "需要全力游的 200 米和 400 米。",
+  "Critical swim speed over six weeks, from {from} to {to} per 100 yd. Faster is higher.": "六周内的临界游泳速度，从每 100 码 {from} 到 {to}。越快越高。",
+  "Critical swim speed over six weeks, from {from} to {to} per 100 m. Faster is higher.": "六周内的临界游泳速度，从每 100 米 {from} 到 {to}。越快越高。",
+  "Needs a swim of 50 m or more with its recording.": "需要一次 50 米以上且有记录数据的游泳。",
+  "Needs pool swims with their lengths, which come in from your COROS account.": "需要带每趟数据的泳池游泳，这些数据来自你的 COROS 账号。",
+  "Less smooth": "不够流畅",
+  "Your SWOLF is down {n} at the same pace": "同配速下你的 SWOLF 降低了 {n}",
+  "Your SWOLF is up {n} at the same pace": "同配速下你的 SWOLF 升高了 {n}",
+  "SWOLF {value} on your freestyle": "自由泳 SWOLF {value}",
+  "More strokes or more time per length than before.": "每趟划水次数或用时比之前多。",
+  "SWOLF at the same pace, week by week, from {from} to {to}. Lower is higher on the chart.": "同配速下的 SWOLF，逐周从 {from} 到 {to}。图表中越低越高。"
 }

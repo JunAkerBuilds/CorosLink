@@ -104,7 +104,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       try {
         if (ac.signal.aborted) return;
         await runCoach({
-          model, files: asked.files, rules: RULES, context: contextText(items, asked.clock, entries, hubNote, zones, asked.page, asked.units), history, tools, extra, signal: ac.signal,
+          model, files: asked.files, rules: RULES, context: contextText(items, asked.clock, entries, hubNote, zones, asked.page, asked.units, hostAI.current?.prefs?.() ?? null), history, tools, extra, signal: ac.signal,
           tokenCap: 400_000, emit: send,
         });
       } catch (error) {

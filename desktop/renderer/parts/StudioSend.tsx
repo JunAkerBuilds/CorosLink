@@ -106,16 +106,21 @@ interface TabProps extends SendDialogProps { prepared: () => Promise<PreparedFac
 
 function WatchTab(p: TabProps & { face: PreparedFace | null; look: CompiledLook | null; say: (text: string | null) => void }) {
   const { look, watch } = p;
-  const [connection, setConnection] = useState<{ connected: boolean; reason?: string } | null>(null);
+  const [connection, setConnection] = useState<{ connected: boolean; linked?: boolean; reason?: string } | null>(null);
   const [step, setStep] = useState<Step>(null);
   // The watch paired in Local mode: its slots, read once it's known to be there, and the one chosen.
   const [slots, setSlots] = useState<FaceSlots | null>(null);
+  const [readingSlots, setReadingSlots] = useState(false);
   const [slotProblem, setSlotProblem] = useState<string | null>(null);
   const [pick, setPick] = useState<number | null>(null);
   const [installed, setInstalled] = useState<{ slot: number; faceId: number } | null>(null);
   const readSlots = useCallback(() => {
+    setReadingSlots(true);
     setSlotProblem(null);
-    return watchSlots().then((s) => { setSlots(s); setPick(s.slots.find((x) => x.faceId == null)?.slot ?? null); }, (e: unknown) => setSlotProblem(said(e)));
+    return watchSlots().then((s) => { setSlots(s); setPick(s.slots.find((x) => x.faceId == null)?.slot ?? null); }, (e: unknown) => setSlotProblem(said(e)))
+      // Reading the slots is what makes the link: whether it's up is known only after.
+      .then(() => watchConnection()).then(setConnection, () => {})
+      .finally(() => setReadingSlots(false));
   }, []);
   useEffect(() => {
     watchConnection().then((c) => { setConnection(c); if (c.connected) void readSlots(); }, () => setConnection({ connected: false }));
@@ -190,8 +195,13 @@ function WatchTab(p: TabProps & { face: PreparedFace | null; look: CompiledLook 
             <span className="st-hint-line">{t("Shown in the COROS app and on your watch.")}</span>
           </label>
           <div className="st-send-row">
-            <i className="st-dot-state" data-on={connection?.connected ? "" : undefined} aria-hidden="true" />
-            <span className="st-grow"><b>{watch.label}</b> <span className="muted">· {connection?.connected ? t("connected over Bluetooth") : t("not connected over Bluetooth")}</span></span>
+            <i className="st-dot-state" data-on={connection?.linked ? "" : undefined} aria-hidden="true" />
+            <span className="st-grow">
+              <b>{watch.label}</b>{" "}
+              <span className="muted">
+                · {connection?.linked ? t("connected over Bluetooth") : (connection === null || (connection.connected && readingSlots)) ? t("Connecting…") : t("not connected over Bluetooth")}
+              </span>
+            </span>
           </div>
           {connection && !connection.connected ? <PhoneHandoff {...p} /> : null}
           {connection?.connected ? (

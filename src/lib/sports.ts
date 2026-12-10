@@ -34,6 +34,9 @@ export interface Recording {
   hr?: number[];
   power?: number[];
   speed?: number[];
+  /** Metres from the start, and metres above sea level; a gap in either is null. */
+  dist?: (number | null)[];
+  elev?: (number | null)[];
 }
 
 const DAY = 86_400_000;
@@ -431,6 +434,78 @@ export function rideClimbing(rides: readonly SportAct[], now: Date): ClimbWeeks 
   return { weeks: all.slice(-8), moreBefore: more?.start ?? null, isNotable: current > 0 && earlier.slice(-4).every((w) => current > w.meters) };
 }
 
+/* ───────────── Climbs ───────────── */
+
+/** One climb found in a ride's recording. `grade` is a percentage. */
+export interface Climb { id: string; at: Date; gainM: number; meters: number; seconds: number; grade: number }
+
+/** A climb is at least this high and long, and this steep on average. */
+export const CLIMB_MIN_GAIN = 30, CLIMB_MIN_METERS = 500, CLIMB_MIN_GRADE = 3;
+
+/** Metres climbed an hour. */
+export const climbRate = (climbs: readonly Pick<Climb, "gainM" | "seconds">[]): number => (sum(climbs.map((c) => c.gainM)) / sum(climbs.map((c) => c.seconds))) * 3600;
+
+/**
+ * The climbs of one recording, from its elevation along distance. A climb runs from a low point to the high point
+ * after it, and ends once the road drops 10 m, or a fifth of what was gained when that is more. The flat before
+ * the road turns up is left off.
+ */
+export function findClimbs(rec: Pick<Recording, "id" | "at" | "t" | "dist" | "elev">): Climb[] {
+  const { t, dist, elev } = rec;
+  if (!dist || !elev) return [];
+  const at: number[] = [];
+  for (let i = 0; i < t.length; i++) if (Number.isFinite(elev[i]) && Number.isFinite(dist[i]) && Number.isFinite(t[i])) at.push(i);
+  if (at.length < 3) return [];
+  const e = (i: number) => elev[i] as number, d = (i: number) => dist[i] as number;
+  const out: Climb[] = [];
+  let start = 0, top = 0;
+  const close = () => {
+    const rise = e(at[top]) - e(at[start]);
+    if (rise < CLIMB_MIN_GAIN) return;
+    // The last point still within 3 m of the bottom is where the climb begins.
+    const foot = e(at[start]) + 3;
+    let from = start;
+    for (let k = start; k < top; k++) if (e(at[k]) <= foot) from = k;
+    const gainM = e(at[top]) - e(at[from]), meters = d(at[top]) - d(at[from]), seconds = t[at[top]] - t[at[from]];
+    if (gainM >= CLIMB_MIN_GAIN && meters >= CLIMB_MIN_METERS && seconds > 0 && (gainM / meters) * 100 >= CLIMB_MIN_GRADE) {
+      out.push({ id: rec.id, at: rec.at, gainM, meters, seconds, grade: (gainM / meters) * 100 });
+    }
+  };
+  for (let k = 1; k < at.length; k++) {
+    const here = e(at[k]), high = e(at[top]);
+    if (here > high) top = k;
+    else if (high - here > Math.max(10, 0.2 * (high - e(at[start])))) { close(); start = k; top = k; }
+    else if (top === start && here < e(at[start])) { start = k; top = k; }
+  }
+  close();
+  return out;
+}
+
+/** The usual category of a climb, from its length times its grade: 4 the smallest, then 3, 2, 1 and HC. Null under category 4. */
+export function climbCategory(climb: Pick<Climb, "meters" | "grade">): "HC" | "1" | "2" | "3" | "4" | null {
+  const score = climb.meters * climb.grade;
+  return score >= 80_000 ? "HC" : score >= 64_000 ? "1" : score >= 32_000 ? "2" : score >= 16_000 ? "3" : score >= 8_000 ? "4" : null;
+}
+
+export interface BiggestClimb {
+  climb: Climb;
+  /** Metres an hour on climbs at least half as high, in the same days and in the eight weeks before them. */
+  rateNow: number;
+  rateBefore: number | null;
+}
+
+/** The highest climb of the last `days` days, and how fast climbs like it went then and before. Null without one. */
+export function biggestClimb(rides: readonly Recording[], now: Date, days = 28): BiggestClimb | null {
+  const cut = now.getTime() - days * DAY, from = cut - 56 * DAY;
+  const climbs = rides.filter((r) => r.at.getTime() > from && r.at.getTime() <= now.getTime()).flatMap(findClimbs);
+  const recent = climbs.filter((c) => c.at.getTime() > cut);
+  if (!recent.length) return null;
+  const climb = recent.reduce((a, c) => (c.gainM > a.gainM ? c : a));
+  const like = (c: Climb) => c.gainM >= climb.gainM * 0.5;
+  const before = climbs.filter((c) => c.at.getTime() <= cut && like(c));
+  return { climb, rateNow: climbRate(recent.filter(like)), rateBefore: before.length ? climbRate(before) : null };
+}
+
 /* ───────────── Power ───────────── */
 
 /** The durations the power curve reads, in seconds. */
@@ -565,6 +640,69 @@ export function criticalSwimPace(best200: number, best400: number): number | nul
 /** Seconds per 100 m around critical swim speed: easy is 10 s slower, threshold within 2 s, fast 6 s quicker. */
 export function swimBands(css: number): { easyFrom: number; thresholdFrom: number; thresholdTo: number; fastTo: number } {
   return { easyFrom: css + 10, thresholdFrom: css - 2, thresholdTo: css + 2, fastTo: css - 6 };
+}
+
+/** One length of the pool as the watch logged it. `stroke` is FIT's name for it ("freestyle", "drill"); null when it gave none. */
+export interface SwimLength { seconds: number; strokes: number | null; stroke: string | null }
+/** One pool swim's lengths, rests left out. */
+export interface SwimSession { id: string; at: Date; poolM: number; lengths: SwimLength[] }
+
+export interface SwolfTrend {
+  /** Mean SWOLF (a length's seconds plus its strokes) of the last 4 weeks, and of the 8 before when they have enough lengths. */
+  recent: number;
+  before: number | null;
+  /** Oldest first: the weeks of the last six that have a length to read. */
+  weeks: { start: Date; value: number }[];
+  /** The last 4 weeks' strokes and seconds a length, and the pool they were swum in. */
+  strokes: number;
+  seconds: number;
+  poolM: number;
+}
+
+/** Lengths a period needs before its SWOLF is read. */
+export const SWOLF_MIN_LENGTHS = 8;
+
+/**
+ * SWOLF on freestyle at the same pace, over the last 12 weeks: only lengths of the pool swum most, and only those
+ * within a tenth of the usual time for a length, so a change is the stroke's and not a faster or slower set's.
+ * Null without eight such lengths in the last 4 weeks.
+ */
+export function swolfTrend(sessions: readonly SwimSession[], now: Date): SwolfTrend | null {
+  const from = now.getTime() - 84 * DAY, cut = now.getTime() - 28 * DAY;
+  const all = sessions.filter((s) => s.at.getTime() > from && s.at.getTime() <= now.getTime() && s.poolM > 0)
+    .flatMap((s) => s.lengths.filter((l) => l.stroke === "freestyle" && l.strokes != null && l.strokes > 0 && l.seconds > 0)
+      .map((l) => ({ at: s.at, pool: Math.round(s.poolM * 10) / 10, seconds: l.seconds, strokes: l.strokes as number })));
+  if (!all.length) return null;
+  const pools = new Map<number, number>();
+  for (const l of all) pools.set(l.pool, (pools.get(l.pool) ?? 0) + 1);
+  const poolM = [...pools].sort((a, b) => b[1] - a[1])[0][0];
+  const inPool = all.filter((l) => l.pool === poolM);
+  const times = inPool.map((l) => l.seconds).sort((a, b) => a - b);
+  const usual = times.length % 2 ? times[(times.length - 1) / 2] : (times[times.length / 2 - 1] + times[times.length / 2]) / 2;
+  const kept = inPool.filter((l) => Math.abs(l.seconds - usual) <= usual * 0.1);
+  const swolf = (list: typeof kept) => mean(list.map((l) => l.seconds + l.strokes));
+  const recent = kept.filter((l) => l.at.getTime() > cut), before = kept.filter((l) => l.at.getTime() <= cut);
+  if (recent.length < SWOLF_MIN_LENGTHS) return null;
+  const thisWeek = weekStart(now);
+  const weeks = Array.from({ length: 6 }, (_, k) => {
+    const start = addDays(thisWeek, -7 * (5 - k)), end = addDays(start, 7).getTime();
+    return { start, list: kept.filter((l) => l.at.getTime() >= start.getTime() && l.at.getTime() < end) };
+  }).filter((w) => w.list.length > 0).map((w) => ({ start: w.start, value: swolf(w.list) }));
+  return {
+    recent: swolf(recent), before: before.length >= SWOLF_MIN_LENGTHS ? swolf(before) : null, weeks,
+    strokes: mean(recent.map((l) => l.strokes)), seconds: mean(recent.map((l) => l.seconds)), poolM,
+  };
+}
+
+/** Metres swum in each stroke over the last `days` days, most first. A length with no stroke named counts as mixed. */
+export function strokeMix(sessions: readonly SwimSession[], now: Date, days = 28): { stroke: string; meters: number }[] {
+  const cut = now.getTime() - days * DAY;
+  const by = new Map<string, number>();
+  for (const s of sessions) {
+    if (s.at.getTime() <= cut || s.at.getTime() > now.getTime() || !(s.poolM > 0)) continue;
+    for (const l of s.lengths) by.set(l.stroke ?? "mixed", (by.get(l.stroke ?? "mixed") ?? 0) + s.poolM);
+  }
+  return [...by].map(([stroke, meters]) => ({ stroke, meters })).sort((a, b) => b.meters - a.meters);
 }
 
 /** This period's total against the one before it, as a fraction; null when the one before had nothing. */

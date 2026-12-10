@@ -371,6 +371,12 @@ export function seedItems(now: Date = new Date()): SeedItem[] {
   add("view.body", "me", { bodyAge: { value: 36.4, at: ref(back(3, 6)) }, restingKcal: 1647, weightKg: 72.4, weightAt: ref(back(1, 7, 10)), weightSource: "watch", computedAt: hoursAgo(0.7) });
   add("body.goals", "me", { goals: { weight: { target: 71, start: 73.7, startDate: ref(back(89, 8)), byDate: ref(back(-45)) } } });
 
+  // The three Morning tempos before the latest, recorded on the same loop, so Compare has the same route to show.
+  // Each takes its own random numbers and comes last, so the rest of the athlete stays the same.
+  for (const a of activities.filter((x) => x.sport === "run" && x.name === "Morning tempo" && x !== latestRun).slice(0, 3)) {
+    if (!out.some((x) => x.collection === "activity.detail" && x.id === a.id)) add("activity.detail", a.id, runDetail(a, prng(Number(a.id.slice(-6)))));
+  }
+
   return out;
 }
 

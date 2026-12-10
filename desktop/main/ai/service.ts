@@ -6,6 +6,7 @@ import path from "node:path";
 import type { CoachModel, ExtraTools } from "@/lib/coach/loop";
 import { answerOnce, type HostAI, type HostModel } from "@/server/ai/host";
 import { CoachModelError } from "@/server/coach/anthropic";
+import { cleanInstructions, type CoachPrefs } from "@/lib/coach/prompt";
 import { LOCAL_SERVERS, localBase, provider, PROVIDERS, type Provider, type ProviderId } from "./catalog";
 import { checkReach, keyedModel, listModels } from "./keyed";
 import { programNames } from "./cli";
@@ -67,7 +68,7 @@ export interface ProviderView {
   defaultModel?: string;
 }
 
-export interface AIStatus { picked: ProviderId | null; localUrl: string | null; providers: ProviderView[] }
+export interface AIStatus { picked: ProviderId | null; localUrl: string | null; providers: ProviderView[]; coach: CoachPrefs }
 
 const said = (error: unknown): { code: string; message: string } =>
   error instanceof CoachModelError ? { code: error.code, message: error.message } : { code: "failed", message: error instanceof Error ? error.message : t("That didn't work.") };
@@ -153,7 +154,13 @@ export class AIService implements HostAI {
   async status(): Promise<AIStatus> {
     const views = await Promise.all(PROVIDERS.map((p) => this.view(p)));
     const { picked, localUrl } = this.vault.current;
-    return { picked, localUrl, providers: views };
+    return { picked, localUrl, providers: views, coach: this.prefs() };
+  }
+
+  /** What the athlete set for Coach itself, for the Coach route: it goes with every question, the phone's too. */
+  prefs(): CoachPrefs {
+    const { instructions, charts } = this.vault.current;
+    return { instructions, charts };
   }
 
   /** The picked provider's model, for the web code's AI routes. */
@@ -204,6 +211,14 @@ export class AIService implements HostAI {
           if (found) return reply({ url });
         }
         return reply({ error: "not_found", message: t("No Ollama or LM Studio is running on this computer.") }, 404);
+      }
+      // Coach's own settings: the athlete's instructions and charts on or off. Only what was sent changes.
+      if (request.method === "POST" && action === "coach") {
+        this.vault.choose({
+          ...(typeof body.instructions === "string" ? { instructions: cleanInstructions(body.instructions) } : {}),
+          ...(typeof body.charts === "boolean" ? { charts: body.charts } : {}),
+        });
+        return reply({ coach: this.prefs() });
       }
       if (!p) return reply({ error: "invalid", message: t("Pick a provider.") }, 400);
 

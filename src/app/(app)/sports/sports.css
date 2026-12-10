@@ -90,9 +90,9 @@
 .sp-reading { display: flex; flex-direction: column; gap: 4px; }
 .sp-reading h3 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.015em; line-height: 27px; }
 .sp-reading p, .sp-note { margin: 0; font-size: 13px; line-height: 19px; color: var(--muted); }
-.sp-sample { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px dashed rgba(var(--fg-rgb), 0.22); }
-.sp-sample p { margin: 0; font-size: 13px; line-height: 19px; color: var(--muted); }
-.sp-sample > b { font-size: 16px; }
+.sp-inset { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: rgba(var(--fg-rgb), 0.04); }
+.sp-inset p { margin: 0; font-size: 13px; line-height: 19px; color: var(--muted); }
+.sp-inset > b { font-size: 16px; }
 .sp-card-head h2 { min-width: 0; }
 /* Beside a taller card the note fills its own card and sits in the middle, so the row keeps one height. */
 .sp-missing { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; text-wrap: balance; line-height: 19px; margin: 0; padding: 18px 16px; border-radius: 14px; background: rgba(var(--fg-rgb), 0.04); font-size: 13px; color: var(--muted); }

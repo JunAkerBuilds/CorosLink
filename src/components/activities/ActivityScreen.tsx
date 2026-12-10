@@ -5,15 +5,15 @@ import { Button, Card, CountUp, LinkButton, OriginBadge } from "@/components/ui"
 import { Dialog } from "@/components/ui/Dialog";
 import { ActivityChartStack, type ChartRow } from "@/components/viz/ActivityChartStack";
 import { ActivityRoutePlayback } from "@/components/viz/ActivityRoutePlayback";
-import { compareActivity, exportActivityFit, getActivity, knownToCoros, MAX_ACTIVITY_NAME, renameActivity, writeNoteAgain, type ActivityDetail, type Lap, type Sport, type Streams, type ZoneTime } from "@/data/activities";
+import { exportActivityFit, getActivity, knownToCoros, MAX_ACTIVITY_NAME, renameActivity, writeNoteAgain, type ActivityDetail, type Lap, type Sport, type Streams, type ZoneTime } from "@/data/activities";
 import { useLoaded, type Origin } from "@/data/core";
 import { useHubSession } from "@/data/hub";
-import { axisTicks, formatDayTime, formatDistance, formatPaceValue, nearestSample, paceOver, paceUnit, parseStart } from "@/lib/activities";
+import { axisTicks, formatDayTime, formatDistance, formatPaceValue, nearestSample, paceOver, paceUnit, parseStart, shareableUrl } from "@/lib/activities";
 import {
-  decoupling, decouplingNote, EFFORT_LEVELS, effortIndex, exact, findClimbs, hrZoneOf, hrZoneRange, hrZonesFromThreshold, intensityLabel,
-  lapsAreAutomatic, pacingFinding, pacingSplit, paceZoneOf, paceZoneRange, PACE_ZONE_RATIOS, powerNumbers, powerZoneOf, POWER_ZONE_NAMES, powerZoneRange,
+  decoupling, decouplingNote, EFFORT_LEVELS, effortIndex, exact, findClimbs, hrZoneOf, hrZoneRange, hrZoneStyle, hrZonesFromThreshold, intensityLabel,
+  lapsAreAutomatic, pacingFinding, pacingSplit, paceZoneOf, paceZoneRange, powerNumbers, powerZoneOf, POWER_ZONE_NAMES, powerZoneRange,
   muscleLevel, rowsFromLaps, setTimings, splitsFromTrack, swimNumbers, thresholdPaceFigures, thresholdPaceSentence, thresholdPercent, timeInZones, totalRow, trackOf,
-  variabilityLabel, workoutKind, ZONE_HUES, zoneShares, type Climb, type SplitRow, type Track,
+  variabilityLabel, WATCH_ZONES, watchPaceZoneOf, watchPaceZoneRange, workoutKind, ZONE_HUES, zoneShares, type Climb, type SplitRow, type Track,
 } from "@/lib/activityDetail";
 import { extent } from "@/lib/chart";
 import { clock, thousands } from "@/lib/format";
@@ -37,6 +37,7 @@ import { exerciseColor, MusclesCard, restStats, SessionEffortCard, TimelineCard 
 import { LengthChart, LengthsTable, SwimCard, SwimSetsCard } from "./SwimSections";
 
 const SetEditor = lazy(() => import("./SetEditor"));
+const ComparePicker = lazy(() => import("./compare/ComparePicker"));
 const MuscleFigure3D = lazy(() => import("@/components/viz/MuscleFigure3D"));
 import "@/app/(app)/activities/activities.css";
 import "@/app/(app)/activities/activity.css";
@@ -49,7 +50,8 @@ const SPORT_STYLE: Record<Sport, { hue: string; tint: string }> = {
   Other: { hue: "violet", tint: "rgba(165,148,255,0.16)" },
 };
 const EFFORT_TINT = ["rgba(92,207,230,0.16)", "rgba(83,203,161,0.16)", "rgba(216,155,34,0.16)", "rgba(255,122,89,0.16)", "rgba(255,107,129,0.16)"];
-const zoneColor = (i: number) => `var(--h-${ZONE_HUES[i] ?? "violet"})`;
+/** `count` is how many zones the set has: the watch's six have their own colours. */
+const zoneColor = (i: number, count: number = ZONE_HUES.length) => `var(--h-${hrZoneStyle(count)?.[i]?.hue ?? "violet"})`;
 /** A chart is drawn only with enough readings to mean something. */
 const enough = (v: readonly number[] | null | undefined): v is number[] => !!v && v.length >= 8;
 const round = (v: number) => String(Math.round(v));
@@ -127,18 +129,26 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
   const hubOn = useHubSession()?.state === "signedIn";
   const canRename = hubOn && origin === "synced" && knownToCoros(a.id);
   const [naming, setNaming] = useState(false);
+  const [comparing, setComparing] = useState(false);
   /** The name just sent, shown until the activity comes back with it. */
   const [sent, setSent] = useState<string | null>(null);
   const name = sent ?? a.name;
   const track = useMemo(() => (streams ? trackOf(streams, a.sport, a.durationS) : null), [streams, a.sport, a.durationS]);
   const thresholdHr = detail.thresholds?.hr;
+  const watchZones = detail.watchZones;
   const hrZones = useMemo(() => {
-    if (detail.zones.some((z) => z.seconds > 0)) return detail.zones;
-    if (!thresholdHr || !streams?.hr || !track) return [];
-    const zones = hrZonesFromThreshold(thresholdHr);
-    const seconds = timeInZones(streams.hr, track.dt, (v) => hrZoneOf(zones, v), zones.length, (v) => v <= 30);
-    return zones.map((z, i) => ({ ...z, seconds: seconds[i] }));
-  }, [detail.zones, thresholdHr, streams, track]);
+    const stored = detail.zones.some((z) => z.seconds > 0) ? detail.zones : null;
+    const hr = streams?.hr;
+    const sorted = (zones: ZoneTime[]): ZoneTime[] | null => {
+      if (!hr || !track) return null;
+      const seconds = timeInZones(hr, track.dt, (v) => hrZoneOf(zones, v), zones.length, (v) => v <= 30);
+      return seconds.some((s) => s > 0) ? zones.map((z, i) => ({ ...z, seconds: seconds[i] })) : null;
+    };
+    // Keep historical zone times already counted in the watch's own zone count (so past races aren't re-bucketed into
+    // today's moved bounds); otherwise sort into the watch's zones, falling back to stored or threshold-derived zones.
+    const own = watchZones && !(stored && stored.length === watchZones.length) ? sorted(watchZones) : null;
+    return own ?? stored ?? (thresholdHr ? sorted(hrZonesFromThreshold(thresholdHr)) : null) ?? [];
+  }, [detail.zones, watchZones, thresholdHr, streams, track]);
 
   const percent = thresholdPercent(a.avgHr, thresholdHr);
   const level = percent == null ? 0 : effortIndex(percent);
@@ -163,8 +173,11 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
     renameActivity(a.id, next).catch((e: unknown) => { setSent(null); refuse(e); });
   };
   const HostExport = platformSlots.activityExport;
+  // Only a page with a web address has a link to share: the desktop app's own address opens nowhere else.
+  const shareUrl = shareableUrl(window.location.href);
   const share = async () => {
-    const url = window.location.href;
+    const url = shareUrl;
+    if (!url) return;
     try {
       if (typeof navigator.share === "function") await navigator.share({ title: a.name, url });
       else {
@@ -176,6 +189,8 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
     }
   };
 
+  const compareButton = <Button onClick={() => setComparing(true)} aria-haspopup="dialog">{t("Compare")}</Button>;
+  const picker = comparing ? <Suspense fallback={null}><ComparePicker id={a.id} onClose={() => setComparing(false)} /></Suspense> : null;
   const notices = notice ? (
     <div className="notice" role="status">
       <span style={{ flex: 1, minWidth: 0 }}>{notice}</span>
@@ -187,11 +202,12 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
     const actions = (
       <>
         <OriginBadge origin={origin} />
+        {compareButton}
         {HostExport && origin === "synced" ? <HostExport id={a.id} /> : null}
-        <Button variant="primary" onClick={share}>{t("Share")}</Button>
+        {shareUrl ? <Button variant="primary" onClick={share}>{t("Share")}</Button> : null}
       </>
     );
-    return <StrengthLayout m={model} actions={actions} notice={notices} />;
+    return <>{picker}<StrengthLayout m={model} actions={actions} notice={notices} /></>;
   }
 
   return (
@@ -218,13 +234,14 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
         </div>
         <div className="actions">
           <OriginBadge origin={origin} />
-          <Button onClick={() => compareActivity(a.id).catch(refuse)}>{t("Compare")}</Button>
+          {compareButton}
           {HostExport && origin === "synced" ? <HostExport id={a.id} /> : <Button onClick={() => exportActivityFit(a.id).catch(refuse)}>{t("Export FIT")}</Button>}
-          <Button variant="primary" onClick={share}>{t("Share")}</Button>
+          {shareUrl ? <Button variant="primary" onClick={share}>{t("Share")}</Button> : null}
         </div>
       </div>
 
       {notices}
+      {picker}
 
       {a.sport === "Swim" ? <SwimLayout m={model} /> : <PaceLayout m={model} />}
     </>
@@ -270,9 +287,10 @@ function paceItems(m: Model): { label: string; value: ReactNode; text?: string }
 }
 
 function hrZoneLines(zones: readonly ZoneTime[]): ZoneLine[] {
-  const named = zones.length === EFFORT_LEVELS.length;
+  const named = hrZoneStyle(zones.length);
+  const whole = zones.length === WATCH_ZONES.length;
   return zoneShares(zones).rows.map((z, i) => ({
-    name: named ? `Z${i + 1} ${t(EFFORT_LEVELS[i].title)}` : t("Zone {n}", { n: z.zone }), range: hrZoneRange(z), seconds: z.seconds, share: z.share, color: zoneColor(i),
+    name: named ? `Z${i + 1} ${t(named[i].title)}` : t("Zone {n}", { n: z.zone }), range: hrZoneRange(z, whole), seconds: z.seconds, share: z.share, color: zoneColor(i, zones.length),
   }));
 }
 
@@ -288,11 +306,12 @@ function HrZones({ m, style, missing }: { m: Model; style?: React.CSSProperties;
   if (!m.hrZones.some((z) => z.seconds > 0)) return missing ? m.miss(t("Heart rate zones"), undefined, 220) : null;
   const lines = hrZoneLines(m.hrZones);
   const five = lines.length === EFFORT_LEVELS.length;
+  const six = lines.length === WATCH_ZONES.length;
   const thr = m.detail.thresholds?.hr;
   return (
     <ZoneCard
       title={t("Heart rate zones")} aside={thr ? t("Threshold {hr} bpm", { hr: Math.round(thr) }) : undefined} zones={lines} style={style}
-      sentence={five ? mostly(lines, EFFORT_LEVELS.map((l) => l.title), EFFORT_LEVELS.map((l) => l.meaning)) : undefined}
+      sentence={five ? mostly(lines, EFFORT_LEVELS.map((l) => l.title), EFFORT_LEVELS.map((l) => l.meaning)) : six ? mostly(lines, WATCH_ZONES.map((l) => l.title)) : undefined}
     />
   );
 }
@@ -408,7 +427,10 @@ function chartRows(m: Model): ChartRow[] {
         key: "pace", label: t("Pace"), sub: `${avg != null ? `${t("Avg {value}", { value: `${text(avg)} ${u}` })} · ` : ""}${t("Best {value}", { value: `${text(Math.min(...streams.pace))} ${u}` })}`, height: 120,
         // Faster is up: the slowest pace of the scale sits at the bottom.
         values: streams.pace, low: scales.pace[1], high: scales.pace[0], text, unit: u, describe: labels?.pace ?? ends(t("Pace"), streams.pace, text, u),
-        draw: thr ? { kind: "zones", zoneOf: (v) => paceZoneOf(v, thr), colors: ZONE_HUES.map((_, i) => zoneColor(i)), avg: avg ?? undefined } : { kind: "line", color: `var(--h-${m.hue})` },
+        // With the watch's zones on the page, pace is cut into COROS's six as well.
+        draw: thr ? (m.detail.watchZones
+          ? { kind: "zones", zoneOf: (v) => watchPaceZoneOf(v, thr), colors: WATCH_ZONES.map((_, i) => zoneColor(i, WATCH_ZONES.length)), avg: avg ?? undefined }
+          : { kind: "zones", zoneOf: (v) => paceZoneOf(v, thr), colors: ZONE_HUES.map((_, i) => zoneColor(i)), avg: avg ?? undefined }) : { kind: "line", color: `var(--h-${m.hue})` },
       });
     }
   }
@@ -418,7 +440,7 @@ function chartRows(m: Model): ChartRow[] {
     rows.push({
       key: "hr", label: t("Heart rate"), sub: [a.avgHr != null ? t("Avg {value}", { value: `${a.avgHr} bpm` }) : "", a.maxHr != null ? t("Max {value}", { value: `${a.maxHr} bpm` }) : ""].filter(Boolean).join(" · "), height: 120,
       values: streams.hr, low: scales.hr[0], high: scales.hr[1], text: round, unit: "bpm", describe: labels?.hr ?? ends(t("Heart rate"), streams.hr, round, "bpm"),
-      draw: banded ? { kind: "zones", zoneOf: (v) => hrZoneOf(zones, v), colors: zones.map((_, i) => zoneColor(i)), avg: a.avgHr ?? undefined } : { kind: "line", color: "var(--h-rose)", area: true },
+      draw: banded ? { kind: "zones", zoneOf: (v) => hrZoneOf(zones, v), colors: zones.map((_, i) => zoneColor(i, zones.length)), avg: a.avgHr ?? undefined } : { kind: "line", color: "var(--h-rose)", area: true },
     });
   }
   const plain = (key: string, label: string, values: number[], u: string, color: string, avg: number | null | undefined) => {
@@ -591,10 +613,13 @@ function PaceLayout({ m }: { m: Model }) {
   // Pace zones: runs with a threshold pace, counting only the samples that were moving.
   const paceLines: ZoneLine[] = [];
   const thrPace = run ? thr?.paceSPerKm : undefined;
+  // With the watch's zones on the page, pace is cut into COROS's six as well.
+  const paceNames = detail.watchZones ? WATCH_ZONES : EFFORT_LEVELS;
   if (thrPace && track && enough(streams?.pace)) {
-    const seconds = timeInZones(streams.pace, track.dt, (v) => paceZoneOf(v, thrPace), PACE_ZONE_RATIOS.length + 1, (v) => v > 1250);
+    const six = paceNames === WATCH_ZONES;
+    const seconds = timeInZones(streams.pace, track.dt, (v) => (six ? watchPaceZoneOf(v, thrPace) : paceZoneOf(v, thrPace)), paceNames.length, (v) => v > 1250);
     zoneShares(seconds.map((s) => ({ seconds: s }))).rows.forEach((z, i) => {
-      paceLines.push({ name: `Z${i + 1} ${t(EFFORT_LEVELS[i].title)}`, range: paceZoneRange(i, thrPace), seconds: z.seconds, share: z.share, color: zoneColor(i) });
+      paceLines.push({ name: `Z${i + 1} ${t(paceNames[i].title)}`, range: six ? watchPaceZoneRange(i, thrPace) : paceZoneRange(i, thrPace), seconds: z.seconds, share: z.share, color: zoneColor(i, paceNames.length) });
     });
   }
   const powerLines: ZoneLine[] = [];
@@ -695,7 +720,10 @@ function PaceLayout({ m }: { m: Model }) {
           ...(avgPower != null ? { powerW: avgPower } : {}), ...(climb ? { ascentM: climb.up, descentM: climb.down } : {}),
         }}
         elapsedS={extras?.elapsedS} movingS={a.durationS} currentM={m.atM} chosen={m.chosen} onChoose={m.choose}
-        zoneColor={thrPace ? (r) => zoneColor(paceZoneOf(r.distanceM > 0 ? (r.durationS / r.distanceM) * 1000 : thrPace, thrPace)) : undefined}
+        zoneColor={thrPace ? (r) => {
+          const p = r.distanceM > 0 ? (r.durationS / r.distanceM) * 1000 : thrPace;
+          return detail.watchZones ? zoneColor(watchPaceZoneOf(p, thrPace), WATCH_ZONES.length) : zoneColor(paceZoneOf(p, thrPace));
+        } : undefined}
       />
 
       {streams ? (
@@ -706,7 +734,7 @@ function PaceLayout({ m }: { m: Model }) {
             {paceLines.length > 0 ? (
               <ZoneCard
                 title={t("Pace zones")} aside={t("Threshold {pace}", { pace: `${clock(Math.round(paceIn(thrPace as number)))} ${paceUnitLabel()}` })} zones={paceLines}
-                sentence={mostly(paceLines, EFFORT_LEVELS.map((l) => l.title), EFFORT_LEVELS.map((l) => l.meaning))}
+                sentence={mostly(paceLines, paceNames.map((l) => l.title), paceNames === EFFORT_LEVELS ? EFFORT_LEVELS.map((l) => l.meaning) : undefined)}
               />
             ) : run ? m.miss(t("Pace zones"), undefined, 220) : null}
             {sideRecords ? <RecordsCard title={t("Ride records")} rows={records} /> : ride ? m.miss(t("Ride records"), undefined, 150) : null}

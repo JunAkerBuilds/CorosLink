@@ -237,6 +237,117 @@ group("WatchEngine over clink-ble", () => {
     expect(await engine.call("status")).toEqual({ connected: false });
   });
 
+  it("takes a request that finds the watch gone as the link dropping", async () => {
+    let gone = false;
+    const ble = fakeBle((op) => {
+      if (op.operation === "exchange" && op.opcode === 0xa5) {
+        const signed = Buffer.from(String(op.payload), "base64").length > 17;
+        return { result: state, payload: (signed ? bound : challenge).toString("base64") };
+      }
+      // clink-ble clears its own link and fails the request; it sends no `disconnected` line for it.
+      if (gone && op.operation !== "connect" && op.operation !== "disconnect") return { error: "The watch disconnected. Keep it nearby and reconnect.", detail: { peripheralState: "none" } };
+      if (op.operation === "exchange") return { result: state, payload: Buffer.from([1]).toString("base64") };
+      return { result: op.operation === "disconnect" ? { ...state, connected: false } : state };
+    });
+    const events: Record<string, unknown>[] = [];
+    const engine = new WatchEngine(ble.spawn, (e) => events.push(e));
+    await engine.call("connect", { name: "COROS PACE Pro 2F1A6C", key: keyText });
+    expect(await engine.call("status")).toMatchObject({ connected: true });
+    gone = true;
+    await expect(engine.call("ring")).rejects.toThrow(/disconnected/);
+    expect(events.filter((e) => e.event === "disconnected")).toHaveLength(1);
+    expect(await engine.call("status")).toEqual({ connected: false });
+    // Said once: later refusals on the same dead link aren't another drop.
+    await expect(engine.call("faces")).rejects.toThrow(/isn't connected/);
+    expect(events.filter((e) => e.event === "disconnected")).toHaveLength(1);
+    engine.stop();
+  });
+
+  it("stops in the middle of connecting without writing to the stopped helper (CorosLink #192)", async () => {
+    const stop = { now: () => {} };
+    const ble = fakeBle((op) => {
+      // The app closes as the watch connects: the sign-in that follows finds the helper's pipe already ended.
+      if (op.operation === "connect") stop.now();
+      return { result: state };
+    });
+    const spawned: ChildProcessWithoutNullStreams[] = [];
+    const errors: unknown[] = [];
+    const engine = new WatchEngine(() => {
+      const child = ble.spawn();
+      child.stdin.on("error", (e) => errors.push(e));
+      spawned.push(child);
+      return child;
+    }, () => {});
+    stop.now = () => engine.stop();
+    await expect(engine.call("connect", { name: "COROS PACE Pro 2F1A6C", key: keyText })).rejects.toThrow(/Stopped/);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(errors).toEqual([]);
+    expect(ble.asked.some((op) => op.operation === "exchange")).toBe(false);
+    expect(spawned).toHaveLength(1);
+    expect(await engine.call("status")).toEqual({ connected: false });
+  });
+
+  it("ignores stale stdout events from a stopped clink-ble after a new link starts", async () => {
+    const ble = fakeBle((op) => {
+      if (op.operation === "exchange" && op.opcode === 0xa5) {
+        const signed = Buffer.from(String(op.payload), "base64").length > 17;
+        return { result: state, payload: (signed ? bound : challenge).toString("base64") };
+      }
+      if (op.operation === "exchange") return { result: state, payload: Buffer.from([1]).toString("base64") };
+      return { result: state };
+    });
+    const spawned: ChildProcessWithoutNullStreams[] = [];
+    const events: Record<string, unknown>[] = [];
+    const engine = new WatchEngine(() => {
+      const child = ble.spawn();
+      spawned.push(child);
+      return child;
+    }, (e) => events.push(e));
+
+    await engine.call("connect", { name: "COROS PACE Pro 2F1A6C", key: keyText });
+    const oldChild = spawned[0];
+    engine.stop();
+    await engine.call("connect", { name: "COROS PACE Pro 2F1A6C", key: keyText });
+    expect(spawned).toHaveLength(2);
+    const dropsBefore = events.filter((e) => e.event === "disconnected").length;
+
+    // Late stdout from the old stopped child must not drop the new connection.
+    oldChild.stdout.push(`${JSON.stringify({ event: "disconnected", detail: {} })}\n`);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(events.filter((e) => e.event === "disconnected")).toHaveLength(dropsBefore);
+    expect(await engine.call("status")).toMatchObject({ connected: true });
+    engine.stop();
+  });
+
+  it("keeps draining stderr lines after the helper exits", async () => {
+    const ble = fakeBle((op) => {
+      if (op.operation === "exchange" && op.opcode === 0xa5) {
+        const signed = Buffer.from(String(op.payload), "base64").length > 17;
+        return { result: state, payload: (signed ? bound : challenge).toString("base64") };
+      }
+      if (op.operation === "exchange") return { result: state, payload: Buffer.from([1]).toString("base64") };
+      return { result: state };
+    });
+    const spawned: ChildProcessWithoutNullStreams[] = [];
+    const expected = "clink-ble: thread 'main' panicked at ble.rs:42";
+    let resolvePanic!: (line: string) => void;
+    const sawPanic = new Promise<string>((resolve) => { resolvePanic = resolve; });
+    const engine = new WatchEngine(() => {
+      const child = ble.spawn();
+      spawned.push(child);
+      return child;
+    }, () => {}, (line) => {
+      if (line === expected) resolvePanic(line);
+    });
+
+    await engine.call("connect", { name: "COROS PACE Pro 2F1A6C", key: keyText });
+    const child = spawned[0];
+    // Simulate exit arriving before the last stderr panic line drains.
+    child.emit("exit", 1, null);
+    child.stderr.push("thread 'main' panicked at ble.rs:42\n");
+    await expect(sawPanic).resolves.toBe(expected);
+  });
+
   it("passes clink-ble's refusals on as they are", async () => {
     const ble = fakeBle(() => ({ error: "The watch did not connect. Open System → Pair Phone on the watch.", detail: { site: "worker.rs:1" } }));
     const engine = new WatchEngine(ble.spawn, () => {});

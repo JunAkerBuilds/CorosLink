@@ -1,15 +1,17 @@
 // Coach settings: who answers Coach (and the workout notes, meal estimates and titles), what Coach remembers, and
 // reaching this computer from a phone. Keys and sign-ins are checked and kept by the main process (ai/service.ts).
-// Sections the app has nothing behind yet say so.
+// Display and Instructions are Coach's own settings: kept by the main process too, so they go with every question,
+// the paired phone's as well.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Button, Card, Field, Select } from "@/components/ui";
+import { Button, Card, Field, Select, Switch } from "@/components/ui";
 import { LatestFitButton } from "../parts/ActivityExport";
 import { TOOLS } from "@/lib/coach/tools";
+import { cleanInstructions, MAX_INSTRUCTIONS, RULES } from "@/lib/coach/prompt";
 import { factsFrom, forgetMemory, rememberOwnFact } from "@/data/coach";
 import { useSyncItems } from "@/data/sync";
 import {
-  AIProblem, cancelSignInAI, connectAI, detectLocalAI, forgetAI, listAIModels, openSignInPageAI, pickAI, readAI, readAIProvider, setAIModel, setAIProgram, signInAI, testAI,
+  AIProblem, cancelSignInAI, connectAI, detectLocalAI, forgetAI, listAIModels, openSignInPageAI, pickAI, readAI, readAIProvider, setAIModel, setAIProgram, setCoachPrefs, signInAI, testAI,
   type AIStatus, type ProviderView,
 } from "../ai";
 import { modelName } from "../modelName";
@@ -48,6 +50,7 @@ const GROUPS = [
 /** The "" choice: "Default", with the model it is once the account has said ("Default (Opus 4.7)"). */
 const defaultLabel = (p: Pick<ProviderView, "defaultModel">) => (p.defaultModel ? t("Default ({model})", { model: modelName(p.defaultModel) }) : t("Default"));
 const said = (error: unknown) => (error instanceof AIProblem || error instanceof Error ? error.message : t("That didn't work."));
+const count = (n: number) => n.toLocaleString(language() === "en" ? undefined : locale());
 const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString(language() === "en" ? undefined : locale(), { day: "numeric", month: "short" }) : "");
 
 function Tag({ tone, children }: { tone?: "ok"; children: ReactNode }) {
@@ -68,6 +71,7 @@ export default function CoachSettings() {
   const [phones, setPhones] = useState<{ listening: boolean; phones: { label: string; lastUsedAt: string }[] } | null>(null);
   const [pickedModels, setPickedModels] = useState<string[]>([]);
   const [mcp, setMcp] = useState<McpStatus | null>(null);
+  const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null);
 
   useEffect(() => {
     void readAI().then(setStatus, (e: unknown) => setProblem(said(e)));
@@ -93,9 +97,12 @@ export default function CoachSettings() {
     return () => { live = false; };
   }, [pickedId]);
   const pickedChoices = picked ? [...new Set([...(picked.group === "account" ? [""] : []), picked.model, ...pickedModels])] : [];
+  const own = status?.coach.instructions ?? "";
+  const savePrefs = (change: Parameters<typeof setCoachPrefs>[0]) =>
+    setCoachPrefs(change).then(({ coach }) => setStatus((s) => (s ? { ...s, coach } : s)));
   const lastPhone = phones?.phones.slice().sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))[0] ?? null;
   const tiles = [
-    { id: "instructions", label: t("Instructions"), value: t("None"), sub: t("Not in this app yet") },
+    { id: "instructions", label: t("Instructions"), value: !status ? "…" : own ? t("On") : t("None"), sub: own ? `${count(own.length)} / ${count(MAX_INSTRUCTIONS)}` : t("Add your own") },
     { id: "memory", label: t("Memory"), value: facts.length === 1 ? t("1 fact") : t("{n} facts", { n: facts.length }), sub: facts[0] ? t("Last saved {date}", { date: day(facts[0].at) }) : t("Nothing yet") },
     { id: "remote", label: "iPhone", value: !phones ? "…" : !phones.phones.length ? t("None") : phones.listening ? t("Online") : t("Off"), sub: lastPhone?.label ?? t("Only this computer") },
     { id: "mcp", label: t("Tools"), value: String(TOOLS.length + mcpOn), sub: mcpOn ? t("{n} from MCP", { n: mcpOn }) : t("Coach's own") },
@@ -155,8 +162,8 @@ export default function CoachSettings() {
       <div className="cs-grid">
         <nav className="cs-nav" aria-label={t("Coach settings")}>
           <h2>{t("Coach")}</h2>
-          {nav("display", t("Display"), glyph("◧"), <Tag tone="ok">{t("On")}</Tag>)}
-          {nav("instructions", t("Instructions"), glyph("¶"))}
+          {nav("display", t("Display"), glyph("◧"), status ? <Tag tone={status.coach.charts ? "ok" : undefined}>{status.coach.charts ? t("On") : t("Off")}</Tag> : null)}
+          {nav("instructions", t("Instructions"), glyph("¶"), own ? <Tag tone="ok">{t("On")}</Tag> : null)}
           {nav("memory", t("Memory"), glyph("✳"), facts.length ? <Tag>{facts.length}</Tag> : null)}
           {nav("remote", t("Remote access"), glyph("⌁"), phones?.phones.length ? <Tag tone={phones.listening ? "ok" : undefined}>{phones.listening ? t("Online") : t("Off")}</Tag> : null)}
           {GROUPS.map(({ group, title }) => (
@@ -176,8 +183,8 @@ export default function CoachSettings() {
             onProvider={replaceProvider} />
             : shown === "memory" ? <Memory facts={facts} />
             : shown === "remote" ? <Panel title={t("Remote access")}><ThisComputer /></Panel>
-            : shown === "display" ? <Panel title={t("Display")}><p className="cs-empty">{t("Hiding charts in chat isn't in this app yet. Coach draws a chart when it fits the question.")}</p></Panel>
-            : shown === "instructions" ? <Panel title={t("Instructions")}><p className="cs-empty">{t("Custom instructions aren't in this app yet. Tell Coach in a chat what to keep in mind and it saves it to Memory.")}</p></Panel>
+            : shown === "display" ? (status ? <Display charts={status.coach.charts} onChange={(charts) => savePrefs({ charts })} /> : null)
+            : shown === "instructions" ? (status ? <Instructions saved={own} draft={instructionsDraft} onDraft={setInstructionsDraft} onSave={(instructions) => savePrefs({ instructions })} /> : null)
             : shown === "mcp" ? <Panel title={t("Tools")}><LatestFitButton /><McpServers status={mcp} onChange={setMcp} /></Panel>
             : null}
         </div>
@@ -192,6 +199,103 @@ function Panel({ title, side, children }: { title: string; side?: ReactNode; chi
       <div className="cs-card-head"><h2>{title}</h2>{side}</div>
       {children}
     </Card>
+  );
+}
+
+/** Charts on or off, with what an answer looks like either way. Off, Coach draws one only when asked. */
+function Display({ charts, onChange }: { charts: boolean; onChange: (next: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const label = t("Show charts and activity visuals in chat");
+  const toggle = (next: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    onChange(next).catch((e: unknown) => setProblem(said(e))).finally(() => setBusy(false));
+  };
+  return (
+    <Panel title={t("Display")}>
+      <div className="cs-switch-row">
+        <span><strong>{label}</strong><span className="muted">{t("Charts you ask Coach to draw always show.")}</span></span>
+        <Switch checked={charts} disabled={busy} label={label} onChange={toggle} />
+      </div>
+      {problem ? <p className="notice" role="alert">{problem}</p> : null}
+      <div className="cs-preview">
+        <span className="cs-preview-label">{t("Preview")}</span>
+        <p className="cs-preview-you">{t("How did Thursday's intervals go?")}</p>
+        <p className="cs-preview-coach">{t("Strong session. All four reps landed inside your threshold band and heart rate settled faster after each one.")}</p>
+        {charts ? (
+          <div className="cs-preview-card">
+            <div><strong>{t("Heart rate · 4 × 6 min")}</strong><span className="muted">{t("avg 162 bpm")}</span></div>
+            <svg role="img" aria-label={t("Heart rate rising in four blocks")} width="100%" height="84" viewBox="0 0 500 84" preserveAspectRatio="none">
+              <path d="M0 70 C40 66 60 64 80 62 L95 24 L150 20 L165 56 L190 58 L205 22 L260 18 L275 54 L300 56 L315 20 L370 16 L385 52 L410 54 L425 18 L480 15 L500 50" fill="none" stroke="var(--h-coral)" strokeWidth="2.4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            </svg>
+          </div>
+        ) : (
+          <p className="cs-preview-off">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6" /></svg>
+            {t("Charts hidden. Ask “show me a chart” to draw one.")}
+          </p>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+/** Lines the Add buttons start in the box. */
+const STARTERS = [msg("Goal race"), msg("Training days"), msg("Equipment"), msg("Tone")];
+
+/** The athlete's own instructions: sent after Coach's built-in ones with every question. ⌘Enter saves. */
+function Instructions({ saved, draft, onDraft, onSave }: {
+  saved: string;
+  draft: string | null;
+  onDraft: (next: string | null) => void;
+  onSave: (text: string) => Promise<void>;
+}) {
+  const text = draft ?? saved;
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const dirty = cleanInstructions(text) !== saved;
+  const save = () => {
+    if (!dirty || busy) return;
+    setBusy(true);
+    setProblem(null);
+    const kept = cleanInstructions(text);
+    onSave(kept).then(() => onDraft(null), (e: unknown) => setProblem(said(e))).finally(() => setBusy(false));
+  };
+  const start = (label: string) => {
+    if (busy) return;
+    onDraft(`${text.trimEnd()}${text.trim() ? "\n" : ""}${label}: `.slice(0, MAX_INSTRUCTIONS));
+    box.current?.focus();
+  };
+  return (
+    <Panel title={t("Custom instructions")} side={dirty ? <span className="cs-pill" data-tone="warn">{t("Unsaved changes")}</span> : null}>
+      <div className="cs-line">
+        <span className="cs-preview-label">{t("Add")}</span>
+        {STARTERS.map((s) => <Button key={s} className="cs-chip" disabled={busy} onClick={() => start(t(s))}>{t(s)}</Button>)}
+      </div>
+      <textarea ref={box} className="field cs-text" rows={7} aria-label={t("Custom instructions")} maxLength={MAX_INSTRUCTIONS} value={text} disabled={busy}
+        placeholder={t("I'm training for an October marathon. I can run Tuesday, Thursday, and Saturday. Keep advice concise.")}
+        onChange={(e) => onDraft(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } }} />
+      <div className="cs-text-foot">
+        <span>{t("Sent to your provider with each message. Leave blank for the defaults.")}</span>
+        <span>{count(text.length)} / {count(MAX_INSTRUCTIONS)}</span>
+      </div>
+      {problem ? <p className="notice" role="alert">{problem}</p> : null}
+      <div className="cs-text-end">
+        <details className="cs-rules">
+          <summary>{t("View default coach instructions")}</summary>
+          <p>{t("Coach's built-in instructions, read-only. Yours are added after them.")}</p>
+          <pre tabIndex={0}>{RULES}</pre>
+        </details>
+        <div className="cs-line">
+          <Button disabled={!dirty || busy} onClick={() => { onDraft(null); setProblem(null); }}>{t("Discard changes")}</Button>
+          <Button variant="primary" disabled={!dirty || busy} onClick={save}>{t("Save instructions")}</Button>
+        </div>
+      </div>
+    </Panel>
   );
 }
 

@@ -56,6 +56,8 @@ export const platformSlots: {
   activityMap?: ComponentType<ActivityMapProps>;
   /** On Activities, beside Export CSV and in the picked bar: the host app's export of those activities' files. */
   activitiesExport?: ComponentType<{ ids: readonly string[] }>;
+  /** On Calendar, in the page header: syncing with Apple Calendar / Google Calendar and exporting .ics. */
+  calendarSync?: ComponentType;
 } = {};
 
 export interface ActivityMapProps {

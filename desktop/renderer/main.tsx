@@ -23,6 +23,7 @@ import { CoachSetup } from "./parts/CoachSetup";
 import { startCorosImportChecks } from "./corosImport";
 import { CorosImportRow } from "./parts/CorosImport";
 import { ActivitiesExportMenu, ActivityExportMenu } from "./parts/ActivityExport";
+import { CalendarSyncMenu } from "./parts/CalendarSyncMenu";
 import { ActivityOpenMap } from "./parts/ActivityOpenMap";
 import { CoachRows, ConnectMore } from "./parts/ConnectAreas";
 import { CorosHealthEmpty, CorosHealthRow } from "./parts/CorosHealth";
@@ -32,6 +33,7 @@ import { startAutomationInbox } from "./studioAutomationInbox";
 import { installBestsWorker } from "./bestsWorker";
 import { msg } from "@/lib/i18n";
 import { loadLanguage } from "@/lib/i18n/load";
+import { units } from "@/lib/units";
 import { tellLanguage } from "./settings";
 import { startWindowLook } from "./windowChrome";
 
@@ -54,6 +56,8 @@ platformSlots.hubSignedIn = CorosImportRow;
 // Activities as FIT, GPX, TCX, KML or CSV, one or many (main: activities/exporter.ts).
 platformSlots.activityExport = ActivityExportMenu;
 platformSlots.activitiesExport = ActivitiesExportMenu;
+// Calendar sync with Apple Calendar (iCloud CalDAV), Google Calendar (OAuth) and .ics export.
+platformSlots.calendarSync = CalendarSyncMenu;
 // Activity routes on MapLibre over open tiles: no Mapbox token here (parts/ActivityOpenMap.tsx).
 platformSlots.activityMap = ActivityOpenMap;
 // New activities from COROS when the window comes to the front and when a screen that shows them opens.
@@ -101,8 +105,8 @@ startAutomationInbox();
 // Cold personal-best scans over large activity histories run off the screen thread in a Web Worker.
 installBestsWorker();
 
-// The language's words load before the first paint (src/lib/i18n/load.ts); the main process hears which it is.
+// The language's words load before the first paint (src/lib/i18n/load.ts); the main process hears which language and units are active.
 void loadLanguage().then((lang) => {
-  void tellLanguage(lang);
+  void tellLanguage(lang, units());
   createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
 });

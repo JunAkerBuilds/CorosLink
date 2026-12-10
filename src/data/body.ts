@@ -2,7 +2,7 @@ import { fromSample, fromSynced, type Loaded } from "@/data/core";
 import { ownMeasurements } from "@/data/local/body";
 import { BODY_SAMPLE } from "@/data/sample/body";
 import { newUuid, put, remove, syncView, type SyncView } from "@/data/sync";
-import { bodyFromItems, goalsWithWeight, measurementBody, measurementWrite, movedId, ownMeasurements as typedMeasurements, phoneWeight, profileWithEdit, profileWithWeight } from "@/data/sync/body";
+import { bodyFromItems, editsFuelProfile, goalsWithWeight, measurementBody, measurementWrite, movedId, ownMeasurements as typedMeasurements, phoneWeight, profileWithEdit, profileWithWeight } from "@/data/sync/body";
 import { mergeMeasurements } from "@/lib/body";
 import { msg, t } from "@/lib/i18n";
 
@@ -147,17 +147,20 @@ export async function deleteSyncedMeasurement(id: string): Promise<void> {
 
 /**
  * Height and goal go to the Fuel profile (only when the phone has set one up: weight, age and sex are never made
- * up here), the goal weight to the body goals, counted from the latest weight.
+ * up here), the goal weight to the body goals, counted from the latest weight. With no Fuel profile yet, a height
+ * or goal can't be kept: the goal weight is still saved, then this says so instead of dropping them quietly.
  */
 export async function saveSyncedProfile(edit: ProfileEdit): Promise<void> {
   const view = await signedIn();
   const profile = view.get("fuel.profile", "me");
   const nextProfile = profile ? profileWithEdit(profile, edit) : null;
   if (nextProfile) put("fuel.profile", "me", nextProfile);
-  if (edit.goalWeightKg == null) return;
-  const phone = phoneWeight(view.get("view.body", "me"));
-  const current = mergeMeasurements(phone ? [phone] : [], typedMeasurements(view.all("body.measurement"))).at(-1)?.weightKg ?? profile?.weightKg;
-  if (current == null) throw new Error(t("Add a measurement first, so the goal has a weight to start from."));
-  const goals = goalsWithWeight(view.get("body.goals", "me"), edit.goalWeightKg, current, new Date());
-  if (goals) put("body.goals", "me", goals);
+  if (edit.goalWeightKg != null) {
+    const phone = phoneWeight(view.get("view.body", "me"));
+    const current = mergeMeasurements(phone ? [phone] : [], typedMeasurements(view.all("body.measurement"))).at(-1)?.weightKg ?? profile?.weightKg;
+    if (current == null) throw new Error(t("Add a measurement first, so the goal has a weight to start from."));
+    const goals = goalsWithWeight(view.get("body.goals", "me"), edit.goalWeightKg, current, new Date());
+    if (goals) put("body.goals", "me", goals);
+  }
+  if (!profile && editsFuelProfile(edit)) throw new Error(t("Set up Fuel in the C-LINK app on your phone first: height and goal are kept in its profile."));
 }

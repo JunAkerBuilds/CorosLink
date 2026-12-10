@@ -1,12 +1,12 @@
 // Everything the watch recorded through one activity, from its FIT file: a sample about every second, the laps and
 // the GPS route. A port of what `activity.detail` needs of CorosKit's ActivityRecording (Training/ActivityRoute.swift),
-// with the minimal FIT decoder it reads through (Training/FITFile.swift), and the strength sets the watch logged.
-// Swim lengths are left out: the detail body doesn't carry them.
+// with the minimal FIT decoder it reads through (Training/FITFile.swift), the strength sets the watch logged and a
+// pool swim's lengths.
 
 // MARK: FIT decoding
 
 /** FIT's message numbers read here. */
-export const FIT_RECORD = 20, FIT_LAP = 19, FIT_LENGTH = 101, FIT_SET = 225, FIT_WORKOUT_STEP = 27;
+export const FIT_RECORD = 20, FIT_LAP = 19, FIT_SESSION = 18, FIT_LENGTH = 101, FIT_SET = 225, FIT_WORKOUT_STEP = 27;
 
 export interface FitMessage {
   global: number;
@@ -208,11 +208,27 @@ export interface RecordingSet {
   superset?: number;
 }
 
+/** FIT's swim_stroke, by its number. */
+export const SWIM_STROKES = ["freestyle", "backstroke", "breaststroke", "butterfly", "drill", "mixed", "medley"] as const;
+export type SwimStroke = (typeof SWIM_STROKES)[number];
+
+/** One length of the pool that was swum (FIT's `length` message, length_type active); rests are left out. */
+export interface RecordingLength {
+  /** Seconds from the first sample to the length's start. */
+  start: number;
+  seconds: number;
+  strokes?: number;
+  stroke?: SwimStroke;
+}
+
 export interface ActivityRecording {
   samples: RecordingSample[];
   laps: RecordingLap[];
   /** Strength sets, when the watch logged any. */
   sets?: RecordingSet[];
+  /** A pool swim's lengths, when the watch logged any, and the pool's length in metres when the file says it. */
+  lengths?: RecordingLength[];
+  poolMeters?: number;
   /** The GPS track, when the activity has one. */
   route?: { points: RoutePoint[] };
 }
@@ -269,7 +285,7 @@ function firstLengthStart(messages: FitMessage[]): number | undefined {
 
 /** From a FIT activity file; null when it holds no samples. */
 export function recordingFromFit(data: Uint8Array): ActivityRecording | null {
-  const messages = fitMessages(data, new Set([FIT_RECORD, FIT_LAP, FIT_LENGTH, FIT_SET, FIT_WORKOUT_STEP]));
+  const messages = fitMessages(data, new Set([FIT_RECORD, FIT_LAP, FIT_SESSION, FIT_LENGTH, FIT_SET, FIT_WORKOUT_STEP]));
   const records = messages.filter((m) => m.global === FIT_RECORD && m.timestamp !== undefined);
   const first = records[0]?.timestamp ?? firstLengthStart(messages);
   if (first === undefined) return null;
@@ -312,7 +328,35 @@ export function recordingFromFit(data: Uint8Array): ActivityRecording | null {
   const recording = makeRecording(samples, laps);
   const sets = setsFrom(messages, first);
   if (sets.length) recording.sets = sets;
+  const lengths = lengthsFrom(messages, first);
+  if (lengths.length) {
+    recording.lengths = lengths;
+    // The session's pool_length (44), in centimetres.
+    const pool = double(messages.find((m) => m.global === FIT_SESSION && m.fields.get(44) !== undefined)?.fields.get(44), 100);
+    if (pool !== undefined && pool > 0) recording.poolMeters = pool;
+  }
   return recording;
+}
+
+/**
+ * The swum lengths of FIT `length` messages: start_time (2), total_elapsed_time (3, ms) or total_timer_time (4, ms),
+ * total_strokes (5), swim_stroke (7) and length_type (12: 0 is a rest at the wall, left out).
+ */
+export function lengthsFrom(messages: FitMessage[], first: number): RecordingLength[] {
+  return messages.filter((m) => m.global === FIT_LENGTH).flatMap((length): RecordingLength[] => {
+    const f = (n: number) => length.fields.get(n);
+    if (f(12) === 0) return [];
+    const ms = f(4) ?? f(3);
+    if (ms === undefined || !(ms > 0)) return [];
+    const seconds = ms / 1000;
+    const start = f(2) !== undefined ? f(2)! - first : length.timestamp !== undefined ? length.timestamp - first - seconds : 0;
+    const strokes = f(5), stroke = f(7);
+    return [{
+      start: Math.max(0, start), seconds,
+      ...(strokes !== undefined && strokes > 0 ? { strokes } : {}),
+      ...(stroke !== undefined && SWIM_STROKES[stroke] ? { stroke: SWIM_STROKES[stroke] } : {}),
+    }];
+  });
 }
 
 /**

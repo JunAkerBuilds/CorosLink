@@ -9,17 +9,16 @@ import { hoursMinutes } from "@/lib/calendar";
 import { language, msg, t, tx } from "@/lib/i18n";
 import { clock, dayKey, thousands } from "@/lib/format";
 import {
-  distanceIn, distanceUnit, heightIn, heightUnit, height, imperial, paceText, swimDistance, swimIn, swimPaceIn, swimPaceText, swimPaceUnitLabel, swimUnit, weight, weightTotal,
+  distance, distanceIn, distanceUnit, heightIn, heightUnit, height, imperial, paceText, swimDistance, swimIn, swimPaceIn, swimPaceText, swimPaceUnitLabel, swimUnit, weight, weightTotal,
 } from "@/lib/units";
 import {
-  addDays, atBest, cogganZones, criticalSwimPace, cyclingVo2Estimate, dayMonthOf, detectSports, durationName, efficiencyTrend, ftpTrend, hoursText, includesSport,
+  addDays, atBest, biggestClimb, climbCategory, cogganZones, criticalSwimPace, cyclingVo2Estimate, dayMonthOf, detectSports, durationName, efficiencyTrend, ftpTrend, hoursText, includesSport,
   intensityBalance, isBlip, isSpike, kmText, monthOf, PAGE_FAMILIES, powerCurve, powerZoneSeconds, rideClimbing, runDurability, runTypes, sharePercents, shortfall,
-  shownSports, spikeCheck, sportVolume, standing, swimBands, volumeChange, wattsPerBeat, weekdayLong, weekdayOf, weekStart,
-  type Family, type IntensityBalance, type Recording, type RunKind, type SportAct, type SportVolume, type Standing,
+  shownSports, spikeCheck, sportVolume, standing, strokeMix, swimBands, swolfTrend, volumeChange, wattsPerBeat, weekdayLong, weekdayOf, weekStart,
+  type Family, type IntensityBalance, type Recording, type RunKind, type SportAct, type SportVolume, type Standing, type SwimSession,
 } from "@/lib/sports";
 import { SPORT_TITLE } from "./geo";
-import { refToDate, type ActivityDetailBody, type NativeActivity, type NativeGymWorkout, type NativeSport, type ViewBodyBody, type ViewStrengthBody, type ViewTrainingBody } from "./native";
-import { sampleBiggestClimb, sampleCss, sampleCssTrend, sampleRunTrend, sampleStrokes, sampleSwimRecords, sampleSwolf } from "@/data/sample/sportsReadings";
+import { refToDate, type ActivityDetailBody, type NativeActivity, type NativeGymWorkout, type NativeSport, type TrainingSnapshotBody, type ViewBodyBody, type ViewStrengthBody, type ViewTrainingBody } from "./native";
 import { doneSetCount, muscleRow, NOTHING_YET, volumeKg } from "./strength";
 
 const FAMILY_OF: Record<NativeSport, Family> = {
@@ -64,6 +63,10 @@ export interface SportsItems {
   body?: ViewBodyBody;
   gym: readonly NativeGymWorkout[];
   planned: readonly PlannedWorkout[];
+  /** COROS's VO2 max and race predictions as they stood on earlier days (`training.snapshot`, the id its day). */
+  snapshots?: readonly { day: string; body: TrainingSnapshotBody }[];
+  /** The personal bests as they stood at earlier times, oldest first. */
+  bestsHistory?: readonly { at: Date; bests: ViewTrainingBody["bests"] }[];
 }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -117,7 +120,22 @@ export function recordingFrom(act: SportAct, body: ActivityDetailBody): Recordin
     if (!(span > 0) || !(act.seconds > 0)) return null;
     t = s.x.map((x) => ((x - s.x[0]) / span) * act.seconds);
   }
-  return { id: act.id, at: act.at, t, hr: same(s.hr), power: same(s.powerW), speed };
+  let dist: number[] | undefined;
+  if (s.axis === "distance") dist = s.x;
+  else if (speed) {
+    dist = [0];
+    for (let i = 1; i < n; i++) dist.push(dist[i - 1] + ((Math.max(0, speed[i - 1]) + Math.max(0, speed[i])) / 2) * Math.max(0, t[i] - t[i - 1]));
+  }
+  return { id: act.id, at: act.at, t, hr: same(s.hr), power: same(s.powerW), speed, dist, elev: same(s.elevationM) };
+}
+
+/** A pool swim's lengths, when its detail has them. The pool is the file's, or the swim's distance over its lengths. */
+export function swimSessionFrom(act: SportAct, body: ActivityDetailBody): SwimSession | null {
+  if (!Array.isArray(body.lengths) || !body.lengths.length) return null;
+  const lengths = body.lengths.filter((l) => l != null && finite(l.durationS) && l.durationS > 0)
+    .map((l) => ({ seconds: l.durationS, strokes: positive(l.strokes), stroke: typeof l.stroke === "string" ? l.stroke : null }));
+  const poolM = positive(body.poolM) ?? (act.meters != null && lengths.length ? act.meters / lengths.length : null);
+  return lengths.length && poolM != null && poolM >= 10 && poolM <= 100 ? { id: act.id, at: act.at, poolM, lengths } : null;
 }
 
 /** Training Hub's planned workouts of the sports with a page here. */
@@ -136,6 +154,10 @@ interface Context {
   acts: SportAct[];
   by: (family: Family) => SportAct[];
   recordings: Map<string, Recording>;
+  swimSessions: SwimSession[];
+  /** Oldest first. */
+  snapshots: { day: string; body: TrainingSnapshotBody }[];
+  bestsHistory: { at: Date; bests: ViewTrainingBody["bests"] }[];
   training: ViewTrainingBody | undefined;
   thresholdHr: number | null;
   weightKg: number | null;
@@ -189,7 +211,7 @@ function lineChart(points: readonly { at: Date; value: number }[], text: (v: num
 
 interface Best { name: string; meters: number; seconds: number; at: Date | null; family: Family }
 
-function bestsOf(training: ViewTrainingBody | undefined): Best[] {
+function bestsOf(training: Pick<ViewTrainingBody, "bests"> | undefined): Best[] {
   const family = (sport: string | undefined): Family => {
     const s = (sport ?? "run").toLowerCase();
     if (s.includes("swim") || s === "openwater") return "swim";
@@ -302,12 +324,30 @@ function buildRun(c: Context): RunPage {
   const thresholdPace = positive(c.training?.thresholdPaceSecPerKm);
   if (thresholdPace != null) marks.push({ value: paceText(thresholdPace, 2), label: t("Threshold pace") });
   if (c.thresholdHr != null) marks.push({ value: `${Math.round(c.thresholdHr)} bpm`, label: t("Threshold heart rate") });
+  // Six weekly readings of a figure, the last today's: each the newest kept on or before that day.
+  const weekly = (current: number | null, pick: (b: TrainingSnapshotBody) => number | null): { at: Date; value: number }[] =>
+    Array.from({ length: 6 }, (_, k) => {
+      const at = addDays(now, -7 * (5 - k)), day = dayKey(at);
+      const value = k === 5 ? current : [...c.snapshots].reverse().map((x) => (x.day <= day ? pick(x.body) : null)).find((v) => v != null) ?? null;
+      return value == null ? null : { at, value };
+    }).filter((p): p is { at: Date; value: number } => p != null);
+  const raceHistory = (race: { meters: number; seconds: number }) =>
+    weekly(race.seconds, (b) => positive((b.predictions ?? []).find((p) => p != null && Math.abs(p.meters - race.meters) < 50)?.seconds));
+  const focus = tenK ?? predictions[0];
+  const focusHistory = focus ? raceHistory(focus) : [];
+  const raceChange = (race: { meters: number; seconds: number }): string | null => {
+    const diff = Math.round(race.seconds - raceHistory(race)[0].value);
+    return diff === 0 ? null : `${diff < 0 ? "−" : "+"}${clock(Math.abs(diff))}`;
+  };
+  const vo2Diff = vo2 != null ? Math.round(vo2) - Math.round(weekly(vo2, (b) => positive(b.vo2max))[0].value) : 0;
   const engine: RunPage["engine"] = !predictions.length && vo2 == null && !runBests.length ? missing() : {
     chip: null,
     headline: tenK ? t("{race} prediction: {time}", { race: "10K", time: clock(tenK.seconds) }) : vo2 != null ? `VO₂ max ${Math.round(vo2)}` : predictions.length ? t("{race} prediction: {time}", { race: predictions[0].name, time: clock(predictions[0].seconds) }) : t("Your personal bests"),
-    sub: null, trend: null,
-    predictions: predictions.map((p) => ({ name: p.name, time: clock(p.seconds), change: null, focus: p === tenK })),
-    vo2: vo2 != null ? String(Math.round(vo2)) : null, vo2Change: null, sampleTrend: sampleRunTrend(), marks,
+    sub: null,
+    trend: focus && focusHistory.length >= 2 ? lineChart(focusHistory, (v) => clock(v),
+      t("{race} prediction over six weeks, from {from} on {date} to {to}. Faster is higher.", { race: focus.name, from: clock(focusHistory[0].value), date: dayMonthOf(focusHistory[0].at), to: clock(focus.seconds) }), true) : null,
+    predictions: predictions.map((p) => ({ name: p.name, time: clock(p.seconds), change: raceChange(p), focus: p === tenK })),
+    vo2: vo2 != null ? String(Math.round(vo2)) : null, vo2Change: vo2Diff === 0 ? null : `${vo2Diff < 0 ? "−" : "+"}${Math.abs(vo2Diff)}`, marks,
     bests: runBests.map((b) => ({ name: b.name, value: clock(b.seconds, 2), date: bestDate(b.at, now), fresh: isFresh(b, now) })),
   };
 
@@ -475,11 +515,24 @@ function buildRide(c: Context): RidePage {
   /* Climbing */
   const climbNow = climbing ? climbing.weeks[climbing.weeks.length - 1].meters : 0;
   const climbLast = climbing && climbing.weeks.length > 1 ? climbing.weeks[climbing.weeks.length - 2].meters : 0;
+  const big = biggestClimb(rides.filter((r) => r.kind === "bike").map((r) => c.recordings.get(r.id)).filter((r): r is Recording => r != null && r.elev != null && r.dist != null), now);
+  const category = big ? climbCategory(big.climb) : null;
+  const perHour = (metres: number) => `${thousands(heightIn(metres))} ${heightUnit()}/h`;
+  const quicker = big && big.rateBefore != null ? Math.round((big.rateNow / big.rateBefore - 1) * 100) : null;
+  const biggest = !big ? null : {
+    title: t("{height} up in {time}", { height: height(big.climb.gainM), time: clock(big.climb.seconds) }),
+    detail: t("{distance} at {grade}", { distance: distance(big.climb.meters, 1), grade: `${big.climb.grade.toFixed(1)}%` }),
+    tag: category == null ? null : category === "HC" ? "HC" : `Cat ${category}`,
+    rate: big.rateBefore == null || quicker == null ? null
+      : quicker >= 1 ? t("On climbs like it: {now} against {before} before, {percent}% faster.", { now: perHour(big.rateNow), before: perHour(big.rateBefore), percent: quicker })
+      : quicker <= -1 ? t("On climbs like it: {now} against {before} before, {percent}% slower.", { now: perHour(big.rateNow), before: perHour(big.rateBefore), percent: -quicker })
+      : t("On climbs like it: {now}, the same as before.", { now: perHour(big.rateNow) }),
+  };
   const climbCard: RidePage["climb"] = !climbing || !climbing.weeks.some((w) => w.meters > 0) ? missing(t("Needs an outdoor ride with its climbing.")) : {
     chip: climbing.isNotable ? chip("good", t("Big week")) : null,
     headline: !(climbNow > 0) ? t("No climbing yet this week")
       : climbing.isNotable && climbing.moreBefore ? t("{height} this week, your most since {date}", { height: height(climbNow), date: dayMonthOf(climbing.moreBefore) }) : t("{height} climbed this week", { height: height(climbNow) }),
-    sub: climbLast > 0 ? t("Last week: {height}.", { height: height(climbLast) }) : null, sampleBiggest: sampleBiggestClimb(),
+    sub: climbLast > 0 ? t("Last week: {height}.", { height: height(climbLast) }) : null, biggest,
     weeks: {
       bars: climbing.weeks.map((w, k) => {
         const bar: Bar = { value: w.meters, top: w.meters > 0 ? thousands(heightIn(w.meters)) : "", label: String(w.start.getDate()), now: k === climbing.weeks.length - 1 };
@@ -629,6 +682,12 @@ function buildRide(c: Context): RidePage {
 
 /* ───────────── Swimming ───────────── */
 
+/** English names of FIT's strokes, translated where shown, and the colour each is drawn in. */
+const STROKE_NAME: Record<string, string> = {
+  freestyle: msg("Freestyle"), backstroke: msg("Backstroke"), breaststroke: msg("Breaststroke"), butterfly: msg("Butterfly"), drill: msg("Drill"), mixed: msg("Mixed"), medley: msg("Medley"),
+};
+const STROKE_HUE: Record<string, SplitShare["hue"]> = { freestyle: "swim", breaststroke: "ride", backstroke: "violet", butterfly: "coral", drill: "slate", mixed: "gold", medley: "rose" };
+
 function buildSwim(c: Context): SwimPage {
   const { now } = c;
   const swims = c.by("swim");
@@ -644,26 +703,68 @@ function buildSwim(c: Context): SwimPage {
   const pct = change != null ? Math.round(Math.abs(change) * 100) : 0;
   const volChip = change == null || pct < 5 ? null : change > 0 ? chip("good", t("Up {percent}", { percent: `${pct}%` })) : chip("attention", t("Down {percent}", { percent: `${pct}%` }));
 
-  const cssCard: SwimPage["css"] = css == null || !b200 || !b400 ? sampleCss() : (() => {
+  // Critical swim speed as the bests stood at each earlier time, in the shown unit.
+  const cssPoints = c.bestsHistory.flatMap((h) => {
+    const then = bestsOf({ bests: h.bests }).filter((b) => b.family === "swim");
+    const t200 = then.find((b) => Math.abs(b.meters - 200) < 1), t400 = then.find((b) => Math.abs(b.meters - 400) < 1);
+    const pace = t200 && t400 ? criticalSwimPace(t200.seconds, t400.seconds) : null;
+    return pace == null ? [] : [{ at: h.at, value: swimPaceIn(pace) }];
+  });
+  const cssGain = cssPoints.length >= 2 ? cssPoints[0].value - cssPoints[cssPoints.length - 1].value : null;
+  const cssCard: SwimPage["css"] = css == null || !b200 || !b400 ? missing(t("Needs a hard 200 m and 400 m.")) : (() => {
     const bands = swimBands(css);
     return {
-      chip: null, headline: t("Critical swim speed {pace}", { pace: swimPaceText(css) }),
+      chip: cssGain != null && cssGain >= 0.5 ? chip("good", t("Faster")) : null, headline: t("Critical swim speed {pace}", { pace: swimPaceText(css) }),
       sub: t("Estimated from your best 200 m ({b200}) and 400 m ({b400}).", { b200: clock(b200.seconds, 2), b400: clock(b400.seconds, 2) }),
       bands: [
         { name: t("Easy"), text: t("slower than {pace}", { pace: clock(swimPaceIn(bands.easyFrom)) }), hue: "run" as const },
         { name: t("Threshold"), text: t("{from} to {to}", { from: clock(swimPaceIn(bands.thresholdFrom)), to: clock(swimPaceIn(bands.thresholdTo)) }), hue: "gold" as const },
         { name: t("Fast"), text: t("quicker than {pace}", { pace: clock(swimPaceIn(bands.fastTo)) }), hue: "coral" as const },
       ],
-      sampleTrend: sampleCssTrend(),
+      trend: cssPoints.length >= 2 ? lineChart(cssPoints, (v) => clock(v), imperial()
+        ? t("Critical swim speed over six weeks, from {from} to {to} per 100 yd. Faster is higher.", { from: clock(cssPoints[0].value), to: clock(cssPoints[cssPoints.length - 1].value) })
+        : t("Critical swim speed over six weeks, from {from} to {to} per 100 m. Faster is higher.", { from: clock(cssPoints[0].value), to: clock(cssPoints[cssPoints.length - 1].value) }), true) : null,
     };
   })();
 
-  const records: SwimPage["records"] = !bests.length ? sampleSwimRecords() : {
+  const records: SwimPage["records"] = !bests.length ? missing(t("Needs a swim of 50 m or more with its recording.")) : {
     chip: fresh.length ? chip("attention", fresh.length === 1 ? t("New record") : tx("records", "{n} new", { n: fresh.length })) : null,
     headline: fresh.length === 1 ? t("New record: {name} in {time}", { name: fresh[0].name, time: clock(fresh[0].seconds, 2) }) : fresh.length > 1 ? t("{n} swim records in the last 2 weeks", { n: fresh.length }) : t("Your swim records"),
     sub: fresh.length === 1 && fresh[0].at ? t("On {day} {date}.", { day: weekdayOf(fresh[0].at), date: dayMonthOf(fresh[0].at) }) : null,
     rows: bests.map((b) => ({ name: b.name, value: clock(b.seconds, 2), date: bestDate(b.at, now), fresh: isFresh(b, now) })),
   };
+
+  /* Stroke efficiency and the stroke mix, from the lengths the watch logged. */
+  const NEEDS_LENGTHS = t("Needs pool swims with their lengths, which come in from your COROS account.");
+  const sw = swolfTrend(c.swimSessions, now);
+  const swolf: SwimPage["swolf"] = !sw ? missing(NEEDS_LENGTHS) : (() => {
+    const down = sw.before != null ? sw.before - sw.recent : null;
+    const by = down != null ? Math.abs(down).toFixed(1) : "";
+    return {
+      chip: down == null ? null : down >= 0.5 ? chip("good", t("Smoother")) : down <= -0.5 ? chip("attention", t("Less smooth")) : chip("neutral", t("Steady")),
+      headline: down != null && down >= 0.5 ? t("Your SWOLF is down {n} at the same pace", { n: by })
+        : down != null && down <= -0.5 ? t("Your SWOLF is up {n} at the same pace", { n: by }) : t("SWOLF {value} on your freestyle", { value: sw.recent.toFixed(1) }),
+      sub: down != null && down >= 0.5 ? t("Fewer strokes or less time per length: your stroke is getting more efficient.")
+        : down != null && down <= -0.5 ? t("More strokes or more time per length than before.") : null,
+      compare: [{ value: sw.recent.toFixed(1), label: t("Last 4 weeks") }, ...(sw.before != null ? [{ value: sw.before.toFixed(1), label: t("The 8 before") }] : [])],
+      chart: sw.weeks.length >= 2 ? lineChart(sw.weeks.map((w) => ({ at: w.start, value: w.value })), (v) => v.toFixed(1),
+        t("SWOLF at the same pace, week by week, from {from} to {to}. Lower is higher on the chart.", { from: sw.weeks[0].value.toFixed(1), to: sw.weeks[sw.weeks.length - 1].value.toFixed(1) }), true) : null,
+      stats: [
+        { value: sw.strokes.toFixed(1), label: t("Strokes a length") }, { value: `${sw.seconds.toFixed(1)} s`, label: t("Time a length") },
+        { value: clock(swimPaceIn((sw.seconds / sw.poolM) * 100)), label: imperial() ? t("Pace /100 yd") : t("Pace /100 m") },
+      ],
+    };
+  })();
+  const mix = strokeMix(c.swimSessions, now);
+  const strokes: SwimPage["strokes"] = !mix.length ? missing(NEEDS_LENGTHS) : (() => {
+    const all = sum(mix.map((m) => m.meters));
+    // Whole percents that add up to 100: the largest remainders take what rounding down leaves.
+    const exact = mix.map((m) => (m.meters / all) * 100), percents = exact.map(Math.floor);
+    const order = exact.map((v, k) => ({ k, left: v - Math.floor(v) })).sort((a, b) => b.left - a.left);
+    for (let k = 0; k < 100 - sum(percents); k++) percents[order[k % order.length].k]++;
+    const rows = mix.map((m, k) => ({ name: t(STROKE_NAME[m.stroke] ?? STROKE_NAME.mixed), percent: percents[k], detail: swimDistance(m.meters), hue: STROKE_HUE[m.stroke] ?? "slate" }));
+    return { chip: null, headline: mix[0].stroke === "freestyle" ? t("{percent}% freestyle", { percent: percents[0] }) : `${rows[0].name} ${percents[0]}%`, sub: t("By distance over the last 4 weeks."), rows };
+  })();
 
   /* Pace per 100 m (or yd, as shown) of each swim of the last 12 weeks, rests included. */
   const paced = swims.filter((x) => (x.meters ?? 0) >= 200 && x.seconds > 0 && x.at.getTime() >= now.getTime() - 84 * 86_400_000)
@@ -710,7 +811,7 @@ function buildSwim(c: Context): SwimPage {
         ? t("Yards swum in each of the last {weeks} weeks: {values}.", { weeks: volume.weeks.length, values: volume.weeks.map((w) => thousands(swimIn(w.meters))).join(", ") })
         : t("Metres swum in each of the last {weeks} weeks: {values}.", { weeks: volume.weeks.length, values: volume.weeks.map((w) => thousands(w.meters)).join(", ") }),
     },
-    tiles, css: cssCard, pace: paceCard, swolf: sampleSwolf(), strokes: sampleStrokes(), records,
+    tiles, css: cssCard, pace: paceCard, swolf, strokes, records,
   };
 }
 
@@ -999,15 +1100,20 @@ export function sportsFromItems(items: SportsItems, now: Date): Sports {
   const acts = items.activities.map(actFromNative).filter((a): a is SportAct => a != null && a.at.getTime() <= now.getTime());
   const byId = new Map(acts.map((a) => [a.id, a]));
   const recordings = new Map<string, Recording>();
+  const swimSessions: SwimSession[] = [];
   for (const d of items.details) {
     const act = byId.get(d.id);
     const rec = act && d.body ? recordingFrom(act, d.body) : null;
     if (rec) recordings.set(rec.id, rec);
+    const swim = act && d.body && act.family === "swim" ? swimSessionFrom(act, d.body) : null;
+    if (swim) swimSessions.push(swim);
   }
   const families = detectSports(acts, now);
   const today = dayKey(now), sunday = dayKey(addDays(weekStart(now), 6));
   const c: Context = {
-    now, acts, recordings, families, training: items.training,
+    now, acts, recordings, swimSessions, families, training: items.training,
+    snapshots: [...(items.snapshots ?? [])].filter((x) => x.body != null && x.day <= dayKey(now)).sort((a, b) => (a.day < b.day ? -1 : 1)),
+    bestsHistory: [...(items.bestsHistory ?? [])].sort((a, b) => a.at.getTime() - b.at.getTime()),
     by: (family) => acts.filter((a) => a.family === family),
     thresholdHr: positive(items.training?.thresholdHr),
     weightKg: positive(items.body?.weightKg),

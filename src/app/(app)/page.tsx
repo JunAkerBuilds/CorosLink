@@ -9,7 +9,7 @@ import { useLoaded } from "@/data/core";
 import { setFeel } from "@/data/feel";
 import { createStore, useStore } from "@/data/local/store";
 import { loadCorosAhead, loadDashboard, PHONE_ONLY, sliceSeries, WIDGETS, type Dashboard, type HueName, type Scale, type TimeShare, type WidgetKey } from "@/data/training";
-import { bestFamily } from "@/data/sync/bests";
+import { bestFamily, type BestFamily } from "@/data/sync/bests";
 import { addDays, dayMonth, longDay, shortDay } from "@/lib/calendar";
 import { linePath, sparkPath } from "@/lib/chart";
 import { boardOrder, columnBars, dayTime, HEAT_STEP, heatCell, heatIndexAt, heatPaths, hMin, hoursClock, monthCells, openingLine, placeShown } from "@/lib/dashboard";
@@ -681,8 +681,6 @@ function Hrv({ h }: { h: Dashboard["hrv"] }) {
   );
 }
 
-const RACE_COLS = "minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 56px";
-
 function Thresholds({ t: th }: { t: Dashboard["thresholds"] }) {
   if (!th) return <Card aria-label={t("Threshold and VO2max")} className="db-card db-w5"><Head title={t("Threshold & VO₂max")} /><Empty shape="rows" /></Card>;
   return (
@@ -698,50 +696,77 @@ function Thresholds({ t: th }: { t: Dashboard["thresholds"] }) {
         <div className="db-stat"><span>{t("Threshold pace")}</span><span>{th.paceSecPerKm != null ? paceText(th.paceSecPerKm) : "—"}</span></div>
         <div className="db-stat"><span>{t("Threshold heart rate")}</span><span>{th.heartRate != null ? `${th.heartRate} bpm` : "—"}</span></div>
       </div>
-      <div className="db-rows db-foot" style={{ display: "flex", flexDirection: "column" }}>
-        {th.races.map((r) => (
-          <div key={r.name} className="row" style={{ gridTemplateColumns: RACE_COLS, minHeight: 36 }}>
-            <span style={{ fontWeight: 500 }}>{r.name}</span>
-            <span style={{ textAlign: "right", fontWeight: 700, color: "var(--h-gold-ink)" }}>{clock(r.seconds)}</span>
-            <span className="soft" style={{ textAlign: "right" }}>{paceText(r.paceSecPerKm)}</span>
-            {r.deltaSeconds != null
-              ? <span style={{ textAlign: "right", color: r.deltaSeconds <= 0 ? "var(--h-mint-ink)" : "var(--muted)" }}>{r.deltaSeconds > 0 ? "+" : ""}{clock(r.deltaSeconds)}</span>
-              : <span />}
+      {/* What this fitness would run: each race's time, with the pace it holds. The tiles take the card's spare height. */}
+      {th.races.length ? (
+        <section className="db-group db-races-group" aria-label={t("Race predictions")}>
+          <h3>{t("Race predictions")}</h3>
+          <div className="db-races">
+            {th.races.map((r) => (
+              <div key={r.name} className="db-race">
+                <div className="db-race-top">
+                  <span>{r.name}</span>
+                  {r.deltaSeconds != null
+                    ? <span style={{ color: r.deltaSeconds <= 0 ? "var(--h-mint-ink)" : "var(--muted)" }}>{r.deltaSeconds > 0 ? "+" : ""}{clock(r.deltaSeconds)}</span>
+                    : null}
+                </div>
+                <div className="db-race-foot"><span className="db-race-time">{clock(r.seconds)}</span><span>{paceText(r.paceSecPerKm)}</span></div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </section>
+      ) : null}
     </Card>
   );
 }
 
+const SPORT_WORD: Record<BestFamily, string> = { run: "Run", ride: "Ride", swim: "Swim" };
+
+/** A best as a tile: the distance, the time with its hundredths small, and when (a new one's date beside its badge). */
+function BestTile({ x }: { x: Dashboard["bests"][number] }) {
+  const time = clock(x.seconds, 2);
+  const dot = time.lastIndexOf(".");
+  const inner = (
+    <>
+      <span className="db-best-name" title={x.name}>{x.name}</span>
+      <span className="db-best-time"><CountUp text={dot < 0 ? time : time.slice(0, dot)} />{dot < 0 ? null : <small>{time.slice(dot)}</small>}</span>
+      {x.date ? (
+        <span className="db-best-when">
+          {x.isNew ? <span className="db-new">{t("New")}</span> : null}
+          {x.isNew ? dayMonth(x.date) : dateWords(x.date)}
+        </span>
+      ) : null}
+    </>
+  );
+  return x.activityId
+    ? <Link href={`/activities/${encodeURIComponent(x.activityId)}`} className="db-best" data-new={x.isNew || undefined}>{inner}</Link>
+    : <div className="db-best" data-new={x.isNew || undefined}>{inner}</div>;
+}
+
 function Bests({ b }: { b: Dashboard["bests"] }) {
-  const dupNames = new Set(b.filter((x, i) => b.findIndex((y) => y.name === x.name) !== i).map((x) => x.name));
-  const rowStyle = { gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: 12, minHeight: 44, alignItems: "baseline", paddingTop: 11, paddingBottom: 11 } as const;
+  // Each sport's bests together, in the order they come (runs first, shortest first); a sport's name heads its
+  // tiles once there is more than one, so a 100 m swim never reads as a run.
+  const groups: { family: BestFamily | null; items: Dashboard["bests"] }[] = [];
+  for (const x of b) {
+    const family = bestFamily(x.sport);
+    const group = groups.find((g) => g.family === family);
+    if (group) group.items.push(x);
+    else groups.push({ family, items: [x] });
+  }
   return (
     <Card aria-label={t("Personal bests")} className="db-card db-w4">
       <Head title={t("Personal bests")}><Link href="/activities">{t("All activities")}</Link></Head>
       {b.length ? null : <Empty shape="rows" />}
-      <div className="db-rows db-foot" style={{ display: "flex", flexDirection: "column" }}>
-        {b.map((x, k) => {
-          const family = bestFamily(x.sport);
-          const sportLabel = family === "swim" ? "Swim" : family === "ride" ? "Ride" : family === "run" ? "Run" : null;
-          const inner = (
-            <>
-              <span style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 500, minWidth: 0 }}>
-                {x.name}
-                {dupNames.has(x.name) && sportLabel ? <span className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{tx("sport", sportLabel)}</span> : null}
-                {x.isNew ? <span className="db-new">{t("New")}</span> : null}
-              </span>
-              <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{x.date ? dateWords(x.date) : ""}</span>
-              <CountUp text={clock(x.seconds, 2)} style={{ minWidth: 84, textAlign: "right", fontSize: 17, fontWeight: 700, letterSpacing: "-0.02em" }} />
-            </>
-          );
-          const key = `${x.sport ?? ""}-${x.name}-${k}`;
-          return x.activityId
-            ? <Link key={key} href={`/activities/${encodeURIComponent(x.activityId)}`} className="row" style={{ ...rowStyle, color: "inherit", textDecoration: "none" }}>{inner}</Link>
-            : <div key={key} className="row" style={rowStyle}>{inner}</div>;
-        })}
-      </div>
+      {groups.map((g) => {
+        const word = g.family ? tx("sport", SPORT_WORD[g.family]) : tx("sport", "Other");
+        return (
+          <section key={g.family ?? "other"} className="db-group" aria-label={groups.length > 1 ? word : undefined}>
+            {groups.length > 1 ? <h3>{word}</h3> : null}
+            <div className="db-best-grid">
+              {g.items.map((x, k) => <BestTile key={`${x.name}-${k}`} x={x} />)}
+            </div>
+          </section>
+        );
+      })}
     </Card>
   );
 }
@@ -753,12 +778,17 @@ function Month({ m, today }: { m: Dashboard["month"]; today: string }) {
   const letters = Array.from({ length: 7 }, (_, k) => new Date(Date.UTC(2000, 0, 3 + k)).toLocaleDateString(locale("en-GB"), { weekday: "narrow", timeZone: "UTC" }));
   return (
     <Card aria-label={t("This month")} className="db-card db-w3">
-      <Head title={name}><Status text={m.done.length === 1 ? t("1 day") : t("{n} days", { n: m.done.length })} /></Head>
+      <Head title={name} />
       <div aria-hidden="true" className="db-month db-month-head">{letters.map((l, k) => <span key={k}>{l}</span>)}</div>
-      <div className="db-month db-foot" role="img" aria-label={t("{month}: {done} days trained, {planned} more planned", { month: name, done: m.done.length, planned: m.planned.length })}>
+      <div className="db-month" role="img" aria-label={t("{month}: {done} days trained, {planned} more planned", { month: name, done: m.done.length, planned: m.planned.length })}>
         {cells.map((c, k) => (
           <span key={k} data-done={c.done ? "" : undefined} data-planned={c.planned ? "" : undefined} data-today={c.today ? "" : undefined}>{c.day ?? ""}</span>
         ))}
+      </div>
+      {/* What a filled and a ringed day mean, with their counts, at the card's foot. */}
+      <div aria-hidden="true" className="db-month-key db-split">
+        <span><i data-done="" />{m.done.length === 1 ? tx("days", "1 trained") : tx("days", "{n} trained", { n: m.done.length })}</span>
+        <span><i data-planned="" />{m.planned.length === 1 ? tx("days", "1 planned") : tx("days", "{n} planned", { n: m.planned.length })}</span>
       </div>
     </Card>
   );

@@ -7,6 +7,7 @@ import path from "node:path";
 import type { Sealer } from "../secrets";
 import { setAsideUnreadable } from "../setAside";
 import { provider, type ProviderId } from "./catalog";
+import { cleanInstructions } from "@/lib/coach/prompt";
 
 export interface AIChoices {
   /** The provider Coach and the writers use; null until one is set up. */
@@ -21,9 +22,13 @@ export interface AIChoices {
   programs: Partial<Record<ProviderId, string>>;
   /** What a sign-in account's own default model turned out to be, as last seen (the account says it, not C-LINK). */
   defaults: Partial<Record<ProviderId, string>>;
+  /** The athlete's own instructions for Coach (Coach settings, Instructions); "" for none. */
+  instructions: string;
+  /** Whether Coach draws charts and activity cards without being asked (Coach settings, Display). */
+  charts: boolean;
 }
 
-const EMPTY: AIChoices = { picked: null, models: {}, efforts: {}, localUrl: null, programs: {}, defaults: {} };
+const EMPTY: AIChoices = { picked: null, models: {}, efforts: {}, localUrl: null, programs: {}, defaults: {}, instructions: "", charts: true };
 
 /** What a secret is kept under: a provider's key or token, or an MCP server's headers and env (`mcp:<id>`). */
 export type SecretId = ProviderId | `mcp:${string}`;
@@ -40,7 +45,12 @@ export class AIVault {
     this.choicesFile = path.join(folder, "ai.json");
     this.secretsFile = path.join(folder, "ai-secrets.bin");
     let saved: Partial<AIChoices> = {};
-    try { if (existsSync(this.choicesFile)) saved = JSON.parse(readFileSync(this.choicesFile, "utf8")) as Partial<AIChoices>; } catch { /* starts empty */ }
+    try {
+      if (existsSync(this.choicesFile)) {
+        const parsed: unknown = JSON.parse(readFileSync(this.choicesFile, "utf8"));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) saved = parsed as Partial<AIChoices>;
+      }
+    } catch { /* starts empty */ }
     this.choices = {
       picked: provider(saved.picked)?.id ?? null,
       models: typeof saved.models === "object" && saved.models ? saved.models : {},
@@ -48,6 +58,8 @@ export class AIVault {
       localUrl: typeof saved.localUrl === "string" ? saved.localUrl : null,
       programs: typeof saved.programs === "object" && saved.programs ? saved.programs : {},
       defaults: typeof saved.defaults === "object" && saved.defaults ? saved.defaults : {},
+      instructions: cleanInstructions(saved.instructions),
+      charts: saved.charts !== false,
     };
   }
 

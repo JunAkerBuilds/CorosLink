@@ -3,6 +3,38 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.17] - 2026-12-10
+
+### New
+- Calendar sync: your activities and planned workouts go to Apple Calendar (iCloud, with an app-specific password) or
+  Google Calendar (signed in with your own Google Cloud OAuth client), or out as an .ics file. Set it up under
+  Connections; the Calendar page has Sync and Export. With auto-sync on it runs a few seconds after a change. Event
+  text follows your language and units, and an event stays in your calendar after it ages past the lookback.
+- Compare: put two to four activities side by side, from an activity's Compare button or by picking them on
+  Activities. The picker suggests the last time on the same route, found from the GPS tracks. Two runs race each
+  other round the route with splits, charts and zones; rides add the power curve and climbs; swims compare rep by rep
+  and strength set by set. Two runs on different routes compare by effort, not the clock.
+- Coach settings: write your own instructions for Coach, sent after its built-in ones with every question (the paired
+  phone's too), and turn charts off so Coach draws one only when you ask.
+- Activities: heart rate and pace are sorted into the six zones set on your watch, with COROS's names and colours.
+  Time already counted in six zones is kept as it was.
+- Dashboard: personal bests are tiles grouped by sport, race predictions are tiles, and the month card says how many
+  days were trained and how many are planned.
+
+### Fixes
+- Watch: closing C-LINK while the watch was connecting showed "A JavaScript error occurred in the main process"
+  (write after end). Closing now ends the link at once (#192).
+- Watch: a link that dropped without C-LINK noticing is now noticed, and a sync, a face install or reading the face
+  slots connects again and carries on. Disconnect and Cancel are not undone.
+- Studio: Send to watch says "connected over Bluetooth" only while the link is up, "Connecting…" while it is being
+  made, and the watch's connecting messages come in your language.
+- Activities: a synced pool swim's lengths fill its Swim, Sets and Length-by-length cards.
+- Activities: a strength workout corrected on the phone reads as you left it before this computer has its FIT file.
+- Sports: a synced athlete's pages show their own numbers, never sample data.
+- Activity and Body: Share shows only where the page has a web address, and a height or goal edit with no Fuel
+  profile says so.
+- Studio Community: the Animated ribbon marks the faces that are animated, not the ones tagged "anime".
+
 ## [0.2.0-clink.16] - 2026-12-09
 
 ### New

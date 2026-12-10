@@ -142,7 +142,18 @@ export class LocalStore {
   }
 
   private rules: StoreRules | null = null;
+  private writeListeners = new Set<(changed: readonly { collection: string; id: string }[]) => void>();
   attachRules(rules: StoreRules | null): void { this.rules = rules; }
+  onWrite(listener: (changed: readonly { collection: string; id: string }[]) => void): () => void {
+    this.writeListeners.add(listener);
+    return () => { this.writeListeners.delete(listener); };
+  }
+
+  private emitWrite(changed: readonly { collection: string; id: string }[]): void {
+    for (const listener of this.writeListeners) {
+      try { listener(changed); } catch { /* isolate write listeners */ }
+    }
+  }
 
   /** One live item's body, or undefined. */
   get(collection: string, id: string): Record<string, unknown> | undefined {
@@ -291,7 +302,10 @@ export class LocalStore {
       return { results, cursor };
     });
     const changed = results.filter((r) => r.changed);
-    if (this.rules && changed.length) this.rules.afterWrite(changed);
+    if (changed.length) {
+      if (this.rules) this.rules.afterWrite(changed);
+      this.emitWrite(changed);
+    }
     return { results, cursor };
   }
 

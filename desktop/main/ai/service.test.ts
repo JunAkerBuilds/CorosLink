@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CoachModel } from "@/lib/coach/loop";
 import { AIService, type AccountProvider } from "./service";
 import { AIVault } from "./vault";
@@ -108,5 +108,59 @@ describe("An account's own default model", () => {
     expect(new AIVault(folder, sealer).current.defaults["claude-code"]).toBe("claude-opus-4-7");
     claude.seen?.("   ");
     expect(new AIVault(folder, sealer).current.defaults["claude-code"]).toBe("claude-opus-4-7");
+  });
+});
+
+describe("Coach's own settings", () => {
+  it("start with no instructions and charts on, and change only by what is sent", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "clink-ai-"));
+    const ai = new AIService(new AIVault(folder, sealer), {});
+    expect((await call(ai, "/api/desktop/ai")).coach).toEqual({ instructions: "", charts: true });
+
+    const written = await call(ai, "/api/desktop/ai/coach", { instructions: "  Keep it short.\r\nPaces in min/km.  " });
+    expect(written.coach).toEqual({ instructions: "Keep it short.\nPaces in min/km.", charts: true });
+    expect((await call(ai, "/api/desktop/ai/coach", { charts: false })).coach).toEqual({ instructions: "Keep it short.\nPaces in min/km.", charts: false });
+    // What the Coach route reads for every question.
+    expect(ai.prefs()).toEqual({ instructions: "Keep it short.\nPaces in min/km.", charts: false });
+
+    // Kept for the next start of the app; blank goes back to none.
+    expect(new AIService(new AIVault(folder, sealer), {}).prefs()).toEqual({ instructions: "Keep it short.\nPaces in min/km.", charts: false });
+    expect((await call(ai, "/api/desktop/ai/coach", { instructions: "   " })).coach).toEqual({ instructions: "", charts: false });
+  });
+
+  it("cuts instructions to 4,000 characters and ignores anything that isn't text or a switch", async () => {
+    const ai = new AIService(new AIVault(mkdtempSync(path.join(tmpdir(), "clink-ai-")), sealer), {});
+    expect(((await call(ai, "/api/desktop/ai/coach", { instructions: "x".repeat(5000) })).coach as { instructions: string }).instructions).toHaveLength(4000);
+    expect((await call(ai, "/api/desktop/ai/coach", { instructions: 7, charts: "no" })).coach).toMatchObject({ charts: true });
+    expect(ai.prefs().instructions).toHaveLength(4000);
+  });
+
+  it("reads a settings file from before they existed, or a damaged/null one, as the defaults", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "clink-ai-"));
+    writeFileSync(path.join(folder, "ai.json"), JSON.stringify({ picked: "chatgpt", instructions: 5, charts: "off" }));
+    expect(new AIVault(folder, sealer).current).toMatchObject({ picked: "chatgpt", instructions: "", charts: true });
+
+    writeFileSync(path.join(folder, "ai.json"), "null");
+    expect(new AIVault(folder, sealer).current).toMatchObject({ picked: null, instructions: "", charts: true });
+
+    writeFileSync(path.join(folder, "ai.json"), "[]");
+    expect(new AIVault(folder, sealer).current).toMatchObject({ picked: null, instructions: "", charts: true });
+  });
+
+  it("updates Coach prefs without probing CLI/account providers", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "clink-ai-"));
+    const statusProbe = vi.fn(async () => ({ ready: false }));
+    const ai = new AIService(new AIVault(folder, sealer), {
+      "claude-code": {
+        status: statusProbe,
+        signIn: async () => {},
+        signOut: async () => {},
+        models: async () => [],
+        model: () => ({} as CoachModel),
+      },
+    });
+    const res = await call(ai, "/api/desktop/ai/coach", { charts: false });
+    expect(res).toEqual({ coach: { instructions: "", charts: false } });
+    expect(statusProbe).not.toHaveBeenCalled();
   });
 });

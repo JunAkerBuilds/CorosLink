@@ -18,6 +18,7 @@ import { hiddenTabsStore } from "../mediaInput";
 import { copyAutomationConfig, readAutomation, setAutomation, type AutomationState } from "../studio";
 import { TurnOnFromSettings } from "../parts/LocalMode";
 import { act, following, setAuto, statusLine, useUpdates } from "../updates";
+import { hrZoneStyle } from "@/lib/activityDetail";
 import { language, languageFor, LANGUAGES, locale, msg, t, type Choice } from "@/lib/i18n";
 import { chooseLanguage, languageStore } from "@/lib/i18n/load";
 import { chooseUnits, units, type Units } from "@/lib/units";
@@ -37,7 +38,7 @@ const RAIL: { group?: string; items: Item[] }[] = [
     { id: "weather", label: msg("Weather location"), keys: "city town place automatic" },
   ] },
   { group: msg("Connections"), items: [
-    { href: "/connect", label: msg("Accounts & API"), keys: "coros strava hevy intervals phone pairing sign in openrouteservice carto mapbox routing maps api key token" },
+    { href: "/connect", label: msg("Accounts & API"), keys: "coros strava hevy intervals phone pairing sign in openrouteservice carto mapbox routing maps api key token apple calendar google calendar icloud caldav ics sync" },
     { id: "ai", label: msg("External AI"), keys: "mcp codex token watch faces workouts" },
   ] },
   { group: msg("Your data"), items: [
@@ -226,7 +227,6 @@ function Sidebar() {
 
 /* ───────────── Watch ───────────── */
 
-const ZONE_NAMES = [msg("Recovery"), msg("Aerobic endurance"), msg("Aerobic power"), msg("Threshold"), msg("Anaerobic")];
 const pace = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 function Profile() {
@@ -261,14 +261,17 @@ function Profile() {
       </Section>
       {zones.length ? (
         <Section title={t("Heart-rate zones")}>
-          {zones.map((z) => (
-            <div key={z.zone} className="set-zone" data-zone={z.zone}>
-              <span className="set-zone-n">{t("Zone {n}", { n: z.zone })}</span>
-              <span>{ZONE_NAMES[z.zone - 1] ? t(ZONE_NAMES[z.zone - 1]) : ""}</span>
-              <span aria-hidden="true" className="set-zone-bar"><span style={{ width: `${Math.round(((z.toBpm ?? top) / top) * 100)}%` }} /></span>
-              <span className="set-zone-range">{z.fromBpm == null ? t("Up to {bpm} bpm", { bpm: z.toBpm ?? "" }) : z.toBpm == null ? t("{bpm} bpm and up", { bpm: z.fromBpm }) : t("{from} to {to} bpm", { from: z.fromBpm, to: z.toBpm })}</span>
-            </div>
-          ))}
+          {(() => {
+            const zoneStyle = hrZoneStyle(zones.length);
+            return zones.map((z) => (
+              <div key={z.zone} className="set-zone" data-zone={z.zone}>
+                <span className="set-zone-n">{t("Zone {n}", { n: z.zone })}</span>
+                <span>{zoneStyle?.[z.zone - 1] ? t(zoneStyle[z.zone - 1].title) : ""}</span>
+                <span aria-hidden="true" className="set-zone-bar"><span style={{ width: `${Math.round(((z.toBpm ?? top) / top) * 100)}%` }} /></span>
+                <span className="set-zone-range">{z.fromBpm == null ? t("Up to {bpm} bpm", { bpm: z.toBpm ?? "" }) : z.toBpm == null ? t("{bpm} bpm and up", { bpm: z.fromBpm }) : t("{from} to {to} bpm", { from: z.fromBpm, to: z.toBpm })}</span>
+              </div>
+            ));
+          })()}
         </Section>
       ) : null}
     </>)}

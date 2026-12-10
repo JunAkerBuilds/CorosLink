@@ -702,3 +702,8 @@ function loopRoute(rnd: () => number, totalM: number): RoutePoint[] {
   }
   return pts.map((q) => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10, d: (q.len / len) * totalM }));
 }
+
+/** The page's address when it is one somebody else can open (http or https); null for an app's private address. */
+export function shareableUrl(href: string): string | null {
+  try { return /^https?:$/.test(new URL(href).protocol) ? href : null; } catch { return null; }
+}

@@ -59,14 +59,42 @@ describe("sports from synced items", () => {
     expect(isMissing(run.efficiency)).toBe(false);
   });
 
-  it("marks what has no synced source as sample, apart from the athlete's own figures", () => {
-    const engine = sports.run!.engine, climb = sports.ride!.climb;
-    if (!isMissing(engine)) expect(engine.sampleTrend!.chart.label).toMatch(/^Sample data/);
-    if (!isMissing(climb)) expect(climb.sampleBiggest).not.toBeNull();
-    expect(sports.swim!.swolf.chart.label).toMatch(/^Sample data/);
-    expect(sports.swim!.strokes.rows.reduce((s, r) => s + r.percent, 0)).toBe(100);
-    // No sample figure reaches the tiles, the hero or the hub.
-    expect(JSON.stringify([sports.swim!.tiles, sports.swim!.hero, sports.hub])).not.toContain("41.5");
+  it("never shows the sample athlete's readings on a synced athlete's pages", () => {
+    const text = JSON.stringify(sports);
+    expect(text).not.toContain("Sample data");
+    // The canvas's own figures: its SWOLF, its 400 m record, its climb and its 10K prediction.
+    for (const figure of ["41.5", "43.8", "6:51.20", "38:20", "45:12"]) expect(text).not.toContain(figure);
+    // What the seed has nothing for says what it needs instead.
+    expect(sports.swim!.swolf).toEqual({ missing: "Needs pool swims with their lengths, which come in from your COROS account." });
+    expect(sports.swim!.strokes).toEqual(sports.swim!.swolf);
+    const engine = sports.run!.engine;
+    if (!isMissing(engine)) expect([engine.trend, engine.vo2Change, engine.predictions.filter((p) => p.change)]).toEqual([null, null, []]);
+  });
+
+  it("draws the prediction and VO₂ max over six weeks from the figures kept day by day", () => {
+    const base = items(), tenK = base.training!.predictions!.find((p) => p.meters === 10000)!;
+    const kept = (day: string, seconds: number, vo2max: number) => ({ day, body: { vo2max, predictions: [{ name: "10K", meters: 10000, seconds }] } });
+    // Kept five weeks ago and nine days ago; a later one than today is ignored.
+    const engine = sportsFromItems({ ...base, snapshots: [kept("2026-11-15", tenK.seconds + 20, 53), kept("2026-10-18", tenK.seconds + 38, 52.6), kept("2026-12-01", 1, 1)] }, NOW).run!.engine;
+    if (isMissing(engine)) throw new Error("expected the engine card");
+    // The weeks before anything was kept are left out: 20 Oct on.
+    expect(engine.trend!.values).toEqual([tenK.seconds + 38, tenK.seconds + 38, tenK.seconds + 38, tenK.seconds + 38, tenK.seconds + 20, tenK.seconds]);
+    expect(engine.trend!.flip).toBe(true);
+    expect(engine.trend!.label).toBe("10K prediction over six weeks, from 43:39 on 20 Oct to 43:01. Faster is higher.");
+    expect(engine.predictions.find((p) => p.focus)!.change).toBe("−0:38");
+    expect(engine.predictions.filter((p) => !p.focus).every((p) => p.change == null)).toBe(true);
+    expect(engine.vo2Change).toBe("+1");
+  });
+
+  it("finds the biggest climb of the last 4 weeks in a ride's recording", () => {
+    const base = items();
+    const ride = base.activities.filter((a) => a.sport === "bike").sort((a, b) => (b.start ?? 0) - (a.start ?? 0))[0];
+    // 40 km along distance at 8 m/s: flat, then 6.4 km at 6.4%, then flat on top.
+    const x = Array.from({ length: 401 }, (_, k) => k * 100);
+    const detail = { streams: { axis: "distance" as const, x, speedMps: x.map(() => 8), elevationM: x.map((m) => 100 + Math.min(Math.max(m - 10_000, 0), 6400) * 0.064) } };
+    const climb = sportsFromItems({ ...base, details: [...base.details.filter((d) => d.id !== ride.id), { id: ride.id, body: detail }] }, NOW).ride!.climb;
+    if (isMissing(climb)) throw new Error("expected the climbing card");
+    expect(climb.biggest).toEqual({ title: "410 m up in 13:20", detail: "6.4 km at 6.4%", tag: "Cat 2", rate: null });
   });
 
   it("reads riding power from the rides' recordings", () => {
@@ -91,11 +119,39 @@ describe("sports from synced items", () => {
     const swim = sports.swim!;
     expect(swim.hero.lanes).toHaveLength(8);
     // 200 m in 3:18.36 and 400 m in 6:51.24: (411.24 − 198.36) / 2 = 106.44 s per 100 m.
+    if (isMissing(swim.css) || isMissing(swim.records)) throw new Error("expected the speed and records cards");
     expect(swim.css.headline).toBe("Critical swim speed 1:46 /100 m");
-    expect(swim.css.sample).toBeUndefined();
-    expect(swim.css.sampleTrend).not.toBeNull();
-    expect(swim.records.sample).toBeUndefined();
+    // No history of the bests was given, so there is no six weeks to draw.
+    expect(swim.css.trend).toBeNull();
     expect(swim.records.rows.map((r) => r.value)).toEqual(["0:41.82", "1:31.47", "3:18.36", "6:51.24", "14:22.63"]);
+  });
+
+  it("draws critical swim speed as the bests stood over six weeks", () => {
+    const base = items(), bests = base.training!.bests!;
+    // Three weeks ago the 400 m best was 6 s slower: (417.24 − 198.36) / 2 = 109.44 s per 100 m.
+    const slower = bests.map((b) => (b.sport?.toLowerCase().includes("swim") && b.meters === 400 ? { ...b, seconds: b.seconds + 6 } : b));
+    const css = sportsFromItems({ ...base, bestsHistory: [{ at: NOW, bests }, { at: new Date(2026, 10, 3), bests: slower }, { at: new Date(2026, 9, 27), bests: [] }] }, NOW).swim!.css;
+    if (isMissing(css)) throw new Error("expected the speed card");
+    expect(css.trend!.values).toEqual([109.44, 106.44]);
+    expect(css.trend!.label).toBe("Critical swim speed over six weeks, from 1:49 to 1:46 per 100 m. Faster is higher.");
+    expect(css.chip).toEqual({ tone: "good", text: "Faster" });
+  });
+
+  it("reads stroke efficiency and the stroke mix from a pool swim's lengths", () => {
+    const base = items();
+    const swims = base.activities.filter((a) => a.sport === "poolSwim").sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
+    const free = (strokes: number) => ({ startS: 0, durationS: 24, strokes, stroke: "freestyle" as const });
+    const lengths = [...Array.from({ length: 12 }, () => free(17)), ...Array.from({ length: 3 }, () => ({ startS: 0, durationS: 31, strokes: 11, stroke: "breaststroke" as const })), { startS: 0, durationS: 40, stroke: "drill" as const }];
+    const swim = sportsFromItems({ ...base, details: [...base.details, { id: swims[0].id, body: { lengths, poolM: 25 } }, { id: swims[1].id, body: { lengths: [] } }] }, NOW).swim!;
+    if (isMissing(swim.swolf) || isMissing(swim.strokes)) throw new Error("expected the stroke cards");
+    expect(swim.swolf.headline).toBe("SWOLF 41.0 on your freestyle");
+    expect(swim.swolf.compare).toEqual([{ value: "41.0", label: "Last 4 weeks" }]);
+    expect(swim.swolf.stats).toEqual([{ value: "17.0", label: "Strokes a length" }, { value: "24.0 s", label: "Time a length" }, { value: "1:36", label: "Pace /100 m" }]);
+    expect(swim.swolf.chart).toBeNull();
+    expect(swim.strokes.headline).toBe("75% freestyle");
+    expect(swim.strokes.rows).toEqual([
+      { name: "Freestyle", percent: 75, detail: "300 m", hue: "swim" }, { name: "Breaststroke", percent: 19, detail: "75 m", hue: "ride" }, { name: "Drill", percent: 6, detail: "25 m", hue: "slate" },
+    ]);
   });
 
   it("hides a sport the athlete does not do", () => {
@@ -117,8 +173,9 @@ describe("sports from synced items", () => {
     expect(isMissing(bare.run!.durability)).toBe(true);
     expect(isMissing(bare.ride!.hero.curve)).toBe(true);
     expect(isMissing(bare.ride!.ftp) && isMissing(bare.ride!.zones) && isMissing(bare.ride!.vo2) && isMissing(bare.ride!.balance)).toBe(true);
-    // Readings with no synced source at all are the sample athlete's, and say so.
-    expect(bare.swim!.css.sample && bare.swim!.records.sample).toBe(true);
+    expect(bare.swim!.css).toEqual({ missing: "Needs a hard 200 m and 400 m." });
+    expect(bare.swim!.records).toEqual({ missing: "Needs a swim of 50 m or more with its recording." });
+    expect(JSON.stringify(bare)).not.toContain("Sample data");
     expect(bare.swim!.tiles[0]).toMatchObject({ label: "Speed", value: "–" });
     // The weeks still come from the activity list.
     expect(bare.run!.much.weeks.bars).toHaveLength(8);
@@ -176,6 +233,13 @@ describe("the sample athlete", () => {
     expect(s.run).not.toBeNull();
     expect(s.hub.day).toBe("Thu 19 Nov");
     expect(s.run!.hero.figures[0].value).toBe("14.1 km");
+  });
+
+  it("keeps the canvas's readings where the sample has nothing to work them out from", () => {
+    const { run, ride } = sampleSports();
+    if (isMissing(run!.engine) || isMissing(ride!.climb)) return;
+    expect(run!.engine.trend!.label).toMatch(/^Sample data/);
+    expect(ride!.climb.biggest).not.toBeNull();
   });
 });
 

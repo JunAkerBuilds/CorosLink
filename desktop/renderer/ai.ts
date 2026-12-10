@@ -22,7 +22,7 @@ export interface ProviderView {
   defaultModel?: string;
 }
 
-export interface AIStatus { picked: string | null; localUrl: string | null; providers: ProviderView[] }
+export interface AIStatus { picked: string | null; localUrl: string | null; providers: ProviderView[]; coach: { instructions: string; charts: boolean } }
 
 export class AIProblem extends Error {}
 
@@ -70,4 +70,6 @@ export const testAI = (provider: string) => call<{ ok: true; ms: number; label: 
 export const readAIEfforts = (provider: string, model: string) =>
   call<{ levels: string[]; default?: string; effort: string }>(`/efforts?provider=${encodeURIComponent(provider)}&model=${encodeURIComponent(model)}`);
 export const setAIEffort = (provider: string, effort: string) => call<AIStatus>("/effort", { provider, effort });
+/** Coach's own settings: the athlete's instructions, and charts on or off. Only what is sent changes. */
+export const setCoachPrefs = (change: { instructions?: string; charts?: boolean }) => call<{ coach: AIStatus["coach"] }>("/coach", change);
 export const detectLocalAI = () => call<{ url: string }>("/detect", {});

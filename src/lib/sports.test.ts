@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { useUnitsNow } from "./units";
 import {
-  atBest, bestPower, cogganZones, criticalSwimPace, cyclingVo2Estimate, decoupling, detectSports, efficiencyTrend, estimatedKind, ftpTrend, hoursText,
+  atBest, bestPower, biggestClimb, climbCategory, climbRate, cogganZones, criticalSwimPace, cyclingVo2Estimate, decoupling, detectSports, efficiencyTrend, estimatedKind, findClimbs, ftpTrend, hoursText,
   includesSport, intensityBalance, orderSports, paletteSports, savedSportOrder, shownSports, sportTabs, intensityOf, isSpike, kmText, polarizationIndex, powerCurve, powerZoneSeconds, rideClimbing, runDurability, runTypes, sharePercents,
-  shortfall, spikeCheck, sportVolume, standing, swimBands, volumeChange, wattsPerBeat, weekStart, type Family, type Recording, type SportAct,
+  shortfall, spikeCheck, sportVolume, standing, strokeMix, swimBands, swolfTrend, volumeChange, wattsPerBeat, weekStart, type Family, type Recording, type SportAct, type SwimSession,
 } from "./sports";
 
 // Thursday 19 November 2026, 20:00. The week began on Monday 16 November.
@@ -304,5 +304,96 @@ describe("kmText", () => {
     expect(kmText(30_600)).toBe("30.6 km");
     useUnitsNow("imperial");
     try { expect(kmText(30_600)).toBe("19.0 mi"); } finally { useUnitsNow("metric"); }
+  });
+});
+
+describe("climbs in a ride's recording", () => {
+  /** A ride at 5 m/s, one sample every 10 s, its height given along the road. */
+  const ride = (d: number, metres: number, heightAt: (m: number) => number | null): Recording => {
+    const t: number[] = [], dist: number[] = [], elev: (number | null)[] = [];
+    for (let m = 0; m <= metres; m += 50) { t.push(m / 5); dist.push(m); elev.push(heightAt(m)); }
+    return { id: `c${++n}`, at: daysAgo(d), t, dist, elev };
+  };
+  // 4 km of flat at 100 m, 6.4 km up at 6.4% to 509.6 m, then down again.
+  const hill = (m: number) => (m < 4000 ? 100 : m <= 10_400 ? 100 + (m - 4000) * 0.064 : Math.max(100, 509.6 - (m - 10_400) * 0.08));
+
+  it("finds a climb from where the road turns up to its top, without the flat before it", () => {
+    const [climb, ...rest] = findClimbs(ride(3, 20_000, hill));
+    expect(rest).toEqual([]);
+    expect(climb.gainM).toBeGreaterThan(400);
+    expect(climb.gainM).toBeLessThanOrEqual(409.6);
+    expect(climb.meters).toBeGreaterThan(6200);
+    expect(climb.meters).toBeLessThanOrEqual(6400);
+    expect(climb.grade).toBeCloseTo(6.4, 1);
+    // 5 m/s at 6.4% is 1,152 m an hour.
+    expect(climbRate([climb])).toBeCloseTo(1152, 0);
+    expect(climbCategory(climb)).toBe("2");
+  });
+
+  it("leaves out rollers, false flats and recordings with no height", () => {
+    // 20 m rollers; a 2% drag gaining 200 m; a gap-ridden stream.
+    expect(findClimbs(ride(3, 20_000, (m) => 100 + 10 * Math.sin(m / 300)))).toEqual([]);
+    expect(findClimbs(ride(3, 10_000, (m) => 100 + m * 0.02))).toEqual([]);
+    expect(findClimbs(ride(3, 10_000, () => null))).toEqual([]);
+    expect(findClimbs({ id: "x", at: NOW, t: [0, 10, 20] })).toEqual([]);
+  });
+
+  it("keeps two climbs apart when the road drops between them, and reads through a gap", () => {
+    const two = (m: number) => (m <= 2000 ? 100 + m * 0.05 : m <= 4000 ? 200 - (m - 2000) * 0.05 : m <= 7000 ? 100 + (m - 4000) * 0.06 : 280);
+    const found = findClimbs(ride(3, 8000, (m) => (m === 1000 ? null : two(m))));
+    expect(found.map((c) => Math.round(c.gainM))).toEqual([98, 177]);
+    expect(climbCategory(found[0])).toBe("4");
+    expect(climbCategory({ meters: 1000, grade: 4 })).toBeNull();
+    expect(climbCategory({ meters: 10_000, grade: 8.5 })).toBe("HC");
+  });
+
+  it("picks the highest climb of the last 4 weeks and compares climbs like it with the 8 weeks before", () => {
+    const fast = ride(5, 20_000, hill), small = ride(6, 8000, (m) => 100 + Math.min(m, 1000) * 0.05);
+    // The same hill five weeks ago, a tenth slower.
+    const before = ride(35, 20_000, hill);
+    before.t = before.t.map((s) => s * 1.1);
+    const big = biggestClimb([fast, small, before], NOW)!;
+    expect(big.climb.id).toBe(fast.id);
+    // The 50 m bump is not a climb like it.
+    expect(big.rateNow).toBeCloseTo(1152, 0);
+    expect(big.rateBefore! * 1.1).toBeCloseTo(big.rateNow, 0);
+    expect(biggestClimb([fast], NOW)!.rateBefore).toBeNull();
+    expect(biggestClimb([before], NOW)).toBeNull();
+    expect(biggestClimb([], NOW)).toBeNull();
+  });
+});
+
+describe("swim lengths", () => {
+  const free = (seconds: number, strokes: number | null = 18) => ({ seconds, strokes, stroke: "freestyle" });
+  const swim = (d: number, lengths: SwimSession["lengths"], poolM = 25): SwimSession => ({ id: `s${++n}`, at: daysAgo(d), poolM, lengths });
+
+  it("reads SWOLF on freestyle lengths at the usual pace, the last 4 weeks against the 8 before", () => {
+    const sessions = [
+      swim(3, [...Array.from({ length: 10 }, () => free(24, 17)), free(18, 22), { seconds: 30, strokes: 11, stroke: "breaststroke" }]),
+      swim(30, Array.from({ length: 10 }, () => free(24, 19))),
+    ];
+    const trend = swolfTrend(sessions, NOW)!;
+    // The sprint length and the breaststroke are left out: 24 s + 17 strokes now, 24 + 19 before.
+    expect(trend.recent).toBe(41);
+    expect(trend.before).toBe(43);
+    expect([trend.strokes, trend.seconds, trend.poolM]).toEqual([17, 24, 25]);
+    expect(trend.weeks.map((w) => w.value)).toEqual([43, 41]);
+  });
+
+  it("says nothing without eight lengths to read, and keeps to the pool swum most", () => {
+    expect(swolfTrend([swim(3, Array.from({ length: 7 }, () => free(24)))], NOW)).toBeNull();
+    expect(swolfTrend([swim(3, Array.from({ length: 12 }, () => free(24, null)))], NOW)).toBeNull();
+    expect(swolfTrend([swim(100, Array.from({ length: 12 }, () => free(24)))], NOW)).toBeNull();
+    const mixed = swolfTrend([swim(3, Array.from({ length: 10 }, () => free(24, 18))), swim(4, Array.from({ length: 4 }, () => free(50, 40)), 50)], NOW)!;
+    expect([mixed.poolM, mixed.recent, mixed.before]).toEqual([25, 42, null]);
+  });
+
+  it("adds up the distance in each stroke over the last 4 weeks, most first", () => {
+    const mix = strokeMix([
+      swim(2, [free(24), free(24), free(24), { seconds: 30, strokes: 11, stroke: "breaststroke" }, { seconds: 40, strokes: null, stroke: null }]),
+      swim(30, [free(24)]),
+    ], NOW);
+    expect(mix).toEqual([{ stroke: "freestyle", meters: 75 }, { stroke: "breaststroke", meters: 25 }, { stroke: "mixed", meters: 25 }]);
+    expect(strokeMix([], NOW)).toEqual([]);
   });
 });

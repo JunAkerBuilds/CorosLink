@@ -6,8 +6,11 @@ import type { ActivityDetailBody, NativeStrengthCorrection, NativeStrengthFix, R
 
 export type WatchSet = NonNullable<ActivityDetailBody["sets"]>[number];
 
-/** A working set as it reads with the correction on it. A set added by hand has no length. */
-export interface CorrectedSet extends WatchSet { exerciseID?: string; exerciseName?: string }
+/**
+ * A working set as it reads with the correction on it. A set added by hand has no length. `untimed` is a set of a
+ * correction read without the watch's sets (`correctionAlone`): when it was done isn't known.
+ */
+export interface CorrectedSet extends WatchSet { exerciseID?: string; exerciseName?: string; untimed?: true }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const above = (v: unknown): number | undefined => (finite(v) && v > 0 ? v : undefined);
@@ -54,14 +57,38 @@ export function correctionFor(sets: ActivityDetailBody["sets"], correction: Nati
 }
 
 /**
+ * A correction's sets when the watch's own aren't here: a phone sends a workout's recording without them, and they are
+ * read on this computer only once it has the workout's FIT file. The correction lists every set the athlete kept,
+ * with its reps, weight and exercise, so the workout reads as they left it; only when each set was done is missing.
+ */
+export function correctionAlone(sets: ActivityDetailBody["sets"], correction: NativeStrengthCorrection | undefined): CorrectedSet[] {
+  if (watchOrder(sets).length > 0 || !correction || !Array.isArray(correction.sets) || !Number.isInteger(correction.count) || correction.count <= 0) return [];
+  const seen = new Set<number>();
+  return correction.sets.flatMap((raw): CorrectedSet[] => {
+    if (raw == null) return [];
+    const fix = clean(raw);
+    if (fix.source != null ? fix.source >= correction.count || seen.has(fix.source) : !hasNumbers(fix)) return [];
+    if (fix.source != null) seen.add(fix.source);
+    return [{
+      startS: 0, durationS: 0, untimed: true,
+      ...(fix.repetitions != null ? { reps: fix.repetitions } : {}),
+      ...(fix.weightKg != null ? { weightKg: fix.weightKg } : {}),
+      ...(fix.exercise != null ? { category: fix.exercise } : {}),
+      ...(fix.exerciseID ? { exerciseID: fix.exerciseID } : {}),
+      ...(fix.exerciseName ? { exerciseName: fix.exerciseName } : {}),
+    }];
+  });
+}
+
+/**
  * The watch's working sets with the correction laid over them. A corrected set keeps the watch's timing. A set the
  * athlete removed is gone (its time is rest). A set added by hand has no length and sits right before the watch's next
- * set (after the last one, at the end). Without a correction for this recording, the watch's sets as they are.
+ * set (after the last one, at the end). Without a correction for this recording, the watch's sets as they are; without the watch's sets, the correction's own (`correctionAlone`).
  */
 export function correctedSets(sets: ActivityDetailBody["sets"], correction: NativeStrengthCorrection | undefined): CorrectedSet[] {
   const watch = watchOrder(sets);
   const fixes = correctionFor(sets, correction)?.sets;
-  if (!fixes) return watch;
+  if (!fixes) return watch.length ? watch : correctionAlone(sets, correction);
   const count = watch.length;
   const kept = new Map<number, NativeStrengthFix>();
   // Sets added by hand, by the watch set they follow (-1 before the first).

@@ -123,7 +123,7 @@ export interface ConversionResult { rebuilt: boolean; generatedAod: boolean; noC
  */
 export const convertProject = (id: string, body: { watch: string; design: CorosWatchfaceDesignState; name?: string; scratch?: boolean; build?: WatchfaceBuildInput; carried?: WatchfaceCarriedPreferences }) =>
   post<{ project: ProjectSummary; result: ConversionResult }>(`${project(id)}/convert`, body);
-export const watchConnection = () => get<{ watch: { connected: boolean; reason?: string } }>("/watch").then((b) => b.watch);
+export const watchConnection = () => get<{ watch: { connected: boolean; linked?: boolean; reason?: string } }>("/watch").then((b) => b.watch);
 
 // ───── Community ─────
 

@@ -280,7 +280,7 @@ export function buildFailureLine(name: string, watch: { label: string; firmwareT
 
 /** What Studio needs of the paired watch to install a face over Bluetooth. */
 export interface FaceWatch {
-  faceConnection(): { connected: boolean; reason?: string; model?: string };
+  faceConnection(): { connected: boolean; linked?: boolean; reason?: string; model?: string };
   faces(): Promise<{ slots: { slot: number; faceId?: number }[]; shown: number | null }>;
   installFace(bin: Buffer, target?: { slot: number; expectedFaceId: number | null; replace: boolean }): Promise<{ slots: { slot: number; faceId?: number }[]; shown: number | null; installed?: number }>;
 }

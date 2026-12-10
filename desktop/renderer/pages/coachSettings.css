@@ -80,7 +80,7 @@
 .cs-mono[data-hue="grey"] { --mono: var(--muted); }
 
 .cs-card { display: flex; flex-direction: column; gap: 16px; }
-.cs-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.cs-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 29px; }
 .cs-card-head h2, .cs-prov-name h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
 .cs-prov-head { display: flex; align-items: center; gap: 14px; }
 .cs-prov-head .cs-mono { flex-basis: 52px; width: 52px; height: 52px; border-radius: 16px; font-size: 16px; }
@@ -103,6 +103,34 @@
 .cs-fact-text { flex: 1; min-width: 0; }
 .cs-facts .muted { font-size: 12px; white-space: nowrap; }
 .cs-x { flex: none; width: 28px; height: 28px; border: 0; border-radius: 999px; background: rgba(var(--fg-rgb), 0.07); color: var(--fg); font-size: 16px; line-height: 1; cursor: pointer; }
+
+/* Display: the charts switch and what an answer looks like either way. */
+.cs-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.cs-switch-row > span { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 15px; }
+.cs-switch-row .muted { font-size: 13px; line-height: 1.5; }
+.cs-preview { display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1px dashed rgba(var(--fg-rgb), 0.16); border-radius: 18px; font-size: 14px; line-height: 1.55; }
+.cs-preview p { margin: 0; }
+.cs-preview-label { font-size: 12px; font-weight: 700; color: var(--soft); }
+.cs-preview-you { align-self: flex-end; max-width: 380px; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: rgba(83, 203, 161, 0.18); }
+.cs-preview-coach, .cs-preview-card, .cs-preview-off { max-width: 560px; }
+.cs-preview-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: rgba(var(--fg-rgb), 0.06); }
+.cs-preview-card > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.cs-preview-card .muted { font-size: 12px; }
+.cs-preview-card svg { display: block; }
+.cs-preview-off { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 12px; background: rgba(var(--fg-rgb), 0.06); color: var(--soft); font-size: 13px; }
+.cs-preview-off svg { flex: none; }
+
+/* Instructions: the athlete's own text, with Coach's built-in ones to read under it. */
+.cs-pill[data-tone="warn"] { background: color-mix(in srgb, var(--h-amber) 16%, transparent); color: var(--h-amber-ink); }
+.cs-pill[data-tone="warn"]::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+.cs-chip { height: 30px; }
+.cs-card textarea.cs-text { width: 100%; min-height: 150px; padding: 14px 16px; font-size: 14px; line-height: 1.6; resize: vertical; }
+.cs-text-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--soft); }
+.cs-text-end { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cs-rules { flex: 1 1 280px; min-width: 0; font-size: 13px; color: var(--soft); }
+.cs-rules summary { font-weight: 600; cursor: pointer; }
+.cs-rules p { margin: 10px 0 0; line-height: 1.55; }
+.cs-rules pre { max-height: 320px; margin: 10px 0 0; padding: 12px 14px; overflow: auto; border-radius: 12px; background: rgba(var(--fg-rgb), 0.05); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Tools: Coach's own, then the athlete's MCP servers, split by hairlines. */
 .cs-mcp-own, .cs-mcp-server { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }

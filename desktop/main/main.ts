@@ -13,6 +13,12 @@ import { hostAI } from "@/server/ai/host";
 import { setHubLogin } from "@/server/hub/login";
 import { setHubTrace } from "@/server/hub/trace";
 import { readShared, SHARED_COLLECTION, SHARED_ID } from "@/server/hub/shared";
+import { scheduled as hubScheduled, toPlanned as hubToPlanned } from "@/server/hub/calendar";
+import { TrainingHub } from "@/server/hub/client";
+import { hubDetail } from "@/data/training";
+import { dayKey } from "@/lib/format";
+import { CalendarSyncService } from "./calendar/service";
+import { corosPlannedKey } from "./calendar/events";
 import { ChatGPTAccount } from "./ai/chatgpt";
 import { AntigravityAccount } from "./ai/antigravity";
 import { ClaudeCodeAccount } from "./ai/claudeCode";
@@ -672,6 +678,47 @@ void app.whenReady().then(async () => {
     log: (line) => errors.add("app", line),
   });
   onQuit(() => activityExport.stop());
+  // Apple Calendar (iCloud CalDAV), Google Calendar (OAuth 2.0) and .ics export (calendar/service.ts).
+  const calendarHub = new TrainingHub();
+  const calendarSync = new CalendarSyncService(data, {
+    store: () => store,
+    sealer: keychain,
+    openExternal: (url) => shell.openExternal(url),
+    saveDialog: async (suggested) => {
+      const options = {
+        title: t("Export calendar"),
+        defaultPath: path.join(app.getPath("downloads"), suggested),
+        filters: [{ name: t("iCalendar file"), extensions: ["ics"] }],
+      };
+      const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+      return picked.canceled ? null : picked.filePath ?? null;
+    },
+    reveal: (target) => shell.showItemInFolder(target),
+    corosPlanned: async (lookbackDays) => {
+      if (settings.guard.localOnly()) return [];
+      const shared = readShared(store.get(SHARED_COLLECTION, SHARED_ID));
+      if (!shared) return [];
+      const now = new Date();
+      const back = lookbackDays > 0 ? lookbackDays : 365;
+      const at = (offset: number) => dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
+      const { workouts } = await hubScheduled(calendarHub, shared.session, at(-back), at(120));
+      const seenKeys = new Map<string, number>();
+      return workouts.map((entry) => {
+        const p = hubToPlanned(entry);
+        return {
+          key: corosPlannedKey({ day: p.day, planId: entry.planId, idInPlan: p.idInPlan, planProgramId: entry.planProgramId, name: p.name, sportCode: entry.sportCode }, seenKeys),
+          date: p.day,
+          name: p.name,
+          sport: p.sport ?? undefined,
+          detail: hubDetail(p.totals),
+          load: p.load ?? undefined,
+        };
+      });
+    },
+    log: (line) => errors.add("app", line),
+  });
+  const unwatchCalendar = store.onWrite((changed) => calendarSync.notifyStoreChanged(changed));
+  onQuit(() => { unwatchCalendar(); calendarSync.stop(); });
   // Sleep and daily health from COROS's own MCP server, for someone with the COROS app and no phone paired here:
   // Connected mode only, with COROS MCP added and signed in (activities/corosHealth.ts).
   const corosHealth = new CorosHealth({
@@ -840,6 +887,7 @@ void app.whenReady().then(async () => {
     if (pathname.startsWith("/api/desktop/phones") && phones) return phones.answer(request);
     if (pathname === "/api/desktop/coros-import") return corosImport.answer(request);
     if (pathname === "/api/desktop/activity-export" || pathname.startsWith("/api/desktop/activity-export/")) return activityExport.answer(request);
+    if (pathname === "/api/desktop/calendar-sync" || pathname.startsWith("/api/desktop/calendar-sync/")) return calendarSync.answer(request);
     if (pathname === "/api/desktop/settings" || pathname.startsWith("/api/desktop/settings/")) return settings.answer(request);
     if (pathname === "/api/desktop/updates" || pathname.startsWith("/api/desktop/updates/")) return updates.answer(request);
     if (pathname === "/api/desktop/setup") return firstRun.answer(request);

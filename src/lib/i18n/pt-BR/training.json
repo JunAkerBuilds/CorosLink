@@ -681,5 +681,9 @@
   ".fit or .tcx. Each goes to your COROS account and shows up here once COROS has read it.": ".fit ou .tcx. Cada um vai para a sua conta COROS e aparece aqui depois que a COROS o lê.",
   "Choose files…": "Escolher arquivos…",
   "Files": "Arquivos",
-  "Sent to COROS": "Enviado à COROS"
+  "Sent to COROS": "Enviado à COROS",
+  "days|1 trained": "1 treinado",
+  "days|{n} trained": "{n} treinados",
+  "days|1 planned": "1 planejado",
+  "days|{n} planned": "{n} planejados"
 }

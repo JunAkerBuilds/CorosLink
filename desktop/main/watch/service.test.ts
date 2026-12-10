@@ -244,6 +244,91 @@ describe("Local mode's watch", () => {
     watch.stop();
   });
 
+  it("connects again when a sync or a face install finds the link gone, but not after Disconnect", async () => {
+    let emit: (e: HelperEvent) => void = () => {};
+    // What the next sync or install does: the watch has walked off, or the read just fails with the link up.
+    let next: "ok" | "gone" | "fails" = "ok";
+    const calls: string[] = [];
+    const synced = { items: [], applied: [], refused: [], problems: [], watch: info, workouts: 0, healthDays: 0, nights: 0 };
+    const watch = new LocalWatch(dir, {
+      store: () => store, sealer, localMode: () => true, log: () => undefined,
+      engine: (onEvent) => {
+        emit = onEvent;
+        return {
+          running: true, stop: () => {},
+          call: async <T,>(cmd: string) => {
+            calls.push(cmd);
+            if (cmd === "sync" || cmd === "install" || cmd === "faces") {
+              const now = next;
+              next = "ok";
+              if (now === "gone") { emit({ event: "disconnected" }); throw new Error("The watch disconnected. Keep it nearby and reconnect."); }
+              if (now === "fails") throw new Error("The watch sent something unexpected.");
+            }
+            const answers: Record<string, unknown> = { hello: { bluetooth: "ready" }, signIn: { key: KEY, account: "a" }, connect: info, sync: synced, install: { slots: [], shown: 0, installed: 1 }, faces: { slots: [], shown: 0 } };
+            return answers[cmd] as T;
+          },
+        };
+      },
+    });
+    const connects = () => calls.filter((c) => c === "connect").length;
+    const connected = async () => ((await (await ask(watch, "")).json()) as { connected: unknown }).connected;
+    await ask(watch, "/signin", { email: "a@example.com", password: "x", region: "us" });
+    await ask(watch, "/pair", { name: "COROS PACE Pro 2F1A6C" });
+    await settle();
+    expect(connects()).toBe(1);
+
+    // The watch walked off since the last request: the sync connects again and reads.
+    next = "gone";
+    const last = await watch.sync();
+    expect(last.problems).toEqual([]);
+    expect(connects()).toBe(2);
+    expect(await connected()).not.toBeNull();
+
+    // The same for a face.
+    next = "gone";
+    expect((await watch.installFace(Buffer.from("BIN"))).installed).toBe(1);
+    expect(connects()).toBe(3);
+
+    // And for reading the slots (Studio's Send → Watch), which says the link is up only while it is.
+    expect(watch.faceConnection()).toMatchObject({ connected: true, linked: true });
+    next = "gone";
+    expect((await watch.faces()).shown).toBe(0);
+    expect(connects()).toBe(4);
+    emit({ event: "disconnected" });
+    expect(watch.faceConnection()).toMatchObject({ connected: true, linked: false });
+    expect((await watch.faces()).shown).toBe(0);
+    expect(connects()).toBe(5);
+
+    // A failure with the link up is just a failure.
+    next = "fails";
+    await expect(watch.sync()).rejects.toThrow(/unexpected/);
+    expect(connects()).toBe(5);
+    expect(await connected()).not.toBeNull();
+
+    // Let go from here while a sync runs (Disconnect, or Cancel): not connected again behind the athlete's back.
+    next = "gone";
+    const running = watch.sync();
+    watch.disconnect();
+    await expect(running).rejects.toThrow(/disconnected/);
+    expect(connects()).toBe(5);
+    expect(await connected()).toBeNull();
+
+    // App shutdown (`stop()`) while a sync runs over an existing link must not reconnect either.
+    await watch.sync();
+    expect(connects()).toBe(6);
+    next = "gone";
+    const stopping = watch.sync();
+    watch.stop();
+    await expect(stopping).rejects.toThrow(/disconnected/);
+    expect(connects()).toBe(6);
+    expect(await connected()).toBeNull();
+
+    // A face install that connects fresh and drops mid-install must fail instead of retrying on a second connect.
+    next = "gone";
+    await expect(watch.installFace(Buffer.from("BIN"))).rejects.toThrow(/disconnected/);
+    expect(connects()).toBe(7);
+  });
+
   it("asks once per USB prompt, answers through the engine, and keeps CorosLink's quiet times", async () => {
     let emit: (e: HelperEvent) => void = () => {};
     let refuse = false;

@@ -107,7 +107,9 @@ export async function applyChanges(session: WatchSession, info: DeviceInfo, chan
         if (supports(info, "dailyGoal")) await setGoals(session, { exerciseMinutes: v.number }); else taken = false;
       } else if (change.key === "goal.steps" && "number" in v) {
         // Kept on this computer as the iPhone keeps it; the watch takes it too where it can.
-        if (supports(info, "dailyGoal")) await setGoals(session, { steps: v.number }).catch(() => {});
+        if (supports(info, "dailyGoal")) {
+          try { await setGoals(session, { steps: v.number }); } catch (error) { if (!isConnected()) throw error; }
+        }
       } else if (change.key === "gpsMode" && "mode" in v) {
         const mode = satelliteModeNamed(v.mode);
         if (supports(info, "satelliteMode") && mode && satelliteChoices(targetOf(info))?.includes(mode)) {
@@ -120,7 +122,7 @@ export async function applyChanges(session: WatchSession, info: DeviceInfo, chan
       }
       (taken ? applied : refused).push(id);
     } catch {
-      if (!isConnected()) continue;
+      if (!isConnected()) break;
       refused.push(id);
     }
   }

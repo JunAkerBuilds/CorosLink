@@ -126,7 +126,7 @@ export function workoutDetail(
       ...(s.rpe != null ? { rpe: s.rpe } : {}),
       volumeKg: s.kind === "warmUp" ? 0 : (s.weightKg ?? 0) * (s.reps ?? 0),
       ...(s === top && (top.weightKg ?? 0) > 0 ? { best: true as const } : {}),
-      ...(start != null && s.doneAt != null ? { endS: s.doneAt - start } : {}),
+      ...(start != null && s.doneAt != null && !s.untimed ? { endS: s.doneAt - start } : {}),
     }));
     const topKg = top?.weightKg ?? 0;
     const last = earlierBests.find((e) => e.best.has(entry.exerciseID));

@@ -12,6 +12,8 @@
 // - The FIT file is parsed in a worker. Without a detail the activity still comes in; its FIT is asked for again on
 //   the next runs, a few times.
 // - A strength workout a phone sent without the watch's sets gets its FIT file once, for the sets in it.
+// - A pool swim whose detail has no lengths yet has its FIT file read once (the one kept here, else COROS's), for the
+//   lengths in it.
 // - The first run reaches back 30 days; later runs from the day before the last complete one. At most 50 new
 //   activities a run, so a long gap fills over a few runs without holding COROS for minutes.
 // - Older history comes in behind that: once a run has caught up, what is left of its 50 goes back through the
@@ -159,6 +161,7 @@ export class CorosImport {
   private readonly now: () => Date;
   /** Strength workouts whose FIT was asked for this time the app runs: not asked again until it restarts. */
   private readonly setsAsked = new Set<string>();
+  private readonly lengthsAsked = new Set<string>();
 
   constructor(private readonly host: ImportHost) {
     this.hub = host.hub ?? new TrainingHub();
@@ -305,7 +308,7 @@ export class CorosImport {
         if (store.known("activity", a.id)) {
           this.takeNewName(store, a, namesBefore[a.id]);
           if (this.saved.pending[a.id] && store.get("activity", a.id) && !store.get("activity.detail", a.id)) await this.fillDetail(session, a.id);
-          else if (setsAsked < MAX_NEW && await this.fillSets(session, a)) setsAsked++;
+          else if (setsAsked < MAX_NEW && (await this.fillSets(session, a) || await this.fillLengths(session, a))) setsAsked++;
           continue;
         }
         if (added >= MAX_NEW) { capped = true; break; }
@@ -411,6 +414,34 @@ export class CorosImport {
     const now = this.host.store().get("activity.detail", a.id);
     if (Array.isArray(sets) && sets.length && now && !Array.isArray(now.sets)) this.host.store().write([{ collection: "activity.detail", id: a.id, body: { ...now, sets } }]);
     return true;
+  }
+
+  /**
+   * A pool swim with a detail and no lengths in it (one made before lengths were read, or sent by a phone): its FIT
+   * file is read once for the lengths the watch logged, the one kept here first, COROS's when that has none. They are
+   * added to the detail; an empty list marks a swim whose file has none, so it isn't read again. True when COROS was asked.
+   */
+  private async fillLengths(session: HubSession, a: HubActivity): Promise<boolean> {
+    const store = this.host.store();
+    const activity = store.get("activity", a.id), had = store.get("activity.detail", a.id);
+    if (activity?.sport !== "poolSwim" || !had || Array.isArray(had.lengths) || this.lengthsAsked.has(a.id)) return false;
+    this.lengthsAsked.add(a.id);
+    const has = (detail: Body | null) => Array.isArray(detail?.lengths) && detail.lengths.length > 0;
+    let detail: Body | null = null, asked = false;
+    try {
+      const file = path.join(this.host.fitFolder, `${a.id}.fit`);
+      if (existsSync(file)) detail = await this.detail({ fit: readFileSync(file), sport: "poolSwim" });
+    } catch { /* COROS's file is asked for instead */ }
+    if (!has(detail)) {
+      asked = true;
+      // COROS ending the session (or anything else thrown) isn't an answer: asked again on the next run.
+      try { detail = await this.fetchDetail(session, a.id, a.sportType, "poolSwim"); } catch (error) { this.lengthsAsked.delete(a.id); throw error; }
+    }
+    const now = this.host.store().get("activity.detail", a.id);
+    if (detail && now && !Array.isArray(now.lengths)) {
+      this.host.store().write([{ collection: "activity.detail", id: a.id, body: { ...now, lengths: has(detail) ? detail.lengths : [], ...(has(detail) && detail.poolM != null ? { poolM: detail.poolM } : {}) } }]);
+    }
+    return asked;
   }
 
   /** The activity's detail from its FIT file, which is kept beside the watch's; null when there is none to make. */

@@ -1,5 +1,6 @@
 // The main process's desktop settings (desktop/main/settings.ts), as the Settings page reads and changes them.
 import { t } from "@/lib/i18n";
+import type { Units } from "@/lib/units";
 
 export type DataMode = "connected" | "localOnly";
 export interface Blocked { at: number; method: string; target: string }
@@ -36,8 +37,9 @@ export const dataMode = {
 };
 
 export const readSettings = () => call<SettingsState>("").then(noted);
-/** Tells the main process which language the page speaks, for the menu and the lines it sends back. */
-export const tellLanguage = (language: string) => call<{ language: string }>("/language", { language }).catch(() => null);
+/** Tells the main process which language and units the page uses, for the menu, calendar events, and API lines. */
+export const tellLanguage = (language: string, units?: Units) =>
+  call<{ language: string }>("/language", { language, ...(units ? { units } : {}) }).catch(() => null);
 export const setDataMode = (next: DataMode) => call<SettingsState>("", { dataMode: next }).then(noted);
 export const setUsage = (on: boolean) => call<SettingsState>("", { usage: on }).then(noted);
 export const clearBlocked = () => call<SettingsState>("/blocked/clear", {}).then(noted);

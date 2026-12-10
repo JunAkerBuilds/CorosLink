@@ -26,6 +26,7 @@ import {
 } from "@/lib/calendarPlan";
 import "./training.css";
 import { locale, t, tx } from "@/lib/i18n";
+import { platformSlots } from "@/lib/platform";
 
 const GRID = "repeat(7, minmax(0, 1fr)) 208px";
 /** Marks a drag as the calendar's own, so files dragged in from elsewhere are never taken for workouts. */
@@ -393,6 +394,7 @@ function CalendarScreen() {
             onChange={(v) => { if (v !== view) router.replace(v === "week" ? at("week", weekInMonth(month, today)) : at(v, month), { scroll: false }); }} />
           <LinkButton href="/calendar/plans">{t("Plans")}</LinkButton>
           <LinkButton href="/calendar/library">{tx("nav", "Library")}</LinkButton>
+          {platformSlots.calendarSync ? <platformSlots.calendarSync /> : null}
           <LinkButton variant="primary" href={`/calendar/new?date=${planDay}`}><Icon name="plus" />{t("Add to calendar")}</LinkButton>
         </div>
       </div>

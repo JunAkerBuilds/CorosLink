@@ -1,9 +1,11 @@
 // One sync, as the CorosKit helper's Syncer.sync does it (the retired clink-watch helper's main.swift): the waiting
 // changes first, then everything the iPhone reads on a connection, handing back the same sync items the iPhone sends
-// (docs/sync-contract.md §4–5). Each step that fails is reported in `problems` and the rest still run, as on the iPhone.
+// (docs/sync-contract.md §4–5). Each step that fails is reported in `problems` and the rest still run, as on the iPhone;
+// a step that fails because the watch is gone ends the sync, which then fails.
 import path from "node:path";
 import { canonical } from "@/data/sync/canonical";
 import { alarmDays, contractDays, decodeAlarms, hasValidTime } from "./alarms";
+import { CorosError } from "./bytes";
 import { parseDailyHistory } from "./dailyHistory";
 import { sendGpsAssistance } from "./gpsAssist";
 import { GpsAssistStore } from "./gpsAssistStore";
@@ -59,6 +61,7 @@ export async function sync(host: SyncHost, request: SyncRequest): Promise<SyncRe
   async function attempt<T>(step: string, work: () => Promise<T>): Promise<T | undefined> {
     emit({ event: "progress", step });
     try { return await work(); } catch (error) {
+      if (!host.isConnected()) throw error;
       problems.push(`${step}: ${message(error)}`);
       return undefined;
     }
@@ -66,6 +69,7 @@ export async function sync(host: SyncHost, request: SyncRequest): Promise<SyncRe
 
   // The web's changes, as CloudSync.applyWatchChanges writes them.
   const applied = await applyChanges(session, info, request.changes, host.isConnected, () => emit({ event: "progress", step: "changes" }));
+  if (!host.isConnected()) throw new CorosError("The watch disconnected. Keep it nearby and reconnect.");
 
   let health: WatchHealth;
   try { const text = kept.read(kept.healthFile); health = text ? decodeHealth(text.toString("utf8")) : newWatchHealth(); } catch { health = newWatchHealth(); }

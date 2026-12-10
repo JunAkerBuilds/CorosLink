@@ -95,6 +95,8 @@ export interface NativeGymSet {
   seconds?: number;
   rpe?: number;
   doneAt?: RefDate;
+  /** True when synthesized from a phone correction without watch timing (no real end time for HR lookup). */
+  untimed?: true;
 }
 
 /** `GymEntry`: one exercise with its sets. `progression` and `suggestion` are passed through untouched. */
@@ -207,6 +209,23 @@ export interface ActivityDetailBody {
    * `superset` the plan's superset it was done in, numbered from 1.
    */
   sets?: { startS: number; durationS: number; reps?: number; weightKg?: number; category?: number; name?: string; phase?: "warmUp" | "coolDown"; superset?: number }[];
+  /**
+   * The lengths of the pool a swim's watch logged, rests left out, read from its FIT file on this computer, and the
+   * pool's length when the file says it. `stroke` is FIT's swim_stroke by name.
+   */
+  lengths?: { startS: number; durationS: number; strokes?: number; stroke?: SwimStrokeName }[];
+  poolM?: number;
+}
+
+export type SwimStrokeName = "freestyle" | "backstroke" | "breaststroke" | "butterfly" | "drill" | "mixed" | "medley";
+
+/**
+ * COROS's VO2 max and race predictions as they stood on one day (the item's id, YYYY-MM-DD), kept on this computer
+ * each time they change so the Running page can draw them over time. Made here; the sync contract has none.
+ */
+export interface TrainingSnapshotBody {
+  vo2max?: number;
+  predictions?: { name: string; meters: number; seconds: number }[];
 }
 
 /** `TrainingInsights.DayVitals`, without values that came from Apple Health / Health Connect. */
@@ -435,9 +454,10 @@ export interface SyncBodies {
   "training.plan": import("@/lib/plan").TrainingPlanDocument;
   "training.workout": import("@/data/workouts").SavedWorkout;
   "training.library": import("@/data/workouts").Workout;
+  "training.snapshot": TrainingSnapshotBody;
 }
 
 export type Collection = keyof SyncBodies;
 
 /** Collections the web writes (contract section 4). Everything else is read-only here. */
-export const WEB_WRITES: readonly Collection[] = ["fuel.entry", "fuel.food", "fuel.profile", "gym.planned", "body.goals", "body.measurement", "body.illness", "feel.check", "strength.correction", "activity.journal", "watch.change", "coach.conversation", "coach.message", "coach.brief", "coach.memory", "training.plan", "training.workout", "training.library"];
+export const WEB_WRITES: readonly Collection[] = ["fuel.entry", "fuel.food", "fuel.profile", "gym.planned", "body.goals", "body.measurement", "body.illness", "feel.check", "strength.correction", "activity.journal", "watch.change", "coach.conversation", "coach.message", "coach.brief", "coach.memory", "training.plan", "training.workout", "training.library", "training.snapshot"];

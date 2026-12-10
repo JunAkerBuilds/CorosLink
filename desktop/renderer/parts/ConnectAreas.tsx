@@ -14,6 +14,7 @@ import { hiddenTabsStore, tabStore } from "../mediaInput";
 import { navigate } from "../router";
 import { readSettings, setCrashReports, setUsage, type SettingsState } from "../settings";
 import { copyAutomationConfig, corosAccount, readAutomation, setAutomation, type AccountStatus, type AutomationState } from "../studio";
+import { CalendarArea } from "./CalendarConnections";
 import { MapsArea } from "./MapsConnections";
 
 const said = (e: unknown) => (e instanceof Error ? e.message : t("That didn't work."));
@@ -203,6 +204,7 @@ function PrivacyArea() {
 export function ConnectMore() {
   return (
     <>
+      <CalendarArea />
       <ToolsArea />
       <MapsArea />
       <MediaArea />

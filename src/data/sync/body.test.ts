@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { seedItems } from "@/data/sampleSeed";
 import {
-  against, bodyFromItems, bodyProfile, goalsWithWeight, measurementWrite, movedId, ownMeasurements, phoneWeight, profileWithEdit, profileWithWeight, readings, signalsAndStats,
+  against, bodyFromItems, editsFuelProfile, bodyProfile, goalsWithWeight, measurementWrite, movedId, ownMeasurements, phoneWeight, profileWithEdit, profileWithWeight, readings, signalsAndStats,
 } from "./body";
 import {
   dateToRef, type BodyGoalsBody, type BodyMeasurementBody, type NativeDayVitals, type NativeFuelProfile, type ViewBodyBody, type ViewTrainingBody,
@@ -53,6 +53,11 @@ describe("profile", () => {
     expect(profileWithEdit(full, { heightCm: 179, goal: "maintain", goalWeightKg: 70 })).toEqual({ ...full, heightCm: 179, goal: "maintain" });
     expect(profileWithEdit(full, { heightCm: 178, goal: "lose" })).toBeNull();
     expect(profileWithEdit(full, {})).toBeNull();
+    // Only height and goal live in the Fuel profile; a goal weight alone doesn't need one.
+    expect(editsFuelProfile({ heightCm: 179 })).toBe(true);
+    expect(editsFuelProfile({ goal: "lose" })).toBe(true);
+    expect(editsFuelProfile({ goalWeightKg: 70 })).toBe(false);
+    expect(editsFuelProfile({})).toBe(false);
   });
   it("puts the newest typed weight in the Fuel profile for the phones, not an older day's", () => {
     const full = { ...profile, weightKg: 70 };
