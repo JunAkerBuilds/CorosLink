@@ -436,7 +436,7 @@
     "leaflet": "^1.9.4",
     "lucide-react": "^1.21.0",
     "minimatch": "file:scripts/npm-compat/minimatch",
-    "minimatch-11": "npm:minimatch@^11.0.3",
+    "minimatch-11": "npm:minimatch@^11.0.12",
     "motion": "^12.42.2",
     "pdfjs-dist": "^6.4.299",
     "react": "^19.2.7",
@@ -462,7 +462,9 @@
       "@hono/node-server": "^2.1.5"
     },
     "minimatch": "$minimatch",
-    "glob@^7": "$glob"
+    "glob@^7": "$glob",
+    "cross-spawn": "^7.1.2",
+    "tar": "^8.0.2"
   },
   "allowScripts": {
     "better-sqlite3@13.2.0": true,
