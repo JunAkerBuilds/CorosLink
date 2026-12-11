@@ -21,6 +21,7 @@ import {
 } from "./unitSystem.js";
 import {
   CLIMB_SYSTEM_IDS,
+  HYROX_STATION_CODES,
   WORKOUT_SPORT_CAPABILITIES,
   encodeCorosIntensity,
   formatWorkoutIntensity,
@@ -494,38 +495,54 @@ function resolveRunTarget(
   };
 }
 
+/**
+ * The description code Training Hub's own steps carry (`dn` in its builder): the distance codes for every step, a
+ * cool-down's for a rest, and the pool's for climbs (Training Hub's web code of 2026-12-09).
+ */
 function defaultRunOverview(
   kind: RunStepKind,
-  targetType: number,
+  _targetType: number,
   sport: WorkoutSport
 ): string {
-  if (sport === "swim") {
-    if (kind === "warmup" || kind === "sendOff") return "sid_poolswim_warm_up_dist";
-    if (kind === "cooldown" || kind === "rest") return "sid_poolswim_cool_down_dist";
-    return "sid_poolswim_dist_default";
-  }
-  if (sport === "bike") {
-    if (kind === "warmup") return "sid_bike_warm_up_dist";
-    if (kind === "cooldown" || kind === "rest") return "sid_bike_cool_down_dist";
-    return "sid_bike_dist_speed";
-  }
   if (sport === "strength") return "sid_strength_training";
-  if (kind === "warmup") {
-    return DISTANCE_TARGET_TYPES.has(targetType)
-      ? "sid_run_warm_up_dist"
-      : "sid_run_warm_up";
+  const family = sport === "bike" ? "bike" : sport === "swim" || sport === "indoorClimb" || sport === "bouldering" ? "poolswim" : "run";
+  if (kind === "warmup" || kind === "sendOff") return `sid_${family}_warm_up_dist`;
+  if (kind === "cooldown" || kind === "rest") return `sid_${family}_cool_down_dist`;
+  return family === "bike" ? "sid_bike_dist_speed" : family === "poolswim" ? "sid_poolswim_dist_default" : "sid_run_training";
+}
+
+/** Training Hub's own steps (`dn` in its builder), by the step they come from. */
+const DEFINITION_WARM_ID = "425895398452936705";
+const DEFINITION_TRAINING_ID = "426109589008859136";
+const DEFINITION_COOL_ID = "425895456971866112";
+
+/** The code Training Hub names its own step of a kind with, and the step it comes from. */
+function stepDefinition(kind: RunStepKind, sport: WorkoutSport): { name: string; originId: string } {
+  const climb = sport === "indoorClimb" || sport === "bouldering";
+  if (kind === "warmup") return { name: "T1120", originId: DEFINITION_WARM_ID };
+  if (kind === "rest") return { name: "T1123", originId: DEFINITION_WARM_ID };
+  if (kind === "cooldown") return { name: "T1122", originId: DEFINITION_COOL_ID };
+  if (kind === "sendOff") return { name: "T5065", originId: DEFINITION_WARM_ID };
+  const name = sport === "bike" ? "T4000" : sport === "swim" || climb ? "T5000" : sport === "hyrox" ? "T1398" : "T3001";
+  return { name, originId: DEFINITION_TRAINING_ID };
+}
+
+/** COROS's pools: 1 25 m, 2 50 m, 3 25 yd, 4 33⅓ m, 5 33⅓ yd, by their length in cm and unit (4 yd, 2 m). */
+const COROS_POOLS: readonly { id: number; cm: number; unit: number }[] = [
+  { id: 1, cm: 2500, unit: 2 }, { id: 2, cm: 5000, unit: 2 }, { id: 3, cm: 2286, unit: 4 }, { id: 4, cm: 3333, unit: 2 }, { id: 5, cm: 3048, unit: 4 }
+];
+
+/** A name cut at Training Hub's 90 UTF-8 bytes, never splitting a character. */
+function prefixBytes(value: string, bytes: number): string {
+  let used = 0;
+  let out = "";
+  for (const character of Array.from(value)) {
+    const size = Buffer.byteLength(character, "utf8");
+    if (used + size > bytes) break;
+    out += character;
+    used += size;
   }
-  if (kind === "cooldown") {
-    return DISTANCE_TARGET_TYPES.has(targetType)
-      ? "sid_run_cool_down_dist"
-      : "sid_run_cool_down";
-  }
-  if (kind === "rest") {
-    return DISTANCE_TARGET_TYPES.has(targetType)
-      ? "sid_run_rest_dist"
-      : "sid_run_rest";
-  }
-  return "sid_run_training";
+  return out;
 }
 
 function buildRunExercise(
@@ -548,7 +565,17 @@ function buildRunExercise(
   if (!capability.stepKinds.includes(editorKind)) {
     throw new Error(`${formatWorkoutSport(sport)} does not support ${kind} steps.`);
   }
-  if (normalizedIntensity) {
+  const climb = sport === "indoorClimb" || sport === "bouldering";
+  // A HYROX station with no kind is found from COROS's code for it, else saved as functional fitness (11), as
+  // Training Hub does.
+  if (sport === "hyrox" && editorKind === "training" && normalized.exercise_kind === undefined && normalized.exercise_id?.trim().replace(/^0$/, "")) {
+    const code = (normalized.exercise_name ?? "").trim().toUpperCase();
+    normalized.exercise_kind = HYROX_STATION_CODES[code] ?? 11;
+  }
+  // Training Hub keeps no target on a step that ends when heart rate falls, on a climb that doesn't count routes, or on
+  // a HYROX warm-up, rest or cool-down.
+  const noTarget = targetType === 7 || (climb && targetType !== 9) || (sport === "hyrox" && editorKind !== "training");
+  if (normalizedIntensity && !noTarget) {
     const error = validateWorkoutIntensity(
       sport,
       normalizedIntensity,
@@ -580,7 +607,12 @@ function buildRunExercise(
   ) {
     throw new Error(`${capability.label} training steps require exercise_id or exercise_name.`);
   }
-  const rawIntensity = normalizedIntensity
+  const rawIntensity = noTarget
+    ? { ...encodeCorosIntensity({ type: "none" }, context), ...(climb ? { gradeSystem: 0, onsightGradeOffset: 0 } : {}) }
+    : normalizedIntensity && normalizedIntensity.type === "none" && climb && targetType === 9
+      // A climb with no grade: Training Hub's "Not set" is the grade type with system 0.
+      ? { ...encodeCorosIntensity({ type: "none" }, context), intensityType: 10, gradeSystem: 0, onsightGradeOffset: 0 }
+    : normalizedIntensity
     ? encodeCorosIntensity(normalizedIntensity, context)
     : {
         intensityType: normalized.intensity_type ?? 0,
@@ -594,8 +626,11 @@ function buildRunExercise(
         intensityPercent: normalized.intensity_percent ?? 0,
         intensityPercentExtend: normalized.intensity_percent_extend ?? 0
       };
-  const functionalExercise = sport === "strength" ||
+  const functionalExercise = (sport === "strength" && editorKind === "training") ||
     (sport === "hyrox" && kind === "training" && Boolean(normalized.exercise_kind));
+  const definition = functionalExercise || sport === "strength" ? undefined : stepDefinition(kind, sport);
+  // Rest after each set: seconds (rest type 1), or none (3) when it is 0. Climbs carry no rest (0); every other step none (3).
+  const setRest = normalized.rest_value ?? (sport === "hyrox" ? 30 : 60);
 
   const exercise: Record<string, unknown> = {
     id: exId,
@@ -603,7 +638,7 @@ function buildRunExercise(
     createTimestamp: 0,
     defaultOrder: sortNo,
     deleted: 0,
-    equipment: [1],
+    equipment: [sport === "hyrox" && functionalExercise ? 16 : 1],
     isDefaultAdd: kind === "training" || kind === "interval" ? 1 : 0,
     part: [0],
     sourceId: "0",
@@ -611,10 +646,11 @@ function buildRunExercise(
     status: 1,
     userId: 0,
     videoUrl: "",
-    name:
+    name: prefixBytes(
       normalized.name ??
       normalized.exercise_name ??
-      kind.replace("warmup", "Warm-up").replace("cooldown", "Cool-down"),
+      definition?.name ??
+      kind.replace("warmup", "Warm-up").replace("cooldown", "Cool-down"), 60),
     exerciseType: RUN_STEP_KIND_TO_EXERCISE_TYPE[kind],
     sportType: capability.sportType,
     subType: kind === "sendOff"
@@ -628,11 +664,11 @@ function buildRunExercise(
     targetDisplayUnit,
     sets: normalized.sets ?? 1,
     sortNo,
-    restType: normalized.rest_type ?? (functionalExercise ? 1 : 3),
-    restValue: normalized.rest_value ?? (functionalExercise ? 60 : 0),
+    restType: normalized.rest_type ?? (functionalExercise ? (setRest > 0 ? 1 : 3) : climb ? 0 : 3),
+    restValue: functionalExercise ? Math.max(0, setRest) : normalized.rest_type !== undefined ? normalized.rest_value ?? 0 : 0,
     groupId,
     isGroup: false,
-    originId: "0",
+    originId: definition?.originId ?? "0",
     overview: normalized.overview ?? (functionalExercise
       ? "sid_strength_training"
       : defaultRunOverview(kind, targetType, sport)),
@@ -899,6 +935,24 @@ export function buildWorkoutPayload(
     }
   }
 
+  // The workout's own target type, as Training Hub works it out: the one every step shares (absolute 1, a percentage
+  // 2), or none; strength is always weighed, a climb always graded (in its system unless a step uses another).
+  const stepRows = exercises.filter((row) => row.isGroup !== true);
+  const shared = new Set(stepRows.map((row) => `${Number(row.intensityType ?? 0)}/${Number(row.hrType ?? 0)}/${row.isIntensityPercent === true ? 2 : 1}`));
+  const [sharedType, sharedHr, sharedValue] = shared.size === 1 ? [...shared][0]!.split("/").map(Number) : [0, 0, 0];
+  const mixedGrades = gradingSystem !== undefined && stepRows.some((row) =>
+    Number(row.intensityType) === 10 && Number(row.gradeSystem ?? 0) !== 0 && Number(row.gradeSystem) !== CLIMB_SYSTEM_IDS[gradingSystem]);
+  const referExercise: Record<string, unknown> =
+    sport === "strength" ? { intensityType: 1, hrType: 0, valueType: 1 }
+    : sport === "indoorClimb" || sport === "bouldering" ? { ...capability.referExercise, ...(gradingSystem && !mixedGrades ? { gradeSystem: CLIMB_SYSTEM_IDS[gradingSystem] } : {}) }
+    : sharedType ? { intensityType: sharedType, hrType: sharedHr, valueType: sharedValue } : { intensityType: 0, hrType: 0, valueType: 0 };
+  const poolCm = Math.round(
+    (sportOptions?.poolLength?.value ?? context?.defaultPoolLength.value ?? 25) *
+    ((sportOptions?.poolLength?.unit ?? context?.defaultPoolLength.unit ?? "m") === "yd" ? 0.9144 : 1) *
+    100
+  );
+  const poolUnit = (sportOptions?.poolLength?.unit ?? context?.defaultPoolLength.unit ?? "m") === "yd" ? 4 : 2;
+
   return {
     id: "0",
     idInPlan: "0",
@@ -908,25 +962,17 @@ export function buildWorkoutPayload(
     deleted: 0,
     status: 1,
     version: 0,
-    name,
+    name: prefixBytes(name, 90),
     sportType: capability.sportType,
     subType: 65535,
     pbVersion: requiredWorkoutPbVersion(sport, exercises),
-    referExercise: {
-      ...capability.referExercise,
-      ...(gradingSystem
-        ? { gradeSystem: CLIMB_SYSTEM_IDS[gradingSystem] }
-        : {})
-    },
+    referExercise,
     ...(sport === "swim"
       ? {
-          poolLengthId: 0,
-          poolLength: Math.round(
-            (sportOptions?.poolLength?.value ?? context?.defaultPoolLength.value ?? 25) *
-            ((sportOptions?.poolLength?.unit ?? context?.defaultPoolLength.unit ?? "m") === "yd" ? 0.9144 : 1) *
-            100
-          ),
-          poolLengthUnit: (sportOptions?.poolLength?.unit ?? context?.defaultPoolLength.unit ?? "m") === "yd" ? 4 : 2
+          // One of COROS's own pools goes under its id, as Training Hub writes it; any other length is custom (0).
+          poolLengthId: COROS_POOLS.find((pool) => Math.abs(pool.cm - poolCm) <= 1 && pool.unit === poolUnit)?.id ?? 0,
+          poolLength: poolCm,
+          poolLengthUnit: poolUnit
         }
       : {}),
     ...((sport === "indoorClimb" || sport === "bouldering")
@@ -950,7 +996,7 @@ export function buildWorkoutPayload(
     originEssence: 0,
     overview: description.trim().slice(0, 300),
     type: 0,
-    unit: 0,
+    unit: context?.distanceUnit === "imperial" ? 1 : 0,
     exerciseNum: exercises.length,
     totalSets: exercises.length,
     exercises
