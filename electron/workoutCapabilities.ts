@@ -76,8 +76,17 @@ const HYROX_FUNCTIONAL_TARGETS: Readonly<Record<number, readonly WorkoutTargetTy
   4: ["distance", "reps", "time", "open"],
   5: ["distance", "time", "open"],
   6: ["distance", "time", "open"],
-  7: ["distance", "time", "open"],
-  8: ["reps", "time", "open"]
+  7: ["distance", "reps", "time", "open"],
+  8: ["reps", "time", "open"],
+  // Push-ups, lunges in place and functional fitness, as strength exercises.
+  9: ["reps", "time", "open"],
+  10: ["reps", "time", "open"],
+  11: ["reps", "time", "open"]
+};
+
+/** Training Hub's codes for the HYROX stations (its keys table): SkiErg 1 … wall balls 8. */
+export const HYROX_STATION_CODES: Readonly<Record<string, number>> = {
+  T1393: 1, T1394: 2, T1395: 3, T1396: 4, T1007: 4, T1207: 5, T1310: 6, T1064: 7, T1397: 8
 };
 
 export const WORKOUT_SPORT_CAPABILITIES: Readonly<Record<WorkoutSport, SportCapability>> = {
@@ -160,7 +169,8 @@ export const WORKOUT_SPORT_CAPABILITIES: Readonly<Record<WorkoutSport, SportCapa
     stepKinds: STANDARD_KINDS,
     targets: ["routes", "time", "open"],
     restTargets: ["routes", "time", "open"],
-    intensities: ["climbGrade"],
+    // A grade, or Training Hub's "Not set" (the grade type with system 0).
+    intensities: ["climbGrade", "none"],
     defaultIntensity: { type: "climbGrade", system: "yds", relativeToOnsight: 0 },
     supportsGradingSystem: true
   },
@@ -173,7 +183,8 @@ export const WORKOUT_SPORT_CAPABILITIES: Readonly<Record<WorkoutSport, SportCapa
     stepKinds: STANDARD_KINDS,
     targets: ["routes", "time", "open"],
     restTargets: ["routes", "time", "open"],
-    intensities: ["climbGrade"],
+    // A grade, or Training Hub's "Not set" (the grade type with system 0).
+    intensities: ["climbGrade", "none"],
     defaultIntensity: { type: "climbGrade", system: "vScale", relativeToOnsight: 0 },
     supportsGradingSystem: true
   },
@@ -196,9 +207,11 @@ export const WORKOUT_SPORT_CAPABILITIES: Readonly<Record<WorkoutSport, SportCapa
     pbVersion: 9,
     referExercise: { intensityType: 0, hrType: 0, valueType: 0 },
     stepKinds: STANDARD_KINDS,
-    targets: [...ENDURANCE_TARGETS, "reps"],
+    // A run, warm-up or cool-down: reps are a station's.
+    targets: ENDURANCE_TARGETS,
     restTargets: ["time", "hrRecovery", "open"],
-    intensities: [...RUN_INTENSITIES, "weight", "rpe", "speed"],
+    // A run between stations: the run's targets without power or effort pace, and RPE.
+    intensities: ["none", "heartRate", "heartRatePercent", "thresholdPacePercent", "pace", "cadence", "rpe"],
     defaultIntensity: { type: "none" },
     requiresExercise: true
   }
@@ -569,10 +582,10 @@ export const CLIMB_GRADES: Readonly<Record<WorkoutClimbSystem, readonly string[]
     "7a", "7a+", "7b", "7b+", "7c", "7c+", "8a", "8a+", "8b", "8b+", "8c", "8c+",
     "9a", "9a+", "9b", "9b+"
   ],
-  uiaa: ["IV", "V", "VI", "VI+", "VII-", "VII", "VII+", "VIII-", "VIII", "VIII+", "IX-", "IX", "IX+", "X-", "X", "X+", "XI-", "XI", "XI+", "XII-", "XII"],
+  uiaa: ["IV", "IV+", "V", "V+", "VI-", "VI", "VI+", "VII-", "VII", "VII+", "VIII-", "VIII", "VIII+", "IX-", "IX", "IX+", "X-", "X", "X+", "XI-", "XI", "XI+", "XII-", "XII"],
   ewbank: Array.from({ length: 28 }, (_, index) => String(index + 12)),
   vScale: Array.from({ length: 18 }, (_, index) => `V${index}`),
-  font: ["4", "4+", "5", "5+", "6A", "6A+", "6B", "6B+", "6C", "6C+", "7A", "7A+", "7B", "7B+", "7C", "7C+", "8A", "8A+", "8B", "8B+", "8C", "8C+", "9A"]
+  font: ["4", "5", "5+", "6A", "6A+", "6B", "6B+", "6C", "6C+", "7A", "7A+", "7B", "7B+", "7C", "7C+", "8A", "8A+", "8B", "8B+", "8C", "8C+", "9A"]
 };
 
 const HR_TYPE: Readonly<Record<WorkoutHeartRateBasis, number>> = {
@@ -802,10 +815,9 @@ export function encodeCorosIntensity(
     return {
       ...result,
       intensityType: 7,
+      // Training Hub writes the range alone; its percentage fields stay 0.
       intensityValue: Math.round(low),
-      intensityValueExtend: Math.round(high),
-      intensityPercent: encodeCorosPercent(low),
-      intensityPercentExtend: encodeCorosPercent(high)
+      intensityValueExtend: Math.round(high)
     };
   }
 
@@ -847,7 +859,8 @@ export function encodeCorosIntensity(
     intensityType: 10,
     gradeSystem: systemId,
     onsightGradeOffset: 0,
-    intensityValue: gradeIndex < 0 ? 0 : gradeIndex + 1
+    // The grade's place in its system, counted from 0, as Training Hub writes and reads it.
+    intensityValue: gradeIndex < 0 ? 0 : gradeIndex
   };
 }
 
@@ -960,8 +973,11 @@ export function decodeCorosIntensity(
     const system = reverseKey(CLIMB_SYSTEM_IDS, finiteNumber(exercise.gradeSystem) ?? 1) ?? "yds";
     const offset = finiteNumber(exercise.onsightGradeOffset) ?? 0;
     if (offset) return { intensity: { type: "climbGrade", system, relativeToOnsight: offset - 32 } };
+    // Training Hub's "Not set": the grade type with system 0.
+    if (finiteNumber(exercise.gradeSystem) === 0) return { intensity: { type: "none" } };
     const grades = CLIMB_GRADES[system];
-    const absoluteGrade = grades[Math.max(0, Math.round(value) - 1)];
+    // The grade's place in its system, counted from 0.
+    const absoluteGrade = grades[Math.max(0, Math.round(value))];
     return absoluteGrade
       ? { intensity: { type: "climbGrade", system, absoluteGrade } }
       : { intensity: { type: "none" }, reason: `Unknown COROS ${system} grade ${value} is preserved but locked.` };
@@ -995,15 +1011,18 @@ export function validateWorkoutIntensity(
       return `Unsupported ${intensity.basis} heart-rate preset.`;
     }
   }
-  if (intensity.type === "heartRate" && !validRange(intensity.lowBpm, intensity.highBpm, 30, 250)) {
-    return "Heart rate must be a range from 30 to 250 bpm.";
+  if (intensity.type === "heartRate" && !validRange(intensity.lowBpm, intensity.highBpm, 30, 240)) {
+    return "Heart rate must be a range from 30 to 240 bpm.";
   }
   if (["heartRatePercent", "lthrPercent", "thresholdPacePercent", "effortPacePercent", "ftpPercent"].includes(intensity.type)) {
     const preset = "preset" in intensity && intensity.preset !== undefined;
     const custom = "lowPercent" in intensity && intensity.lowPercent !== undefined && intensity.highPercent !== undefined;
     if (preset === custom) return "Percentage intensity requires exactly one preset or custom percentage range.";
-    if (custom && !validRange(intensity.lowPercent!, intensity.highPercent!, 1, 300)) {
-      return "Percentage intensity must be a range from 1% to 300%.";
+    // Training Hub's limits for a range of one's own: heart rate 20–120 %, pace 20–140 %, FTP 40–500 %.
+    const [minimum, maximum] = intensity.type === "ftpPercent" ? [40, 500]
+      : intensity.type === "thresholdPacePercent" || intensity.type === "effortPacePercent" ? [20, 140] : [20, 120];
+    if (custom && !validRange(intensity.lowPercent!, intensity.highPercent!, minimum, maximum)) {
+      return `Percentage intensity must be a range from ${minimum}% to ${maximum}%.`;
     }
   }
   if ((intensity.type === "thresholdPacePercent" || intensity.type === "effortPacePercent") && intensity.preset && !PACE_PRESETS.some((entry) => entry.preset === intensity.preset)) {
@@ -1012,20 +1031,22 @@ export function validateWorkoutIntensity(
   if (intensity.type === "ftpPercent" && intensity.preset && !FTP_PRESETS.some((entry) => entry.preset === intensity.preset)) {
     return "Unsupported FTP preset.";
   }
-  if ((intensity.type === "pace" || intensity.type === "effortPace") && !validRange(intensity.lowSecondsPerKm, intensity.highSecondsPerKm, 1, 3_600)) {
-    return "Pace must be a valid range.";
+  if ((intensity.type === "pace" || intensity.type === "effortPace") && !validRange(intensity.lowSecondsPerKm, intensity.highSecondsPerKm, 120, 1_440)) {
+    return "Pace must be a range from 2:00 to 24:00 per km.";
   }
-  if (intensity.type === "power" && !intensity.preset && !validRange(intensity.lowWatts, intensity.highWatts, 0, 3_000)) {
-    return "Power must be a range from 0 to 3000 watts.";
+  if (intensity.type === "power" && !intensity.preset && !validRange(intensity.lowWatts, intensity.highWatts, 10, 2_000)) {
+    return "Power must be a range from 10 to 2000 watts.";
   }
   if (intensity.type === "power" && intensity.preset && !RUNNING_POWER_PRESETS.some((entry) => entry.preset === intensity.preset)) {
     return "Unsupported running-power preset.";
   }
-  if ((intensity.type === "speed" || intensity.type === "cadence") && !validRange(intensity.low, intensity.high, 0, intensity.type === "speed" ? 200 : 300)) {
+  if ((intensity.type === "speed" || intensity.type === "cadence") && !validRange(intensity.low, intensity.high,
+    intensity.type === "speed" ? 0 : sport === "hyrox" && exerciseKind ? 10 : 30,
+    intensity.type === "speed" ? (sport === "xcSki" ? 100 : 300) : sport === "hyrox" && exerciseKind ? 100 : 300)) {
     return `${formatIntensityType(intensity.type)} is outside the supported range.`;
   }
-  if (intensity.type === "weight" && intensity.mode === "weight" && (!Number.isFinite(intensity.value) || intensity.value < 0 || intensity.value > 2_000)) {
-    return "Weight must be from 0 to 2000.";
+  if (intensity.type === "weight" && intensity.mode === "weight" && (!Number.isFinite(intensity.value) || intensity.value < 0 || intensity.value > 999.5)) {
+    return "Weight must be from 0 to 999.5.";
   }
   if (intensity.type === "swimStroke" && !(intensity.stroke in SWIM_STROKE_IDS)) {
     return "Unsupported swim stroke.";
@@ -1096,6 +1117,8 @@ export function workoutIntensitiesForStep(
 ): readonly WorkoutIntensityType[] {
   const capability = WORKOUT_SPORT_CAPABILITIES[sport];
   if (sport === "strength" && stepKind !== "training") return ["none"];
+  // Training Hub writes no target on a HYROX warm-up, rest or cool-down.
+  if (sport === "hyrox" && stepKind !== "training") return ["none"];
   if (sport === "hyrox" && stepKind === "training" && exerciseKind) {
     return HYROX_FUNCTIONAL_INTENSITIES[exerciseKind] ?? ["weight", "rpe"];
   }
