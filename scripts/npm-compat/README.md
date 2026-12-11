@@ -27,3 +27,15 @@ Remove both shims, with their overrides and the `minimatch-11`/`glob-14`
 aliases, once `npm ls minimatch` would show only minimatch 11 without them
 (electron-builder on @electron/asar 4, and dir-compare, ejs and rimraf
 updated).
+
+## Version overrides
+
+Two more overrides in `package.json` only lift vulnerable versions; no shim:
+
+- `"tar": "^8.0.2"`: app-builder-lib 26 asks for tar `^7.5.7`, and tar 7 has
+  the advisories fixed in 8.0.0–8.0.2. app-builder-lib and node-gyp call only
+  `create` and `extract` (`file`, `cwd`, `strip`, `filter`), which tar 8 keeps.
+  tar 8 needs Node 22, which CI uses. Drop the override once
+  `npm view app-builder-lib dependencies.tar` allows 8.
+- `"cross-spawn": "^7.1.2"`: keeps every copy on 7.1.x (GHSA-ghv9-86vm-4v8m,
+  GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). Its users already accept 7.1.

@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Workouts saved to COROS match Training Hub's own.** Fixed climbing grades were saved one grade too hard (COROS counts them from 0), and the UIAA and Font grade lists now match COROS's (UIAA has IV+, V+ and VI-; Font has no 4+). A climb that doesn't count routes, and any step that waits for your heart rate to drop, now carries no target, as in COROS, and a climb can go without a grade ("Not set"). Swims are saved in COROS's own 25 m, 50 m, 25 yd and 33⅓ m/yd pools. HYROX follows COROS: sandbag lunges can count reps, push-ups, lunges in place and functional fitness are stations, runs can't count reps or carry power, effort pace, speed or weight (RPE they can), warm-ups, rests and cool-downs carry no target, and a station is recognised from COROS's own code. Strength sets can have no rest. New steps carry COROS's own step names and codes, and heart rate, pace, power, weight and percentage targets keep to COROS's limits.
 
+### Security
+
+- **Dependency updates for known vulnerabilities.** cross-spawn 7.1.2 (used to start Coach's tool servers and the build scripts), and for the build tools tar 8 (electron-builder and node-gyp) and minimatch 11.0.12. This clears the 27 advisories OSV-Scanner reported against `package-lock.json`.
+
 ## [0.1.85] - 2026-11-26
 
 ### Added
