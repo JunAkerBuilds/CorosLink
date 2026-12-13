@@ -1,0 +1,22 @@
+{
+  "Adding to COROS…": "正在添加到 COROS…",
+  "Amount": "量",
+  "COROS workout library": "COROS 训练库",
+  "Calendar unchanged": "日历未更改",
+  "Fastest {effort}": "最快 {effort}",
+  "Goal {time}": "目标 {time}",
+  "Last week": "最近一周",
+  "Last {n} weeks": "最近 {n} 周",
+  "Right on your {goal} goal": "正好达到 {goal} 目标",
+  "Search conversations": "搜索对话",
+  "Stations, in race order": "站点，按比赛顺序",
+  "Your usual": "你的常规范围",
+  "about {time}": "约 {time}",
+  "after {leg}": "在 {leg} 之后",
+  "replaces {name}": "替换 {name}",
+  "{gap} inside your {goal} goal": "比 {goal} 目标快 {gap}",
+  "{gap} off your {goal} goal": "比 {goal} 目标慢 {gap}",
+  "{low}–{high}": "{low}–{high}",
+  "{n} running": "跑步 {n}",
+  "{n} stations": "{n} 个站点"
+}

@@ -10,7 +10,7 @@ import { useLoaded } from "@/data/core";
 import { formatDay, formatDistance, formatPaceValue, paceOver } from "@/lib/activities";
 import { exact } from "@/lib/activityDetail";
 import { compareHref, filterCandidates, MAX_OTHERS, type Candidate, type PickFilter, type SuggestionWhy } from "@/lib/compare";
-import { msg, t } from "@/lib/i18n";
+import { locale, msg, t } from "@/lib/i18n";
 import { Swatch, sideColors } from "./parts";
 import "@/app/(app)/activities/compare.css";
 
@@ -42,7 +42,10 @@ function Picker({ choices, preset, close }: { choices: CompareChoices; preset?: 
   const [query, setQuery] = useState("");
   const [sel, setSel] = useState<readonly string[]>(() => (preset?.length ? preset.filter((x) => x !== a.id) : suggested.slice(0, 1).map((s) => s.id)).slice(0, MAX_OTHERS));
   const [top, setTop] = useState(0);
-  const shown = useMemo(() => filterCandidates(candidates, filter, query, formatDay), [candidates, filter, query]);
+  const tag = locale();
+  const labels = useMemo(() => new Map(candidates.map((c) => [tag + c.start, formatDay(c.start)])), [tag, candidates]);
+  const shown = useMemo(() => filterCandidates(candidates, filter, query, (start) => labels.get(tag + start) ?? ""),
+    [candidates, filter, query, labels, tag]);
   const byId = useMemo(() => new Map(candidates.map((c) => [c.id, c])), [candidates]);
   const full = sel.length >= MAX_OTHERS;
   const toggle = (cid: string) => setSel((now) => (now.includes(cid) ? now.filter((x) => x !== cid) : now.length >= MAX_OTHERS ? now : [...now, cid]));

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CoachDock } from "@/components/coach/CoachDock";
+import { LazyCoachDock } from "./LazyCoachDock";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { PageTile } from "@/components/shell/paletteIcons";
 import { paletteGrid, paletteMove, type PaletteEntry } from "@/components/shell/paletteLayout";
@@ -191,7 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
         <div id="main" className="shell-main">{children}</div>
-        <CoachDock />
+        <LazyCoachDock />
       </div>
       {palette ? <Palette onClose={() => setPalette(false)} /> : null}
     </div>

@@ -111,9 +111,9 @@ describe("weekly backup", () => {
     expect(backupsToRemove(names)).toEqual(["C-LINK weekly 2026-10-01.clinkbackup"]);
   });
 
-  it("writes the real data to the folder when on, and not again within the week", async () => {
+  it.each(["disk", "memory"])("backs up the current %s store once a week", async (kind) => {
     const dir = folder(), backups = path.join(dir, "out");
-    const real = new LocalStore(path.join(dir, "clink.db"));
+    const real = new LocalStore(kind === "memory" ? ":memory:" : path.join(dir, "clink.db"));
     real.seed([{ collection: "feel.check", id: "2026-11-21", body: { feel: 4 } }]);
     const run = new FirstRun(dir, host({ backupFolder: backups }, real));
     expect(await run.backUpIfDue(NOW)).toBeNull(); // off
@@ -123,8 +123,26 @@ describe("weekly backup", () => {
     const files = readdirSync(backups);
     expect(files).toHaveLength(1);
     expect(files[0]).toMatch(/^C-LINK weekly \d{4}-\d{2}-\d{2}\.clinkbackup$/);
-    expect((await unpackBackup(readFileSync(path.join(backups, files[0])))).items).toHaveLength(1);
+    expect((await unpackBackup(readFileSync(path.join(backups, files[0])))).items).toEqual(real.items());
     expect(await run.backUpIfDue(new Date())).toBeNull();
     expect(existsSync(path.join(dir, "setup.json"))).toBe(true);
   });
+});
+
+it("streams a restorable snapshot and keeps the previous backup when an output exceeds the restore limit", async () => {
+  const { weeklyBackup } = await import("./weeklyBackup");
+  const dir = folder(), database = path.join(dir, "clink.db"), target = path.join(dir, "safe.clinkbackup");
+  const store = new LocalStore(database);
+  try {
+    store.write([{ collection: "activity.journal", id: "keep", body: { note: '“跑步”\n8 km' } },
+      { collection: "activity", id: "deleted", body: { name: "Removed" } }]);
+    store.write([{ collection: "activity", id: "deleted", deleted: true }]);
+    const job = { database, target, createdAt: NOW.toISOString() };
+    await weeklyBackup(job);
+    const first = readFileSync(target);
+    expect(await unpackBackup(first)).toEqual({ createdAt: job.createdAt, items: store.items() });
+    await expect(weeklyBackup(job, 100)).rejects.toThrow("restore limit");
+    expect(readFileSync(target)).toEqual(first);
+    expect(readdirSync(dir).some((name) => name.endsWith(".tmp"))).toBe(false);
+  } finally { store.close(); }
 });

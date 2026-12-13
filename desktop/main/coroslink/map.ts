@@ -17,7 +17,7 @@ export function sportOf(code: number): NativeSport {
     case 201: return "indoorBike";
     case 300: return "poolSwim";
     case 301: return "openWater";
-    case 400: case 401: case 901: case 902: return "cardio";
+    case 400: case 401: case 901: case 902: case 903: case 904: case 905: case 906: return "cardio";
     case 402: return "strength";
     case 500: case 501: case 502: case 503: case 10002: return "ski";
     case 700: case 701: case 702: case 704: return "row";

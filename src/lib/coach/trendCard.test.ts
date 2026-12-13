@@ -42,7 +42,7 @@ describe("the trend card, health metrics", () => {
   it("draws a saved health card as before: usual range band, nights, the marked day", () => {
     const out = html(SAVED_HEALTH);
     expect(out).toContain("cc-band");
-    expect(out).toContain("Your usual range");
+    expect(out).toContain("Your usual");
     expect(out).toContain("last 30 nights");
     expect(out).toContain("var(--h-cyan)");
     expect(out).toContain("var(--h-coral)");

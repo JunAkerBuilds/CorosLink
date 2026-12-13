@@ -4,7 +4,7 @@ import type { HubDay, HubExercise, HubMoveProgress, HubPlannedWorkout, HubSavedW
 import type { HubSession, TrainingHub } from "./client";
 import { HubMoveFailed, HubProblem } from "./errors";
 import { at, int, isObject, list, num, text, word, type Json, type JsonObject } from "./json";
-import { hubTotals, sportOfCode, usesExercises } from "./rules";
+import { hubTotals, isClimb, sportOfCode, usesExercises } from "./rules";
 import { attachSources, buildProgram, readCatalog, readProgram, toWeb, type SourcedWorkout, type Units } from "./workout";
 import { t } from "@/lib/i18n";
 
@@ -119,6 +119,14 @@ async function calculate(hub: TrainingHub, session: HubSession, program: JsonObj
   }
   const sets = at(calculation, "planSets");
   if (sets !== undefined && sets !== null) { result.sets = sets; result.totalSets = sets; }
+  // A climb's pitches are its routes, each repeat counted, as Training Hub counts them itself.
+  const sport = sportOfCode(int(program.sportType));
+  if (sport && isClimb(sport)) {
+    const workout = readProgram(program);
+    if (workout) {
+      result.pitch = workout.blocks.reduce((sum, block) => sum + (block.repeats ?? 1) * block.steps.reduce((n, step) => n + (step.target === "routes" ? step.count ?? 0 : 0), 0), 0);
+    }
+  }
   return result;
 }
 
@@ -177,7 +185,7 @@ export async function copyScheduled(hub: TrainingHub, session: HubSession, where
 async function put(hub: TrainingHub, session: HubSession, program: JsonObject, day: HubDay): Promise<string> {
   const existing = await scheduled(hub, session, day, day);
   const idInPlan = existing.maxIdInPlan + 1;
-  const entity: JsonObject = { happenDay: dayCode(day), idInPlan, sortNoInSchedule: existing.workouts.length + 1 };
+  const entity: JsonObject = { happenDay: dayCode(day), idInPlan, sortNo: 0, dayNo: 0, sortNoInPlan: 0, sortNoInSchedule: existing.workouts.length + 1 };
   if (Array.isArray(program.exerciseBarChart)) entity.exerciseBarChart = program.exerciseBarChart;
   await hub.post("training/schedule/update", {
     entities: [entity], programs: [{ ...program, idInPlan }],

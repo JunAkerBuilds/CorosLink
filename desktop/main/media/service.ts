@@ -38,18 +38,30 @@ export interface MediaTrack extends LibraryTrack {
   onWatch: string | null;
 }
 
-export interface MediaState { watch: WatchStatus; library: MediaTrack[]; job: Job | null; ejected: boolean; downloading: number }
+export interface MediaState { revision: string; watch: WatchStatus; library: MediaTrack[]; job: Job | null; ejected: boolean; downloading: number }
 
 /** Biggest file the page can add (the watch caps nothing smaller, and a longer MP3 than this isn't music). */
 const MAX_UPLOAD = 512 * 1024 * 1024;
 /** Left free on the watch so its own files (activities, logs) still have room. */
 const HEADROOM = 50 * 1024 * 1024;
 
-/** The watch track a library track is, by the name it was sent as (or its own) and its size. */
-export function findOnWatch(track: LibraryTrack, watch: readonly WatchTrack[]): WatchTrack | undefined {
-  const names = [track.sentAs, lowercaseMp3(track.file)].filter(Boolean).map((n) => fileKey(lowercaseMp3(n!)));
-  return watch.find((w) => w.bytes === track.bytes && names.includes(fileKey(lowercaseMp3(w.name))));
+/** Preserve the first match in watch order, including when both the original name and sent name exist. */
+export function watchMatcher(watch: readonly WatchTrack[]): (track: LibraryTrack) => WatchTrack | undefined {
+  const byFile = new Map<string, number>();
+  const key = (bytes: number, name: string) => bytes + ":" + fileKey(lowercaseMp3(name));
+  watch.forEach((w, i) => {
+    const k = key(w.bytes, w.name);
+    if (!byFile.has(k)) byFile.set(k, i);
+  });
+  return (track) => {
+    const own = byFile.get(key(track.bytes, track.file));
+    const sent = track.sentAs ? byFile.get(key(track.bytes, track.sentAs)) : undefined;
+    const i = own === undefined ? sent : sent === undefined ? own : Math.min(own, sent);
+    return i === undefined ? undefined : watch[i];
+  };
 }
+
+export const findOnWatch = (track: LibraryTrack, watch: readonly WatchTrack[]) => watchMatcher(watch)(track);
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const problem = (message: string, code = "problem", status = 400) => json({ error: { code, message } }, status);
@@ -113,7 +125,8 @@ export class MediaService {
     try {
       const watch = await this.drive.status();
       if (!watch.connected || this.job?.running) return;
-      const ids = this.pending.filter((id) => { const t = this.library.get(id); return t && !findOnWatch(t, watch.tracks); });
+      const match = watchMatcher(watch.tracks);
+      const ids = this.pending.filter((id) => { const t = this.library.get(id); return t && !match(t); });
       this.pending = [];
       if (ids.length) await this.send(ids).catch((error) => this.log(`Media: sending downloads to the watch failed: ${String(error)}`));
     } finally {
@@ -121,12 +134,20 @@ export class MediaService {
     }
   }
 
+  // WatchDrive returns the same immutable scan until invalidated. A job progress tick changes neither list.
+  private matched?: { watch: WatchStatus; version: number; library: MediaTrack[]; revision: string };
+
   async state(): Promise<MediaState> {
     const watch = await this.drive.status();
     if (watch.connected) { this.ejected = false; void this.flush(); }
-    const library = this.library.list().map((t) => ({ ...t, onWatch: findOnWatch(t, watch.tracks)?.path ?? null }));
+    if (this.matched?.watch !== watch || this.matched.version !== this.library.revision) {
+      const match = watchMatcher(watch.tracks);
+      const library = this.library.list().map((t) => ({ ...t, onWatch: match(t)?.path ?? null }));
+      this.matched = { watch, version: this.library.revision, library, revision: randomUUID() };
+    }
+    const { library, revision } = this.matched;
     const downloading = this.services.downloads.list().filter((j) => j.state === "waiting" || j.state === "working").length;
-    return { watch, library, job: this.job, ejected: this.ejected, downloading };
+    return { revision, watch, library, job: this.job, ejected: this.ejected, downloading };
   }
 
   /** Sends library tracks to the watch, one after another in the order given; tracks already there are skipped. */
@@ -134,7 +155,8 @@ export class MediaService {
     if (this.job?.running) throw new WatchProblem(t("The watch is already being sent music."), "busy");
     const watch = await this.drive.status();
     if (!watch.connected) throw new WatchProblem(t("Plug in your watch first."), "noWatch");
-    const tracks = wanted.map((id) => this.library.get(id)).filter((t): t is LibraryTrack => !!t && !findOnWatch(t, watch.tracks));
+    const match = watchMatcher(watch.tracks);
+    const tracks = wanted.map((id) => this.library.get(id)).filter((t): t is LibraryTrack => !!t && !match(t));
     if (!tracks.length) throw new WatchProblem(t("Those tracks are already on the watch."), "nothing");
     this.copy(watch.freeBytes, tracks.map((t) => ({ file: this.library.pathOf(t), name: t.file, title: t.title, bytes: t.bytes, done: (name: string) => this.library.markSent(t.id, name) })));
   }
@@ -155,6 +177,8 @@ export class MediaService {
 
   /** Starts copying files to the watch one at a time, in order. Checks there's room first. */
   private copy(free: number | undefined, items: { file: string; name: string; title: string; bytes: number; done?: (name: string) => void }[], book?: string): void {
+    // Another send may have started while we awaited the shared watch scan.
+    if (this.job?.running) throw new WatchProblem(t("The watch is already being sent music."), "busy");
     const totalBytes = items.reduce((a, t) => a + t.bytes, 0);
     if (free != null && totalBytes + HEADROOM > free) {
       const over = totalBytes + HEADROOM - free;
@@ -290,7 +314,11 @@ export class MediaService {
       const served = await this.services.answer(request.method, route, url, body);
       if (served !== null) return json(served);
       switch (`${request.method} ${route}`) {
-        case "GET /": return json(await this.state());
+        case "GET /": {
+          const current = await this.state();
+          const { revision, job, downloading, ejected } = current;
+          return json(url.searchParams.get("since") === revision ? { revision, job, downloading, ejected } : current);
+        }
         case "POST /refresh": this.drive.invalidate(); return json(await this.state());
         case "POST /library/reveal": {
           const track = this.library.get(String(body.id ?? ""));

@@ -1,5 +1,6 @@
 // The text Coach's read tools hand to the model, built from the athlete's own items. Pure. Numbers keep the
 // precision the phone sent. Names and notes the athlete typed go through `quoted`.
+import { climbOf, supportsElevation } from "@/lib/activityElevation";
 import type { HubCalendarDay, HubWorkout } from "@/data/hub";
 import { activeKcalByDay, usableProfile } from "@/data/sync/fuel";
 import { restingKcal } from "@/data/sync/fuelTargets";
@@ -41,7 +42,8 @@ export function activityLine(a: NativeActivity, clock: Clock): string {
   if (finite(a.averageHR)) parts.push(`avg HR ${a.averageHR}`);
   if (finite(a.maxHR)) parts.push(`max HR ${a.maxHR}`);
   if (finite(a.trainingLoad)) parts.push(`load ${a.trainingLoad}`);
-  if (finite(a.elevationGain) && a.elevationGain > 0) parts.push(`+${Math.round(a.elevationGain)} m`);
+  const gain = climbOf(a);
+  if (gain != null) parts.push(`+${Math.round(gain)} m`);
   if (finite(a.averagePower)) parts.push(`${a.averagePower} W`);
   return `${parts.join(" · ")} [id ${a.id}]`;
 }
@@ -138,7 +140,7 @@ export function activityTotals(list: readonly NativeActivity[], clock: Clock, gr
     if (sec && m) { t.paceSeconds += sec; t.paceMeters += m; }
     if (sec && finite(a.averageHR)) { t.hrSeconds += sec; t.hrSum += a.averageHR * sec; }
     if (finite(a.trainingLoad)) t.load += a.trainingLoad;
-    if (finite(a.elevationGain) && a.elevationGain > 0) t.climb += a.elevationGain;
+    t.climb += climbOf(a) ?? 0;
   }
   const keys = [...periods.keys()].sort().reverse();
   const out = [`${list.length} ${list.length === 1 ? "activity" : "activities"} from ${span}, totals by ${group}, newest first${keys.length > MAX_GROUPS ? `, newest ${MAX_GROUPS} of ${keys.length} ${group}s shown (group by a longer period or narrow the range for the rest)` : ""}:`];
@@ -179,8 +181,8 @@ export function readActivity(items: AthleteItems, clock: Clock, id: unknown): st
   if (laps.length) {
     out.push(`Laps (${laps.length}):`);
     for (const l of laps.slice(0, 60)) {
-      const p = finite(l.distanceM) && l.distanceM > 0 ? ` · ${clockText(l.durationS / (l.distanceM / 1000), 2)} /km` : "";
-      out.push(`  ${l.n}${l.name ? ` "${quoted(l.name, 40)}"` : ""}: ${finite(l.distanceM) ? `${l.distanceM.toFixed(0)} m · ` : ""}${clockText(l.durationS, 2)}${p}${finite(l.avgHr) ? ` · HR ${l.avgHr}` : ""}${finite(l.maxHr) ? ` (max ${l.maxHr})` : ""}${finite(l.cadence) ? ` · ${l.cadence} spm` : ""}${finite(l.elevationM) ? ` · ${l.elevationM >= 0 ? "+" : ""}${l.elevationM} m` : ""}`);
+      const p = finite(l.distanceM) && l.distanceM > 0 && l.durationS > 0 ? ` · ${speedWords(familyOf(a.sport), l.distanceM / l.durationS)}` : "";
+      out.push(`  ${l.n}${l.name ? ` "${quoted(l.name, 40)}"` : ""}: ${finite(l.distanceM) ? `${l.distanceM.toFixed(0)} m · ` : ""}${clockText(l.durationS, 2)}${p}${finite(l.avgHr) ? ` · HR ${l.avgHr}` : ""}${finite(l.maxHr) ? ` (max ${l.maxHr})` : ""}${finite(l.cadence) ? ` · ${l.cadence} spm` : ""}${supportsElevation(a) && finite(l.elevationM) ? ` · ${l.elevationM >= 0 ? "+" : ""}${l.elevationM} m` : ""}`);
     }
   }
   const zones = d.zones ?? [];
@@ -216,8 +218,8 @@ export interface Track {
 }
 
 /** The track an activity's stored streams give, or null with fewer than two samples. */
-export function trackOf(items: AthleteItems, id: string): Track | null {
-  const s = items.details[id]?.streams;
+export function trackOf(items: AthleteItems, activity: NativeActivity): Track | null {
+  const s = items.details[activity.id]?.streams;
   const n = s?.x?.length ?? 0;
   if (!s || n < 2) return null;
   const at = (v: number[] | undefined, i: number) => (v && finite(v[i]) ? v[i] : undefined);
@@ -230,7 +232,7 @@ export function trackOf(items: AthleteItems, id: string): Track | null {
     if (s.axis === "distance") { dist[i] = s.x[i]; time[i] = time[i - 1] + (v !== undefined && v > 0.2 ? dx / v : NaN); }
     else { time[i] = s.x[i]; dist[i] = dist[i - 1] + (v !== undefined ? v * dx : NaN); }
   }
-  return { n, axis: s.axis, dist, time, speed: s.speedMps, hr: s.hr, cadence: s.cadence, power: s.powerW, elevation: s.elevationM };
+  return { n, axis: s.axis, dist, time, speed: s.speedMps, hr: s.hr, cadence: s.cadence, power: s.powerW, elevation: supportsElevation(activity) ? s.elevationM : undefined };
 }
 
 /**
@@ -241,7 +243,7 @@ export function trackOf(items: AthleteItems, id: string): Track | null {
 export function readStreams(items: AthleteItems, clock: Clock, id: unknown, input: StreamsInput = {}): string {
   const a = findActivity(items, id);
   if (!a) return "No activity with that id. Use an id from read_activities.";
-  const track = trackOf(items, a.id);
+  const track = trackOf(items, a);
   if (!track) return `${activityLine(a, clock)}\nNo streams stored for this activity: only its summary${items.details[a.id]?.laps?.length ? " and laps (read_training activity)" : ""}.`;
   const s = items.details[a.id]!.streams!, n = track.n, { dist, time } = track;
   const fam = familyOf(a.sport);
@@ -253,7 +255,8 @@ export function readStreams(items: AthleteItems, clock: Clock, id: unknown, inpu
   for (let i = 0; i < n; i++) if ((!finite(lo) || along[i] >= lo) && (!finite(hi) || along[i] <= hi)) picked.push(i);
   if (picked.length < 2) return `${activityLine(a, clock)}\nNothing recorded between ${finite(lo) ? lo : "the start"} and ${finite(hi) ? hi : "the end"} ${byKm ? "km" : "minutes"}.`;
   const rows = Math.max(1, Math.min(MAX_STREAM_ROWS, Math.round(input.points ?? STREAM_ROWS), picked.length - 1));
-  const have = (["speedMps", "hr", "cadence", "powerW", "elevationM"] as const).filter((k) => s[k]?.some(finite));
+  const have = (["speedMps", "hr", "cadence", "powerW", "elevationM"] as const).filter((k) => (k === "elevationM" ? track.elevation : s[k])?.some(finite));
+  if (!have.length) return `${activityLine(a, clock)}\nNo usable streams for this activity.`;
   const totalS = time[n - 1], spacing = finite(totalS) && totalS > 0 ? `about one every ${round(totalS / (n - 1), 1)} s` : `about one every ${round((dist[n - 1] - dist[0]) / (n - 1), 1)} m`;
   const out = [
     activityLine(a, clock),
@@ -261,7 +264,7 @@ export function readStreams(items: AthleteItems, clock: Clock, id: unknown, inpu
   ];
   for (let r = 0; r < rows; r++) {
     const i0 = picked[Math.floor((r * (picked.length - 1)) / rows)], i1 = picked[Math.floor(((r + 1) * (picked.length - 1)) / rows)];
-    const parts = [`km ${round(dist[i1] / 1000, 2).toFixed(2)}`];
+    const parts = finite(dist[i1]) ? [`km ${round(dist[i1] / 1000, 2).toFixed(2)}`] : [];
     if (finite(time[i1])) parts.push(clockText(time[i1]));
     const dd = dist[i1] - dist[i0], dt = time[i1] - time[i0];
     if (s.speedMps && finite(dd) && finite(dt) && dt > 0 && dd > 0) parts.push(speedWords(fam, dd / dt));
@@ -273,7 +276,7 @@ export function readStreams(items: AthleteItems, clock: Clock, id: unknown, inpu
     mean(s.hr, " bpm", 1);
     mean(s.cadence, " spm", 1);
     mean(s.powerW, " W", 1);
-    const e = at(s.elevationM, i1);
+    const e = at(track.elevation, i1);
     if (e !== undefined) parts.push(`${round(e, 1)} m`);
     out.push(parts.join(" · "));
   }

@@ -22,10 +22,10 @@ const LOG: NativeGymWorkout[] = [
 const NAMES = { "squat-barbell": "Back squat", "romanian-deadlift-barbell": "Romanian deadlift" };
 
 describe("the athlete's last logged sets", () => {
-  it("keeps each exercise's newest workout, its heaviest working weight and the most reps at it, warm-ups left out", () => {
+  it("keeps each exercise's newest workout, its heaviest working weight and the most reps at it, warm-ups left out, and the best weight ever", () => {
     const h = liftHistory(LOG, NAMES);
-    expect(h.get("back squat")).toEqual({ kg: 80, reps: 6, seconds: 0 });
-    expect(h.get("squat barbell")).toEqual({ kg: 80, reps: 6, seconds: 0 });
+    expect(h.get("back squat")).toEqual({ kg: 80, reps: 6, seconds: 0, best: 100 });
+    expect(h.get("squat barbell")).toEqual({ kg: 80, reps: 6, seconds: 0, best: 100 });
     expect(h.get("romanian deadlift")).toEqual({ kg: 70, reps: 8, seconds: 0 });
     expect(h.get("walking lunge")).toEqual({ kg: 0, reps: 9, seconds: 0 });
     expect(h.get("plank")).toEqual({ kg: 0, reps: 0, seconds: 40 });

@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
+import { ErrorBoundary } from "@/components/ui";
+import { t } from "@/lib/i18n";
 import { latestCard, onCardChanged, type CoachBlock } from "@/data/coach";
 import { Brief, Failed, Note, PlanChange, Question, Working, Workout } from "./ActionCards";
 import { Compare, Debrief, Fuel, PlanCheck, Recap, Today, Trend } from "./AnswerCards";
@@ -12,9 +14,19 @@ import { RaceOutlook } from "./RaceOutlook";
 import { Muscles } from "./MusclesCard";
 import { Zones } from "./ZonesCard";
 import { RouteHistory } from "./RouteHistoryCard";
+import { Metric, Readiness } from "./HealthCards";
 
-/** One piece of a Coach reply: a paragraph, a card, or a small note line. */
-export function CoachBlockView({ block: given }: { block: CoachBlock }) {
+/** One piece of a Coach reply: a paragraph, a card, or a small note line. One that can't be drawn says so in its
+ *  place, so it never takes the conversation (or the window) with it. */
+export const CoachBlockView = memo(function CoachBlockView({ block }: { block: CoachBlock }) {
+  return (
+    <ErrorBoundary resetKey={block} fallback={() => <p className="cc-unshown">{t("This card couldn't be shown.")}</p>}>
+      <BlockView block={block} />
+    </ErrorBoundary>
+  );
+});
+
+function BlockView({ block: given }: { block: CoachBlock }) {
   const block = useLatest(given);
   switch (block.kind) {
     case "text": return <p>{block.text}</p>;
@@ -42,6 +54,9 @@ export function CoachBlockView({ block: given }: { block: CoachBlock }) {
     case "failed": return <Failed card={block} />;
     case "muscles": return <Muscles card={block} />;
     case "note": return <Note line={block} />;
+    case "readiness": return <Readiness card={block} />;
+    case "metric": return <Metric card={block} />;
+    default: return null;
   }
 }
 

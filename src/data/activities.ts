@@ -1,4 +1,5 @@
 import { fromSample, fromSynced, NotWiredError, type Loaded } from "@/data/core";
+import { preferredNote, readNote, WORKOUT_FACTS_VERSION } from "@/lib/ai/workoutNote";
 import { createStore } from "@/data/local/store";
 import { language, t } from "@/lib/i18n";
 import { imperial } from "@/lib/units";
@@ -10,7 +11,7 @@ import { hubRenameActivity, hubSaveFeeling, hubSession } from "@/data/hub";
 import { put, remove } from "@/data/sync/engine";
 import { trainingOfAsync } from "@/data/sync/trainingLocal";
 import {
-  activitiesFromItems, activityFromNative, detailFromBody, exerciseNames, gymWorkoutFromWatch, matchGymWorkout, strengthFromGym, strengthFromWatch,
+  activitiesFromItems, activityFromNative, detailFromBody, exerciseNames, gymWorkoutFromWatch, gymMatcher, strengthFromGym, strengthFromWatch,
 } from "@/data/sync/activities";
 import { setsEffort } from "@/lib/activityDetail";
 import { workoutDetail } from "@/data/sync/strength";
@@ -23,6 +24,8 @@ export const SPORTS: readonly Sport[] = ["Run", "Ride", "Strength", "Swim", "Oth
 
 /** One row of the activities table. Durations are seconds with hundredths kept. */
 export interface Activity {
+  /** Preserved from the native sport before grouping by family. */
+  supportsElevation?: boolean;
   id: string;
   /** Local start time, `YYYY-MM-DDTHH:MM`. */
   start: string;
@@ -193,6 +196,7 @@ export interface ActivityExtras {
   /** Lowest and highest reading of the watch's own thermometer, °C. */
   watchTempC?: [number, number];
   summary?: string;
+  summaryOutdated?: boolean;
   weather?: Weather;
   journal?: { felt?: number; tags?: string[]; note?: string; /** COROS has the same. */ coros?: boolean };
   gear?: { name: string; note?: string };
@@ -244,7 +248,13 @@ export async function listActivities(): Promise<Loaded<Activity[]>> {
 export async function getActivity(id: string): Promise<Loaded<ActivityDetail | null>> {
   const view = await syncView();
   if (!view) return fromSample(sampleActivityDetail(id));
-  return fromSynced(await syncedDetail(view, id, true));
+  const detail = await syncedDetail(view, id, true);
+  const result = fromSynced(detail);
+  if (detail && !detail.extras?.weather) {
+    result.refresh = weatherFor(detail).then((weather) =>
+      weather ? fromSynced({ ...detail, extras: { ...detail.extras, weather } }) : null);
+  }
+  return result;
 }
 
 /**
@@ -255,18 +265,18 @@ export async function syncedDetail(view: SyncView, id: string, page: boolean): P
   const body = view.get("activity", id);
   const activity = body ? activityFromNative(id, body) : null;
   if (!body || !activity) return null;
-  const gym = matchGymWorkout(body, view.all("gym.workout").map((w) => w.body));
+  const phone = body.sport === "strength" ? view.all("gym.workout").map((w) => w.body) : [];
+  const match = gymMatcher(phone), gym = match(body);
   const recording = view.get("activity.detail", id);
   const correction = view.get("strength.correction", id);
   const names = exerciseNames(view);
   // A strength workout's effort ranks among the others' efforts from their sets.
   let setScores: Map<string, number> | undefined;
   if (body.sport === "strength") {
-    const phone = view.all("gym.workout").map((w) => w.body);
     setScores = new Map();
     for (const x of view.all("activity")) {
       if (x.body.sport !== "strength" || x.body.start == null) continue;
-      const logged = matchGymWorkout(x.body, phone);
+      const logged = match(x.body);
       const session = logged ? strengthFromGym(logged, x.body.start, names) : strengthFromWatch(view.get("activity.detail", x.id)?.sets, view.get("strength.correction", x.id), names);
       const score = setsEffort(session?.exercises);
       if (score != null) setScores.set(x.id, score);
@@ -281,28 +291,25 @@ export async function syncedDetail(view: SyncView, id: string, page: boolean): P
   if (body.sport === "strength" && !gym && watchOrder(recording?.sets).length > 0) detail.editSets = { corrected: correctionFor(recording?.sets, correction) != null };
   if (body.sport === "strength" && body.start != null) {
     // Compared with every earlier workout, the ones the watch logged alone among them, as the Strength screen does.
-    const phone = view.all("gym.workout").map((w) => w.body);
     const named = { ...names };
     const watchOnly = view.all("activity").flatMap((x) => {
-      if (x.body.sport !== "strength" || matchGymWorkout(x.body, phone)) return [];
+      if (x.body.sport !== "strength" || match(x.body)) return [];
       const w = gymWorkoutFromWatch(x.id, x.body, view.get("activity.detail", x.id), named, view.get("strength.correction", x.id));
       return w?.entries?.length ? [w] : [];
     });
     const own = gym ?? watchOnly.find((w) => w.id === id);
     if (own) detail.extras = { ...detail.extras, workout: workoutDetail(own, [...phone, ...watchOnly], named, undefined, body.start) };
   }
-  // The note C-LINK wrote about this workout (the server's summary endpoint or the phone), in the app's
-  // language when there is one in it, else whichever was written last.
+  // Prefer the app's language and then the newest facts revision for that language.
   const notes = view.all("ai.note").map((n) => n.body).filter((n) => n.kind === "workout" && n.key === id && n.text);
   const lang = language();
-  const base = lang.split("-")[0];
-  const note = notes.find((n) => n.language.split("-")[0] === base) ?? notes.sort((a, b) => b.writtenAt - a.writtenAt)[0];
+  const note = preferredNote(notes, lang);
   const journal = view.get("activity.journal", id);
   if (journal && (journal.felt || journal.note)) detail.extras = { ...detail.extras, journal: { felt: journal.felt, note: journal.note, coros: journal.coros === true } };
-  if (note) detail.extras = { ...detail.extras, summary: note.text };
+  if (note) detail.extras = { ...detail.extras, summary: note.text, summaryOutdated: (note.factsVersion ?? 0) < WORKOUT_FACTS_VERSION };
   else if (page) askForNote(id, lang);
   if (!detail.extras?.weather) {
-    const weather = page ? await weatherFor(detail) : weatherStore.get()[id] ?? null;
+    const weather = weatherStore.get()[id];
     if (weather) detail.extras = { ...detail.extras, weather };
   }
   return detail;
@@ -315,7 +322,16 @@ const weatherStore = createStore<Record<string, Weather>>("activity.weather.v2",
  * The weather at the start of an outdoor activity's route, from Open-Meteo. Null for one without a route,
  * and quietly null when Open-Meteo can't be reached: the card then stays empty.
  */
-async function weatherFor(detail: ActivityDetail): Promise<Weather | null> {
+const weatherRequests = new Map<string, Promise<Weather | null>>();
+function weatherFor(detail: ActivityDetail): Promise<Weather | null> {
+  const id = detail.activity.id, pending = weatherRequests.get(id);
+  if (pending) return pending;
+  const request = fetchWeather(detail).finally(() => weatherRequests.delete(id));
+  weatherRequests.set(id, request);
+  return request;
+}
+
+async function fetchWeather(detail: ActivityDetail): Promise<Weather | null> {
   const a = detail.activity;
   const cached = weatherStore.get()[a.id];
   if (cached) return cached;
@@ -372,7 +388,11 @@ export async function writeNoteAgain(id: string): Promise<void> {
     const said = ((await response.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message;
     throw new Error(said ?? t("C-LINK couldn't finish that. Try again."));
   }
-  await syncNow().catch(() => {});
+  const result = await response.json() as { written?: boolean; saved?: boolean; note?: unknown };
+  const winner = readNote(result.note);
+  const corrected = winner?.key === id && (winner.factsVersion ?? 0) >= WORKOUT_FACTS_VERSION;
+  if (!corrected || (result.written && !result.saved)) throw new Error(t("C-LINK couldn't finish that. Try again."));
+  await syncNow();
 }
 
 export async function exportActivityFit(id: string): Promise<never> {

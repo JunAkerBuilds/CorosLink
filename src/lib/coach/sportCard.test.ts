@@ -21,7 +21,9 @@ describe("choosing a workout card's picture by sport", () => {
   it("gives every sport Coach can write its own picture", () => {
     const kinds: Record<HubSport, string> = { run: "intervals", trailRun: "intervals", bike: "intervals", xcSki: "intervals", swim: "swim", strength: "strength", hyrox: "hyrox", indoorClimb: "climb", bouldering: "climb" };
     for (const [sport, kind] of Object.entries(kinds)) expect(bodyKindFor(sport as HubSport, 5)).toBe(kind);
-    expect(new Set(Object.values(SPORT_HUE)).size).toBe(9);
+    // The iOS hue map (Restructure canvas, CK2System): climbing and bouldering share coral, every other sport has its own.
+    expect(new Set(Object.values(SPORT_HUE)).size).toBe(8);
+    expect(SPORT_HUE).toMatchObject({ run: "mint", bike: "blue", swim: "sky", strength: "pink", hyrox: "orange", indoorClimb: "coral", bouldering: "coral" });
   });
   it("says a one-step session plainly instead of drawing one block, except where the sport's list is the point", () => {
     expect(bodyKindFor("run", 1)).toBe("simple");
@@ -58,13 +60,14 @@ describe("a strength card", () => {
       ["work", "Back squat", "4 × 6", "82.5 kg", "2:30 rest"],
       ["work", "Walking lunge", "3 × 10", "Bodyweight", "1:30 rest"],
       ["work", "Plank", "3 × 0:45", "Bodyweight", "45 s rest"],
-      ["work", "Leg curl", "2 × to lap", "", ""],
+      // No rest given: the minute COROS saves it with.
+      ["work", "Leg curl", "2 × to lap", "", "1:00 rest"],
     ]);
     expect(c.body).toMatchObject({ unit: "exercises", count: 4 });
   });
   it("counts exercises, sets and an estimated time", () => {
-    // 8:00 + (4×18 s + 3×150) + (3×30 + 2×90) + (3×45 + 2×45) + (2×60 + 90) = 28:27
-    expect(card(GYM).stats).toEqual([{ label: "Exercises", value: "4" }, { label: "Sets", value: "12" }, { label: "Time, about", value: "28:27" }]);
+    // 8:00 + (4×18 s + 3×150) + (3×30 + 2×90) + (3×45 + 2×45) + (2×60 + 60) = 27:57
+    expect(card(GYM).stats).toEqual([{ label: "Exercises", value: "4" }, { label: "Sets", value: "12" }, { label: "Time, about", value: "27:57" }]);
   });
   it("lists the muscles trained from the app's own table, by effective sets", () => {
     const shares = card(GYM).body!.shares!;
@@ -125,7 +128,7 @@ describe("a run, ride or ski card", () => {
       { repeats: 3, steps: [{ kind: "training", target: "time", seconds: 720, intensity: { kind: "power", low: 220, high: 235 } }, { kind: "rest", target: "time", seconds: 240, intensity: { kind: "power", low: 100, high: 125 } }] },
     ] };
     const c = card(RIDE, ZONES), body = c.body!;
-    expect(c).toMatchObject({ sport: "bike", hue: "cyan", eyebrow: "Ride · suggested" });
+    expect(c).toMatchObject({ sport: "bike", hue: "blue", eyebrow: "Ride · suggested" });
     expect(body.strip![1]).toMatchObject({ repeats: 3, amount: "3 × 12:00", target: "220–235 W · 88–94 % FTP" });
     expect(body.sharesLabel).toBe("Time in power zones, FTP 250 W");
     expect(body.shares!.map((z) => [z.name, z.value])).toEqual([["Z1", "22:00"], ["Z4", "36:00"]]);
@@ -186,7 +189,8 @@ describe("HYROX and climbing cards", () => {
     const c = card({ name: "Sim", sport: "hyrox", blocks: [{ steps: [{ kind: "training", target: "distance", meters: 1000 }] }, { steps: [{ kind: "training", target: "distance", meters: 50, exercise: "Sled Push", intensity: { kind: "weight", low: 102 } }] }] });
     expect(c.body!.list.flatMap((g) => g.rows).map((r) => [r.mark ?? 0, r.name])).toEqual([[0, "Run"], [1, "Sled Push"]]);
     expect(c.stats).toEqual([{ label: "Stations", value: "1" }, { label: "Running", value: "1.00", unit: "km" }]);
-    expect(JSON.stringify(c.hub)).not.toContain("Sled Push");
+    expect(c.hub).toBeUndefined();
+    expect(c.draft?.blocks[1].steps[0]).toMatchObject({ exercise: { name: "Sled Push" }, intensity: { kind: "weight", low: 102 } });
   });
   it("writes climbing as routes at a grade and time blocks, with rests that carry no grade", () => {
     const c = card({ name: "Pyramid", sport: "indoorClimb", gradeSystem: "french", blocks: [

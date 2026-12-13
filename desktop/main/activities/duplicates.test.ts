@@ -54,6 +54,8 @@ describe("one workout, one activity", () => {
     store.write([
       { collection: "activity", id: watch.id, body: watch }, { collection: "activity.detail", id: watch.id, body: watchDetail },
       { collection: "ai.note", id: `workout.${watch.id}.en`, body: { kind: "workout", key: watch.id, language: "en", text: "Steady.", writer: "server" } },
+      { collection: "ai.note", id: `workout.${watch.id}.fr`, body: { kind: "workout", key: watch.id, language: "fr", text: "Corrigé.", writtenAt: 5, factsVersion: 1 } },
+      { collection: "ai.note", id: `workout.${phone.id}.fr`, body: { kind: "workout", key: phone.id, language: "fr", text: "Ancien.", writtenAt: 10 } },
       { collection: "strength.correction", id: watch.id, body: { sets: 3 } },
       { collection: "activity.journal", id: watch.id, body: { felt: 4, note: "Held back on the last rep." } },
     ]);
@@ -69,6 +71,7 @@ describe("one workout, one activity", () => {
     expect(store.get("activity.detail", watch.id)).toBeUndefined();
     expect(store.get("ai.note", `workout.${phone.id}.en`)).toMatchObject({ key: phone.id, text: "Steady." });
     expect(store.get("ai.note", `workout.${watch.id}.en`)).toBeUndefined();
+    expect(store.get("ai.note", `workout.${phone.id}.fr`)).toMatchObject({ key: phone.id, text: "Corrigé.", factsVersion: 1 });
     expect(store.get("strength.correction", phone.id)).toEqual({ sets: 3 });
     expect(store.get("activity.journal", phone.id)).toEqual({ felt: 4, note: "Held back on the last rep." });
     expect(store.get("activity.journal", watch.id)).toBeUndefined();
@@ -141,6 +144,61 @@ describe("one workout, one activity", () => {
     expect(parse).toHaveBeenCalledTimes(1);
   });
 
+  // Details made before the running dynamics were sent have none: each run's is read again from its FIT file once.
+  it("adds the running dynamics to a run's older detail once, onto the same samples only", async () => {
+    const { folder, fitFolder, store } = setup();
+    const kept = { readFit: () => null, writeFit: (id: string, bytes: Uint8Array) => writeFileSync(path.join(fitFolder, `${id}.fit`), bytes), details: new Set<string>() };
+    const file = new Uint8Array(readFileSync(path.join(FIXTURES, "sport-record-synthetic.bin")));
+    const synced = workoutItems(file, kept);
+    // The 30-second synthetic run is listed as a longer one, as a blip gets no activity.
+    const summary = summaryActivity(workoutSummary(decodeSportRecord(file).sessions[0]));
+    const run = { id: summary.id, body: { ...activityBody(summary)!, durationSeconds: 600 } };
+    const made = synced.items.find((i) => i.collection === "activity.detail" && i.id === run.id)!.body as { streams: Record<string, unknown> };
+    const { groundContactMs, verticalOscillationCm, strideM, ...without } = made.streams;
+    expect([groundContactMs, verticalOscillationCm, strideM].every(Array.isArray)).toBe(true);
+    const older = { ...made, streams: without };
+    // A day later, a run with the same FIT file whose detail a phone made from other samples: left as it is.
+    const other = { ...run.body, id: "481944391810842799", start: Number((run.body as Record<string, unknown>).start) + 86_400 };
+    writeFileSync(path.join(fitFolder, `${other.id}.fit`), readFileSync(path.join(fitFolder, `${run.id}.fit`)));
+    store.attachRules(null);
+    store.seed([
+      { collection: "activity", id: run.id, body: run.body as object }, { collection: "activity.detail", id: run.id, body: older },
+      { collection: "activity", id: other.id, body: other }, { collection: "activity.detail", id: other.id, body: phoneDetail },
+    ]);
+    const ledger = path.join(folder, "activity-merges.json");
+    const rules = new ActivityRules(store, { fitFolder, ledger });
+    store.attachRules(rules);
+    const parse = vi.fn(async (request: { fit: Uint8Array; sport: string }) => detailFromFit(request.fit, request.sport));
+    expect(await rules.fillDynamics(parse)).toBe(1);
+    expect(store.get("activity.detail", run.id)).toEqual(JSON.parse(JSON.stringify(made)));
+    expect(store.get("activity.detail", other.id)).toEqual(phoneDetail);
+    // Once: the next launch reads nothing again.
+    expect(await new ActivityRules(store, { fitFolder, ledger }).fillDynamics(parse)).toBe(0);
+    expect(parse).toHaveBeenCalledTimes(2);
+  });
+
+  it("makes the running-dynamics pass again at the next launch when the FIT worker fails, and skips runs with no FIT file", async () => {
+    const { folder, fitFolder, store } = setup();
+    const run = { sport: "run", start: 800_000_000, durationSeconds: 600 };
+    store.attachRules(null);
+    store.seed([
+      { collection: "activity", id: "481944391810842700", body: run }, { collection: "activity.detail", id: "481944391810842700", body: phoneDetail },
+      { collection: "activity", id: "481944391810842701", body: run }, { collection: "activity.detail", id: "481944391810842701", body: phoneDetail },
+    ]);
+    // Only the first run has its FIT file here.
+    writeFileSync(path.join(fitFolder, "481944391810842700.fit"), new Uint8Array([1, 2, 3]));
+    const ledger = path.join(folder, "activity-merges.json");
+    const failing = vi.fn(async () => { throw new Error("The FIT worker stopped"); });
+    expect(await new ActivityRules(store, { fitFolder, ledger }).fillDynamics(failing)).toBe(0);
+    expect(failing).toHaveBeenCalledTimes(1);
+    // Not marked done: the next launch tries the run again.
+    const nothing = vi.fn(async () => null);
+    expect(await new ActivityRules(store, { fitFolder, ledger }).fillDynamics(nothing)).toBe(0);
+    expect(nothing).toHaveBeenCalledTimes(1);
+    expect(await new ActivityRules(store, { fitFolder, ledger }).fillDynamics(nothing)).toBe(0);
+    expect(nothing).toHaveBeenCalledTimes(1);
+  });
+
   // Sets used to be read only when marked active; a set the watch left without a type was dropped, and a workout whose
   // sets all were was remembered as having none. Read under the phone's rule now, those are read again once, and a
   // correction made over the old reading follows each set to its new place.
@@ -210,4 +268,34 @@ describe("one workout, one activity", () => {
     expect(store.cursor).toBe(cursor);
     expect(store.get("activity.detail", phone.id)).toMatchObject({ route: watchDetail.route });
   });
+});
+
+it("carries watch-only dynamics only when both sample grids match", () => {
+  for (const [axis, x, expected] of [["distance", [0, 8012], true], ["time", [0, 8012], false], ["distance", [0, 8000], false]] as const) {
+    const { store } = setup();
+    try {
+      store.write([{ collection: "activity", id: phone.id, body: phone }, { collection: "activity.detail", id: phone.id, body: phoneDetail }]);
+      store.write([{ collection: "activity", id: watch.id, body: watch },
+        { collection: "activity.detail", id: watch.id, body: { streams: { axis, x, hr: [1, 2], groundContactMs: [204, 211], strideM: [1] } } }]);
+      const streams = store.get("activity.detail", phone.id)?.streams;
+      expect(streams).toEqual({ ...phoneDetail.streams, ...(expected ? { groundContactMs: [204, 211] } : {}) });
+    } finally { store.close(); }
+  }
+});
+
+it("does not let a delayed FIT repair overwrite the phone's newer recording", async () => {
+  const { store, folder, fitFolder } = setup();
+  try {
+    writeFileSync(path.join(fitFolder, phone.id + ".fit"), "fixture");
+    const rules = new ActivityRules(store, { fitFolder, ledger: path.join(folder, "writes.json"),
+      parseFit: async () => {
+        store.write([{ collection: "activity.detail", id: phone.id, body: phoneDetail }]);
+        return watchDetail;
+      } });
+    store.attachRules(rules);
+    store.write([{ collection: "activity", id: phone.id, body: phone }]);
+    await rules.whenRepaired();
+    expect(store.get("activity.detail", phone.id)).toEqual(phoneDetail);
+    expect(readFileSync(path.join(fitFolder, phone.id + ".fit"), "utf8")).toBe("fixture");
+  } finally { store.close(); }
 });

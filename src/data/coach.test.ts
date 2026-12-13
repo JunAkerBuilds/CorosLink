@@ -42,6 +42,20 @@ describe("Coach conversations from the account", () => {
     expect(list[0].suggestions).toEqual(["Next?"]);
     expect(list[1].messages).toHaveLength(1);
   });
+  it("leaves out what isn't a card and a thought that isn't one, so neither takes the Coach page down", () => {
+    const list = conversationsFrom(
+      [{ id: "D", body: { title: "Odd", startedAt: ref(20, 9), updatedAt: ref(20, 9) } }],
+      [
+        { id: messageItemId("D", 0), body: { conversationId: "D", n: 0, at: 0, message: { id: "d1", from: "coach", blocks: [null, 3, { text: "no kind" }, { kind: "text", text: "Kept." }], thought: { seconds: 5 } } } },
+        { id: messageItemId("D", 1), body: { conversationId: "D", n: 1, at: 0, message: { id: "d2", from: "coach", blocks: [{ kind: "text", text: "Fine." }], thought: { seconds: 3, steps: [{ text: "Read your runs" }] } } } },
+      ],
+      NOW,
+    );
+    expect(list[0].messages).toEqual([
+      { id: "d1", from: "coach", blocks: [{ kind: "text", text: "Kept." }] },
+      { id: "d2", from: "coach", blocks: [{ kind: "text", text: "Fine." }], thought: { seconds: 3, steps: [{ text: "Read your runs" }] } },
+    ]);
+  });
   it("shows a conversation from Coach on a phone as the phone sends it", () => {
     // What C-LINK's phones send for their own Coach chats (CorosKit SyncCoach, contract §5.14).
     const id = "phone-6F1C2B9A-0000-4000-8000-000000000001";

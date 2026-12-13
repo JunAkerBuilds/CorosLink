@@ -26,7 +26,9 @@ const VIEW_ROWS = 12;
 const said = (e: unknown) => (e instanceof MediaProblem || e instanceof Error ? e.message : t("That didn't work."));
 
 export default function Media() {
-  const [state, setState] = useState<MediaState | null>(null);
+  const [state, show] = useState<MediaState | null>(null);
+  const latest = useRef<MediaState | null>(null);
+  const setState = (next: MediaState) => { latest.current = next; show(next); };
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ done: number; total: number } | null>(null);
@@ -40,7 +42,15 @@ export default function Media() {
   // Checks for the watch every few seconds; while sending, often enough for the progress bar.
   useEffect(() => {
     let live = true;
-    const read = () => { if (!document.hidden) void readMedia().then((s) => { if (live) setState(s); }, (e) => { if (live) setProblem(said(e)); }); };
+    const read = () => {
+      if (document.hidden) return;
+      const before = latest.current;
+      void readMedia(before).then((s) => {
+        if (!live || latest.current !== before) return;
+        latest.current = s;
+        show(s);
+      }, (e) => { if (live && latest.current === before) setProblem(said(e)); });
+    };
     read();
     const timer = setInterval(read, sending ? 500 : 3000);
     const onVis = () => { if (!document.hidden) read(); };

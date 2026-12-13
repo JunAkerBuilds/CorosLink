@@ -39,6 +39,8 @@ export class Library {
   readonly folder: string;
   private readonly index: string;
   private tracks: LibraryTrack[] = [];
+  private changes = 0;
+  get revision(): number { return this.changes; }
 
   constructor(data: string) {
     this.folder = path.join(data, "media", "library");
@@ -56,6 +58,7 @@ export class Library {
   pathOf(t: LibraryTrack): string { return path.join(this.folder, t.file); }
 
   private save(): void {
+    this.changes++;
     const temp = `${this.index}.tmp`;
     writeFileSync(temp, JSON.stringify(this.tracks));
     renameSync(temp, this.index);

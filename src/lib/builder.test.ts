@@ -6,7 +6,7 @@ import { sampleNumbers, sampleProfile, starterWorkout } from "@/data/sample/work
 import { hubWorkoutProblem } from "@/server/hub/rules";
 import {
   addInPlace, calendarSport, defaultIntensity, derivedText, DESCRIPTION_MAX, docChecks, docFromHub, docReady, docShape, docSummary, docToHub, docToLegacy, docTotals, docUnwired, fitToSport,
-  formatPaceRange, intensitiesFor, INTENSITY_LABEL, isCard, kindsFor, legacyDoc, newDoc, newRepeat, newStep, pacingFor, parseNumber, parsePaceRange, pendingCount,
+  formatPaceRange, hyroxStations, intensitiesFor, INTENSITY_LABEL, isCard, kindsFor, legacyDoc, newDoc, newRepeat, newStep, pacingFor, parseNumber, parsePaceRange, pendingCount,
   percentRange, quickRunDoc, repeatText, setsText, SPORTS, stepProblem, targetsFor, TARGET_LABEL, stepGradeSystems, withGradeSystem, withKind, withStepGradeSystem,
   defaultTarget,
   withTarget,
@@ -44,11 +44,13 @@ describe("what each sport offers", () => {
     expect(labels("trailRun")).toEqual(labels("run"));
     expect(labels("bike")).toEqual(["Not set", "Heart Rate", "% Heart Rate", "% FTP", "Speed", "Power", "Cadence"]);
     expect(labels("swim")).toEqual(["Not set", "Stroke"]);
-    expect(labels("strength")).toEqual(["Not set", "Weight", "Bodyweight"]);
+    // Training Hub's exercises are weighed or bodyweight; nothing else.
+    expect(labels("strength")).toEqual(["Weight", "Bodyweight"]);
     expect(labels("strength", { kind: "rest" })).toEqual(["Not set"]);
     expect(labels("xcSki")).toEqual(["Not set", "Heart Rate", "% Heart Rate", "Speed"]);
     expect(labels("indoorClimb")).toEqual(["Not set", "Grade"]);
-    expect(labels("hyrox")).toEqual(expect.arrayContaining(["Pace", "% Heart Rate", "Weight", "RPE", "Speed"]));
+    // A HYROX run: the run's targets without power or effort pace, and RPE (Training Hub's own list).
+    expect(labels("hyrox")).toEqual(["Not set", "Heart Rate", "% Heart Rate", "% Threshold Pace", "Pace", "Cadence", "RPE"]);
   });
 
   it("starts a workout with warm-up, training and cool-down, or one exercise for strength", () => {
@@ -115,7 +117,7 @@ describe("checks", () => {
     expect(stepProblem({ ...doc, sport: "trailRun" }, step({ target: "elevationGain", meters: 19 }))).toBe("Elevation gain goes from 20 to 10,000 m.");
     expect(stepProblem({ ...doc, sport: "indoorClimb" }, step({ target: "routes", count: 21, intensity: { kind: "grade", grade: "5.9" } }))).toBe("Routes go from 1 to 20.");
     expect(stepProblem(doc, step({ intensity: { kind: "stroke", stroke: "freestyle" } }))).toBe("That target isn't available for this step.");
-    expect(stepProblem(doc, step({ intensity: { kind: "effortPace", low: 280, high: 270 } }))).toBe("Paces go from 1:00 to 60:00 per km, fast to slow.");
+    expect(stepProblem(doc, step({ intensity: { kind: "effortPace", low: 280, high: 270 } }))).toBe("Paces go from 2:00 /km to 24:00 /km, fast to slow.");
     expect(stepProblem(doc, step({ intensity: { kind: "heartRatePercent", basis: "maxHr", zone: "custom" } }))).toBe("A custom range needs both ends, low then high.");
     expect(stepProblem(doc, step({ intensity: { kind: "thresholdPacePercent", zone: "threshold" } }))).toBeNull();
   });
@@ -170,6 +172,16 @@ describe("to and from COROS", () => {
     ] }, ids());
     expect(hyrox.items.map((i) => i.type === "step" && Boolean(i.station))).toEqual([false, true]);
     expect(targetsFor("hyrox", hyrox.items[1] as BuilderStep)).toEqual(["reps", "time", "open"]);
+    // Known only by COROS's code (T1397, wall balls): still a station, so an edit keeps its sets and no rest.
+    const coded = docFromHub({ name: "H", sport: "hyrox", description: "", blocks: [
+      { repeats: null, steps: [{ kind: "training", target: "reps", count: 30, intensity: { kind: "none" }, exercise: { id: "9", name: "Wall Balls", code: "T1397" }, sets: 3, restSeconds: 0 }] },
+    ] }, ids());
+    expect(coded.items[0]).toMatchObject({ station: true });
+    expect(targetsFor("hyrox", coded.items[0] as BuilderStep)).toEqual(["reps", "time", "open"]);
+    expect(docToHub(coded).blocks[0].steps[0]).toMatchObject({ sets: 3, restSeconds: 0 });
+    expect(hyroxStations([
+      { id: "1", name: "SkiErg", kind: 1 }, { id: "9", name: "Wall Balls", code: "T1397" }, { id: "4", name: "Sled Pull", kind: 4 }, { id: "40", name: "Sled pull", code: "T1007" }, { id: "x", name: "Squat", code: "T1001" },
+    ]).map((e) => e.id)).toEqual(["1", "4", "9"]);
     const swim = docFromHub({ name: "S", sport: "swim", description: "", poolLength: 50, blocks: [] }, ids());
     expect(swim.poolLength).toBe(50);
     expect(docToHub({ ...swim, name: "  " })).toMatchObject({ name: "Structured Workout", poolLength: 50 });

@@ -1,4 +1,5 @@
 {
+  "COROS couldn’t match every HYROX station. Check the station names with Coach and try again.": "COROS no pudo identificar todas las estaciones de HYROX. Revisa los nombres con Coach y vuelve a intentarlo.",
   "Dashboard": "Panel",
   "Done": "Listo",
   "Customise": "Personalizar",
@@ -292,6 +293,7 @@
   "Coach's take": "La lectura de Coach",
   "Written from this workout's numbers": "Escrito a partir de los datos de este entrenamiento",
   "Writing…": "Escribiendo…",
+  "This summary may be outdated.": "Este resumen podría estar desactualizado.",
   "Write again": "Escribir de nuevo",
   "More efficient as it went": "Más eficiente con el paso del tiempo",
   "Held steady": "Se mantuvo estable",

@@ -1,0 +1,22 @@
+{
+  "Adding to COROS…": "Ajout à COROS…",
+  "Amount": "Volume",
+  "COROS workout library": "Bibliothèque d’entraînements COROS",
+  "Calendar unchanged": "Calendrier inchangé",
+  "Fastest {effort}": "{effort} le plus rapide",
+  "Goal {time}": "Objectif {time}",
+  "Last week": "La dernière semaine",
+  "Last {n} weeks": "{n} dernières semaines",
+  "Right on your {goal} goal": "Pile sur ton objectif de {goal}",
+  "Search conversations": "Rechercher dans les conversations",
+  "Stations, in race order": "Stations, dans l’ordre de la course",
+  "Your usual": "Ta plage habituelle",
+  "about {time}": "environ {time}",
+  "after {leg}": "après {leg}",
+  "replaces {name}": "remplace {name}",
+  "{gap} inside your {goal} goal": "{gap} sous ton objectif de {goal}",
+  "{gap} off your {goal} goal": "{gap} au-dessus de ton objectif de {goal}",
+  "{low}–{high}": "{low}–{high}",
+  "{n} running": "{n} de course",
+  "{n} stations": "{n} stations"
+}

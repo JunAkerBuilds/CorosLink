@@ -1,6 +1,7 @@
 // The face's animation playing on the Studio canvas: the frames between the face drawn below them (background and its
 // artwork) and above them (time, data, status), the order the watch draws them in. Playing, it shows what the face's
 // watch plays: on a memory-in-pixel watch its 64 colors and only the frames that fit, held for the ones left out.
+import { FaceCanvas } from "./FaceView";
 import { useEffect, useMemo, useState } from "react";
 import type { CorosWatchfaceAnimation } from "../../watchface/types";
 import { animationFrameAt, animationNextChange } from "../../watchface/engine/watchfaceAnimation";
@@ -28,7 +29,7 @@ function watchReel(animation: CorosWatchfaceAnimation, outcome: Extract<WatchAni
 }
 
 export function AnimationPlayer({ animation, parts, scale, playback, outcome = null }: {
-  animation: CorosWatchfaceAnimation; parts: { under: string; over: string }; scale: number; playback: AnimationPlayback;
+  animation: CorosWatchfaceAnimation; parts: { under: HTMLCanvasElement; over: HTMLCanvasElement }; scale: number; playback: AnimationPlayback;
   /** What the watch plays; null while measuring, when the design's own frames play. */
   outcome?: WatchAnimationOutcome | null;
 }) {
@@ -66,10 +67,10 @@ export function AnimationPlayer({ animation, parts, scale, playback, outcome = n
   const box = { left: reel.box.left * scale, top: reel.box.top * scale, width: reel.box.width * scale, height: reel.box.height * scale };
   return (
     <div className="st-anim-play" aria-hidden="true">
-      <img className="st-face-img" src={parts.under} alt="" draggable={false} />
+      <FaceCanvas frame={parts.under} />
       {/* Every frame stays decoded; only the one up shows, so playback never waits on an image. */}
       {frames.map((f, i) => <img key={i} className="st-anim-frame" src={f} alt="" draggable={false} style={{ ...box, visibility: i === shown ? "visible" : "hidden" }} />)}
-      <img className="st-face-img" src={parts.over} alt="" draggable={false} />
+      <FaceCanvas frame={parts.over} />
     </div>
   );
 }

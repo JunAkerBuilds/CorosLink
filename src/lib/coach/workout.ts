@@ -9,9 +9,11 @@ import { clock as clockText } from "@/lib/format";
 import { msg, t, tx } from "@/lib/i18n";
 import { distance, distanceIn, distanceUnit, heightIn, imperial, inUnits, paceIn, paceUnitLabel, shortDistance, weightIn, weightUnit, type Units } from "@/lib/units";
 import { expand, formatClock, stepIntensity, stepSeconds, totals, type Pacing, type Sport, type StepKind, type StepTarget, type WorkoutItem, type WorkoutStep } from "@/lib/workout";
-import { hubWorkoutProblem } from "@/server/hub/rules";
+import { hubIntensitiesFor, hubWorkoutProblem } from "@/server/hub/rules";
 import { dayOfRef, familyOf, finite, isDay, quoted, shownDay, today, type AthleteItems, type Clock } from "./items";
 import { paceOf } from "./read";
+import { fitsSteps, MAX_COACH_STEPS } from "./limits";
+import { isFunctional, restBetweenSets } from "@/server/hub/rules";
 import { SPORT_HUE, sportStats, workoutBody } from "./sportCard";
 import type { LiftHistory } from "./strengthCard";
 import type { AthleteZones } from "./zones";
@@ -29,13 +31,13 @@ const num = (v: unknown): number | undefined => (finite(v) ? v : typeof v === "s
 export interface CoachWorkout {
   /** The builder's shape: what this browser's calendar shows and the builder opens. Null when only COROS can hold it. */
   workout: Workout | null;
-  /** The same workout for the COROS calendar. Null for a gym workout whose exercises aren't from COROS's list. */
+  /** The same workout for the COROS calendar. Null until gym exercises or HYROX stations are matched to COROS's list. */
   hub: HubWorkout | null;
   name: string;
   sport: HubSport;
   /**
    * The workout step by step whether or not COROS can hold it, for the card's picture: a gym exercise that isn't
-   * from COROS's list carries its name in the step's `name`. Never saved.
+   * from COROS's list carries its name in the step's `name`. A HYROX draft awaits catalog validation.
    */
   draft?: HubWorkout;
 }
@@ -83,6 +85,8 @@ export function searchExercises(catalog: readonly HubExercise[], query: string, 
 
 /** The catalog exercise with exactly this name (case, accents and punctuation forgiven), never a near one. */
 export function findExercise(catalog: readonly HubExercise[], name: string): HubExercise | null {
+  const exact = catalog.find((e) => e.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (exact) return exact;
   const wanted = plain(name);
   return wanted ? catalog.find((e) => plain(e.name) === wanted) ?? null : null;
 }
@@ -107,15 +111,25 @@ function stepOf(raw: unknown, sport: HubSport, catalog: readonly HubExercise[] |
   if (target === "hrRecovery") { if (!(bpm !== undefined && bpm >= 30 && bpm <= 180)) return "an hrRecovery step needs bpm between 30 and 180."; step.bpm = Math.round(bpm); }
   if (sport === "strength" && kind === "training" && !exercise) return "every strength training step needs \"exercise\", the exercise's name.";
   if (exercise && strength && kind === "training" && catalog) {
-    const found = findExercise(catalog, exercise);
+    // The list can also contain a gym lift with the same name. Never turn a station into a run.
+    const choices = sport === "hyrox" ? catalog.filter((e) => isFunctional({ ...step, exercise: e }, sport)) : catalog;
+    const found = findExercise(choices, exercise);
     if (!found) {
-      const near = searchExercises(catalog, exercise, 6).map((e) => e.name);
+      const near = searchExercises(choices, exercise, 6).map((e) => e.name);
       return `COROS has no exercise “${exercise}”.${near.length ? ` Closest: ${near.join("; ")}.` : ""} Use a name from search_exercises exactly as it is written.`;
     }
     step.exercise = found;
+  } else if (sport === "hyrox" && kind === "training" && exercise) {
+    // A station without the catalog is for display only. Never submit an empty ID to the Hub.
+    step.exercise = { id: "", name: exercise };
   }
   if (sets !== undefined) { if (!(sets >= 1 && sets <= 99)) return "sets go from 1 to 99."; step.sets = Math.round(sets); }
   if (rest !== undefined && rest >= 0 && rest <= 1800) step.restSeconds = Math.round(rest);
+  // No rest given: the one COROS would get, so the card, its time and the watch agree (none is 0, said so).
+  if (step.restSeconds === undefined && isFunctional(step, sport)) step.restSeconds = restBetweenSets(step, sport);
+  // A HYROX station Coach named but COROS's list couldn't place goes as a run: its weight stays on the card only,
+  // as COROS takes no weight on a run.
+  if (sport === "hyrox" && kind === "training" && !step.exercise && !hubIntensitiesFor("hyrox", "training").includes(intensity.kind)) step.intensity = { kind: "none" };
   const name = quoted(raw.name, 60);
   if (name && !step.exercise) step.name = name;
   return { step, exercise: step.exercise?.name ?? exercise, weightKg: intensity.kind === "weight" && finite(intensity.low) ? intensity.low : undefined };
@@ -131,7 +145,7 @@ function targetOf(i: HubIntensity): StepTarget {
 
 /** A strength step's time, counted the way a set goes: about three seconds a rep, the rest between sets. */
 function gymSeconds(s: HubWorkoutStep): number {
-  const sets = s.sets ?? 1, rest = s.restSeconds ?? 90;
+  const sets = s.sets ?? 1, rest = restBetweenSets(s, "strength");
   const one = s.target === "time" ? s.seconds ?? 0 : s.target === "reps" ? (s.count ?? 0) * 3 : 60;
   return Math.max(1, Math.round(sets * one + Math.max(0, sets - 1) * rest));
 }
@@ -144,6 +158,22 @@ function gymStep(r: RawStep, id: string): WorkoutStep {
   const load = r.weightKg !== undefined ? ` · ${r.weightKg} kg` : s.intensity.kind === "bodyweight" ? " · bodyweight" : "";
   const label = r.exercise ? `${r.exercise} · ${amount}${load}` : s.name;
   return { type: "step", id, kind, length: { type: "time", seconds: gymSeconds(s) }, target: { type: "none" }, ...(label ? { label } : {}) };
+}
+
+/**
+ * A gym workout's lines for this computer's calendar, from its steps in COROS's shape: what `parseWorkout` makes of
+ * the model's workout, made again after the athlete edits the lifts on the card.
+ */
+export function gymItems(hub: HubWorkout, id: string): WorkoutItem[] {
+  let n = 0;
+  const raw = (s: HubWorkoutStep): RawStep => ({
+    step: s, exercise: s.exercise?.name ?? (s.kind === "training" ? s.name ?? "" : ""),
+    weightKg: s.intensity.kind === "weight" && finite(s.intensity.low) ? s.intensity.low : undefined,
+  });
+  return hub.blocks.flatMap((b): WorkoutItem[] => {
+    const steps = b.steps.map((s) => gymStep(raw(s), `${id}-e${n++}`));
+    return b.repeats && b.repeats > 1 ? [{ type: "repeat", id: `${id}-e${n++}`, count: b.repeats, steps }] : steps;
+  });
 }
 
 /** A run, ride or swim step in the builder's shape, or null when it ends on something the builder can't hold. */
@@ -172,13 +202,15 @@ export function parseWorkout(raw: unknown, date: string, id: string, catalog: re
   if (!name) return { error: "the workout needs a name." };
   const blocksIn = Array.isArray(value.blocks) ? value.blocks : Array.isArray(value.steps) ? value.steps.map((s) => ({ steps: [s] })) : null;
   if (!blocksIn || !blocksIn.length) return { error: "the workout needs blocks, each with steps." };
-  if (blocksIn.length > 60) return { error: "a workout holds at most 60 blocks." };
+  let stepCount = 0;
   const strength = which.sport === "strength";
   const blocks: HubWorkoutBlock[] = [], drawn: HubWorkoutBlock[] = [], items: WorkoutItem[] = [];
   const drawnStep = (p: RawStep): HubWorkoutStep => (p.step.exercise || !p.exercise ? p.step : { ...p.step, name: p.exercise });
   let n = 0, fits = which.sport !== null;
   for (const b of blocksIn) {
     if (!isBag(b) || !Array.isArray(b.steps) || !b.steps.length || b.steps.length > 20) return { error: "each block needs 1 to 20 steps." };
+    if (!fitsSteps(stepCount, b.steps.length)) return { error: `a workout holds at most ${MAX_COACH_STEPS} steps, including steps inside repeats.` };
+    stepCount += b.steps.length;
     const parsed: RawStep[] = [];
     for (const s of b.steps) {
       const step = stepOf(s, which.hub, catalog);
@@ -203,6 +235,9 @@ export function parseWorkout(raw: unknown, date: string, id: string, catalog: re
   const hub: HubWorkout = { name, sport: which.hub, description: quoted(value.description, 300), blocks, ...(system ? { gradeSystem: system } : {}) };
   const workout: Workout | null = fits && which.sport ? { id, name, sport: which.sport, date, repeatWeeks: 1, items } : null;
   const draft: HubWorkout = { ...hub, blocks: drawn };
+  if (hub.sport === "hyrox" && hub.blocks.some((b) => b.steps.some((s) => s.exercise && !s.exercise.id))) {
+    return { workout: null, hub: null, name, sport: hub.sport, draft };
+  }
   const problem = hubWorkoutProblem(hub, () => false);
   if (strength && (problem || !catalog)) {
     // Without COROS's exercise list (Training Hub not connected) a gym workout stays in this browser's calendar.
@@ -361,7 +396,11 @@ export function workoutCard(made: CoachWorkout, pacing: Pacing | null, input: Ca
 }
 
 function drawWorkoutCard(made: CoachWorkout, pacing: Pacing | null, input: CardInput, zones: AthleteZones | null, lifts: LiftHistory | null): WorkoutCard {
-  if (!made.workout) return hubCard(made.hub!, made.draft ?? made.hub!, input, zones, lifts);
+  if (!made.workout) {
+    const display = made.draft ?? made.hub!;
+    const card = hubCard(made.hub ?? display, display, input, zones, lifts);
+    return made.hub ? card : { ...card, hub: undefined, draft: display };
+  }
   const w = made.workout, strength = w.sport === "strength";
   const steps: WorkoutCard["steps"] = [];
   const seen = new Map<string, number>();
@@ -384,8 +423,8 @@ function drawWorkoutCard(made: CoachWorkout, pacing: Pacing | null, input: CardI
   const timed = all.every((s) => s.length.type === "time"), measured = all.every((s) => s.length.type === "distance");
   const stats: CardStat[] = [];
   let summary = stepsWord(steps.length);
-  if (pacing) {
-    const sum = totals(w.items, pacing);
+  const sum = pacing ? totals(w.items, pacing) : undefined;
+  if (sum) {
     stats.push({ label: timed ? t("Time") : t("Time, about"), value: formatClock(sum.seconds) });
     if (sum.metres >= 1) stats.push({ label: measured ? t("Distance") : t("Distance, about"), value: distanceIn(sum.metres).toFixed(2), unit: distanceUnit() });
     if (!strength) stats.push({ label: t("Load, about"), value: String(sum.load), hue: "pink" });
@@ -406,6 +445,6 @@ function drawWorkoutCard(made: CoachWorkout, pacing: Pacing | null, input: CardI
     kind: "workout", id: input.id, eyebrow: eyebrowOf(made.sport === "trailRun" ? HUB_SPORT_TITLE.trailRun : SPORT_TITLE[w.sport], !!input.replaces), title: w.name, date: input.date, dayLabel: isDay(input.date) ? shownDay(input.date) : input.date,
     stats: (draft && body ? sportStats(draft, body, athlete) : null) ?? stats, steps, shapeLabel: t("The workout's shape: {steps}", { steps: steps.map((s) => s.name).join(", ") }), summary, note: quoted(input.note, 240),
     hue: SPORT_HUE[made.sport], sport: made.sport, ...(body ? { body } : {}),
-    workout: w, hub: made.hub ?? undefined, ...(input.replaces ? { replaces: input.replaces } : {}), ...(pacing ? { totals: { metres: Math.round(totals(w.items, pacing).metres), load: totals(w.items, pacing).load } } : {}),
+    workout: w, hub: made.hub ?? undefined, ...(strength && draft && !made.hub ? { draft } : {}), ...(input.replaces ? { replaces: input.replaces } : {}), ...(sum && pacing ? { pacing, totals: { metres: Math.round(sum.metres), load: sum.load } } : {}),
   };
 }

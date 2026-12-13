@@ -3,12 +3,13 @@
 // sync that never comes. Same models as the phone's CorosKit, from what the computer has: activities, their
 // recordings, and the watch's days and nights. Personal bests are also merged with any the phone sent so older
 // history and new activities on this computer always keep them current.
-// What needs the phone's settings or COROS's own models (VO2max, thresholds, the weekly goal) stays out.
+// The thresholds and heart-rate zones come from the watch's own training profile, when Local mode has read it
+// (`watch.state`'s `training`). What needs the phone's settings or COROS's own models (VO2max, the weekly goal) stays out.
 import { addDays } from "@/lib/calendar";
 import { feelAdjustment } from "@/lib/feel";
 import { dayKey } from "@/lib/format";
 import { bestsFromView, bestsFromViewAsync, computeBests, mergeBests, type BestRecord } from "./bests";
-import { calendarDayKey, refToDate, type ActivityDetailBody, type FeelCheckBody, type NativeActivity, type NativeDayVitals, type NativeSleepNight, type ViewTrainingBody } from "./native";
+import { calendarDayKey, refToDate, type ActivityDetailBody, type FeelCheckBody, type NativeActivity, type NativeDayVitals, type NativeSleepNight, type ViewTrainingBody, type WatchTrainingBody } from "./native";
 import type { SyncView } from "./engine";
 
 export interface LocalTrainingItems {
@@ -18,6 +19,8 @@ export interface LocalTrainingItems {
   nights: readonly NativeSleepNight[];
   /** Today's feel check, which moves readiness as it does on the phone. */
   feel?: FeelCheckBody;
+  /** The thresholds and zones set on the watch, as Local mode read them (`watch.state`'s `training`). */
+  watch?: WatchTrainingBody;
 }
 
 /** Days of fitness and fatigue kept (CorosKit `SyncBodies.fitnessDays`). */
@@ -131,7 +134,8 @@ export function loadOf(activities: readonly NativeActivity[], days: readonly Nat
 
 const CALIBRATION_NIGHTS = 14;
 const SLEEP_NEED = 480;
-type PartKind = "hrv" | "lastNight" | "sleepDebt" | "restingHR" | "timing";
+export type ReadinessPartKind = "hrv" | "lastNight" | "sleepDebt" | "restingHR" | "timing";
+type PartKind = ReadinessPartKind;
 const PART_WEIGHT: Record<PartKind, number> = { hrv: 30, lastNight: 20, sleepDebt: 15, restingHR: 15, timing: 5 };
 const CAP = { strain: 59, shortNight: 64, unwell: 40 } as const;
 
@@ -149,11 +153,26 @@ const swiftRound = (v: number) => Math.sign(v) * Math.round(Math.abs(v));
 /** Readiness's band for a score. */
 export const band = (score: number): string => (score >= 80 ? "primed" : score >= 65 ? "ready" : score >= 50 ? "steady" : "low");
 
+/** Readiness with what makes it: each part's score (0–100), its reading and its usual; the cap holding it, if any. */
+export interface ReadinessDetail {
+  score: number;
+  status: string;
+  parts: { kind: ReadinessPartKind; score: number; value: number; normal?: number }[];
+  /** The lowest cap that held the score: a short night (under five hours asleep), strain, or feeling unwell. */
+  cap?: { limit: number; why: keyof typeof CAP };
+}
+
 /**
  * Today's readiness from the watch's HRV, sleep and resting heart rate, or null without enough to say anything:
  * at least two parts, one of them HRV or last night's sleep. COROS's recovery and HRV status are the phone's only.
  */
 export function readinessOf(days: readonly NativeDayVitals[], nights: readonly NativeSleepNight[], feelCheck: FeelCheckBody | undefined, now: Date): ViewTrainingBody["readiness"] | undefined {
+  const d = readinessDetailOf(days, nights, feelCheck, now);
+  return d ? { score: d.score, status: d.status } : undefined;
+}
+
+/** `readinessOf` with its parts and cap, for Coach's readiness card. */
+export function readinessDetailOf(days: readonly NativeDayVitals[], nights: readonly NativeSleepNight[], feelCheck: FeelCheckBody | undefined, now: Date): ReadinessDetail | undefined {
   const today = dayKey(now);
   const feel = feelCheck && feelCheck.feel >= 1 && feelCheck.feel <= 5 ? feelCheck : undefined;
   const byDay = [...days].map((d) => ({ k: calendarDayKey(d.day), d })).filter((x) => x.k <= today).sort((a, b) => (a.k < b.k ? -1 : 1));
@@ -226,18 +245,23 @@ export function readinessOf(days: readonly NativeDayVitals[], nights: readonly N
   const parts = raw.map((p) => ({ ...p, score: swiftRound(p.score), share: PART_WEIGHT[p.kind] / total }));
   const objective = parts.reduce((s, p) => s + p.score * p.share, 0);
 
-  const caps: number[] = [];
+  const caps: { limit: number; why: keyof typeof CAP }[] = [];
   const hrvPart = parts.find((p) => p.kind === "hrv"), rhrPart = parts.find((p) => p.kind === "restingHR");
-  if (hrvPart && rhrPart && hrvPart.score < 65 && rhrPart.normal != null && rhrPart.value - rhrPart.normal >= 3) caps.push(CAP.strain);
-  if (asleepLastNight != null && asleepLastNight < 300) caps.push(CAP.shortNight);
-  if (feel && Array.isArray(feel.tags) && feel.tags.includes("unwell")) caps.push(CAP.unwell);
+  if (hrvPart && rhrPart && hrvPart.score < 65 && rhrPart.normal != null && rhrPart.value - rhrPart.normal >= 3) caps.push({ limit: CAP.strain, why: "strain" });
+  if (asleepLastNight != null && asleepLastNight < 300) caps.push({ limit: CAP.shortNight, why: "shortNight" });
+  if (feel && Array.isArray(feel.tags) && feel.tags.includes("unwell")) caps.push({ limit: CAP.unwell, why: "unwell" });
 
   const adjustment = feel ? feelAdjustment(feel.feel, Array.isArray(feel.tags) ? feel.tags : []) : 0;
-  const cap = caps.length ? Math.min(...caps) : 100;
+  const lowest = caps.length ? caps.reduce((a, b) => (b.limit < a.limit ? b : a)) : null;
+  const cap = lowest?.limit ?? 100;
   const unheld = swiftRound(objective);
   const held = Math.max(1, Math.min(100, Math.min(unheld, cap)));
   const score = Math.max(1, Math.min(100, adjustment < 0 ? held + adjustment : Math.min(swiftRound(objective + adjustment), cap)));
-  return { score, status: band(score) };
+  return {
+    score, status: band(score),
+    parts: parts.map((p) => ({ kind: p.kind, score: p.score, value: p.value, ...(p.normal != null ? { normal: p.normal } : {}) })),
+    ...(lowest && unheld > lowest.limit ? { cap: lowest } : {}),
+  };
 }
 
 /* ───────────── The view ───────────── */
@@ -248,8 +272,21 @@ export function localTraining(items: LocalTrainingItems, now: Date, precomputedB
   const load = loadOf(items.activities, items.days, now);
   const readiness = readinessOf(items.days, items.nights, items.feel, now);
   const bests = precomputedBests ?? computeBests(items.activities, items.details, now);
-  if (!fitness && !load && !readiness && !bests.length) return undefined;
-  return { ...(fitness ? { fitness } : {}), ...(load ? { load } : {}), ...(readiness ? { readiness } : {}), ...(bests.length ? { bests } : {}) };
+  const watch = watchNumbers(items.watch);
+  if (!fitness && !load && !readiness && !bests.length && !watch) return undefined;
+  return { ...watch, ...(fitness ? { fitness } : {}), ...(load ? { load } : {}), ...(readiness ? { readiness } : {}), ...(bests.length ? { bests } : {}) };
+}
+
+/** The watch's thresholds and zones that are there to use: numbers above 0, and zones with a list. Undefined when none are. */
+export function watchNumbers(watch: WatchTrainingBody | undefined): WatchTrainingBody | undefined {
+  if (!watch || typeof watch !== "object") return undefined;
+  const out: WatchTrainingBody = {};
+  for (const key of ["thresholdHr", "maxHr", "thresholdPaceSecPerKm", "ftp"] as const) {
+    const v = watch[key];
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) out[key] = v;
+  }
+  if (watch.hrZones && Array.isArray(watch.hrZones.zones) && watch.hrZones.zones.length > 0) out.hrZones = watch.hrZones;
+  return Object.keys(out).length ? out : undefined;
 }
 
 export interface TrainingOptions {
@@ -265,6 +302,7 @@ function trainingWithoutBests(view: SyncView, now: Date): ViewTrainingBody | und
     days: view.all("health.day").map((i) => i.body),
     nights: view.all("health.night").map((i) => i.body),
     feel: view.get("feel.check", dayKey(now)),
+    watch: view.get("watch.state", "me")?.training,
   }, now, []);
 }
 
@@ -279,6 +317,7 @@ function trainingWithBests(view: SyncView, computedBests: BestRecord[], now: Dat
     days: view.all("health.day").map((i) => i.body),
     nights: view.all("health.night").map((i) => i.body),
     feel: view.get("feel.check", dayKey(now)),
+    watch: view.get("watch.state", "me")?.training,
   }, now, computedBests);
 }
 

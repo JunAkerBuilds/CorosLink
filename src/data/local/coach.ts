@@ -96,3 +96,12 @@ export function clearAnswer(id: string): void {
     return { ...clean(c), answers };
   });
 }
+
+/** Conversations pinned to the top of Coach's list, newest pin first. Kept on this computer. */
+export interface CoachPins { ids: string[] }
+export const PINS_EMPTY: CoachPins = { ids: [] };
+export const pinStore = createStore<CoachPins>("coach.pins.v1", PINS_EMPTY);
+
+export function setPinned(id: string, pinned: boolean): void {
+  pinStore.set((p) => ({ ids: pinned ? [id, ...p.ids.filter((x) => x !== id)] : p.ids.filter((x) => x !== id) }));
+}

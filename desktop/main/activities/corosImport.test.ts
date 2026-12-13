@@ -282,6 +282,48 @@ describe("checks besides the timer", () => {
   });
 });
 
+describe("activities already here without a detail", () => {
+  const DAY = 86_400;
+  // As the move from CorosLink leaves them: COROS's id, the summary, no detail, no FIT file.
+  const moved = (n: number, daysAgo: (i: number) => number) => Array.from({ length: n }, (_, i) => ({
+    collection: "activity", id: `7000${i}`, body: { id: `7000${i}`, name: "Run", sport: "run", sportCode: 100, start: UNIX - REFERENCE_EPOCH - daysAgo(i) * DAY, durationSeconds: 1800, distanceMeters: 5000 },
+  }));
+
+  it("get their FIT file from COROS, newest first, 50 a run, however old", async () => {
+    const lines: string[] = [];
+    const { store, importer, fitFolder, state, calls } = setup({ list: [], log: (line) => lines.push(line) });
+    store.write(moved(60, (i) => 5 + i * 30));
+    expect(await importer.run()).toMatchObject({ state: "idle", added: 0 });
+    expect(store.versions("activity.detail")).toHaveLength(50);
+    expect(store.get("activity.detail", "70000")).toBeDefined();
+    expect(store.get("activity.detail", "700059")).toBeUndefined();
+    expect(existsSync(path.join(fitFolder, "70000.fit"))).toBe(true);
+    expect(lines).toContain("COROS import: details brought in for 50 activities already here");
+    state.nowMs += 3 * 60_000;
+    await importer.run();
+    expect(store.versions("activity.detail")).toHaveLength(60);
+    // Nothing left: COROS isn't asked for a file again.
+    state.nowMs += 3 * 60_000;
+    await importer.run();
+    expect(calls.filter((c) => c === "/activity/detail/download")).toHaveLength(60);
+  });
+
+  it("leaves one COROS has no file for alone after three tries, and a watch's own or a deleted one always", async () => {
+    const { store, importer, calls, state } = setup({ list: [], fit: "fail" });
+    store.write([...moved(1, () => 400), { collection: "activity", id: "coros-1-100", body: { id: "coros-1-100", sport: "run", sportCode: 100, start: 1 } }, ...moved(2, () => 500).slice(1)]);
+    store.write([{ collection: "activity", id: "70001", deleted: true }]);
+    const asked = () => calls.filter((c) => c === "/activity/detail/download").length;
+    for (let i = 0; i < 5; i++) { state.nowMs += 30 * 60_000; await importer.run(); }
+    expect(asked()).toBe(3);
+    expect(store.get("activity.detail", "70000")).toBeUndefined();
+    // A month on COROS is asked once more.
+    state.fit = "ok";
+    state.nowMs += 31 * DAY * 1000;
+    await importer.run();
+    expect(store.get("activity.detail", "70000")).toBeDefined();
+  });
+});
+
 describe("older history", () => {
   const DAY = 86_400;
   // One run a week for `weeks` weeks, the newest `fromDaysAgo` days before the import's clock.
@@ -324,4 +366,20 @@ describe("older history", () => {
     // Only the usual list of the last days.
     expect(queries.length).toBe(asked + 1);
   });
+});
+
+it("batches consecutive imports and rechecks each recording after network delays", async () => {
+  const list = [1, 2, 3, 4].map((n) => listed({ labelId: "7788" + n, startTime: UNIX + n * 3600 }));
+  let count = 0;
+  const { importer, store } = setup({ list, detail: async () => {
+    if (++count === 2) store.write([{ collection: "activity", id: "77881", body: { id: "77881", name: "Phone", sport: "run" } }]);
+    return { laps: [{ durationS: 600 }] };
+  } });
+  const sizes: number[] = [];
+  store.onWrite((items) => sizes.push(items.filter((c) => c.collection === "activity").length));
+  expect(await importer.run()).toMatchObject({ state: "idle", added: 3 });
+  expect(store.get("activity", "77881")?.name).toBe("Phone");
+  expect(store.list("activity")).toHaveLength(4);
+  expect(sizes.some((n) => n > 1)).toBe(true);
+  store.close();
 });

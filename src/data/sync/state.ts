@@ -1,8 +1,9 @@
 // The browser's copy of the person's synced items and the rules for changing it (docs/sync-contract.md
 // section 3). Pure: the engine in ./engine.ts adds the network, the timers and IndexedDB around it.
+import { byteLength, MAX_ITEM_BYTES, readBody, wireBody } from "./size";
 import { canonical } from "./canonical";
 
-export interface StoredItem { collection: string; id: string; version: number; body: unknown }
+export interface StoredItem { collection: string; id: string; version: number; body: unknown; lastReadableBody?: unknown }
 
 /**
  * An edit made here that the server has not confirmed yet. `body` absent means a delete. `base` is the version
@@ -17,6 +18,8 @@ export interface SyncState {
   items: Record<string, StoredItem>;
   /** Edits waiting to be sent, by `collection/id`. They are laid over `items` when reading. */
   unsent: Record<string, Unsent>;
+  /** Raw unreadable records stay at their real versions, invisible and protected until repaired. */
+  invalid?: Record<string, true>;
 }
 
 export interface ServerItem { collection: string; id: string; version: number; deleted?: boolean; body?: unknown }
@@ -59,20 +62,35 @@ export function merge3(base: unknown, mine: unknown, theirs: unknown): unknown {
  *   sent again, and an item deleted here and edited elsewhere stays.
  * Returns the new state and whether anything a screen reads changed.
  */
-export function applyPull(state: SyncState, page: PullPage): { state: SyncState; changed: boolean } {
+export function applyPull(state: SyncState, page: PullPage): { state: SyncState; changed: boolean; collections: Set<string>; invalid: boolean } {
   const items = { ...state.items }, unsent = { ...state.unsent };
-  let changed = false;
-  for (const item of page.items) {
-    const key = keyOf(item.collection, item.id), had = items[key], edit = unsent[key];
-    if (item.deleted) {
-      if (had) { delete items[key]; changed = true; }
-      // Deleted on both sides: done. Edited here: the edit stands and is sent again.
-      if (edit?.deleted) { delete unsent[key]; changed = true; }
+  const blocked = { ...state.invalid };
+  const collections = new Set<string>();
+  for (const raw of page.items) {
+    const key = keyOf(raw.collection, raw.id), had = items[key], edit = unsent[key];
+    const wasBlocked = blocked[key];
+    if (wasBlocked) delete blocked[key];
+    let item: ServerItem;
+    try { item = { ...raw, body: readBody(raw.collection, raw.body) }; }
+    catch {
+      // An offline edit must still merge against its last good base after a damaged row
+      // is repaired, even if more damaged versions arrive or the app restarts first.
+      items[key] = { collection: raw.collection, id: raw.id, version: raw.version, body: raw.body,
+        ...(edit && had ? { lastReadableBody: wasBlocked ? had.lastReadableBody : had.body } : {}) };
+      blocked[key] = true;
+      collections.add(raw.collection);
       continue;
     }
-    const moved = !had || !same(had.body, item.body);
+    if (item.deleted) {
+      if (had) { delete items[key]; collections.add(raw.collection); }
+      // Deleted on both sides: done. Edited here: the edit stands and is sent again.
+      if (edit?.deleted) { delete unsent[key]; collections.add(raw.collection); }
+      continue;
+    }
+    const base = wasBlocked ? had?.lastReadableBody : had?.body;
+    const moved = !had || ((wasBlocked || had.version !== item.version) && !same(base, item.body));
     items[key] = { collection: item.collection, id: item.id, version: item.version, body: item.body };
-    if (moved) changed = true;
+    if (wasBlocked || moved) collections.add(raw.collection);
     if (!edit) continue;
     if (edit.deleted) {
       // Edited elsewhere since: the item stays.
@@ -81,11 +99,12 @@ export function applyPull(state: SyncState, page: PullPage): { state: SyncState;
     }
     if (same(edit.body, item.body)) { delete unsent[key]; continue; }
     if (!moved) continue;
-    const merged = merge3(had?.body, edit.body, item.body);
+    const merged = merge3(base, edit.body, item.body);
     if (same(merged, item.body)) delete unsent[key];
     else unsent[key] = { collection: edit.collection, id: edit.id, body: merged, at: edit.at + 1e-6 };
   }
-  return { state: { cursor: Math.max(state.cursor, page.cursor), items, unsent }, changed };
+  const invalid = Object.keys(blocked).length > 0;
+  return { state: { cursor: Math.max(state.cursor, page.cursor), items, unsent, ...(invalid ? { invalid: blocked } : {}) }, changed: collections.size > 0, collections, invalid };
 }
 
 /** An edit made here, kept until the server takes it. */
@@ -121,7 +140,7 @@ export function applyPushed(state: SyncState, sent: Unsent[], results: PushResul
       continue;
     }
     if (edit.deleted) delete items[key];
-    else items[key] = { collection: edit.collection, id: edit.id, version, body: edit.body };
+    else items[key] = { collection: edit.collection, id: edit.id, version, body: prepared.get(edit)?.original.body ?? edit.body };
     if (unsent[key] && unsent[key].at === edit.at) delete unsent[key];
   }
   return { ...state, items, unsent };
@@ -151,7 +170,7 @@ export function visible(state: SyncState, collection: string): StoredItem[] {
     for (let i = 0; i < entries.length; i++) {
       const [key, item] = entries[i];
       const edit = state.unsent[key];
-      if (edit?.deleted) continue;
+      if (state.invalid?.[key] || edit?.deleted) continue;
       out.push(edit ? { ...item, body: edit.body } : item);
     }
   }
@@ -164,8 +183,25 @@ export function visible(state: SyncState, collection: string): StoredItem[] {
 
 export function visibleOne(state: SyncState, collection: string, id: string): StoredItem | undefined {
   const key = keyOf(collection, id), edit = state.unsent[key], had = state.items[key];
+  if (state.invalid?.[key]) return undefined;
   if (edit) return edit.deleted ? undefined : { collection, id, version: had?.version ?? 0, body: edit.body };
   return had;
+}
+
+// An immutable edit stays the same object until it is changed, acknowledged or merged. Retrying
+// an offline push must not recompress a large reply. Keep wire-only data out of the local cache.
+interface Prepared { original: Unsent; wire: Unsent; bytes: number }
+const prepared = new WeakMap<Unsent, Prepared>();
+export function preparePush(edit: Unsent): Prepared {
+  const cached = prepared.get(edit);
+  if (cached) return cached;
+  const raw = byteLength(JSON.stringify(edit.body ?? null));
+  const body = wireBody(edit.collection, edit.body, raw);
+  const wire = body === edit.body ? edit : { ...edit, body };
+  const value = { original: edit, wire, bytes: wire === edit ? raw : byteLength(JSON.stringify(body)) };
+  prepared.set(edit, value);
+  prepared.set(wire, value);
+  return value;
 }
 
 /** Unsent edits cut into requests the server takes: at most 200 changes and about 900 KB each. */
@@ -173,9 +209,17 @@ export function batches(unsent: Unsent[], maxChanges = 200, maxBytes = 900_000):
   const out: Unsent[][] = [];
   let batch: Unsent[] = [], bytes = 0;
   for (const edit of unsent) {
-    const size = JSON.stringify(edit.body ?? null).length + 200;
+    const entry = preparePush(edit);
+    const size = entry.bytes + 256;
+    // Isolate unrepresentable legacy edits. The engine keeps them pending and can still send every other batch.
+    if (entry.bytes > MAX_ITEM_BYTES) {
+      if (batch.length) out.push(batch);
+      out.push([edit]);
+      batch = []; bytes = 0;
+      continue;
+    }
     if (batch.length && (batch.length >= maxChanges || bytes + size > maxBytes)) { out.push(batch); batch = []; bytes = 0; }
-    batch.push(edit);
+    batch.push(entry.wire);
     bytes += size;
   }
   if (batch.length) out.push(batch);

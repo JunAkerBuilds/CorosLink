@@ -37,6 +37,7 @@ const shared = {
 };
 
 const entries = [
+  { entryPoints: [path.join(root, "desktop/main/weeklyBackupWorker.ts")], outfile: path.join(root, "dist/main/weeklyBackup.cjs") },
   { entryPoints: [path.join(root, "desktop/main/main.ts")], outfile: path.join(root, "dist/main/main.cjs") },
   { entryPoints: [path.join(root, "desktop/preload/preload.ts")], outfile: path.join(root, "dist/main/preload.cjs") },
   // The watch-face compiler runs in a worker thread of its own (desktop/main/watchface/compile.ts).
@@ -47,6 +48,7 @@ const entries = [
   { entryPoints: [path.join(root, "desktop/watchface/compiler/fitWorker.ts")], outfile: path.join(root, "dist/main/watchfaceFit.cjs") },
   // An imported activity's detail from its FIT file (desktop/main/activities/corosImport.ts).
   { entryPoints: [path.join(root, "desktop/main/activities/fitWorker.ts")], outfile: path.join(root, "dist/main/activityFit.cjs") },
+  { entryPoints: [path.join(root, "desktop/main/maps/gpxWorker.ts")], outfile: path.join(root, "dist/main/routeGpx.cjs") },
   // Activity files for export: FIT, GPX, TCX, KML, CSV (desktop/main/activities/exporter.ts).
   { entryPoints: [path.join(root, "desktop/main/activities/exportWorker.ts")], outfile: path.join(root, "dist/main/activityExport.cjs") },
   // Watching the main thread for hangs and reading its stack when it stops (desktop/main/hangWatch.ts).

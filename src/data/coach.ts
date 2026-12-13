@@ -3,17 +3,31 @@
 // goes to `/api/coach`, which streams the answer back; conversations are kept in the store on this computer
 // (the `coach.*` sync collections), so the phone has them too. Coach never writes on its own:
 // each card's button does, here, through the same data layer as the other screens, and keeps what Undo needs.
+import { MAX_HISTORY, MAX_BROWSER_WORKOUTS } from "@/lib/coach/limits";
 import type { CoachFile } from "@/lib/coach/files";
 import type { PlanOp, PlanTarget, PlanUndo } from "@/lib/coach/plan";
 import type { PlanDraft, PlanEditOp, PlanEditRow } from "@/lib/coach/plans";
 import type { CoachEvent } from "@/lib/coach/loop";
+import { thoughtOf, type CoachThought, type ThoughtStep } from "@/lib/coach/thought";
+export type { CoachThought, ThoughtStep };
 import { plannedBody } from "@/lib/coach/plan";
-import { msg, t, tx } from "@/lib/i18n";
-import { units } from "@/lib/units";
+import { language, msg, t, tx } from "@/lib/i18n";
+import { distanceIn, distanceUnit, imperial, units } from "@/lib/units";
+import { sportStats } from "@/lib/coach/sportCard";
+import { calendarSport, docFromHub, docToLegacy, docTotals, type AthleteNumbers } from "@/lib/builder";
+import { easyPaceOf, estimate, followTitle, settledNote } from "@/lib/coach/edited";
+import { liftHistory, type LiftHistory } from "@/lib/coach/strengthCard";
+import { workoutWords, type EditFacts } from "@/lib/ai/editNote";
+import { addDays } from "@/lib/calendar";
+import { formatClock, type Pacing } from "@/lib/workout";
+import { dayKey } from "@/lib/format";
 import { fromSample, fromSynced, NotWiredError, type Loaded } from "./core";
-import { hubCalendar, hubDeleteWorkout, hubMoveScheduled, hubRemoveScheduled, hubSaveWorkout, hubScheduleWorkout, hubSession, hubUpdateScheduled, type HubCalendarDay, type HubSport, type HubWorkout } from "./hub";
+import { hubCalendar, hubExercises, hubDeleteWorkout, hubMoveScheduled, hubRemoveScheduled, hubSaveWorkout, hubScheduleWorkout, hubSession, hubUpdateScheduled, type HubCalendarDay, type HubSport, type HubWorkout } from "./hub";
 import { titleFrom } from "./local/coach";
+import { canonical } from "./sync/canonical";
 import { askedText, titleWithoutContext } from "@/lib/coach/context";
+import { shownDay } from "@/lib/coach/items";
+import { gymItems, parseWorkout, workoutCard } from "@/lib/coach/workout";
 import { planDraftStore, putPlan, savedPlans } from "./local/plans";
 import { createStore } from "./local/store";
 import { planBrief } from "@/lib/coach/plans";
@@ -24,13 +38,15 @@ import { SAMPLE_COACH } from "./sample/coach";
 import { put, remove, syncView, type SyncView } from "./sync";
 import { newEntry } from "./sync/fuel";
 import { calendarDayOf, dateToRef, newUuid, refToMs, type CoachConversationBody } from "./sync/native";
-import { trainingOf } from "./sync/trainingLocal";
-import type { SavedWorkout, Workout } from "./workouts";
+import { trainingOf, watchNumbers } from "./sync/trainingLocal";
+import { athleteNumbers, type SavedWorkout, type Workout } from "./workouts";
+import { sampleNumbers } from "./sample/workouts";
+import { exerciseNames } from "./sync/activities";
 import type { ZonesCard } from "./coachZones";
 import type { RoutesCard } from "./coachRoutes";
 
 /** A hue token name: drawn with `var(--h-<name>)`, written with `var(--h-<name>-ink)`. */
-export type CoachHue = "mint" | "cyan" | "rose" | "violet" | "blue" | "pink" | "gold" | "orange" | "coral" | "lime" | "honey";
+export type CoachHue = "mint" | "cyan" | "rose" | "violet" | "blue" | "pink" | "gold" | "orange" | "coral" | "lime" | "honey" | "sky" | "grass" | "grey";
 
 /** One labelled figure. `hue` colours the number. */
 export interface CardStat { label: string; value: string; unit?: string; hue?: CoachHue }
@@ -363,6 +379,21 @@ export interface WorkoutCard {
   /** The same workout for the COROS calendar; absent for gym workouts. */
   hub?: HubWorkout;
   totals?: { metres: number; load: number };
+  /** The proposal's calculation inputs, so editing or restoring a workout uses the same paces. */
+  pacing?: Pacing;
+  /** Preserve local identity while an unsupported step temporarily makes the workout Hub-only. */
+  localId?: string;
+  /** A HYROX proposal waiting for the station catalog, or gym steps for the local editor. */
+  draft?: HubWorkout;
+  /** Coach's own workout, kept once the athlete edits it on the card (`hub`, or `draft`, is then theirs): "Coach's version". */
+  coachHub?: HubWorkout;
+  /** The day Coach picked, once the athlete has moved the card to another (Pick a day). */
+  coachDate?: string;
+  /** Coach's own note, kept while the card holds the athlete's version (its `note` is then about their change). */
+  coachNote?: string;
+  /** While the card's note is about to follow the athlete's change ("owed"), or couldn't be written ("failed"). The
+   *  note is empty meanwhile: Coach's old note never stands for a workout it didn't write. */
+  noteState?: "owed" | "failed";
   /** Set once added: where it went and what Undo needs. */
   added?: { where: "coros" | "browser"; ref: string; at: number; undo?: PlanUndo };
   /** Set while the athlete has turned the card down ("Not now"). */
@@ -400,7 +431,8 @@ export interface WorkingCard {
   kind: "working";
   id: string;
   title: string;
-  steps: { text: string; done: boolean }[];
+  /** What Coach did and is doing, in order. `live` marks the line on what it's doing between tools ("Thinking it through"). */
+  steps: ThoughtStep[];
 }
 
 /** When the data for a card isn't available. */
@@ -438,7 +470,50 @@ export interface OutlookCard extends CardBase {
   others: { name: string; seconds: number }[];
 }
 
+/** Today's readiness, compact (board CKD13Ready): the score in its band's colour, why, seven mornings, and the three
+ *  parts moving it most. */
+export interface ReadinessCard extends CardBase {
+  kind: "readiness";
+  score: number;
+  /** The band: primed, ready, steady or low. */
+  band: string;
+  why: string;
+  /** Since yesterday morning, when there was a score then. */
+  change?: number;
+  /** The last seven mornings, oldest first; null where there was too little to say. */
+  week: { day: string; score: number | null }[];
+  parts: { name: string; reading: string; score: number }[];
+  cap?: { limit: number; why: string };
+}
+
+/** One of the metric cards (board CKD14Cards): the number and its status, three tiles, and the metric's picture. */
+export interface MetricCard extends CardBase {
+  kind: "metric";
+  metric: "resting_hr" | "stress" | "daily_activity" | "body" | "sleep_night";
+  /** "Last night", "Today so far". */
+  when: string;
+  value: string;
+  unit?: string;
+  /** A second number after the first ("41 m" after "6 h"). */
+  more?: { value: string; unit: string };
+  status?: string;
+  statusHue?: CoachHue;
+  tiles: { value: string; unit?: string; label: string; hue?: CoachHue }[];
+  /** Resting HR and body: values over days, with the usual band and the trend. */
+  line?: { values: (number | null)[]; band?: [number, number]; trend?: [number, number]; dots?: boolean; hue: CoachHue; ticks: [string, string, string] };
+  /** Stress and steps by day: each bar's value and hue; the goal as a dashed line. */
+  bars?: { label: string; value: number; hue: CoachHue; now?: boolean }[];
+  goal?: number;
+  /** Daily activity: the three rings. */
+  rings?: { label: string; value: number; target: number; unit: string; hue: CoachHue }[];
+  /** One night: bed and wake (ms), each stage, the score and its word. */
+  night?: { bed: number; wake: number; spans: { start: number; end: number; stage: "awake" | "light" | "deep" | "rem" }[]; score?: number; word?: string };
+  href: string;
+  hrefLabel: string;
+}
+
 export type CoachCard =
+  | ReadinessCard | MetricCard
   | OutlookCard
   | import("@/lib/coach/musclesCard").MusclesCard
   | RecapCard | IntervalsCard | CompareCard | FuelCard | TrendCard | TodayCard | PlanCheckCard | DebriefCard
@@ -453,7 +528,7 @@ export type CoachBlock = { kind: "text"; text: string } | CoachCard | NoteLine;
 
 export type CoachMessage =
   | { id: string; from: "you"; text: string; /** Names of the files sent with it; the files themselves aren't kept. */ files?: string[] }
-  | { id: string; from: "coach"; blocks: CoachBlock[] };
+  | { id: string; from: "coach"; blocks: CoachBlock[]; thought?: CoachThought };
 
 export interface CoachSource {
   title: string;
@@ -483,6 +558,10 @@ export interface CoachData {
   goal: { title: string; detail: string } | null;
   /** Coach's level and the look the next streak earns. Null when signed in: it lives on the phone. */
   level: { number: number; fraction: number; line: string; next: string } | null;
+  /** Today's readiness (the Dashboard's), for Coach's day on the home: the score and the phone's word for it. */
+  readiness?: { score: number; status?: string };
+  /** The newest activity, for the "How did my last workout go?" starter's label. */
+  lastActivity?: { day: string; name: string };
 }
 
 /* ───────────── Loading ───────────── */
@@ -513,6 +592,26 @@ const isMessage = (m: unknown): m is CoachMessage => {
   return !!v && typeof v.id === "string" && ((v.from === "you" && typeof v.text === "string") || (v.from === "coach" && Array.isArray(v.blocks)));
 };
 
+const isBlock = (b: unknown): boolean => !!b && typeof b === "object" && typeof (b as { kind?: unknown }).kind === "string";
+const isThought = (v: unknown): v is CoachThought => {
+  const th = v as { seconds?: unknown; steps?: unknown } | null;
+  return !!th && typeof th === "object" && typeof th.seconds === "number" && Number.isFinite(th.seconds) && Array.isArray(th.steps)
+    && th.steps.every((s) => !!s && typeof s === "object" && typeof (s as { text?: unknown }).text === "string");
+};
+
+/**
+ * A saved message as the screen reads it. What isn't a card (a phone on another version, a damaged row) and a thought
+ * that isn't one are left out, so neither can take the Coach page down; the message itself is unchanged. Pure.
+ */
+export function readableMessage(m: CoachMessage): CoachMessage {
+  if (m.from !== "coach") return m;
+  const blocks = m.blocks.every(isBlock) ? m.blocks : m.blocks.filter(isBlock);
+  const thoughtOk = m.thought === undefined || isThought(m.thought);
+  if (blocks === m.blocks && thoughtOk) return m;
+  const { thought, ...rest } = m;
+  return { ...rest, blocks, ...(thoughtOk && thought ? { thought } : {}) };
+}
+
 interface Item<B> { id: string; body: B }
 type MessageItem = Item<{ conversationId: string; n: number; at: number; message: unknown }>;
 
@@ -532,18 +631,18 @@ export function conversationsFrom(conversations: readonly Item<CoachConversation
       const at = refToMs(c.body.updatedAt ?? c.body.startedAt ?? 0);
       return {
         id: c.id, title: titleWithoutContext(c.body.title), group: groupOf(at, now), stamp: stampOf(at, now),
-        messages: byConversation.get(c.id)!.sort((a, b) => a.body.n - b.body.n).map((m) => m.body.message as CoachMessage),
+        messages: byConversation.get(c.id)!.sort((a, b) => a.body.n - b.body.n).map((m) => readableMessage(m.body.message as CoachMessage)),
         suggestions: Array.isArray(c.body.suggestions) ? c.body.suggestions.filter((s) => typeof s === "string") : [],
         sources: Array.isArray(c.body.sources) ? c.body.sources : [],
       };
     });
 }
 
-function lookingAt(view: SyncView): CoachData["looking"] {
+function lookingAt(view: SyncView, training: ReturnType<typeof trainingOf>): CoachData["looking"] {
   const out: CoachData["looking"] = [];
   const activities = view.all("activity").length, nights = view.all("health.night").length, gym = view.all("gym.workout").length, foods = view.all("fuel.entry").length;
   if (activities) out.push({ key: "activities", label: t("Activities"), value: String(activities) });
-  const f = trainingOf(view, new Date(), { bests: false })?.fitness;
+  const f = training?.fitness;
   if (f?.fitness?.length && f.fatigue?.length === f.fitness.length) {
     const fit = f.fitness[f.fitness.length - 1], fat = f.fatigue[f.fatigue.length - 1], form = Math.round((fit - fat) * 10) / 10;
     out.push({ key: "load", label: t("Fitness / fatigue / form"), value: `${fit} / ${fat} / ${form < 0 ? `−${Math.abs(form)}` : `+${form}`}` });
@@ -556,13 +655,27 @@ function lookingAt(view: SyncView): CoachData["looking"] {
   return out;
 }
 
+// Includes trainingOf's local fallback when the phone hasn't supplied view.training.
+export const COACH_COLLECTIONS = [
+  "coach.conversation", "coach.message", "coach.memory", "activity", "gym.workout", "fuel.entry",
+  "view.training", "health.day", "health.night", "feel.check", "watch.state",
+] as const;
+
 /** Signed in: the person's own conversations and what Coach can read. Signed out: the sample. */
 export async function loadCoach(): Promise<Loaded<CoachData>> {
   const view = await syncView();
   if (!view) return fromSample(SAMPLE_COACH);
+  const training = trainingOf(view, new Date(), { bests: false });
+  let newest: { start: number; name: string } | null = null;
+  for (const a of view.all("activity")) {
+    const start = typeof a.body.start === "number" ? a.body.start : null;
+    if (start != null && (!newest || start > newest.start)) newest = { start, name: a.body.name };
+  }
   return fromSynced({
     conversations: conversationsFrom(view.all("coach.conversation"), view.all("coach.message"), new Date()),
-    looking: lookingAt(view), goal: null, level: null,
+    looking: lookingAt(view, training), goal: null, level: null,
+    ...(training?.readiness ? { readiness: training.readiness } : {}),
+    ...(newest ? { lastActivity: { day: dayKey(new Date(refToMs(newest.start))), name: newest.name } } : {}),
   });
 }
 
@@ -635,19 +748,15 @@ const dayKeyOf = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two
 
 /** The COROS calendar around today, when Training Hub is connected in this browser; null otherwise. */
 async function hubDays(signal?: AbortSignal): Promise<HubCalendarDay[] | null> {
-  if (signal?.aborted) return null;
-  const session = await hubSession().catch(() => null);
-  if (session?.state !== "signedIn" || signal?.aborted) return null;
+  // The local Hub cookie can still work when sharing failed. Bound the session check and calendar
+  // together. If the local read stalls, the server can still use its shared session.
+  const timeout = AbortSignal.timeout(1_200);
+  const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  if (stop.aborted) return null;
+  const session = await hubSession(false, stop).catch(() => null);
+  if (session?.state !== "signedIn" || stop.aborted) return null;
   const now = new Date(), at = (n: number) => dayKeyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
-  const request = hubCalendar(at(-14), at(45)).then((r) => r.data, () => null);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return new Promise<HubCalendarDay[] | null>((resolve) => {
-    const done = (v: HubCalendarDay[] | null) => { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); resolve(v); };
-    const onAbort = () => done(null);
-    timer = setTimeout(() => done(null), 5_000);
-    signal?.addEventListener("abort", onAbort, { once: true });
-    void request.then(done);
-  });
+  return hubCalendar(at(-14), at(45), stop).then((r) => r.data, () => null);
 }
 
 /** Starts a conversation. Nothing is saved until its first message. */
@@ -693,6 +802,7 @@ export async function sendToCoach(conversationId: string, text: string, options:
   let thread = stored(view, conversationId);
   let question = text.trim();
   if (options.retry) {
+    requireIdle(conversationId);
     const lastYou = thread.map((m) => m.message.from).lastIndexOf("you");
     if (lastYou < 0) throw new CoachError("nothing_to_retry", t("There is no question to ask again."));
     for (const m of thread.slice(lastYou + 1)) remove("coach.message", m.itemId);
@@ -707,88 +817,103 @@ export async function sendToCoach(conversationId: string, text: string, options:
   const conversation: CoachConversationBody = { title: had?.title ?? titleFrom(question), startedAt: had?.startedAt ?? dateToRef(new Date(now)), updatedAt: dateToRef(new Date(now)), suggestions: [], sources: [] };
   let n = questionSlot(conversationId, thread);
   put("coach.conversation", conversationId, conversation);
-  put("coach.message", messageItemId(conversationId, n), { conversationId, n, at: dateToRef(new Date(now)), message: { id: newUuid(), from: "you", text: question, ...(files.length ? { files: files.map((f) => f.name) } : {}) } });
+  const questionId = newUuid();
+  put("coach.message", messageItemId(conversationId, n), { conversationId, n, at: dateToRef(new Date(now)), message: { id: questionId, from: "you", text: question, ...(files.length ? { files: files.map((f) => f.name) } : {}) } });
   n += 1;
   const release = holdReplySlot(conversationId, n);
 
-  const save = (blocks: CoachBlock[], extra: Partial<CoachConversationBody> = {}): CoachMessage => {
-    const reply: CoachMessage = { id: newUuid(), from: "coach", blocks };
+  let trail: ThoughtStep[] = [];
+  const save = async (blocks: CoachBlock[], extra: Partial<CoachConversationBody> = {}): Promise<CoachMessage> => {
+    // The question may have disappeared or been replaced during the stream. Never recreate a
+    // deleted conversation, overwrite another viewer's data, or replace a title edited meanwhile.
+    const current = await signedIn();
+    const latest = current.get("coach.conversation", conversationId);
+    const asked = current.get("coach.message", messageItemId(conversationId, n - 1))?.message;
+    if (current.viewer.id !== view.viewer.id || !latest || !isMessage(asked) || asked.id !== questionId
+      || current.get("coach.message", messageItemId(conversationId, n))) throw missingCard();
+    const thought = thoughtOf(trail, (Date.now() - now) / 1000);
+    const reply: CoachMessage = { id: newUuid(), from: "coach", blocks, ...(thought ? { thought } : {}) };
     const at = dateToRef(new Date());
     put("coach.message", messageItemId(conversationId, n), { conversationId, n, at, message: reply });
-    put("coach.conversation", conversationId, { ...conversation, updatedAt: at, ...extra });
+    put("coach.conversation", conversationId, { ...latest, updatedAt: at, ...extra });
     for (const b of blocks) if (b.kind === "note" && b.note === "remembered") put("coach.memory", b.id, { text: b.text, at });
-    release();
     return reply;
   };
   const failed = (message: string): CoachBlock => ({ kind: "failed", id: newUuid(), title: t("Coach couldn't answer"), text: message, tried: "" });
 
-  let response: Response;
-  try {
-    const days = await hubDays(options.signal);
-    if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    response = await fetch("/api/coach", {
-      method: "POST", credentials: "same-origin", cache: "no-store", signal: options.signal,
-      headers: { Accept: "application/x-ndjson", "Content-Type": "application/json", "X-Clink-Hub": "1" },
-      body: JSON.stringify({
-        text: question, files, history: thread.map((m) => lightForHistory(m.message)), ...(options.page ? { page: options.page } : {}), plans: plansForCoach(options.openPlan), offsetMin: new Date().getTimezoneOffset(), units: units(), hubDays: days,
-        browserWorkouts: savedWorkouts().map((w) => ({ id: w.id, name: w.name, sport: w.sport, date: w.date, summary: w.summary, items: w.items })),
-      }),
-    });
-  } catch {
-    if (options.signal?.aborted) return save([{ kind: "note", id: newUuid(), note: "read", text: t("Stopped before Coach answered.") }]);
-    return save([failed(t("Coach couldn't be reached. Check your connection and try again."))]);
-  }
-  if (!response.ok || !response.body) {
-    const payload = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
-    const code = payload?.error?.code ?? `http_${response.status}`, message = payload?.error?.message ?? t("Coach couldn't answer.");
-    if (code === "no_key" || code === "signed_out") { release(); throw new CoachError(code, message); }
-    return save([failed(message)]);
-  }
+  // The slot is held through the final write, including cancellation and storage errors.
+  return receive().finally(release);
 
-  const reader = response.body.getReader(), decoder = new TextDecoder();
-  const blocks: CoachBlock[] = [];
-  let words = "", buffer = "", done: Extract<CoachEvent, { t: "done" }> | null = null, problem: string | null = null;
-  const take = (line: string) => {
-    if (!line.trim()) return;
-    let event: CoachEvent;
-    try { event = JSON.parse(line) as CoachEvent; } catch { return; }
-    if (event.t === "text") words += event.delta;
-    else if (event.t === "reset") words = "";
-    else if (event.t === "block") {
-      const b = event.block, at = b.kind === "text" ? -1 : blocks.findIndex((x) => x.kind !== "text" && x.id === b.id);
-      if (at >= 0) blocks[at] = b; else { blocks.push(...paragraphs(words), b); words = ""; }
+  async function receive(): Promise<CoachMessage> {
+    let response: Response;
+    try {
+      const days = await hubDays(options.signal);
+      if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      response = await fetch("/api/coach", {
+        method: "POST", credentials: "same-origin", cache: "no-store", signal: options.signal,
+        headers: { Accept: "application/x-ndjson", "Content-Type": "application/json", "X-Clink-Hub": "1" },
+        body: JSON.stringify({
+          text: question, files, history: thread.slice(-MAX_HISTORY).map((m) => lightForHistory(m.message)), ...(options.page ? { page: options.page } : {}), plans: plansForCoach(options.openPlan), offsetMin: new Date().getTimezoneOffset(), units: units(), hubDays: days,
+          browserWorkouts: savedWorkouts().slice(0, MAX_BROWSER_WORKOUTS).map((w) => ({ id: w.id, name: w.name, sport: w.sport, date: w.date, summary: w.summary, items: w.items })),
+        }),
+      });
+    } catch {
+      if (options.signal?.aborted) return save([{ kind: "note", id: newUuid(), note: "read", text: t("Stopped before Coach answered.") }]);
+      return save([failed(t("Coach couldn't be reached. Check your connection and try again."))]);
     }
-    else if (event.t === "done") done = event;
-    else if (event.t === "error") problem = event.message;
-    options.onEvent?.(event);
-  };
-  const cancelReader = () => { void reader.cancel().catch(() => {}); };
-  options.signal?.addEventListener("abort", cancelReader, { once: true });
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      buffer += decoder.decode(chunk.value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      lines.forEach(take);
+    if (!response.ok || !response.body) {
+      const payload = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+      const code = payload?.error?.code ?? `http_${response.status}`, message = payload?.error?.message ?? t("Coach couldn't answer.");
+      if (code === "no_key" || code === "signed_out") throw new CoachError(code, message);
+      return save([failed(message)]);
     }
-    take(buffer);
-  } catch {
-    if (!options.signal?.aborted) problem ??= t("The connection dropped before Coach finished.");
-  } finally {
-    options.signal?.removeEventListener("abort", cancelReader);
-    await reader.cancel().catch(() => {});
+
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    const blocks: CoachBlock[] = [];
+    let words = "", buffer = "", done: Extract<CoachEvent, { t: "done" }> | null = null, problem: string | null = null;
+    const take = (line: string) => {
+      if (!line.trim()) return;
+      let event: CoachEvent;
+      try { event = JSON.parse(line) as CoachEvent; } catch { return; }
+      if (event.t === "text") words += event.delta;
+      else if (event.t === "reset") words = "";
+      else if (event.t === "block") {
+        const b = event.block, at = b.kind === "text" ? -1 : blocks.findIndex((x) => x.kind !== "text" && x.id === b.id);
+        if (at >= 0) blocks[at] = b; else { blocks.push(...paragraphs(words), b); words = ""; }
+      }
+      else if (event.t === "done") done = event;
+      else if (event.t === "error") problem = event.message;
+      else if (event.t === "working") trail = event.card.steps;
+      options.onEvent?.(event);
+    };
+    const cancelReader = () => { void reader.cancel().catch(() => {}); };
+    options.signal?.addEventListener("abort", cancelReader, { once: true });
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        lines.forEach(take);
+      }
+      take(buffer);
+    } catch {
+      if (!options.signal?.aborted) problem ??= t("The connection dropped before Coach finished.");
+    } finally {
+      options.signal?.removeEventListener("abort", cancelReader);
+      await reader.cancel().catch(() => {});
+    }
+    const finished = done as Extract<CoachEvent, { t: "done" }> | null;
+    if (finished) {
+      const reply = await save(finished.blocks, { suggestions: finished.suggestions, sources: finished.sources });
+      if (!had) void nameConversation(conversationId, conversation.title, question, finished.blocks);
+      return reply;
+    }
+    const partial = [...blocks, ...paragraphs(words)];
+    if (options.signal?.aborted) return save([...partial, { kind: "note", id: newUuid(), note: "read", text: t("Stopped before Coach finished.") }]);
+    return save([...partial, failed(problem ?? t("Coach stopped before finishing."))]);
   }
-  const finished = done as Extract<CoachEvent, { t: "done" }> | null;
-  if (finished) {
-    const reply = save(finished.blocks, { suggestions: finished.suggestions, sources: finished.sources });
-    if (!had) void nameConversation(conversationId, conversation.title, question, finished.blocks);
-    return reply;
-  }
-  const partial = [...blocks, ...paragraphs(words)];
-  if (options.signal?.aborted) return save([...partial, { kind: "note", id: newUuid(), note: "read", text: t("Stopped before Coach finished.") }]);
-  return save([...partial, failed(problem ?? t("Coach stopped before finishing."))]);
 }
 
 /* Conversations whose title the AI is writing right now, so the page can show it coming. */
@@ -839,11 +964,25 @@ async function nameConversation(conversationId: string, madeFrom: string, questi
   }
 }
 
-/** Removes a conversation and its messages from the account. */
+/** A new title for a conversation, as the athlete typed it. */
+export async function renameConversation(conversationId: string, title: string): Promise<void> {
+  const view = await signedIn();
+  const had = view.get("coach.conversation", conversationId);
+  const words = title.trim().slice(0, 120);
+  if (!had || !words) return;
+  put("coach.conversation", conversationId, { ...had, title: words });
+}
+
+/** Never discard a reply slot or Undo record while it is being written. */
+function requireIdle(conversationId: string): void {
+  if (replying.has(conversationId) || actions.has(conversationId)) throw new CoachError("busy", t("Coach is still answering. Wait for it, or stop it first."));
+}
+
 export async function deleteConversation(conversationId: string): Promise<void> {
   const view = await signedIn();
+  requireIdle(conversationId);
   for (const m of stored(view, conversationId)) {
-    if (m.message.from === "coach") for (const b of m.message.blocks) if (b.kind !== "text") patched.delete(b.id);
+    if (m.message.from === "coach") for (const b of m.message.blocks) if (b.kind !== "text") { patched.delete(b.id); unrecordedAdds.delete(addKey(conversationId, b.id)); noteSettled(b.id); }
     remove("coach.message", m.itemId);
   }
   remove("coach.conversation", conversationId);
@@ -875,20 +1014,60 @@ function publish(block: CoachBlock): void {
   patchListeners.forEach((l) => l(block));
 }
 
+const missingCard = () => new Error(t("This card's conversation is not in your account any more."));
+
+/**
+ * The dock and the page can both show a card. Run actions in order across those views, including edits
+ * the athlete just made. Re-read the persisted card *before* any calendar, library or editor write.
+ * A streamed preview has no record yet. A second Add sees the first one's receipt and does nothing.
+ */
+const actions = new Map<string, Promise<void>>();
+function cardAction<B extends Exclude<CoachBlock, { kind: "text" }>, A extends unknown[], R>(
+  run: (conversationId: string, card: B, ...args: A) => Promise<R>,
+): (conversationId: string, card: B, ...args: A) => Promise<R> {
+  const pendingByCard = new Map<string, Promise<R>>();
+  return (conversationId, card, ...args) => {
+    // Duplicate clicks on one button share a result, even when the first request fails. Do not
+    // collapse edits with distinct payloads (e.g. consecutive nudges in a stepper).
+    const key = args.length === 0 ? JSON.stringify([conversationId, card.id]) : null;
+    const active = key && pendingByCard.get(key);
+    if (active) return active;
+    const result = (actions.get(conversationId) ?? Promise.resolve()).then(async () => {
+      const view = await signedIn();
+      if (!view.get("coach.conversation", conversationId)) throw missingCard();
+      for (const { message } of stored(view, conversationId)) {
+        if (message.from !== "coach") continue;
+        const saved = message.blocks.find((b): b is B => b.kind === card.kind && b.id === card.id);
+        if (saved) return run(conversationId, saved, ...args);
+      }
+      throw missingCard();
+    });
+    if (key) pendingByCard.set(key, result);
+    const release = () => {
+      if (key) pendingByCard.delete(key);
+      if (actions.get(conversationId) === pending) actions.delete(conversationId);
+    };
+    const pending = result.then(release, release);
+    actions.set(conversationId, pending);
+    return result;
+  };
+}
+
 async function updateBlock(conversationId: string, blockId: string, change: (block: CoachBlock) => CoachBlock): Promise<void> {
   const view = await signedIn();
   for (const m of stored(view, conversationId)) {
     if (m.message.from !== "coach" || !m.message.blocks.some((b) => b.kind !== "text" && b.id === blockId)) continue;
-    const message: CoachMessage = { ...m.message, blocks: m.message.blocks.map((b) => (b.kind !== "text" && b.id === blockId ? change(latestCard(b)) : b)) };
+    const message: CoachMessage = { ...m.message, blocks: m.message.blocks.map((b) => (b.kind !== "text" && b.id === blockId ? change(b) : b)) };
     put("coach.message", m.itemId, { conversationId, n: m.n, at: dateToRef(new Date()), message });
     const next = message.blocks.find((b) => b.kind !== "text" && b.id === blockId);
     if (next) publish(next);
     return;
   }
-  throw new Error(t("This card's conversation is not in your account any more."));
+  throw missingCard();
 }
 
-const hubConnected = async (): Promise<boolean> => (await hubSession().catch(() => null))?.state === "signedIn";
+// A failed lookup is not a signed-out session. Never silently redirect a watch save to this computer.
+const hubConnected = async (): Promise<boolean> => (await hubSession()).state === "signedIn";
 
 const NEEDS_HUB = msg("This workout has steps only COROS can hold. Connect COROS Training Hub on the Connections page, then add it.");
 
@@ -896,9 +1075,9 @@ const NEEDS_HUB = msg("This workout has steps only COROS can hold. Connect COROS
  * Puts a workout on a day: on the COROS calendar when Training Hub is connected and COROS can hold it, otherwise
  * in this browser's calendar, as the builder does. Resolves to where it went and what takes it back.
  */
-async function placeWorkout(day: string, w: { workout: Workout | null | undefined; hub: HubWorkout | null | undefined; detail: string; metres?: number; load?: number }): Promise<{ where: "coros" | "browser"; ref: string; undo: PlanUndo }> {
+async function placeWorkout(day: string, w: { workout: Workout | null | undefined; hub: HubWorkout | null | undefined; detail: string; metres?: number; load?: number; from?: string }): Promise<{ where: "coros" | "browser"; ref: string; undo: PlanUndo }> {
   if (w.hub && (await hubConnected())) {
-    const idInPlan = (await hubScheduleWorkout(day, w.hub)).data;
+    const idInPlan = (await hubScheduleWorkout(day, w.hub, {}, w.from)).data;
     return { where: "coros", ref: idInPlan, undo: { undo: "coros_remove", day, idInPlan, name: w.hub.name } };
   }
   if (!w.workout) throw new Error(t(NEEDS_HUB));
@@ -926,51 +1105,366 @@ async function changeWorkout(card: WorkoutCard, was: PlanTarget): Promise<{ wher
   throw new Error(t("“{name}” can't be changed from here.", { name: was.name }));
 }
 
+// A completed calendar write can precede a failed conversation write. Keep its receipt in this
+// window until the card is persisted, so Try again only retries that last local write.
+const addKey = (conversationId: string, cardId: string) => JSON.stringify([conversationId, cardId]);
+const unrecordedAdds = new Map<string, NonNullable<WorkoutCard["added"]>>();
+
 /**
  * Does what a workout card proposes: adds the workout to its day, or (a change card) rewrites the planned workout
  * it names. What Undo needs is kept on the card.
  */
-export async function addCoachWorkout(conversationId: string, card: WorkoutCard): Promise<void> {
-  if (!card.workout && !card.hub) throw new NotWiredError("coach.workout", t(SAMPLE_CARD));
-  if (card.added) return;
-  const done = card.replaces ? await changeWorkout(card, card.replaces) : await placeWorkout(card.date, { workout: card.workout, hub: card.hub, detail: card.summary, metres: card.totals?.metres, load: card.totals?.load });
-  const added: NonNullable<WorkoutCard["added"]> = { ...done, at: Date.now() };
-  await updateBlock(conversationId, card.id, (b) => (b.kind === "workout" ? { ...b, added } : b));
+export const addCoachWorkout = cardAction(async (conversationId: string, card: WorkoutCard): Promise<void> => {
+  if (!card.workout && !card.hub && card.draft?.sport !== "hyrox") throw new NotWiredError("coach.workout", t(SAMPLE_CARD));
+  if (card.added || card.declined) return;
+  const receiptKey = addKey(conversationId, card.id);
+  let added = unrecordedAdds.get(receiptKey);
+  if (!added) {
+    let hub = card.hub;
+    if (!hub && card.draft?.sport === "hyrox") {
+      if (!(await hubConnected())) throw new Error(t(NEEDS_HUB));
+      const catalog = (await hubExercises("hyrox")).data;
+      const matched = parseWorkout(card.draft, card.date, card.id, catalog);
+      if ("error" in matched || !matched.hub) throw new Error(t("COROS couldn’t match every HYROX station. Check the station names with Coach and try again."));
+      hub = matched.hub;
+    }
+    const done = card.replaces ? await changeWorkout(card, card.replaces) : await placeWorkout(card.date, {
+      workout: card.workout, hub, detail: card.summary,
+      metres: card.totals?.metres, load: card.totals?.load, from: card.saved?.id,
+    });
+    added = { ...done, at: Date.now() };
+    unrecordedAdds.set(receiptKey, added);
+  }
+  noteSettled(card.id);
+  await updateBlock(conversationId, card.id, (b) => {
+    if (b.kind !== "workout") return b;
+    const { noteState: _pending, ...done } = b; void _pending;
+    return { ...done, added };
+  });
+  unrecordedAdds.delete(receiptKey);
+});
+
+/** The athlete's own version of a workout card's steps, before it is added: the body, title and figures follow it,
+ *  and Coach's note follows once the edits settle (Restructure canvas CKD18Note). */
+export const editCoachWorkout = cardAction(async (conversationId: string, card: WorkoutCard, hub: HubWorkout, day?: string): Promise<void> => {
+  if (!card.hub && !card.draft) throw new NotWiredError("coach.workout", t(SAMPLE_CARD));
+  if (card.added || card.declined || unrecordedAdds.has(addKey(conversationId, card.id))) return;
+  const athlete = await editorAthlete();
+  let owed = false;
+  await updateBlock(conversationId, card.id, (b) => {
+    if (b.kind !== "workout") return b;
+    const edited = withSteps(b, hub, athlete);
+    const next = settledNote(day && !b.replaces ? withDay(edited, day) : edited);
+    owed = next.noteState === "owed";
+    return next;
+  });
+  if (owed) noteOwed(conversationId, card.id); else noteSettled(card.id);
+});
+
+/** The card with `edited` as its steps. While the name is still Coach's, the part of it that names the steps
+ *  ("4 × 1 min") follows them; a name the athlete typed stands (CK15Fixes). */
+function withSteps(b: WorkoutCard, edited: HubWorkout, athlete: EditorAthlete): WorkoutCard {
+  const mine = b.hub ?? b.draft, coach = b.coachHub ?? mine;
+  const followed = (w: HubWorkout) => (coach ? followTitle(coach.name, coach, w, imperial()) : w.name);
+  const typed = !!mine && (edited.name !== mine.name || (mine.name !== coach?.name && mine.name !== followed(mine)));
+  const hub = typed || edited === coach ? edited : { ...edited, name: followed(edited) };
+  // Redraw from the same source as the original proposal, including its persisted calendar summary.
+  let n = 0;
+  const doc = docFromHub(hub, () => `e${n++}`);
+  const id = b.workout?.id ?? b.localId ?? b.id;
+  const items = hub.sport === "strength" ? gymItems(hub, id) : docToLegacy(doc);
+  const workout: Workout | undefined = items ? {
+    ...b.workout, id, date: b.date, repeatWeeks: b.workout?.repeatWeeks ?? 1,
+    name: hub.name, sport: calendarSport(hub.sport), items, doc,
+  } : undefined;
+  // An exercise typed by hand can only go to the local calendar. An exercise picked from
+  // the COROS list has an id and can be scheduled remotely again, including after Restore.
+  const localGym = hub.sport === "strength" && hub.blocks.some((block) => block.steps.some((s) => s.kind === "training" && !s.exercise));
+  const drawn = workoutCard({
+    sport: hub.sport, name: hub.name, workout: workout ?? null,
+    hub: localGym ? null : hub, draft: hub,
+  }, b.pacing ?? null, { id: b.id, date: b.date }, null, athlete.lifts);
+  const { title, steps, shapeLabel, body, summary } = drawn;
+  const stats = b.pacing ? drawn.stats : estimatedStats(hub, doc, body!, athlete);
+  const totals = workout ? drawn.totals ?? { metres: Math.round(docTotals(doc, null).meters), load: 0 } : undefined;
+  const own = { title, steps, shapeLabel, body, summary, stats, totals, workout, localId: workout ? undefined : id,
+    hub: drawn.hub, draft: drawn.draft };
+  // Back to Coach's own: the card is as Coach wrote it again.
+  if (coach && canonical(coach) === canonical(hub)) { const { coachHub: _c, ...rest } = b; void _c; return { ...rest, ...own }; }
+  return { ...b, ...own, ...(coach ? { coachHub: coach } : {}) };
+}
+
+function withDay(b: WorkoutCard, date: string): WorkoutCard {
+  const { coachDate = b.date, ...rest } = b;
+  return { ...rest, date, dayLabel: shownDay(date), ...(rest.workout ? { workout: { ...rest.workout, date } } : {}), ...(date === coachDate ? {} : { coachDate }) };
+}
+
+/** Pick a day: the card moves to `date` before it is added. Nothing is saved anywhere but the card. */
+export const setCoachWorkoutDay = cardAction(async (conversationId: string, card: WorkoutCard, date: string): Promise<void> => {
+  if (!card.workout && !card.hub && card.draft?.sport !== "hyrox") throw new NotWiredError("coach.workout", t(SAMPLE_CARD));
+  if (card.added || unrecordedAdds.has(addKey(conversationId, card.id)) || card.replaces || card.declined || date === card.date) return;
+  let owed = false;
+  await updateBlock(conversationId, card.id, (b) => {
+    if (b.kind !== "workout") return b;
+    const next = settledNote(withDay(b, date));
+    owed = next.noteState === "owed";
+    return next;
+  });
+  if (owed) noteOwed(conversationId, card.id); else noteSettled(card.id);
+});
+
+/** What is already planned on each day from `from` to `to`, by name: this computer's calendar, and COROS's when connected. */
+export async function plannedOn(from: string, to: string): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  const add = (day: string, name: string) => { (out[day] ??= []).push(name); };
+  for (const w of savedWorkouts()) if (w.date >= from && w.date <= to) add(w.date, w.name);
+  try {
+    if (await hubConnected()) for (const d of (await hubCalendar(from, to)).data) for (const w of d.workouts) add(d.day, w.name);
+  } catch {
+    // COROS didn't answer: this computer's own workouts stand.
+  }
+  return out;
+}
+
+/** "Coach's version": the steps, the day and the note as Coach wrote them. */
+export const resetCoachWorkout = cardAction(async (conversationId: string, card: WorkoutCard): Promise<void> => {
+  if (card.added || unrecordedAdds.has(addKey(conversationId, card.id)) || (!card.coachHub && !card.coachDate)) return;
+  const athlete = card.coachHub ? await editorAthlete() : null;
+  await updateBlock(conversationId, card.id, (b) => {
+    if (b.kind !== "workout") return b;
+    let next: WorkoutCard = b.coachHub && athlete ? withSteps(b, b.coachHub, athlete) : b;
+    if (next.coachDate) next = withDay(next, next.coachDate);
+    return settledNote(next);
+  });
+  noteSettled(card.id);
+});
+
+/** For existing cards without a stored pacing profile, estimate from the athlete's threshold. */
+function estimatedStats(hub: HubWorkout, doc: ReturnType<typeof docFromHub>, body: WorkoutBody, athlete: EditorAthlete): CardStat[] {
+  const totals = docTotals(doc, null);
+  const about = estimate(hub, easyPaceOf(athlete.numbers?.thresholdPace));
+  const meters = about.guessed && about.meters > totals.meters ? about.meters : totals.meters;
+  const seconds = Math.max(totals.seconds ?? 0, Math.round(about.seconds));
+  const stats = sportStats(hub, body, {}) ?? [
+    ...(meters > 0 ? [{ label: t("Distance"), value: meters > totals.meters ? distanceIn(meters).toFixed(1) : distanceIn(meters).toFixed(2), unit: distanceUnit() }] : []),
+    ...(seconds ? [{ label: t("Time, about"), value: formatClock(seconds) }] : []),
+  ];
+  return stats;
+}
+
+/* ───────────── What the card editor knows of the athlete ───────────── */
+
+export interface EditorAthlete {
+  /** Max and threshold heart rate, threshold pace, FTP: zones in bpm, pace and watts. */
+  numbers: AthleteNumbers | null;
+  /** The last logged sets of each exercise: "Last time 82.5 kg × 6". */
+  lifts: LiftHistory | null;
+}
+let editorRead: { at: number; value: Promise<EditorAthlete> } | null = null;
+
+/** The athlete's numbers and last lifts from the store on this computer (the sample athlete's when there is none),
+ *  read again at most once a minute. */
+export function editorAthlete(): Promise<EditorAthlete> {
+  if (editorRead && Date.now() - editorRead.at < 60_000) return editorRead.value;
+  const value = syncView().then(
+    (view): EditorAthlete => (view
+      ? { numbers: athleteNumbers(view.get("view.training", "me") ?? watchNumbers(view.get("watch.state", "me")?.training), view.all("health.day").map((i) => i.body)), lifts: liftHistory(view.all("gym.workout").map((i) => i.body), exerciseNames(view)) }
+      : { numbers: sampleNumbers, lifts: null }),
+    (): EditorAthlete => ({ numbers: null, lifts: null }),
+  );
+  editorRead = { at: Date.now(), value };
+  return value;
+}
+
+/* ───────────── Coach's note on the athlete's version (Restructure canvas CKD18Note) ───────────── */
+
+/** How long the athlete's edits rest before Coach looks at them, and how long it may take. */
+const NOTE_SETTLE_MS = 1500;
+const NOTE_MS = 120_000;
+interface NoteJob { conversationId: string; timer?: ReturnType<typeof setTimeout>; abort?: AbortController }
+const noteJobs = new Map<string, NoteJob>();
+const noteHeld = new Set<string>();
+const noteHeard = new Set<() => void>();
+let noteRevision = 0;
+const noteMoved = () => { noteRevision += 1; for (const heard of noteHeard) heard(); };
+
+/** Whether Coach is about to look at, or is looking at, this card's change. */
+export const isNoteComing = (cardId: string): boolean => noteJobs.has(cardId);
+/** Calls `heard` whenever a card's note starts or stops coming; returns the unsubscribe. For useSyncExternalStore. */
+export function onNoteMoved(heard: () => void): () => void {
+  noteHeard.add(heard);
+  return () => { noteHeard.delete(heard); };
+}
+/** Goes up each time a note starts or stops coming. For useSyncExternalStore. */
+export const noteSnapshot = (): number => noteRevision;
+
+/** Coach looks at the card's change once the edits rest; a newer edit starts the wait again. */
+function noteOwed(conversationId: string, cardId: string, wait = NOTE_SETTLE_MS): void {
+  const was = noteJobs.get(cardId);
+  if (was?.timer) clearTimeout(was.timer);
+  was?.abort?.abort();
+  const job: NoteJob = { conversationId };
+  noteJobs.set(cardId, job);
+  if (!noteHeld.has(cardId)) job.timer = setTimeout(() => void writeNote(cardId, job), wait);
+  noteMoved();
+}
+
+function noteSettled(cardId: string): void {
+  const was = noteJobs.get(cardId);
+  if (!was) return;
+  if (was.timer) clearTimeout(was.timer);
+  was.abort?.abort();
+  noteJobs.delete(cardId);
+  noteMoved();
+}
+
+/** While a step or a lift is open on the card, Coach waits for it to close before looking. */
+export function holdCoachNote(cardId: string, held: boolean): void {
+  if (held) {
+    noteHeld.add(cardId);
+    const job = noteJobs.get(cardId);
+    if (job?.timer) { clearTimeout(job.timer); job.timer = undefined; }
+    return;
+  }
+  if (!noteHeld.delete(cardId)) return;
+  const job = noteJobs.get(cardId);
+  if (job && !job.timer && !job.abort) job.timer = setTimeout(() => void writeNote(cardId, job), 400);
+}
+
+/** Coach looks at the card's change again: "Try again", or a note still owed from before the app was closed. */
+export const retryCoachNote = cardAction(async (conversationId: string, card: WorkoutCard): Promise<void> => {
+  if (noteJobs.has(card.id) || !card.noteState || card.added || card.declined) return;
+  if (card.noteState === "failed") await updateBlock(conversationId, card.id, (b) =>
+    b.kind === "workout" && b.noteState === "failed" && !b.added && !b.declined ? { ...b, noteState: "owed" } : b);
+  noteOwed(conversationId, card.id, 0);
+});
+
+/** A workout card's version: what the note is written for. */
+// Canonical: a sync echo brings the same card back with its keys sorted, and that is not a newer version.
+const versionOf = (c: WorkoutCard): string => canonical([c.hub ?? c.draft ?? null, c.date]);
+
+/** The card as saved, and the question it answers. */
+async function findWorkout(conversationId: string, cardId: string): Promise<{ card: WorkoutCard; question: string } | null> {
+  const view = await signedIn();
+  let question = "";
+  for (const m of stored(view, conversationId)) {
+    if (m.message.from === "you") { question = m.message.text; continue; }
+    const found = m.message.blocks.find((b) => b.kind === "workout" && b.id === cardId);
+    if (found) return { card: found as WorkoutCard, question: askedText(question) };
+  }
+  return null;
+}
+
+/** What Coach is told about the change: both versions in words, both days, what else is planned around them. */
+async function editFacts(card: WorkoutCard, question: string): Promise<EditFacts> {
+  const coach = card.coachHub ?? card.hub ?? card.draft, mine = card.hub ?? card.draft;
+  const coachDay = card.coachDate ?? card.date;
+  const [first, last] = coachDay < card.date ? [coachDay, card.date] : [card.date, coachDay];
+  const planned = await plannedOn(addDays(first, -3), addDays(last, 3)).catch((): Record<string, string[]> => ({}));
+  const around = Object.keys(planned).sort().flatMap((day) => planned[day].map((name) => `${shownDay(day)}: ${name}`)).slice(0, 14);
+  return {
+    sport: card.eyebrow.split(" · ")[0], question, coachNote: card.coachNote ?? "", around,
+    coach: { day: shownDay(coachDay), workout: coach ? workoutWords(coach) : card.title },
+    yours: { day: shownDay(card.date), workout: mine ? workoutWords(mine) : card.title },
+  };
+}
+
+// Queue only the result with card actions. Otherwise an answer and Not now can both read
+// the pre-decision message and the last writer can undo the athlete's choice.
+const saveCoachNote = cardAction(async (conversationId: string, card: WorkoutCard, job: NoteJob, version: string, note: string | null): Promise<void> => {
+  const current = (b: WorkoutCard) => noteJobs.get(b.id) === job && !b.added && !b.declined && b.noteState === "owed" && versionOf(b) === version;
+  if (!current(card)) return;
+  await updateBlock(conversationId, card.id, (b) => {
+    if (b.kind !== "workout" || !current(b)) return b;
+    if (note === null) return { ...b, noteState: "failed" };
+    const { noteState: _s, ...rest } = b; void _s;
+    return { ...rest, note };
+  });
+});
+
+/** Asks the athlete's AI for the card's note on their change, and saves it on the card if the card hasn't moved on. */
+async function writeNote(cardId: string, job: NoteJob): Promise<void> {
+  job.timer = undefined;
+  const abort = new AbortController();
+  job.abort = abort;
+  const late = setTimeout(() => abort.abort(), NOTE_MS);
+  const ours = () => noteJobs.get(cardId) === job;
+  try {
+    const found = await findWorkout(job.conversationId, cardId);
+    if (!ours() || !found || found.card.noteState !== "owed" || found.card.added || found.card.declined) return;
+    const version = versionOf(found.card);
+    let note: string | null = null;
+    try {
+      const facts = await editFacts(found.card, found.question);
+      if (!ours()) return;
+      const response = await fetch("/api/ai/edit", {
+        method: "POST", credentials: "same-origin", cache: "no-store", signal: abort.signal,
+        headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" },
+        body: JSON.stringify({ language: language(), ...facts }),
+      });
+      const said = response.ok ? ((await response.json()) as { note?: unknown }).note : null;
+      note = typeof said === "string" && said.trim() ? said.trim() : null;
+    } catch {
+      // A newer change took over, or the AI didn't answer: said below.
+    }
+    // A newer change took this note over, or Coach's version came back: nothing to save.
+    if (!ours()) return;
+    await saveCoachNote(job.conversationId, found.card, job, version, note);
+  } catch {
+    // The card's conversation went away.
+  } finally {
+    clearTimeout(late);
+    if (ours()) { noteJobs.delete(cardId); noteMoved(); }
+  }
 }
 
 /** "Not now" on a workout card, and back. Nothing is saved anywhere but the card. */
-export async function declineCoachWorkout(conversationId: string, card: WorkoutCard, declined: boolean): Promise<void> {
-  if (!card.workout && !card.hub) throw new NotWiredError("coach.workout", t(SAMPLE_CARD));
+export const declineCoachWorkout = cardAction(async (conversationId: string, card: WorkoutCard, declined: boolean): Promise<void> => {
+  if (!card.workout && !card.hub && card.draft?.sport !== "hyrox") throw new NotWiredError("coach.workout", t(SAMPLE_CARD));
+  if (card.added || unrecordedAdds.has(addKey(conversationId, card.id))) return;
+  let owed = false;
   await updateBlock(conversationId, card.id, (b) => {
-    if (b.kind !== "workout") return b;
-    if (declined) return { ...b, declined: { at: Date.now() } };
-    const { declined: _gone, ...rest } = b; void _gone; return rest;
+    if (b.kind !== "workout" || b.added) return b;
+    if (declined) {
+      const { noteState: _pending, ...done } = b; void _pending;
+      return { ...done, declined: { at: Date.now() } };
+    }
+    const { declined: _gone, ...rest } = b; void _gone;
+    const next = !rest.note && rest.coachNote !== undefined ? settledNote(rest) : rest;
+    owed = next.noteState === "owed";
+    return next;
   });
-}
+  if (declined) noteSettled(card.id);
+  else if (owed) noteOwed(conversationId, card.id);
+});
 
 /** Takes back what the card did: the added workout comes off, the changed one goes back to how it was. */
-export async function undoCoachWorkout(conversationId: string, card: WorkoutCard): Promise<void> {
+export const undoCoachWorkout = cardAction(async (conversationId: string, card: WorkoutCard): Promise<void> => {
   if (!card.added) return;
   if (card.added.undo) await undoOp(card.added.undo);
   else if (card.added.where === "coros") await hubRemoveScheduled({ day: card.date, idInPlan: card.added.ref, name: card.hub?.name ?? card.title });
   else deleteWorkout(card.added.ref);
-  await updateBlock(conversationId, card.id, (b) => { if (b.kind !== "workout") return b; const { added: _gone, ...rest } = b; void _gone; return rest; });
-}
+  await updateBlock(conversationId, card.id, (b) => {
+    if (b.kind !== "workout") return b;
+    const { added: _gone, ...rest } = b; void _gone;
+    return !rest.note && rest.coachNote !== undefined ? settledNote(rest) : rest;
+  });
+});
 
 /** Saves the card's workout to the COROS workout library, without putting it on a day. */
-export async function saveCoachWorkoutToLibrary(conversationId: string, card: WorkoutCard): Promise<void> {
+export const saveCoachWorkoutToLibrary = cardAction(async (conversationId: string, card: WorkoutCard): Promise<void> => {
   if (!card.hub) throw new Error(t("Only workouts COROS can hold go in the COROS workout library."));
   if (card.inLibrary) return;
   if (!(await hubConnected())) throw new Error(t("Connect COROS Training Hub on the Connections page to save to your COROS workout library."));
   const saved = (await hubSaveWorkout(card.hub)).data;
   await updateBlock(conversationId, card.id, (b) => (b.kind === "workout" ? { ...b, inLibrary: { id: saved.id, at: Date.now() } } : b));
-}
+});
 
-export async function removeCoachWorkoutFromLibrary(conversationId: string, card: WorkoutCard): Promise<void> {
+export const removeCoachWorkoutFromLibrary = cardAction(async (conversationId: string, card: WorkoutCard): Promise<void> => {
   if (!card.inLibrary) return;
   await hubDeleteWorkout(card.inLibrary.id);
   await updateBlock(conversationId, card.id, (b) => { if (b.kind !== "workout") return b; const { inLibrary: _gone, ...rest } = b; void _gone; return rest; });
-}
+});
 
 async function applyOp(op: PlanOp): Promise<PlanUndo> {
   if (op.op === "add_routine") {
@@ -1020,9 +1514,9 @@ async function undoOp(step: PlanUndo): Promise<void> {
  * Writes Coach's proposed plan change to the calendar, one step at a time. When a step fails, the steps that went
  * through are kept on the card (so Undo takes them back) and the failure is thrown.
  */
-export async function applyPlanChange(conversationId: string, card: PlanCard): Promise<void> {
+export const applyPlanChange = cardAction(async (conversationId: string, card: PlanCard): Promise<void> => {
   if (!card.ops) throw new NotWiredError("coach.apply", t(SAMPLE_CARD));
-  if (card.applied) return;
+  if (card.applied || card.kept) return;
   const undo: PlanUndo[] = [];
   let problem: Error | null = null;
   for (const op of card.ops) {
@@ -1030,10 +1524,10 @@ export async function applyPlanChange(conversationId: string, card: PlanCard): P
   }
   if (undo.length) await updateBlock(conversationId, card.id, (b) => (b.kind === "plan" ? { ...b, kept: false, applied: { at: Date.now(), undo, steps: undo.length } } : b));
   if (problem) throw new Error(undo.length ? t("{done} of {all} changes were made, then: {problem}", { done: undo.length, all: card.ops.length, problem: problem.message }) : problem.message);
-}
+});
 
 /** Takes an applied plan change back, last step first. */
-export async function undoPlanChange(conversationId: string, card: PlanCard): Promise<void> {
+export const undoPlanChange = cardAction(async (conversationId: string, card: PlanCard): Promise<void> => {
   if (!card.applied) return;
   const left = [...card.applied.undo];
   try {
@@ -1045,7 +1539,7 @@ export async function undoPlanChange(conversationId: string, card: PlanCard): Pr
       return left.length && applied ? { ...rest, applied: { ...applied, undo: left } } : rest;
     });
   }
-}
+});
 
 /* ───────────── Saved plans ───────────── */
 
@@ -1057,8 +1551,8 @@ const nextStep = () => newUuid().slice(0, 8);
 export interface OpenPlanEditor { plan: TrainingPlanDocument; apply: (next: TrainingPlanDocument, message: string) => void; undo: () => void }
 
 /** Applies Coach's plan edit: to the open editor when that plan is open, else to the saved plan. */
-export async function applyCoachPlanEdit(conversationId: string, card: PlanEditCard, editor: OpenPlanEditor | null): Promise<void> {
-  if (card.applied) return;
+export const applyCoachPlanEdit = cardAction(async (conversationId: string, card: PlanEditCard, editor: OpenPlanEditor | null): Promise<void> => {
+  if (card.applied || card.kept) return;
   if (editor && editor.plan.id === card.planId) {
     editor.apply(applyPlanEdit(editor.plan, card.ops, nextStep), t("Coach: {title}", { title: card.title }));
     await updateBlock(conversationId, card.id, (b) => (b.kind === "planEdit" ? { ...b, kept: false, applied: { at: Date.now(), in: "editor" } } : b));
@@ -1072,10 +1566,10 @@ export async function applyCoachPlanEdit(conversationId: string, card: PlanEditC
   planUndoStore.set({ ...planUndoStore.get(), [card.id]: plan });
   putPlan({ ...next, updatedAt: new Date().toISOString(), syncState: "local" });
   await updateBlock(conversationId, card.id, (b) => (b.kind === "planEdit" ? { ...b, kept: false, applied: { at: Date.now(), in: "saved" } } : b));
-}
+});
 
 /** Puts the plan back as it was before the card was applied. */
-export async function undoCoachPlanEdit(conversationId: string, card: PlanEditCard, editor: OpenPlanEditor | null): Promise<void> {
+export const undoCoachPlanEdit = cardAction(async (conversationId: string, card: PlanEditCard, editor: OpenPlanEditor | null): Promise<void> => {
   if (!card.applied) return;
   if (card.applied.in === "editor") {
     if (!editor || editor.plan.id !== card.planId) throw new Error(t("Open “{name}” in the plan editor to undo this there, or use its Undo button.", { name: card.planName }));
@@ -1088,14 +1582,14 @@ export async function undoCoachPlanEdit(conversationId: string, card: PlanEditCa
     planUndoStore.set(rest);
   }
   await updateBlock(conversationId, card.id, (b) => { if (b.kind !== "planEdit") return b; const { applied: _a, ...r } = b; void _a; return r; });
-}
+});
 
-export async function keepCoachPlanEdit(conversationId: string, card: PlanEditCard, kept: boolean): Promise<void> {
+export const keepCoachPlanEdit = cardAction(async (conversationId: string, card: PlanEditCard, kept: boolean): Promise<void> => {
   await updateBlock(conversationId, card.id, (b) => (b.kind === "planEdit" ? { ...b, kept } : b));
-}
+});
 
 /** Saves the plan Coach built to the Library. Resolves to the saved plan's id. */
-export async function saveCoachPlanDraft(conversationId: string, card: PlanDraftCard): Promise<string> {
+export const saveCoachPlanDraft = cardAction(async (conversationId: string, card: PlanDraftCard): Promise<string> => {
   if (card.saved) return card.saved.planId;
   const plan = planFromDraft(card.draft, nextStep);
   const problem = validateTrainingPlan(plan).find((i) => i.severity === "error");
@@ -1103,24 +1597,24 @@ export async function saveCoachPlanDraft(conversationId: string, card: PlanDraft
   putPlan({ ...plan, syncState: "local", updatedAt: new Date().toISOString() });
   await updateBlock(conversationId, card.id, (b) => (b.kind === "planDraft" ? { ...b, saved: { planId: plan.id, at: Date.now() } } : b));
   return plan.id;
-}
+});
 
 /** Puts the plan Coach built in place of the plan open in the editor: same plan (id, calendar), Coach's weeks. */
-export async function replaceOpenPlanWithDraft(conversationId: string, card: PlanDraftCard, editor: OpenPlanEditor): Promise<void> {
+export const replaceOpenPlanWithDraft = cardAction(async (conversationId: string, card: PlanDraftCard, editor: OpenPlanEditor): Promise<void> => {
   if (card.replaced || card.saved) return;
   const made = planFromDraft(card.draft, nextStep);
   const was = editor.plan;
   editor.apply({ ...was, name: made.name, goal: made.goal || was.goal, description: made.description, startDate: made.startDate, weekCount: made.weekCount, entries: made.entries, phases: made.phases, sportMix: made.sportMix }, t("Coach's plan: {name}", { name: made.name }));
   await updateBlock(conversationId, card.id, (b) => (b.kind === "planDraft" ? { ...b, replaced: { planId: was.id, planName: was.name, at: Date.now() } } : b));
-}
+});
 
 /** Takes a replace back through the editor's own undo. */
-export async function undoReplaceOpenPlan(conversationId: string, card: PlanDraftCard, editor: OpenPlanEditor | null): Promise<void> {
+export const undoReplaceOpenPlan = cardAction(async (conversationId: string, card: PlanDraftCard, editor: OpenPlanEditor | null): Promise<void> => {
   if (!card.replaced) return;
   if (!editor || editor.plan.id !== card.replaced.planId) throw new Error(t("Open “{name}” in the plan editor to undo this, or use its Undo button.", { name: card.replaced.planName }));
   editor.undo();
   await updateBlock(conversationId, card.id, (b) => { if (b.kind !== "planDraft") return b; const { replaced: _r, ...rest } = b; void _r; return rest; });
-}
+});
 
 /** Opens the plan Coach built in the plan editor, unsaved (the editor's draft). */
 export function openCoachPlanDraft(card: PlanDraftCard): string {
@@ -1130,13 +1624,13 @@ export function openCoachPlanDraft(card: PlanDraftCard): string {
 }
 
 /** "Keep as is" and "Review again". */
-export async function keepPlan(conversationId: string, card: PlanCard, kept: boolean): Promise<void> {
+export const keepPlan = cardAction(async (conversationId: string, card: PlanCard, kept: boolean): Promise<void> => {
   if (!card.ops) throw new NotWiredError("coach.apply", t(SAMPLE_CARD));
   await updateBlock(conversationId, card.id, (b) => (b.kind === "plan" ? { ...b, kept } : b));
-}
+});
 
 /** Logs the meal Coach suggested in Fuel, on the day and meal the card names. */
-export async function logCoachMeal(conversationId: string, card: FuelCard): Promise<void> {
+export const logCoachMeal = cardAction(async (conversationId: string, card: FuelCard): Promise<void> => {
   const m = card.meal;
   if (!m || m.kcal == null || !m.day) throw new NotWiredError("coach.meal", t(SAMPLE_CARD));
   if (m.logged) return;
@@ -1146,39 +1640,40 @@ export async function logCoachMeal(conversationId: string, card: FuelCard): Prom
   const made = newEntry({ id: newUuid(), itemId: newUuid(), day: m.day, meal, food: { id: "", name: m.name, unit: "serving", amount: 1, per }, origin: { from: "own" }, now: new Date() });
   put("fuel.entry", made.entry.id, made.entry);
   await updateBlock(conversationId, card.id, (b) => (b.kind === "fuel" && b.meal ? { ...b, meal: { ...b.meal, logged: { entryId: made.entry.id, at: Date.now() } } } : b));
-}
+});
 
-export async function undoCoachMeal(conversationId: string, card: FuelCard): Promise<void> {
+export const undoCoachMeal = cardAction(async (conversationId: string, card: FuelCard): Promise<void> => {
   const logged = card.meal?.logged;
   if (!logged) return;
   await signedIn();
   remove("fuel.entry", logged.entryId);
   await updateBlock(conversationId, card.id, (b) => { if (b.kind !== "fuel" || !b.meal) return b; const { logged: _gone, ...meal } = b.meal; void _gone; return { ...b, meal }; });
-}
+});
 
 /** Saves a brief Coach wrote, or removes a saved one. */
-export async function saveCoachBrief(conversationId: string, card: BriefCard): Promise<void> {
+export const saveCoachBrief = cardAction(async (conversationId: string, card: BriefCard): Promise<void> => {
+  if (card.briefId) return;
   if (!card.day) throw new NotWiredError("coach.brief", t(SAMPLE_CARD));
   await signedIn();
   const at = new Date();
   put("coach.brief", card.id, { title: card.title, day: card.day, goal: card.goal, cues: card.cues, fuel: card.fuel, at: dateToRef(at) });
   await updateBlock(conversationId, card.id, (b) => (b.kind === "brief" ? { ...b, briefId: card.id, saved: t("Saved"), savedNote: t("On this computer · {time}", { time: stampOf(at.getTime(), at) }) } : b));
-}
+});
 
-export async function removeCoachBrief(conversationId: string, card: BriefCard): Promise<void> {
+export const removeCoachBrief = cardAction(async (conversationId: string, card: BriefCard): Promise<void> => {
   if (!card.briefId) return;
   await signedIn();
   remove("coach.brief", card.briefId);
   await updateBlock(conversationId, card.id, (b) => { if (b.kind !== "brief") return b; const { briefId: _gone, ...rest } = b; void _gone; return { ...rest, saved: "", savedNote: "" }; });
-}
+});
 
 /** Has Coach forget something it was told to remember. */
-export async function forgetFact(conversationId: string, line: NoteLine): Promise<void> {
+export const forgetFact = cardAction(async (conversationId: string, line: NoteLine): Promise<void> => {
   const view = await signedIn();
   if (!view.get("coach.memory", line.id) && !line.id.includes("-")) throw new NotWiredError("coach.forget", t(SAMPLE_CARD));
   remove("coach.memory", line.id);
   await updateBlock(conversationId, line.id, (b) => (b.kind === "note" ? { ...b, forgotten: true } : b));
-}
+});
 
 /* ───────────── Memory: what Coach remembers between conversations ───────────── */
 
@@ -1207,9 +1702,10 @@ export async function forgetMemory(ids: readonly string[]): Promise<void> {
 }
 
 /** Marks a question answered. The page then sends the answer to Coach as the athlete's next message. */
-export async function answerQuestion(conversationId: string, card: QuestionCard, text: string): Promise<void> {
+export const answerQuestion = cardAction(async (conversationId: string, card: QuestionCard, text: string): Promise<void> => {
+  if (card.answered) return;
   await updateBlock(conversationId, card.id, (b) => (b.kind === "question" ? { ...b, answered: { text, at: Date.now() } } : b));
-}
+});
 
 /** Files can't be sent to Coach from the web yet. */
 export async function attachToCoach(): Promise<never> {

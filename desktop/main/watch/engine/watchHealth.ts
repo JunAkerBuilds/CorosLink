@@ -11,6 +11,7 @@ import {
   newInsights, num, obj, swiftRound, tidy, withSleepStress,
 } from "./insights";
 import { type CalendarDay, compact, compareDays, dayKey, refSeconds, utcCalendarDay } from "./native";
+import type { HRZone, ZoneType } from "./profile";
 
 // MARK: Model
 
@@ -37,6 +38,17 @@ export interface WatchHealth {
   today?: TodayTotals;
   /** What the sleep rules took from the watch's profile when a daily history was last recorded. */
   sleepProfile?: SleepProfile;
+  /** The heart-rate zones of the watch's training profile when it was last read. Not in CorosKit's WatchHealth. */
+  zones?: WatchZones;
+}
+
+/**
+ * Heart-rate zones as a phone's training view sends them (`hrZones`, CorosKit SyncBodies.hrZones): what they are
+ * worked out from, then each zone numbered from 1 with the whole bpm at each end it includes, null where it's open.
+ */
+export interface WatchZones {
+  basis: "maxHr" | "reserve" | "threshold";
+  zones: { zone: number; fromBpm: number | null; toBpm: number | null }[];
 }
 
 /** Swift's Date.distantPast, the syncedAt of a WatchHealth never synced. */
@@ -506,21 +518,71 @@ export const THRESHOLD_HR_RANGE = { min: 80, max: 230 };
 export const FTP_RANGE = { min: 50, max: 700 };
 const within = (value: number, range: { min: number; max: number }): number | undefined => (value >= range.min && value <= range.max ? value : undefined);
 
-/** What recordProfile takes from the watch's training profile (WatchProfile). */
-export interface ProfileHeartRates { maxHR: number; thresholdHR: number; ftp: number }
+/** Threshold pace as a training profile holds it, in milliseconds per km (2:00 to 15:00). */
+export const THRESHOLD_PACE_RANGE = { min: 120_000, max: 900_000 };
+
+/**
+ * What recordProfile takes from the watch's training profile (WatchProfile). `thresholdPace` (ms per km) and the
+ * zones are read by this computer only: CorosKit's recordProfile keeps the heart rates and FTP.
+ */
+export interface ProfileHeartRates {
+  maxHR: number;
+  thresholdHR: number;
+  ftp: number;
+  thresholdPace?: number;
+  zoneType?: ZoneType | null;
+  hrZones?: HRZone[];
+}
 
 /**
  * Keeps the heart rates set in the watch's training profile, which COROS's MCP doesn't send: the threshold the
- * intensity bands are read against, the maximum the effort zones are, and the cycling FTP.
+ * intensity bands are read against, the maximum the effort zones are, and the cycling FTP; and, on this computer,
+ * the threshold pace (in seconds per km, as COROS's fitness numbers give it) and the zones the watch uses.
  */
 export function recordProfile(health: WatchHealth, profile: ProfileHeartRates): void {
+  const zones = profile.hrZones ? zonesOf(profile.hrZones, profile.zoneType ?? null) : undefined;
+  if (zones) health.zones = zones;
   const threshold = within(profile.thresholdHR, THRESHOLD_HR_RANGE);
   const maximum = within(profile.maxHR, MAX_HR_RANGE);
   // UNVERIFIED on a real watch (as in CorosKit): that field 15 is the cycling FTP in watts.
   const ftp = within(profile.ftp, FTP_RANGE);
-  if (threshold === undefined && maximum === undefined && ftp === undefined) return;
-  const fitness: Fitness = { ...(health.insights.fitness ?? { predictions: [] }), thresholdHR: threshold, maxHR: maximum, ftp };
+  const paceMs = profile.thresholdPace === undefined ? undefined : within(profile.thresholdPace, THRESHOLD_PACE_RANGE);
+  if (threshold === undefined && maximum === undefined && ftp === undefined && paceMs === undefined) return;
+  const fitness: Fitness = {
+    ...(health.insights.fitness ?? { predictions: [] }), thresholdHR: threshold, maxHR: maximum, ftp,
+    ...(profile.thresholdPace !== undefined ? { thresholdPace: paceMs === undefined ? undefined : paceMs / 1000 } : {}),
+  };
   health.insights = { ...health.insights, fitness: tidy(fitness) };
+}
+
+/**
+ * The zones a training profile lists (WatchProfile.hrZones) in a phone's `hrZones` shape; undefined when it holds
+ * none, or bounds that aren't a rising run of heart rates (a profile never set).
+ */
+export function zonesOf(zones: readonly HRZone[], zoneType: ZoneType | null): WatchZones | undefined {
+  if (zones.length < 2) return undefined;
+  const basis = zoneType === "reserve" ? "reserve" : zoneType === "threshold" ? "threshold" : "maxHr";
+  const out = zones.map((z, i) => {
+    const [fromBpm, toBpm]: [number | null, number | null] =
+      "below" in z.bpm ? [null, z.bpm.below - 1] : "between" in z.bpm ? [z.bpm.between[0], z.bpm.between[1]] : [z.bpm.above + 1, null];
+    return { zone: i + 1, fromBpm, toBpm };
+  });
+  const lows = out.slice(1).map((z) => z.fromBpm);
+  if (!lows.every((low, i) => low !== null && low >= 30 && low <= 250 && (i === 0 || low > (lows[i - 1] as number)))) return undefined;
+  return { basis, zones: out };
+}
+
+/**
+ * The watch's own training numbers in a phone training view's shape (§5.5 `thresholdHr`, `maxHr`,
+ * `thresholdPaceSecPerKm`, `ftp`, `hrZones`). A phone sends them in `view.training`; with none paired, the computer's
+ * own training view takes them from the `watch.state` Local mode writes. Undefined when the watch gave none.
+ */
+export function watchTraining(health: WatchHealth): Record<string, unknown> | undefined {
+  const f = health.insights.fitness;
+  const out = compact({
+    thresholdHr: f?.thresholdHR, maxHr: f?.maxHR, thresholdPaceSecPerKm: f?.thresholdPace, ftp: f?.ftp, hrZones: health.zones,
+  });
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Adds today's running totals (GetPedometer). */
@@ -604,7 +666,23 @@ export function healthToJSON(health: WatchHealth): Record<string, unknown> {
       weightKg: health.sleepProfile.weightKg,
       schedule: health.sleepProfile.schedule && { bedtime: health.sleepProfile.schedule.bedtime, wake: health.sleepProfile.schedule.wake },
     }),
+    zones: health.zones && { basis: health.zones.basis, zones: health.zones.zones.map((z) => ({ zone: z.zone, fromBpm: z.fromBpm, toBpm: z.toBpm })) },
   });
+}
+
+/** Zones kept in health.json; undefined for anything else, which is read again from the watch rather than refused. */
+function zonesFromJSON(value: unknown): WatchZones | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  const { basis, zones } = value as { basis?: unknown; zones?: unknown };
+  if ((basis !== "maxHr" && basis !== "reserve" && basis !== "threshold") || !Array.isArray(zones) || zones.length < 2) return undefined;
+  const bpm = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isFinite(v));
+  const out: WatchZones["zones"] = [];
+  for (const z of zones as unknown[]) {
+    const { zone, fromBpm, toBpm } = (z ?? {}) as { zone?: unknown; fromBpm?: unknown; toBpm?: unknown };
+    if (typeof zone !== "number" || !Number.isInteger(zone) || !bpm(fromBpm) || !bpm(toBpm)) return undefined;
+    out.push({ zone, fromBpm, toBpm });
+  }
+  return { basis, zones: out };
 }
 
 export function healthFromJSON(value: unknown): WatchHealth {
@@ -633,6 +711,8 @@ export function healthFromJSON(value: unknown): WatchHealth {
     }
     health.sleepProfile = profile;
   }
+  const zones = zonesFromJSON(o.zones);
+  if (zones) health.zones = zones;
   return health;
 }
 

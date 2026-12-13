@@ -53,7 +53,9 @@ function blockEntries(blocks: readonly CoachBlock[]): PhoneEntry[] {
       default: {
         flush();
         const card = block as { title?: unknown; eyebrow?: unknown };
-        const title = [card.eyebrow, card.title].filter((s): s is string => typeof s === "string" && s !== "").join(" · ");
+        const { eyebrow, title: name } = card;
+        const title = typeof name === "string" && typeof eyebrow === "string" && (name === eyebrow || name.startsWith(eyebrow + " "))
+          ? name : [eyebrow, name].filter((s): s is string => typeof s === "string" && s !== "").join(" · ");
         out.push({ kind: "coachChart", preview: { title: title || "Card" } });
       }
     }

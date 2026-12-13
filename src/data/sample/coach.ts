@@ -310,4 +310,6 @@ export const SAMPLE_COACH: CoachData = {
   ],
   goal: { title: "Half marathon in 1:38:00", detail: "Predicted today 1:40:05 · Week 3 of 16" },
   level: { number: 6, fraction: 0.7, line: "Tempo done. Nice work.", next: "Next look: gold band, 2 more weeks in a row" },
+  readiness: { score: 78 },
+  lastActivity: { day: "2026-11-19", name: "Morning tempo" },
 };

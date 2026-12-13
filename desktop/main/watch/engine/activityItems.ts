@@ -1,6 +1,7 @@
 // The `activity` and `activity.detail` item bodies the phone sends (docs/sync-contract.md §5.1): a port of CorosKit's
 // SyncBodies.activities and SyncBodies.activityDetail (Sync/SyncBodies.swift), without COROS's lap table (the watch
-// engine never has one). A field that can't be filled is left out, never guessed; a gap inside a stream is null.
+// engine never has one), and with the running dynamics CorosKit's doesn't send yet. A field that can't be filled is
+// left out, never guessed; a gap inside a stream is null.
 import type { ActivityRecording, RecordingSample, RoutePoint } from "./activityRecording";
 import { activityBody, isBlip, roundHalfAway, usesPace, type ActivitySummary, type Sport } from "./workoutSummary";
 
@@ -34,6 +35,14 @@ export const rounded = (value: number, scale: number): number => roundHalfAway(v
 
 const finite = (value: number | undefined): number | undefined => (value !== undefined && Number.isFinite(value) ? value : undefined);
 
+/** A running-dynamics value the watch measured: above 0. */
+const reading = (value: number | undefined): number | undefined => (value !== undefined && value > 0 ? value : undefined);
+/** A running-dynamics value recorded in millimetres, divided into the unit wanted (10 for cm, 1000 for m). */
+const scaledReading = (mm: number | undefined, divisor: number): number | undefined => {
+  const value = reading(mm);
+  return value === undefined ? undefined : value / divisor;
+};
+
 /** An object without its undefined members (SyncJSON.object). */
 function object(members: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(members).filter(([, v]) => v !== undefined));
@@ -66,6 +75,11 @@ export function activityDetailBody(recording: ActivityRecording, sport: Sport, t
       elevationM: stream((s) => s.altitude, 10),
       cadence: stream((s) => (s.cadence === undefined ? undefined : roundHalfAway(s.cadence * cadenceScale)), 1),
       powerW: stream((s) => s.power, 1),
+      // Running dynamics, in the units the activity page charts them in. Not in CorosKit's body yet. A 0 is no
+      // reading (standing still, or nothing measuring), so it's left out, as the iPhone's charts leave it out.
+      groundContactMs: stream((s) => reading(s.groundContact), 1),
+      verticalOscillationCm: stream((s) => scaledReading(s.verticalOscillation, 10), 10),
+      strideM: stream((s) => scaledReading(s.stepLength, 1000), 1000),
     });
   }
 

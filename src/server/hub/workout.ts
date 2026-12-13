@@ -10,7 +10,8 @@ import type {
 import { HubProblem } from "./errors";
 import { at, int, isObject, list, num, round, word, type Json, type JsonObject } from "./json";
 import {
-  CLIMB_SYSTEM_ID, HUB_CLIMB_GRADES, SPORT_CODE, defaultGradeSystem, hubIntensitiesFor, hubWorkoutProblem, isClimb, isFunctional, sportOfCode, usesExercises,
+  CLIMB_SYSTEM_ID, HUB_CLIMB_GRADES, SPORT_CODE, STATION_CODES, bodyweightForNone, defaultGradeSystem, hubIntensitiesFor, hubWorkoutProblem, isClimb, isFunctional,
+  restBetweenSets, sportOfCode, stationKindOf, usesExercises, writesNoTarget,
 } from "./rules";
 
 /** A step with the COROS exercise it was read from. */
@@ -48,6 +49,43 @@ const wireID = (id: bigint): number | string =>
 
 const climbSystem = (id: number | undefined): HubClimbSystem | undefined =>
   (Object.keys(CLIMB_SYSTEM_ID) as HubClimbSystem[]).find((system) => CLIMB_SYSTEM_ID[system] === id);
+
+/** Training Hub's own steps (`dn` in its builder), by the step they come from: not catalog exercises. */
+const WARM_ID = "425895398452936705", TRAINING_ID = "426109589008859136", COOL_ID = "425895456971866112";
+const DEFINITION_IDS = new Set([WARM_ID, TRAINING_ID, COOL_ID]);
+
+/** Training Hub's own step of a kind: the code it names the step with and the step it comes from. Strength
+ * exercises and HYROX stations come from the exercise catalog instead. */
+function definition(sport: HubSport, step: HubWorkoutStep): { name: string; originId: string } | undefined {
+  if (sport === "strength" || isFunctional(step, sport)) return undefined;
+  switch (step.kind) {
+    case "warmup": return { name: "T1120", originId: WARM_ID };
+    case "rest": return { name: "T1123", originId: WARM_ID };
+    case "cooldown": return { name: "T1122", originId: COOL_ID };
+    case "training":
+      return {
+        name: sport === "bike" ? "T4000" : sport === "swim" || isClimb(sport) ? "T5000" : sport === "hyrox" ? "T1398" : "T3001",
+        originId: TRAINING_ID,
+      };
+  }
+}
+
+/** COROS's pools: 1 25 m, 2 50 m, 3 25 yd, 4 33⅓ m, 5 33⅓ yd, by their length in cm and unit (4 yd, 2 m). */
+const POOLS: readonly { id: number; cm: number; unit: number }[] = [
+  { id: 1, cm: 2500, unit: 2 }, { id: 2, cm: 5000, unit: 2 }, { id: 3, cm: 2286, unit: 4 }, { id: 4, cm: 3333, unit: 2 }, { id: 5, cm: 3048, unit: 4 },
+];
+
+/** A UTF-8 byte cut that never splits a character: Training Hub takes 90 bytes of a name. */
+function prefixBytes(value: string, bytes: number): string {
+  let used = 0, out = "";
+  for (const character of Array.from(value)) {
+    const size = new TextEncoder().encode(character).length;
+    if (used + size > bytes) break;
+    out += character;
+    used += size;
+  }
+  return out;
+}
 
 // MARK: Writing a COROS program
 
@@ -109,7 +147,7 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
         sets: block.repeats, sortNo: sortBase,
         restType: num(group.restType) ?? 3, restValue: num(group.restValue) ?? 0,
         groupId: "0", isGroup: true, originId: group.originId ?? "0",
-        overview: word(group.overview) ?? overview(sport, "training", byDistance ? "distance" : "time"),
+        overview: word(group.overview) ?? overview(sport, { kind: "training" }),
       });
       exercises.push(group, ...children);
       totalDistance += groupDistance * block.repeats;
@@ -124,22 +162,29 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
   });
 
   const byDistance = totalDistance > 0;
+  const steps = exercises.filter((row) => row.isGroup !== true);
   const sourcePB = (source ? int(source.pbVersion) : undefined) ?? 0;
   const pbVersion = Math.max(
     sourcePB, PB_VERSION[sport],
     exercises.some((row) => int(row.intensityType) === 8) ? 3 : 0,
     exercises.some((row) => [6, 7].includes(int(row.intensityCustom) ?? 0)) ? 5 : 0,
     exercises.some((row) => int(row.intensityType) === 9) ? 6 : 0,
+    // A drill or a send-off needs Training Hub's pool-swim version 8.
+    sport === "swim" && steps.some((row) => (int(row.intensityType) === 5 && int(row.intensityValue) === 6) || row.packageTime !== undefined) ? 8 : 0,
   );
-  let referExercise: JsonObject =
-    sport === "swim" || sport === "strength" ? { intensityType: 0, hrType: 0 }
-    : isClimb(sport) ? { intensityType: 10, hrType: 0 }
-    : { intensityType: 0, hrType: 0, valueType: 0 };
+  // The workout's own target type, as Training Hub works it out: the one every step shares (absolute 1, a percentage
+  // 2), or none; strength is always weighed, a climb always graded.
+  let referExercise: JsonObject;
+  if (sport === "strength") referExercise = { intensityType: 1, hrType: 0, valueType: 1 };
+  else if (isClimb(sport)) referExercise = { intensityType: 10, hrType: 0 };
+  else {
+    const kinds = new Set(steps.map((row) => `${int(row.intensityType) ?? 0}/${int(row.hrType) ?? 0}/${isPercent(row) ? 2 : 1}`));
+    const [type, hr, value] = kinds.size === 1 ? [...kinds][0].split("/").map(Number) : [0, 0, 0];
+    referExercise = type ? { intensityType: type, hrType: hr, valueType: value } : { intensityType: 0, hrType: 0, valueType: 0 };
+  }
   let program: JsonObject;
   if (source) {
     program = { ...source };
-    const kept = source.referExercise;
-    if (isObject(kept) && int(source.sportType) === SPORT_CODE[sport]) referExercise = { ...kept };
   } else {
     program = {
       id: "0", idInPlan: "0", authorId: "0", userId: "0",
@@ -150,22 +195,30 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
     };
   }
   if (isClimb(sport)) {
-    referExercise.gradeSystem = CLIMB_SYSTEM_ID[systemOf(workout)];
+    // One system for the whole workout; a step graded in another makes it Training Hub's "custom" (no system), where
+    // each step keeps its own.
+    const system = systemOf(workout);
+    const mixed = workout.blocks.some((block) => block.steps.some((step) =>
+      step.intensity.kind === "grade" && (step.intensity.gradeSystem ?? system) !== system && !writesNoTarget(sport, step)));
+    if (!mixed) referExercise.gradeSystem = CLIMB_SYSTEM_ID[system];
     program.gradeSystemVersion = num(program.gradeSystemVersion) ?? 1;
   }
   program.referExercise = referExercise;
   if (sport === "swim" && workout.poolLength !== undefined) {
-    // Centimetres of the length in metres, as CorosLink's builder writes a pool the athlete typed, labelled in the
-    // athlete's units: yards (4) in imperial, so a 25 yd pool reads 25 yd on the watch, not 22.86 m.
-    program.poolLengthId = 0;
-    program.poolLength = round(workout.poolLength * 100);
-    program.poolLengthUnit = imperial ? 4 : 2;
+    // Centimetres of the length in metres, labelled in the athlete's units: yards (4) in imperial, so a 25 yd pool
+    // reads 25 yd on the watch, not 22.86 m. One of COROS's own pools goes under its id, as Training Hub writes it.
+    const cm = round(workout.poolLength * 100), unit = imperial ? 4 : 2;
+    program.poolLengthId = POOLS.find((pool) => Math.abs(pool.cm - cm) <= 1 && pool.unit === unit)?.id ?? 0;
+    program.poolLength = cm;
+    program.poolLengthUnit = unit;
   } else if (sport === "swim" && (!source || program.poolLength === undefined)) {
-    program.poolLengthId = 0;
+    // COROS's own 25 m pool, or 25 yd on miles.
+    program.poolLengthId = imperial ? 3 : 1;
     program.poolLength = imperial ? 2286 : 2500;
     program.poolLengthUnit = imperial ? 4 : 2;
   }
-  program.name = prefix(workout.name.trim(), 80);
+  program.name = prefixBytes(workout.name.trim(), 90);
+  program.unit = imperial ? 1 : 0;
   program.sportType = SPORT_CODE[sport];
   program.pbVersion = pbVersion;
   // A workout with no timed step (strength by reps) has no time of its own: a 0 here would hide the duration COROS works out.
@@ -207,20 +260,23 @@ function buildExercise(workout: SourcedWorkout, step: SourcedStep, id: number | 
   const functional = isFunctional(step, sport);
   // Strength steps all rest COROS's way (rest type 1, seconds), as `buildRunExercise` writes them.
   const strengthLike = sport === "strength" || functional;
+  const own = definition(sport, step);
   const exercise: JsonObject = step.source ? { ...step.source } : {
-    access: 0, createTimestamp: 0, deleted: 0, equipment: [1],
+    access: 0, createTimestamp: 0, deleted: 0, equipment: [sport === "hyrox" && functional ? 16 : 1],
     part: [0], sourceId: "0", sourceUrl: "", status: 1,
-    userId: 0, videoUrl: "", originId: "0", sets: 1,
+    userId: 0, videoUrl: "", originId: own?.originId ?? "0", sets: 1,
     restType: strengthLike ? 1 : 3, restValue: strengthLike ? 60 : 0,
   };
-  const defaultName = { warmup: "Warm-up", cooldown: "Cool-down", rest: "Rest", training: "Training" }[step.kind];
-  const sourceOrigin = step.source ? word(step.source.originId) : undefined;
+  // A step of Training Hub's own kinds is named with its code (T1120 warm-up, T3001 run…), as its builder names them.
+  const defaultName = own?.name ?? { warmup: "Warm-up", cooldown: "Cool-down", rest: "Rest", training: "Training" }[step.kind];
+  const sourceWord = step.source ? word(step.source.originId) : undefined;
+  const sourceOrigin = sourceWord !== undefined && DEFINITION_IDS.has(sourceWord) ? undefined : sourceWord;
   const sameExercise = step.exercise !== undefined && step.exercise.id === sourceOrigin;
   // The step had a catalog exercise and no longer does (made a rest, or a HYROX station made a run): drop it.
   const droppedExercise = usesExercises(sport) && step.exercise === undefined && (sourceOrigin ?? "0") !== "0";
   if (droppedExercise) {
-    exercise.originId = "0";
-    exercise.overview = strengthLike ? "sid_strength_training" : overview(sport, step.kind, step.target);
+    exercise.originId = own?.originId ?? "0";
+    exercise.overview = strengthLike ? "sid_strength_training" : overview(sport, step);
   }
   // A catalog exercise keeps COROS's own name (a code the watch translates) while it stays the same exercise.
   const name: string = (step.name?.trim() || undefined)
@@ -239,40 +295,52 @@ function buildExercise(workout: SourcedWorkout, step: SourcedStep, id: number | 
   });
   if (step.exercise && !sameExercise) exercise.originId = step.exercise.id;
   if (usesExercises(sport)) {
-    if (step.exercise?.kind !== undefined) exercise.exerciseKind = step.exercise.kind;
     if (sport === "hyrox") {
-      if (functional) exercise.hyroxTrainingMode = "strength";
-      else {
+      if (functional) {
+        // A station Training Hub can't place is functional fitness (11), as its own builder saves it.
+        exercise.exerciseKind = stationKindOf(step) ?? 11;
+        exercise.hyroxTrainingMode = "strength";
+      } else {
         delete exercise.hyroxTrainingMode;
         exercise.exerciseKind = 0;
       }
-    }
+    } else if (step.exercise?.kind !== undefined) exercise.exerciseKind = step.exercise.kind;
   }
   if (functional) {
+    // Rest after each set: seconds (rest type 1), or none (3) when it is 0.
+    const rest = round(restBetweenSets(step, sport));
     exercise.sets = step.sets ?? 1;
-    exercise.restType = 1;
-    exercise.restValue = round(step.restSeconds ?? 60);
-  } else if (step.kind === "rest") {
-    exercise.sets = 1;
-    exercise.restType = 3;
+    exercise.restType = rest > 0 ? 1 : 3;
+    exercise.restValue = Math.max(0, rest);
   } else {
+    // Climbs carry no rest of their own (0); every other step none (3).
     exercise.sets = 1;
+    exercise.restType = isClimb(sport) ? 0 : 3;
+    exercise.restValue = 0;
   }
   if (strengthLike && step.exercise) {
     // The exercise's own description code. COROS reads `sid_strength_training` as its nameless "Training"
     // placeholder, whatever the name says, so a real exercise never carries it.
     if (!sameExercise || word(exercise.overview) === "sid_strength_training") exercise.overview = step.exercise.overview ?? "";
   } else if (step.source === undefined || word(exercise.overview) === undefined) {
-    exercise.overview = strengthLike ? "sid_strength_training" : overview(sport, step.kind, step.target);
+    exercise.overview = strengthLike ? "sid_strength_training" : overview(sport, step);
   }
-  if (step.intensity.kind !== "kept" || step.source === undefined) {
-    const fields = encodeIntensity(step.intensity, step.intensity.gradeSystem ?? systemOf(workout), imperial, pounds);
+  if (writesNoTarget(sport, step)) {
+    // Training Hub keeps no target here; a climb's grade fields go too (a "Not set" grade is system 0).
+    Object.assign(exercise, encodeIntensity({ kind: "none" }, systemOf(workout), imperial, pounds));
+    if (isClimb(sport)) { exercise.gradeSystem = 0; exercise.onsightGradeOffset = 0; }
+  } else if (step.intensity.kind !== "kept" || step.source === undefined) {
+    // An exercise Training Hub only weighs goes as bodyweight with no target: it has nothing else there.
+    const intensity: HubIntensity = step.intensity.kind === "none" && bodyweightForNone(sport, step) ? { kind: "bodyweight" } : step.intensity;
+    const fields = encodeIntensity(intensity, intensity.gradeSystem ?? systemOf(workout), imperial, pounds);
     if (!("intensityValue" in fields)) {
       // A percentage whose bpm, pace or watts this side doesn't know: COROS's own stay while the range is the same.
       const same = (isPercent(exercise) || int(exercise.intensityType) === 9) && (["intensityType", "hrType", "intensityPercent", "intensityPercentExtend"] as const).every((key) => (num(exercise[key]) ?? 0) === fields[key]);
       if (!same) for (const key of DERIVED_FIELDS) fields[key] = 0;
     }
     Object.assign(exercise, fields);
+    // A climb with no grade: Training Hub's "Not set" is the grade type with system 0.
+    if (isClimb(sport) && intensity.kind === "none") { exercise.intensityType = 10; exercise.gradeSystem = 0; exercise.onsightGradeOffset = 0; }
   }
   return { exercise, distance: step.target === "distance" ? targetValue : 0, time: step.target === "time" ? targetValue : 0 };
 }
@@ -284,22 +352,15 @@ function distanceUnit(sport: HubSport, meters: number, imperial: boolean): numbe
   return meters < 1000 ? 2 : 1;
 }
 
-function overview(sport: HubSport, kind: HubStepKind, target: HubStepTarget): string {
-  const byDistance = target === "distance";
-  switch (sport) {
-    case "swim":
-      return kind === "warmup" ? "sid_poolswim_warm_up_dist" : kind === "training" ? "sid_poolswim_dist_default" : "sid_poolswim_cool_down_dist";
-    case "bike":
-      return kind === "warmup" ? "sid_bike_warm_up_dist" : kind === "training" ? "sid_bike_dist_speed" : "sid_bike_cool_down_dist";
-    case "strength":
-      return "sid_strength_training";
-    default:
-      switch (kind) {
-        case "warmup": return byDistance ? "sid_run_warm_up_dist" : "sid_run_warm_up";
-        case "cooldown": return byDistance ? "sid_run_cool_down_dist" : "sid_run_cool_down";
-        case "rest": return byDistance ? "sid_run_rest_dist" : "sid_run_rest";
-        case "training": return "sid_run_training";
-      }
+/** The description code Training Hub's own steps carry (`dn`): the distance codes for every step, a cool-down's for a
+ * rest, and the pool's for climbs. */
+function overview(sport: HubSport, step: Pick<HubWorkoutStep, "kind">): string {
+  if (sport === "strength") return "sid_strength_training";
+  const family = sport === "bike" ? "bike" : sport === "swim" || isClimb(sport) ? "poolswim" : "run";
+  switch (step.kind) {
+    case "warmup": return `sid_${family}_warm_up_dist`;
+    case "cooldown": case "rest": return `sid_${family}_cool_down_dist`;
+    case "training": return family === "bike" ? "sid_bike_dist_speed" : family === "poolswim" ? "sid_poolswim_dist_default" : "sid_run_training";
   }
 }
 
@@ -357,8 +418,8 @@ export function encodeIntensity(intensity: HubIntensity, system: HubClimbSystem,
       fields.intensityValue = round(low * 100); fields.intensityValueExtend = round(high * 100);
       break;
     case "cadence":
+      // Training Hub writes the range alone; its percentage fields stay 0.
       fields.intensityType = 7; fields.intensityValue = round(low); fields.intensityValueExtend = round(high);
-      fields.intensityPercent = round(low * 1000); fields.intensityPercentExtend = round(high * 1000);
       break;
     case "stroke":
       fields.intensityType = 5; fields.intensityValue = STROKE_ID[intensity.stroke ?? "freestyle"];
@@ -381,8 +442,9 @@ export function encodeIntensity(intensity: HubIntensity, system: HubClimbSystem,
       if (intensity.gradeOffset !== undefined) {
         fields.onsightGradeOffset = 32 + intensity.gradeOffset;
       } else {
+        // The grade's place in its system, counted from 0, as Training Hub writes and reads it.
         fields.onsightGradeOffset = 0;
-        fields.intensityValue = HUB_CLIMB_GRADES[system].indexOf(intensity.grade ?? "") + 1;
+        fields.intensityValue = Math.max(0, HUB_CLIMB_GRADES[system].indexOf(intensity.grade ?? ""));
       }
       break;
   }
@@ -466,14 +528,19 @@ function readStep(exercise: JsonObject, sport: HubSport, system: HubClimbSystem)
   const rawName = word(exercise.name);
   if (rawName !== undefined && !isCatalogCode(rawName)) step.name = rawName;
   const origin = word(exercise.originId);
-  if (usesExercises(sport) && kind === "training" && origin !== undefined && origin !== "0") {
-    const kindCode = int(exercise.exerciseKind);
-    step.exercise = { id: origin, name: exerciseName(exercise) ?? rawName ?? origin, ...(kindCode !== undefined && kindCode > 0 ? { kind: kindCode } : {}) };
+  // Training Hub's own steps (warm-up, run, rest…) come from its step definitions, not the exercise catalog.
+  if (usesExercises(sport) && kind === "training" && origin !== undefined && origin !== "0" && !DEFINITION_IDS.has(origin)) {
+    const code = rawName !== undefined && isCatalogCode(rawName) ? rawName : undefined;
+    const given = int(exercise.exerciseKind);
+    const kindCode = given !== undefined && given > 0 ? given : sport === "hyrox" && code ? STATION_CODES[code.toUpperCase()] : undefined;
+    step.exercise = { id: origin, name: exerciseName(exercise) ?? rawName ?? origin, ...(kindCode !== undefined ? { kind: kindCode } : {}), ...(code ? { code } : {}) };
     if (step.name === step.exercise.name) delete step.name;
   }
   if (isFunctional(step, sport)) {
     step.sets = Math.max(1, int(exercise.sets) ?? 1);
-    const rest = int(exercise.restType) === 1 ? num(exercise.restValue) : undefined;
+    // Seconds after each set (rest type 1), or no rest (3).
+    const restType = int(exercise.restType);
+    const rest = restType === 1 ? num(exercise.restValue) : restType === 3 ? 0 : undefined;
     if (rest !== undefined) step.restSeconds = rest;
   }
   // A target COROS holds that this editor doesn't offer on such a step stays as COROS has it: the rest of the
@@ -482,7 +549,9 @@ function readStep(exercise: JsonObject, sport: HubSport, system: HubClimbSystem)
   // Training Hub lets each climbing step pick its own grading system.
   const ownSystem = climbSystem(int(exercise.gradeSystem));
   if (intensity.kind === "grade" && ownSystem !== undefined && ownSystem !== system) intensity.gradeSystem = ownSystem;
-  step.intensity = hubIntensitiesFor(sport, kind, step.exercise?.kind).includes(intensity.kind) ? intensity : { kind: "kept" };
+  const offered = hubIntensitiesFor(sport, kind, stationKindOf(step)).includes(intensity.kind)
+    || (intensity.kind === "none" && (bodyweightForNone(sport, step) || writesNoTarget(sport, step)));
+  step.intensity = offered ? intensity : { kind: "kept" };
   step.source = exercise;
   const id = word(exercise.id);
   if (id !== undefined) step.id = id;
@@ -533,8 +602,11 @@ export function decodeIntensity(exercise: JsonObject, system: HubClimbSystem = "
     case 10: {
       const offset = int(exercise.onsightGradeOffset) ?? 0;
       if (offset !== 0) return offset >= 24 && offset <= 36 ? { kind: "grade", gradeOffset: offset - 32 } : { kind: "kept" };
+      // Training Hub's "Not set": the grade type with system 0.
+      if (int(exercise.gradeSystem) === 0) return { kind: "none" };
       const grades = HUB_CLIMB_GRADES[climbSystem(int(exercise.gradeSystem)) ?? system];
-      const grade = grades[round(low) - 1];
+      // The grade's place in its system, counted from 0.
+      const grade = grades[round(low)];
       return grade !== undefined ? { kind: "grade", grade } : { kind: "kept" };
     }
     case 11: return { kind: "rpe", low: round(low > 0 ? low : custom > 0 ? custom : 5) };

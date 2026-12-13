@@ -98,7 +98,8 @@ describe("writing a COROS program", () => {
     expect(hubWorkoutProblem(workout)).toBeNull();
     const program = buildProgram(workout);
     expect(program.sportType).toBe(4);
-    expect((program.referExercise as JsonObject).valueType).toBeUndefined();
+    // A strength workout is always weighed, as Training Hub writes it.
+    expect(program.referExercise).toMatchObject({ intensityType: 1, hrType: 0, valueType: 1 });
     const exercises = rows(program);
     expect(exercises[1]).toMatchObject({
       // COROS's own code as the name, its description code, and the weight in grams: a readable name with
@@ -117,7 +118,7 @@ describe("writing a COROS program", () => {
     const read = roundTrip(stored);
     const step = read.blocks[1].steps[0];
     expect(step.name).toBeUndefined();
-    expect(step.exercise).toEqual({ id: "426109589008859999", name: "Back Squat" });
+    expect(step.exercise).toEqual({ id: "426109589008859999", name: "Back Squat", code: "T1234" });
     expect(step.sets).toBe(4);
     expect(step.restSeconds).toBe(120);
     expect(step.intensity).toEqual({ kind: "weight", low: 80 });
@@ -204,7 +205,7 @@ describe("writing a COROS program", () => {
     expect(program.pbVersion).toBe(7);
     expect(program.referExercise).toMatchObject({ intensityType: 10, gradeSystem: 7 });
     const exercises = rows(program);
-    expect(exercises[0]).toMatchObject({ targetType: 9, intensityValue: 5, onsightGradeOffset: 0 });   // V4 is the fifth V grade
+    expect(exercises[0]).toMatchObject({ targetType: 9, intensityValue: 4, onsightGradeOffset: 0 });   // V4 is the fifth V grade, counted from 0 as Training Hub does
     expect(exercises[1].onsightGradeOffset).toBe(34);
     const read = toWeb(readProgram(program)!);
     expect(read.gradeSystem).toBe("vScale");
@@ -232,7 +233,9 @@ describe("writing a COROS program", () => {
     read.blocks[1].steps[0].count = 4;
     const saved = rows(buildProgram(attachSources(read, source), source)).filter((row) => row.isGroup !== true);
     expect(saved[1]).toMatchObject({ targetType: 9, targetValue: 4, intensityType: 10 });
-    expect(saved.map((row) => row.intensityType)).toEqual([0, 10, 0, 0]);
+    // Timed steps keep no grade; a climb counting routes with none is Training Hub's "Not set" (the grade type, system 0).
+    expect(saved.map((row) => row.intensityType)).toEqual([0, 10, 0, 10]);
+    expect(saved[3].gradeSystem).toBe(0);
     // A rest can wait for the heart rate to come down, as in Training Hub; a climb can't.
     read.blocks[1].steps[1] = { kind: "rest", target: "hrRecovery", bpm: 110, intensity: { kind: "none" } };
     expect(hubWorkoutProblem(read)).toBeNull();
@@ -244,16 +247,17 @@ describe("writing a COROS program", () => {
     // A step graded in another system than the workout's keeps its own system, read and written.
     const mixed = buildProgram(made);
     const french = rows(mixed).filter((row) => row.isGroup !== true)[3];
-    Object.assign(french, { gradeSystem: 2, intensityValue: 7, onsightGradeOffset: 0 });
+    Object.assign(french, { gradeSystem: 2, intensityValue: 6, onsightGradeOffset: 0 });   // 6a, counted from 0
     const other = roundTrip(mixed);
     expect(other.gradeSystem).toBe("yds");
     expect(other.blocks[2].steps[0].intensity).toEqual({ kind: "grade", grade: "6a", gradeSystem: "french" });
     expect(other.blocks[1].steps[0].intensity).toEqual({ kind: "grade", grade: "5.10a" });
     expect(hubWorkoutProblem(other)).toBeNull();
     other.blocks[2].steps[0].intensity = { kind: "grade", grade: "VII+", gradeSystem: "uiaa" };
-    other.blocks[0].steps[0].intensity = { kind: "grade", gradeOffset: -2, gradeSystem: "ewbank" };
+    // Only a climb counting routes carries a grade.
+    other.blocks[0].steps[0] = { ...other.blocks[0].steps[0], target: "routes", count: 2, seconds: undefined, intensity: { kind: "grade", gradeOffset: -2, gradeSystem: "ewbank" } };
     const regraded = rows(buildProgram(attachSources(other, mixed), mixed)).filter((row) => row.isGroup !== true);
-    expect(regraded[3]).toMatchObject({ gradeSystem: 9, intensityValue: 7, intensityType: 10, onsightGradeOffset: 0 });
+    expect(regraded[3]).toMatchObject({ gradeSystem: 9, intensityValue: 9, intensityType: 10, onsightGradeOffset: 0 });   // VII+ is UIAA's tenth
     expect(regraded[0]).toMatchObject({ gradeSystem: 10, onsightGradeOffset: 30 });
     expect(regraded[1]).toMatchObject({ gradeSystem: 1 });
     // A grade has to be one of its own system's.
@@ -261,7 +265,7 @@ describe("writing a COROS program", () => {
     expect(hubWorkoutProblem(other)).toBe("Pick a grade.");
     // Out-of-range onsightGradeOffset degrades to "kept" instead of blocking save.
     const outOfRange = buildProgram(made);
-    rows(outOfRange).filter((row) => row.isGroup !== true)[0].onsightGradeOffset = 50;
+    Object.assign(rows(outOfRange).filter((row) => row.isGroup !== true)[0], { intensityType: 10, onsightGradeOffset: 50 });
     expect(roundTrip(outOfRange).blocks[0].steps[0].intensity).toEqual({ kind: "kept" });
   });
 
@@ -342,7 +346,8 @@ describe("writing a COROS program", () => {
     const workout: HubWorkout = { name: "Long course", sport: "swim", description: "", poolLength: 50, blocks: [
       { repeats: null, steps: [{ kind: "training", target: "distance", meters: 400, intensity: { kind: "none" } }] }] };
     const program = buildProgram(workout);
-    expect(program).toMatchObject({ poolLengthId: 0, poolLength: 5000, poolLengthUnit: 2 });
+    // COROS's own 50 m pool goes under its id (2), as Training Hub writes it.
+    expect(program).toMatchObject({ poolLengthId: 2, poolLength: 5000, poolLengthUnit: 2 });
     expect(readProgram(program)?.poolLength).toBe(50);
     // An edit that doesn't name a length leaves COROS's own alone; one that does replaces it.
     const { poolLength: _left, ...unnamed } = workout;

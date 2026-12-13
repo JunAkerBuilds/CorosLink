@@ -53,7 +53,8 @@ export function figureRest(levels: Partial<Record<FigureGroup, number>>): number
   return back > front ? Math.PI - 0.45 : 0.3;
 }
 
-export type FigureFraming = "torso" | "upper" | "legs" | "whole";
+/** Shoulders and hips: a close band across a wide, short box (Coach's strength card), centred on that half of the body. */
+export type FigureFraming = "torso" | "upper" | "legs" | "whole" | "shoulders" | "hips";
 
 /**
  * What the figure shows: a colour (0xRRGGBB) for each group lit, the others plain; how much each lit group glows
@@ -117,6 +118,23 @@ export function readinessPaint(muscles: readonly { name: string; state: "ready" 
     glow[g] = m.state === "ready" ? 0 : 0.08;
   }
   return { colours, glow, framing: "whole", rest: 0.3 };
+}
+
+/**
+ * The readiness colours close up on the half of the body carrying the most fatigue (0 to 100 a muscle), turned to the
+ * side it's mostly on: Coach's strength card.
+ */
+export function fatiguePaint(muscles: readonly { name: string; state: "ready" | "recovering" | "overdue"; fatigue: number }[], dark: boolean): FigurePaint {
+  const levels: Partial<Record<FigureGroup, number>> = {};
+  for (const m of muscles) {
+    const g = groupOfTitle(m.name);
+    if (g) levels[g] = Math.max(levels[g] ?? 0, m.fatigue / 25);
+  }
+  let lower = 0, upper = 0;
+  for (const [g, l] of Object.entries(levels)) {
+    if (LOWER.has(g)) lower += (l ?? 0) ** 2; else upper += (l ?? 0) ** 2;
+  }
+  return { ...readinessPaint(muscles, dark), framing: lower > upper ? "hips" : "shoulders", rest: figureRest(levels) };
 }
 
 /** One mesh of the figure: positions and normals (x, y, z each) and its triangles' corner indices. */

@@ -44,6 +44,7 @@
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
     "eslint-plugin-react-hooks": "7.1.1",
+    "fflate": "0.8.3",
     "mapbox-gl": "3.35.2",
     "maplibre-gl": "6.16.0",
     "qrcode": "^1.5.4",

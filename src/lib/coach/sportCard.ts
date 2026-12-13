@@ -1,7 +1,7 @@
 // A workout card's middle, in its sport's own terms: exercises and muscles for the gym, a block strip for runs,
 // rides and skiing, sets for a swim, stations for HYROX, route blocks for climbing. Pure: built from the workout
 // as COROS would hold it plus what is known of the athlete, never from words the model typed.
-import type { BodyGroup, BodyRow, BodySeg, BodyStepKind, BodyStrip, CardStat, CoachHue, WorkoutBody, WorkoutBodyKind } from "@/data/coach";
+import type { BodyGroup, BodyRow, BodySeg, BodyStepKind, BodyStrip, CardStat, WorkoutBody, WorkoutBodyKind } from "@/data/coach";
 import type { HubHeartBasis, HubIntensity, HubSport, HubStroke, HubWorkout, HubWorkoutStep } from "@/data/hub";
 import gymMuscles from "@/data/sync/gymMuscles.json";
 import { muscleWork } from "@/lib/activityDetail";
@@ -9,15 +9,14 @@ import { clock as clockText, thousands } from "@/lib/format";
 import { msg, t, tx } from "@/lib/i18n";
 import { distanceIn, distanceUnit, heightIn, imperial, paceIn, paceUnitLabel, shortDistance, speedIn, speedUnit, swimDistance, swimIn, swimUnit, weightIn, weightUnit } from "@/lib/units";
 import { formatClock, paceIntensity, ZONE_INTENSITY, type Pacing } from "@/lib/workout";
+import { restBetweenSets } from "@/server/hub/rules";
 import { strengthLines, type LiftHistory } from "./strengthCard";
 import type { AthleteZones } from "./zones";
 
 /** What is known of the athlete when a card is drawn. Every part may be missing. */
 export interface BodyAthlete { pacing?: Pacing | null; zones?: AthleteZones | null; lifts?: LiftHistory | null }
 
-export const SPORT_HUE: Record<HubSport, CoachHue> = {
-  run: "mint", trailRun: "lime", bike: "cyan", swim: "blue", strength: "pink", hyrox: "orange", xcSki: "honey", indoorClimb: "coral", bouldering: "gold",
-};
+export { SPORT_HUE } from "./hues";
 
 /** Which picture a sport's card draws. A session of one step says so plainly instead of drawing one block. */
 export function bodyKindFor(sport: HubSport, steps: number): WorkoutBodyKind {
@@ -109,15 +108,15 @@ function amountWords(s: HubWorkoutStep, sport: HubSport): string {
 
 const EASY_PACE: Partial<Record<HubSport, number>> = { run: 360, trailRun: 420, bike: 130, swim: 1300, xcSki: 240, hyrox: 330 };
 
-/** A strength step's time: about three seconds a rep, the rest between sets. */
-function gymSeconds(s: HubWorkoutStep): number {
-  const sets = s.sets ?? 1, rest = s.restSeconds ?? 90;
+/** A strength step's time: about three seconds a rep, the rest between sets (COROS's own when none is given). */
+function gymSeconds(s: HubWorkoutStep, sport: HubSport): number {
+  const sets = s.sets ?? 1, rest = restBetweenSets(s, sport);
   const one = s.target === "time" ? s.seconds ?? 0 : s.target === "reps" ? (s.count ?? 0) * 3 : 60;
   return Math.max(1, Math.round(sets * one + Math.max(0, sets - 1) * rest));
 }
 
 function secondsOf(s: HubWorkoutStep, sport: HubSport, ath: BodyAthlete): number {
-  if (s.exercise || (s.sets ?? 0) > 0 || s.target === "reps") return gymSeconds(s);
+  if (s.exercise || (s.sets ?? 0) > 0 || s.target === "reps") return gymSeconds(s, sport);
   if (s.target === "time") return s.seconds ?? 0;
   if (s.target === "distance") {
     const i = s.intensity;

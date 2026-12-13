@@ -2,12 +2,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Button, LinkButton, OriginBadge } from "@/components/ui";
 import { Composer, type Attached } from "@/components/coach/Composer";
+import { useMessageWindow } from "@/components/coach/useMessageWindow";
 import { CoachBlockView } from "@/components/coach/CoachBlockView";
+import { CoachMood, ThinkingLive, ThoughtFold, ThoughtSoFar } from "@/components/coach/Thinking";
+import { AwayHero, ConversationList, DayHero, HomeWaiting, NewChatOpener, Starters } from "@/components/coach/CoachHome";
 import { PanelResize, usePanelWidth, type PanelWidth } from "@/components/coach/PanelResize";
-import { latestCard, type CoachMessage } from "@/data/coach";
+import { latestCard, type CoachMessage, type CoachSource } from "@/data/coach";
 import { splitContext } from "@/lib/coach/context";
 
 /** Your words. Data the phone sent along (its `<context>` block) shows as a chip with its label, not as text. */
@@ -23,12 +26,22 @@ function YouSaid({ text }: { text: string }) {
 }
 
 /** An answer picked on Coach's question card shows on the card, not again as a bubble. */
+/** Each source once by its name: two reads of Health are one chip, both details in its tip. */
+const sourcesOnce = (list: readonly CoachSource[]): CoachSource[] => {
+  const by = new Map<string, CoachSource>();
+  for (const s of list) {
+    const had = by.get(s.title);
+    by.set(s.title, !had ? s : had.detail === s.detail || !s.detail ? had : { ...had, detail: had.detail ? `${had.detail} · ${s.detail}` : s.detail });
+  }
+  return [...by.values()];
+};
+
 const answeredOnCard = (before: CoachMessage | undefined, text: string): boolean =>
   before?.from === "coach" && before.blocks.some((b) => b.kind === "question" && (latestCard(b) as typeof b).answered?.text === text);
 import { ThreadContext, type ThreadApi } from "@/components/coach/thread";
 import { useNotWired } from "@/components/shell/useNotWired";
 import {
-  CoachError, deleteConversation, loadCoach, loadCoachAccess, newConversationId, sendToCoach,
+  COACH_COLLECTIONS, CoachError, deleteConversation, renameConversation, loadCoach, loadCoachAccess, newConversationId, sendToCoach,
   type CoachAccessInfo, type CoachBlock, type CoachData, type Conversation, type LookingKey, type WorkingCard,
   isNaming, namingSnapshot, onNamingChanged,
 } from "@/data/coach";
@@ -41,12 +54,6 @@ import { msg, t } from "@/lib/i18n";
 
 const GROUPS = [msg("Today"), msg("This week"), msg("Earlier")] as const;
 const LEVEL_C = 2 * Math.PI * 70;
-const STARTER_TILES = [
-  { text: msg("How does today look?"), hue: "mint", tint: "rgba(83,203,161,0.16)", icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4" /></> },
-  { text: msg("How did my last workout go?"), hue: "orange", tint: "rgba(255,169,77,0.16)", icon: <path d="M3 12h4l3-8 4 16 3-8h4" /> },
-  { text: msg("How did I sleep this week?"), hue: "violet", tint: "rgba(165,148,255,0.18)", icon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /> },
-  { text: msg("Create a run for tomorrow"), hue: "cyan", tint: "rgba(92,207,230,0.16)", icon: <path d="M12 5v14M5 12h14" /> },
-];
 /** What Coach can be asked once it has an AI, shown on the setup screen (each answered by one of its cards). */
 const SETUP_ASKS = [
   { text: msg("How did Tuesday’s intervals go?"), hue: "rose", icon: <path d="M3 18h3V8h4v10h3V8h4v10h4" /> },
@@ -79,9 +86,13 @@ function splitLoad<R extends { label: string; value: string }>(looking: R[]) {
   return { load, rest: looking.filter((_, k) => k !== i) };
 }
 
+const needsKeyEarly = (real: boolean, access: CoachAccessInfo | null) => real && access?.key === "none";
+
 /** An answer on its way: what has streamed so far. `replyId` is set once it is saved, until the thread shows it. */
 interface Live {
   conversationId: string;
+  /** When the question went, for "Coach is thinking… 12 s". */
+  startedAt: number;
   text: string;
   blocks: CoachBlock[];
   working: WorkingCard | null;
@@ -95,7 +106,7 @@ export default function CoachPage() {
 function CoachLoaded() {
   // `?ask=` (from "Ask Coach" elsewhere, such as a night on the Sleep page) opens a new conversation with the question typed in.
   const ask = useSearchParams().get("ask");
-  const loaded = useLoaded(loadCoach);
+  const loaded = useLoaded(loadCoach, "", COACH_COLLECTIONS);
   if (loaded.status === "loading") return <main className="page" aria-busy="true" aria-label={t("Coach")}><div className="skeleton" style={{ minHeight: 480 }} /></main>;
   if (loaded.status === "error") return <main className="page"><p className="notice" role="alert">{loaded.error.message}</p></main>;
   return <CoachScreen key={ask ?? ""} data={loaded.data} origin={loaded.origin} ask={ask} />;
@@ -138,9 +149,12 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
     return () => { on = false; };
   }, [real]);
 
-  const current: Conversation | undefined = data.conversations.find((c) => c.id === chosen) ?? (chosen === null && !fresh ? data.conversations[0] : undefined);
+  // With nothing chosen the page is Coach's home (CKD10Home), not the newest conversation.
+  const current: Conversation | undefined = data.conversations.find((c) => c.id === chosen);
   const id = current?.id ?? chosen ?? fresh ?? "";
   const title = current?.title ?? t(NEW_TITLE);
+  const home = !current && !fresh && !needsKeyEarly(real, access);
+
   // The AI writes a new conversation's title after the first answer, in the background: it shows coming, then fades in.
   useSyncExternalStore(onNamingChanged, namingSnapshot, namingSnapshot);
   const naming = !!current && isNaming(current.id);
@@ -148,6 +162,7 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
   const [sideWidth, setSideWidth] = usePanelWidth(SIDE_WIDTH);
   const draft = drafts[id] ?? "";
   const files = attached[id] ?? [];
+  const { start, earlier } = useMessageWindow(id, current?.messages.length ?? 0);
   const replyLanded = !!(live?.replyId && current?.messages.some((m) => m.id === live.replyId));
   // The saved reply takes over from the streamed one as soon as the thread holds it.
   const streaming = live && live.conversationId === id && !replyLanded ? live : null;
@@ -160,19 +175,25 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
       scrollRaf.current = null;
       bottom.current?.scrollIntoView({ block: "nearest" });
     });
-  }, [streaming?.text, streaming?.blocks.length, current?.messages.length]);
+  }, [id, streaming?.text, streaming?.blocks.length, current?.messages.length]);
 
-  const choose = (next: string) => {
+  const choose = useCallback((next: string) => {
     setChosen(next);
     setProblem(null);
-    if (live?.replyId) setLive(null);
+    setLive((reply) => reply?.replyId ? null : reply);
     heading.current?.focus();
-  };
-  const startNew = () => {
+  }, []);
+  const startNew = useCallback(() => {
     const next = fresh && !data.conversations.some((c) => c.id === fresh) ? fresh : newConversationId();
     setFresh(next);
     choose(next);
-  };
+  }, [choose, data.conversations, fresh]);
+  const deleteChat = useCallback((cid: string) => run("delete", () => deleteConversation(cid), () => {
+    setChosen((selected) => selected === cid ? null : selected);
+    setFresh((pending) => pending === cid ? null : pending);
+  }), [run]);
+  const renameChat = useCallback((cid: string, words: string) =>
+    run("delete", () => renameConversation(cid, words)), [run]);
 
   const ask = (text: string, retry = false) => {
     const body = text.trim();
@@ -188,7 +209,7 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
     abort.current = controller;
     deltaBuf.current = "";
     if (flushRaf.current !== null) { cancelAnimationFrame(flushRaf.current); flushRaf.current = null; }
-    setLive({ conversationId: target, text: "", blocks: [], working: { kind: "working", id: "working", title: t("Coach is on it"), steps: [{ text: t("Reading your question"), done: false }] } });
+    setLive({ conversationId: target, startedAt: Date.now(), text: "", blocks: [], working: { kind: "working", id: "working", title: t("Coach is on it"), steps: [{ text: t("Reading your question"), done: false }] } });
     const update = (change: (l: Live) => Live) => {
       if (!mounted.current) return;
       setLive((l) => (l && l.conversationId === target && !l.replyId ? change(l) : l));
@@ -255,12 +276,13 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
   const latestAsk = useRef(ask);
   useEffect(() => { latestAsk.current = ask; });
 
-  const thread: ThreadApi = useMemo(() => ({
+  // Memoized by the React Compiler.
+  const thread: ThreadApi = {
     conversationId: real ? id : "", busy,
     send: (text) => latestAsk.current(text),
     retry: () => latestAsk.current("", true),
     stop: () => abort.current?.abort(),
-  }), [real, id, busy]);
+  };
 
   const suggestions = busy ? [] : current ? current.suggestions : [];
 
@@ -271,61 +293,48 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
       <main className="co-wrap" style={{ "--co-list-w": `${listWidth}px`, "--co-side-w": `${sideWidth}px` } as CSSProperties}>
         {/* With no AI there are no conversations to list or start: the setup screen takes the room. */}
         {needsKey ? null : <aside className="co-list">
-          <Button className="co-new" onClick={startNew}>{t("New conversation")}</Button>
-          <nav aria-label={t("Conversations")} className="co-convs">
-            {fresh && !data.conversations.some((c) => c.id === fresh) ? (
-              <button type="button" className="co-conv" aria-current={fresh === id ? "true" : undefined} onClick={() => choose(fresh)}>
-                <span>{t(NEW_TITLE)}</span><span>{t("Now")}</span>
-              </button>
-            ) : null}
-            {GROUPS.map((g) => {
-              const items = data.conversations.filter((c) => c.group === g);
-              if (!items.length) return null;
-              return (
-                <div key={g} style={{ display: "contents" }}>
-                  <span className="co-group">{t(g)}</span>
-                  {items.map((c) => (
-                    <div key={c.id} className="co-conv-row">
-                      <button type="button" className="co-conv" aria-current={c.id === id ? "true" : undefined} onClick={() => choose(c.id)}>
-                        <span key={c.title} className="co-conv-title" data-naming={isNaming(c.id) || undefined}>{c.title}</span><span>{c.stamp}</span>
-                      </button>
-                      {/* Shown on hover or focus: deletes this conversation, the same as Delete in its header. Not while it's answering. */}
-                      {real && !(busy && live?.conversationId === c.id) ? (
-                        <button type="button" className="co-conv-delete" aria-label={t("Delete “{title}”", { title: c.title })} title={t("Delete")}
-                          onClick={() => run("delete", () => deleteConversation(c.id), () => { if (c.id === id) setChosen(null); })}>
-                          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
-                        </button>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </nav>
+          <ConversationList conversations={data.conversations} groups={GROUPS} current={id} fresh={fresh} real={real}
+            busyId={busy ? live?.conversationId ?? null : null}
+            onChoose={choose} onNew={startNew} onDelete={deleteChat} onRename={renameChat} />
         </aside>}
         {needsKey ? null : <PanelResize label={t("Conversation list width")} panel={LIST_WIDTH} width={listWidth} set={setListWidth} grows="right" />}
 
         <section id="thread" aria-label={t("Conversation")} className="co-thread">
           <div className="co-head" hidden={needsKey}>
-            <h1 ref={heading} tabIndex={-1} aria-busy={naming || undefined}>
-              <span key={title} className="co-conv-title" data-naming={naming || undefined}>{title}</span>
-              {naming ? <span className="co-naming">{t("Naming…")}</span> : null}
-            </h1>
+            {home ? (
+              <h1 ref={heading} tabIndex={-1}>{t("Coach")}</h1>
+            ) : !current ? (
+              // A new chat: the opener under it says it all (CKD10NewChat).
+              <h1 ref={heading} tabIndex={-1} className="sr-only">{t("New chat")}</h1>
+            ) : (
+              <div className="co-head-title">
+                <CoachMood busy={!!streaming && !streaming.replyId} />
+                <h1 ref={heading} tabIndex={-1} aria-busy={naming || undefined}>
+                  <span key={title} className="co-conv-title" data-naming={naming || undefined}>{title}</span>
+                  {naming ? <span className="co-naming">{t("Naming…")}</span> : null}
+                </h1>
+              </div>
+            )}
             <div className="co-badges">
               <OriginBadge origin={origin} />
+              {/* On the home, who Coach talks through sits in the header as "Talking to"; in a chat it's in the message box. */}
+              {home && CoachAI ? <span className="ch-talk"><CoachAI /></span> : null}
               {real && current && !busy ? (
-                <button type="button" className="cc-quiet" onClick={() => run("delete", () => deleteConversation(current.id), () => setChosen(null))}>{t("Delete")}</button>
+                <button type="button" className="co-round" aria-label={t("Delete")} title={t("Delete")} onClick={() => run("delete", () => deleteConversation(current.id), () => setChosen(null))}>
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                </button>
               ) : null}
             </div>
           </div>
 
           <div className="co-col">
-            {current?.messages.map((m, i, all) =>
-              m.from === "you" && answeredOnCard(all[i - 1], m.text) ? null : m.from === "you" ? (
+            {start > 0 ? <button type="button" className="cc-quiet" onClick={earlier}>{t("Earlier")}</button> : null}
+            {current?.messages.slice(start).map((m, i) =>
+              m.from === "you" && answeredOnCard(current.messages[start + i - 1], m.text) ? null : m.from === "you" ? (
                 <div key={m.id} className="co-you-wrap">
                   {m.files?.length ? (
                     <ul className="co-you-files" aria-label={t("Files sent")}>
-                      {m.files.map((f) => <li key={f}><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M20.5 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7" /></svg>{f}</li>)}
+                      {m.files.map((f, at) => <li key={`${at}:${f}`}><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M20.5 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7" /></svg>{f}</li>)}
                     </ul>
                   ) : null}
                   <YouSaid text={m.text} />
@@ -335,6 +344,7 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
                   <Image aria-hidden="true" className="co-avatar" src="/img/coach-head.webp" alt="" width={36} height={36} />
                   <div className="co-blocks">
                     <span className="sr-only">{t("Coach")}</span>
+                    {m.thought ? <ThoughtFold thought={m.thought} /> : null}
                     {m.blocks.map((b, i) => <CoachBlockView key={b.kind === "text" ? i : b.id} block={b} />)}
                   </div>
                 </div>
@@ -345,33 +355,28 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
                 <Image aria-hidden="true" className="co-avatar" src="/img/coach-head.webp" alt="" width={36} height={36} />
                 <div className="co-blocks">
                   <span className="sr-only">{t("Coach")}</span>
-                  {streaming.blocks.map((b, i) => <CoachBlockView key={b.kind === "text" ? `t${i}` : b.id} block={b} />)}
+                  {/* The trail while Coach works; once words or a card come, it folds to "Thought for". */}
+                  {streaming.text || streaming.blocks.length || streaming.replyId
+                    ? <ThoughtSoFar steps={streaming.working?.steps ?? []} startedAt={streaming.startedAt} />
+                    : <ThinkingLive steps={streaming.working?.steps ?? []} startedAt={streaming.startedAt} />}
+                  <div inert aria-busy="true" className="co-preview">{streaming.blocks.map((b, i) => <CoachBlockView key={b.kind === "text" ? `t${i}` : b.id} block={b} />)}</div>
                   {streaming.text ? <p>{streaming.text}</p> : null}
-                  {!streaming.text && !streaming.replyId && streaming.working ? <CoachBlockView block={streaming.working} /> : null}
                 </div>
               </div>
             ) : null}
             {!current && !streaming && !needsKey ? (
-              real ? (
-                <div className="co-start">
-                  <Image aria-hidden="true" src="/img/coach-head.webp" alt="" width={56} height={56} />
-                  <h2>{t("What are we working on?")}</h2>
-                  <p>{t("Coach reads what your phone has synced: training, sleep, food and your plan. Attach a photo, a PDF or a file to ask about it.")}</p>
-                  <div className="co-starters">
-                    {STARTER_TILES.map((s) => (
-                      <button key={s.text} type="button" className="co-starter" onClick={() => ask(t(s.text))} disabled={busy}>
-                        <span aria-hidden="true" className="co-starter-icon" style={{ background: s.tint, color: `var(--h-${s.hue}-ink)` }}>
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}>{s.icon}</svg>
-                        </span>
-                        <span className="co-starter-text">{t(s.text)}</span>
-                        <svg aria-hidden="true" className="co-starter-go" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-                      </button>
-                    ))}
-                  </div>
+              problem && !fresh ? (
+                <AwayHero data={data} who={access?.model || undefined} problem={problem} settingsHref={platformSlots.aiSettingsHref}
+                  onRetry={() => { setProblem(null); loadCoachAccess().then((a) => { if (mounted.current) setAccess(a); }, () => {}); }} />
+              ) : fresh ? <NewChatOpener data={data} onAsk={(text) => ask(text)} disabled={busy} /> : (
+                <div className="ch-home">
+                  <DayHero data={data} />
+                  <HomeWaiting conversations={data.conversations} onReview={choose} />
+                  <Starters data={data} onAsk={(text) => ask(text)} disabled={busy} />
                 </div>
-              ) : <p className="co-empty">{t("This sample conversation has no messages.")}</p>
+              )
             ) : null}
-            {problem ? <p className="notice" role="alert">{problem}</p> : null}
+            {problem && (current || fresh) ? <p className="notice" role="alert">{problem}</p> : null}
             {notes.delete ? <p className="notice" role="alert">{notes.delete}</p> : null}
 
             {needsKey ? (
@@ -410,7 +415,7 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
                 onFiles={(next) => setAttached((a) => ({ ...a, [id]: next }))}
                 onSend={() => ask(draft)}
                 onStop={() => abort.current?.abort()}
-                tools={CoachAI ? <CoachAI /> : real && access ? (platformSlots.aiSettingsHref
+                tools={home ? null : CoachAI ? <CoachAI /> : real && access ? (platformSlots.aiSettingsHref
                   ? <Link href={platformSlots.aiSettingsHref} className="co-model" title={t("Change Coach’s AI")}><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg><span>{access.model || t(KEY_WORDS.none)}</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.4, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M6 9l6 6 6-6" /></svg></Link>
                   : <span className="co-model" title={t("Coach’s AI")}><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg><span>{access.model || t(KEY_WORDS[access.key])}</span></span>) : null}
               />
@@ -420,7 +425,7 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
 
         <PanelResize label={t("Side panel width")} panel={SIDE_WIDTH} width={sideWidth} set={setSideWidth} grows="left" />
         <aside aria-label={t("What Coach is looking at")} className="co-side">
-          {data.level ? (
+          {home ? null : data.level ? (
             <div className="co-hero">
               <div className="co-level">
                 <svg role="img" aria-label={t("Progress to Coach’s next look: {n} percent", { n: Math.round(data.level.fraction * 100) })} className="no-wipe" width="156" height="156" viewBox="0 0 156 156">
@@ -476,18 +481,24 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
             })() : <p className="co-empty">{t("Nothing from your phone yet")}</p>}
           </section>
           {data.goal ? (
-            <section className="co-box">
+            <section className="co-used">
               <h3>{t("Goal")}</h3>
-              <span>{data.goal.title}</span>
-              <span>{data.goal.detail}</span>
+              <div className="co-look-row co-goal">
+                <span aria-hidden="true" className="co-look-icon" style={{ background: "color-mix(in srgb, var(--h-gold) 15%, transparent)", color: "var(--h-gold-ink)" }}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7" /></svg>
+                </span>
+                <span className="co-look-label"><b>{data.goal.title}</b> · {data.goal.detail}</span>
+              </div>
             </section>
           ) : null}
           {current?.sources.length ? (
-            <section className="co-box">
+            <section className="co-used">
               <h3>{t("Used in this answer")}</h3>
-              {current.sources.map((s) => (
-                <Link key={`${s.title}-${s.detail}`} href={s.href} className="co-source"><span>{s.title}</span><span>{s.detail}</span></Link>
-              ))}
+              <div>
+                {sourcesOnce(current.sources).map((s) => (
+                  <Link key={`${s.title}-${s.detail}`} href={s.href} className="co-source" title={s.detail}>{s.title}</Link>
+                ))}
+              </div>
             </section>
           ) : null}
           {platformSlots.aiSettingsHref ? (

@@ -8,7 +8,7 @@ import { imperial, weightIn, weightUnit } from "@/lib/units";
 import { formatClock } from "@/lib/workout";
 
 /** An exercise's best working set the last time it was logged: its heaviest weight, the most reps at it, the longest hold. */
-export interface LastLift { kg: number; reps: number; seconds: number }
+export interface LastLift { kg: number; reps: number; seconds: number; best?: number }
 /** The athlete's last logged sets, by exercise name written plainly ("romanian deadlift"). */
 export type LiftHistory = ReadonlyMap<string, LastLift>;
 
@@ -34,8 +34,22 @@ export function liftHistory(workouts: readonly NativeGymWorkout[], names: Readon
       for (const k of keys) if (!out.has(k)) out.set(k, last);
     }
   }
+  // The heaviest working set ever logged, for "best 87.5 kg" beside the last time.
+  for (const w of newest) {
+    for (const e of w.entries ?? []) {
+      const top = Math.max(0, ...(e.sets ?? []).filter((s) => s && s.kind !== "warmUp" && finite(s.weightKg)).map((s) => s.weightKg as number));
+      if (!(top > 0)) continue;
+      for (const k of [names[e.exerciseID], e.exerciseID].filter((k): k is string => !!k).map(plain).filter(Boolean)) {
+        const last = out.get(k);
+        if (last && top > (last.best ?? last.kg)) out.set(k, { ...last, best: top });
+      }
+    }
+  }
   return out;
 }
+
+/** The athlete's last logged sets of an exercise, by its name. */
+export const lastLift = (history: LiftHistory | null | undefined, name: string): LastLift | undefined => history?.get(plain(name));
 
 /** 2.5 → "+2.5", 5 → "+5". */
 const plus = (n: number) => `+${Number(n.toFixed(2))}`;

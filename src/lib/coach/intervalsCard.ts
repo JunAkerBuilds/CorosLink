@@ -64,7 +64,7 @@ function measureFor(reps: readonly Piece[], family: ReturnType<typeof familyOf>,
 export function intervalsCard(items: AthleteItems, clock: Clock, id: string, input: { activity_id?: unknown; min_seconds?: unknown; title?: unknown; read?: unknown }): Built<IntervalsCard> {
   const a = findActivity(items, input.activity_id);
   if (!a) return { error: "no activity with that id. Use an id from read_activities." };
-  const track = trackOf(items, a.id);
+  const track = trackOf(items, a);
   if (!track) return { error: "this activity has no stored streams to find reps in, so the intervals card can't be drawn. Answer in words from read_intervals." };
   const family = familyOf(a.sport);
   const found = findIntervals(track, family, { min_seconds: finite(input.min_seconds) ? input.min_seconds : undefined });

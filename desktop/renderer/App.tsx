@@ -2,7 +2,8 @@
 // the store on this computer (desktop/main/main.ts), so there is no sign-in screen.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
-import { LoadingPage } from "@/components/training/LoadStates";
+import { LoadError, LoadingPage } from "@/components/training/LoadStates";
+import { ErrorBoundary } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { findRoute, pageTitle } from "./routes";
 import { navigate, ParamsContext, useLocation } from "./router";
@@ -100,7 +101,10 @@ export function App() {
   const Page = route.page;
   const screen = route.layouts.reduceRight(
     (children, layout) => { const Layout = layout.default; return <Layout>{children}</Layout>; },
-    <Suspense fallback={<LoadingPage label={pageTitle(route)} />}><Page key={key} /></Suspense>,
+    // A screen that fails to draw says so in its place, with Try again; the sidebar and every other screen carry on.
+    <ErrorBoundary resetKey={key} fallback={(retry) => <LoadError error={new Error(t("This screen couldn't be shown."))} onRetry={retry} />}>
+      <Suspense fallback={<LoadingPage label={pageTitle(route)} />}><Page key={key} /></Suspense>
+    </ErrorBoundary>,
   );
   return (
     <Suspense>

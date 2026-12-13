@@ -115,6 +115,13 @@ export const weight = (kg: number, decimals = 1): string => `${round(weightIn(kg
 /** Lifted weight: 12,340 kg or 27,205 lb, whole. */
 export const weightTotal = (kg: number): string => `${thousands(weightIn(kg))} ${weightUnit()}`;
 
+// ---------------------------------------------------------------- temperature (°C or °F)
+
+/** Degrees Celsius in the shown unit (Celsius or Fahrenheit). */
+export const tempIn = (celsius: number): number => (imperial() ? celsius * 1.8 + 32 : celsius);
+/** 21° or 70°, whole. The unit follows the page's units, as on a weather app. */
+export const temp = (celsius: number): string => `${Math.round(tempIn(celsius))}°`;
+
 // ---------------------------------------------------------------- body height (cm or ft/in)
 
 /** 180 cm or 5′ 11″. */

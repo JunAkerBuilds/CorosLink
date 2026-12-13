@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   bodyHeight, bodyHeightFromInput, bodyHeightIn, bodyHeightUnit, distance, distanceFromInput, distanceIn, height, paceFromInput, paceGap, paceText, shortDistance, speedText,
-  swimDistance, swimPaceText, useUnitsNow, weight, weightFromInput, weightTotal,
+  swimDistance, swimPaceText, temp, useUnitsNow, weight, weightFromInput, weightTotal,
 } from "./units";
 
 afterEach(() => useUnitsNow("metric"));
@@ -19,6 +19,7 @@ describe("metric", () => {
     expect(shortDistance(350)).toBe("350 m");
     expect(shortDistance(4500)).toBe("4.5 km");
     expect(weight(72.4)).toBe("72.4 kg");
+    expect(temp(21.4)).toBe("21°");
     expect(weightTotal(12_340)).toBe("12,340 kg");
     expect(bodyHeight(180)).toBe("180 cm");
     expect(paceGap(11)).toBe("11 s/km");
@@ -39,6 +40,9 @@ describe("imperial", () => {
     expect(shortDistance(100)).toBe("328 ft");
     expect(shortDistance(MILE())).toBe("1.0 mi");
     expect(weight(100)).toBe("220.5 lb");
+    expect(temp(21.4)).toBe("71°");
+    expect(temp(-40)).toBe("-40°");
+    expect(temp(0)).toBe("32°");
     expect(weightTotal(1000)).toBe("2,205 lb");
     expect(bodyHeight(180)).toBe("5′ 11″");
     expect(paceGap(10)).toBe("16 s/mi");

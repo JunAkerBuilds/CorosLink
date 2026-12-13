@@ -92,7 +92,7 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
   const failures = new Map<string, string>();
   let tokens = 0, rounds = 0, reasoning = false;
   const live = () => (reasoning ? t("Thinking it through") : steps.length ? t("Putting it together") : t("Reading your question"));
-  const working = (thinking: boolean) => run.emit({ t: "working", card: { kind: "working", id: "working", title: t("Coach is on it"), steps: [...steps, ...(thinking ? [{ text: live(), done: false }] : [])] } });
+  const working = (thinking: boolean) => run.emit({ t: "working", card: { kind: "working", id: "working", title: t("Coach is on it"), steps: [...steps.map((s) => ({ ...s })), ...(thinking ? [{ text: live(), done: false, live: true as const }] : [])] } });
   working(true);
 
   for (let round = 0; round < maxRounds; round++) {
@@ -126,6 +126,10 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
     for (const call of calls) {
       if (run.signal?.aborted) break;
       const label = words(call.name) ?? t("Working");
+      // Said before it runs, so the working card and a watching phone name the tool while it works.
+      const step = steps.find((s) => s.text === label) ?? (steps.push({ text: label, done: false, tool: call.name }), steps[steps.length - 1]);
+      step.done = false;
+      working(false);
       // A call cut off at the output limit is never run: its input is not what the model meant to send.
       const result: ToolResult = turn.stop === "max_tokens"
         ? { text: "Error: this call was cut off at the output limit, so it wasn't run. Send it again, shorter.", isError: true as const }
@@ -135,7 +139,9 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
       results.push({ type: "tool_result", tool_use_id: call.id, content: result.text, ...(result.isError ? { is_error: true } : {}) });
       if (result.isError) failures.set(call.name, result.text.replace(/^Error: /, ""));
       else failures.delete(call.name);
-      if (!steps.some((s) => s.text === label)) steps.push({ text: label, done: true });
+      step.done = true;
+      // What the step found, in the words the tool's source line gives ("23 workouts, 34.5 km"), for the thought.
+      if (!result.isError && "source" in result && result.source?.detail) step.found = result.source.detail;
       if ("block" in result && result.block) {
         // A card built over several calls (build_plan) keeps one place in the answer: the newest version replaces it.
         const block: CoachBlock = result.block;

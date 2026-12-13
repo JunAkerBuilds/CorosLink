@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NativeActivity } from "@/data/sync/native";
-import { cleaned, clock, fingerprint, instructions, languageTag, noteId, readNote, shortened, workoutFacts } from "./workoutNote";
+import { cleaned, clock, fingerprint, instructions, languageTag, noteId, preferredNote, readNote, shortened, workoutFacts } from "./workoutNote";
 
 const run = { id: "478812345678901201", name: "Morning tempo", sport: "run", start: 817_000_000, distanceMeters: 10_000, durationSeconds: 3083.1, averageHR: 148, maxHR: 171, elevationGain: 62 } as unknown as NativeActivity;
 
@@ -69,4 +69,25 @@ describe("notes", () => {
     expect(readNote({ kind: "workout", key: "1", language: "en", text: "" })).toBeNull();
     expect(readNote({ kind: "morning", key: "1", language: "en", text: "x" })).toBeNull();
   });
+});
+
+it("reads an optional facts revision and prefers corrected text within the reader's language", () => {
+  const old = readNote({ kind: "workout", key: "1", language: "en", text: "Old.", writer: "phone", writtenAt: 90 })!;
+  const fresh = readNote({ ...old, language: "en-CA", text: "Corrected.", factsVersion: 1, writtenAt: 40 })!;
+  const french = { ...fresh, language: "fr", writtenAt: 100 };
+  expect(readNote({ ...old, factsVersion: 1.5 })?.factsVersion).toBeUndefined();
+  expect(preferredNote([old, french, fresh], "en")).toBe(fresh);
+  expect(preferredNote([fresh, old, french], "en-GB")).toBe(fresh);
+  expect(preferredNote([old, french, fresh], "fr")).toBe(french);
+  const pt = { ...fresh, language: "pt-PT" }, br = { ...fresh, language: "pt-BR", writtenAt: 99 };
+  expect(preferredNote([br, pt], "pt-PT")).toBe(pt);
+  expect(preferredNote([pt, br], "pt_pt")).toBe(pt);
+  expect(preferredNote([pt, br], "pt")).toBe(br);
+  expect(preferredNote([br], "pt-PT")).toBeUndefined();
+  expect(preferredNote([pt], "pt-BR")).toBeUndefined();
+  expect(preferredNote([fresh, br], "pt-PT")).toBe(fresh);
+  expect(preferredNote([pt, fresh], "pt_BR")).toBe(fresh);
+  expect(preferredNote([fresh, br, pt], "pt_BR")).toBe(br);
+  expect(preferredNote([fresh, { ...br, language: "pt" }], "pt-PT")?.language).toBe("pt");
+  expect(preferredNote([br, { ...pt, language: "pt" }], "pt-PT")?.language).toBe("pt");
 });

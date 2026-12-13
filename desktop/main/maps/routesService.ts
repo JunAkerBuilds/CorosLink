@@ -168,7 +168,7 @@ export class RoutesService {
       const size = Number(request.headers.get("content-length") ?? 0);
       if (size > MAX_GPX_BYTES) throw new RoutingProblem(t("That GPX file is too big."), "too_big", 413);
       const text = await request.text();
-      if (text.length > MAX_GPX_BYTES) throw new RoutingProblem(t("That GPX file is too big."), "too_big", 413);
+      if (Buffer.byteLength(text) > MAX_GPX_BYTES) throw new RoutingProblem(t("That GPX file is too big."), "too_big", 413);
       return json({ routes: (await this.store.importGpx(text, q.get("name"))).map((r) => this.marked(r)) });
     }
     if (!isRouteId(id)) return problem(t("That route wasn't found."), "not_found", 404);

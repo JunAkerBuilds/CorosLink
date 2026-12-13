@@ -96,3 +96,25 @@ describe("local store, speaking the sync API", () => {
     expect((await call(store, "GET", "/api/v1/me/sync?since=0")).body).toMatchObject({ items: [], cursor: 2, more: false });
   });
 });
+
+it("keeps corrected notes through stale phone pushes and concurrent rewrites without touching the journal", async () => {
+  const store = open();
+  const id = "workout.demo.en";
+  const push = async (body: object, base?: number) =>
+    (await call(store, "POST", "/api/v1/me/sync", { changes: [{ collection: "ai.note", id, body, base }] })).body.results[0];
+  const old = { kind: "workout", key: "demo", language: "en", text: "Old", writtenAt: 100, writer: "phone" };
+  const fresh = { ...old, text: "Corrected", factsVersion: 1, writtenAt: 50, writer: "server" };
+  try {
+    store.write([{ collection: "activity.journal", id: "demo", body: { note: "My words" } }]);
+    const first = await push(old);
+    await push({ ...old, writtenAt: 101 });
+    const upgrade = await push(fresh, Number(first.version));
+    expect(upgrade.changed).toBe(true);
+    expect(await push({ ...old, writtenAt: 200 })).toMatchObject({ changed: false, version: upgrade.version });
+    expect(await push({ ...fresh, writtenAt: 49 })).toMatchObject({ changed: false, version: upgrade.version });
+    expect(await push({ ...fresh, writtenAt: 51 }, Number(first.version))).toMatchObject({ conflict: true });
+    expect(store.get("ai.note", id)).toEqual(fresh);
+    expect((await push({ ...fresh, writtenAt: 51 })).changed).toBe(true);
+    expect(store.get("activity.journal", "demo")).toEqual({ note: "My words" });
+  } finally { store.close(); }
+});

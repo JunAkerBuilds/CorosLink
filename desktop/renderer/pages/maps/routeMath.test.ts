@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useUnitsNow } from "@/lib/units";
 import { quadkey, mapAreasRefusal, mapAreasTested, tileAt, tileBounds } from "../../../maps/types";
-import { estimate, joinLegs, pointAt, profile, shares, terrain } from "./routeMath";
+import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, terrain, withAnswers, withMovedLegs } from "./routeMath";
 import { haversine, lengthM, place, shapeOutline, textOutline } from "./sketchShapes";
 
 afterEach(() => useUnitsNow("metric"));
@@ -23,14 +23,86 @@ describe("route sums", () => {
     expect(joinLegs([])).toBeNull();
   });
 
+  it("cuts a saved line back into one leg per pair of waypoints, adding up to the route as saved", () => {
+    const points: [number, number, number][] = Array.from({ length: 9 }, (_, i) => [47 + i * 0.001, -122, i]);
+    const route = { points, distanceM: 900, ascentM: 8, descentM: 0,
+      makeup: { ways: [{ kind: "path" as const, meters: 900 }], surfaces: [{ kind: "paved" as const, meters: 900 }], busyMeters: 0, retracedMeters: 90 } };
+    const waypoints: [number, number][] = [[47, -122], [47.00205, -122.0001], [47.006, -122], [47.008, -122]];
+    const legs = splitLegs(route, waypoints);
+    expect(legs).toHaveLength(waypoints.length - 1);
+    expect(legs.map((l) => l.points.length)).toEqual([3, 5, 3]);
+    const j = joinLegs(legs)!;
+    expect(j.points).toEqual(points);
+    expect(j.distanceM).toBeCloseTo(900, 6);
+    expect(j.ascentM).toBeCloseTo(8, 6);
+    expect(j.makeup!.retracedMeters).toBeCloseTo(90, 6);
+    // An out-and-back passes each place twice: the first pass belongs to the earlier waypoint.
+    const back = [...points, ...points.slice(0, -1).reverse()];
+    const there = splitLegs({ points: back, distanceM: 1800, ascentM: 8, descentM: 8 }, [[47, -122], [47.004, -122], [47.008, -122], [47.004, -122], [47, -122]]);
+    expect(there.map((l) => l.points.length)).toEqual([5, 5, 5, 5]);
+    // More waypoints than the line has points still gives every pair a leg.
+    expect(splitLegs({ points: points.slice(0, 2), distanceM: 111, ascentM: 1, descentM: 0 }, waypoints)).toHaveLength(3);
+    expect(splitLegs(route, waypoints.slice(0, 2))).toEqual([route]);
+  });
+
+  it("keeps the last drag's line when two drags of a point overlap, whichever router answer comes first", () => {
+    const A: [number, number] = [47, -122], C: [number, number] = [47.01, -122];
+    const first: [number, number] = [47.005, -121.99], second: [number, number] = [47.005, -122.01];
+    let legs = [straightLeg(A, [47.005, -122]), straightLeg([47.005, -122], C)];
+    // Drag one, then drag two before the router has answered drag one.
+    const one = [straightLeg(A, first), straightLeg(first, C)] as const;
+    legs = withMovedLegs(legs, 1, one[0], one[1]);
+    const two = [straightLeg(A, second), straightLeg(second, C)] as const;
+    legs = withMovedLegs(legs, 1, two[0], two[1]);
+    const routed = (from: [number, number], to: [number, number]) => ({ ...straightLeg(from, to), distanceM: 1 });
+    // Drag one's answer first: it finds none of its placeholders and is dropped…
+    legs = withAnswers(legs, [[one[0], routed(A, first)], [one[1], routed(first, C)]]);
+    expect(legs).toEqual([two[0], two[1]]);
+    // …and drag two's answer replaces its own.
+    const answer = [routed(A, second), routed(second, C)];
+    legs = withAnswers(legs, [[two[0], answer[0]], [two[1], answer[1]]]);
+    expect(legs).toEqual(answer);
+    expect(legs.map((l) => l.points)).toEqual([[A, second], [second, C]]);
+  });
+
+  it("gives each leg the climb on its own points, so moving the flat half keeps the climb", () => {
+    // Two legs of equal length: the first climbs 200 m, the second is flat.
+    const points: [number, number, number][] = Array.from({ length: 9 }, (_, i) => [47 + i * 0.001, -122, i <= 4 ? i * 50 : 200]);
+    const route = { points, distanceM: 900, ascentM: 200, descentM: 0 };
+    const legs = splitLegs(route, [[47, -122], [47.004, -122], [47.008, -122]]);
+    expect(legs.map((l) => Math.round(l.ascentM))).toEqual([200, 0]);
+    expect(legs.map((l) => Math.round(l.distanceM))).toEqual([450, 450]);
+    // The flat second leg moved somewhere else flat: the whole climb is still there.
+    const moved = joinLegs([legs[0], straightLeg([47.004, -122], [47.004, -121.99])])!;
+    expect(moved.ascentM).toBeCloseTo(200, 6);
+    // A line without heights shares the saved climb by length, as before.
+    const flat = splitLegs({ ...route, points: points.map(([a, b]) => [a, b] as [number, number]) }, [[47, -122], [47.004, -122], [47.008, -122]]);
+    expect(flat.map((l) => Math.round(l.ascentM))).toEqual([100, 100]);
+  });
+
   it("profiles heights along the line and finds the point at a distance", () => {
     const pts: [number, number, number][] = [[0, 0, 5], [0, 0.01, 15], [0, 0.02, 10]];
     const p = profile(pts)!;
     expect(p.min).toBe(5);
     expect(p.max).toBe(15);
     expect(p.total).toBeCloseTo(2 * haversine([0, 0], [0, 0.01]), 3);
-    expect(pointAt(pts, p.total * 0.75)).toBe(2);
+    expect(pointAt(p.d, p.total * 0.8)).toBe(2);
     expect(profile([[0, 0], [0, 1]])).toBeNull();
+  });
+
+  it("maps uneven profile distances to the original track while skipping unavailable heights", () => {
+    const p = profile([[0, 0, 6], [0, 0.01], [0, 0.02, 8], [0, 0.2, 10]])!;
+    expect(p.indices).toEqual([0, 2, 3]);
+    expect(p.indices[pointAt(p.d, p.total * 0.1)]).toBe(2);
+    expect(pointAt(p.d, -2)).toBe(0);
+    expect(pointAt(p.d, p.total + 1)).toBe(2);
+    expect(profile([[0, 0, 1], [0, 0, 2]])).toBeNull();
+  });
+
+  it("rounds at minute and hour boundaries before formatting", () => {
+    expect(clock(3599)).toBe("1:00");
+    expect(clock(7199)).toBe("2:00");
+    expect(estimate("run", 10_000, 199).pace).toBe("7:00");
   });
 
   it("estimates time from pace and climbing", () => {

@@ -9,6 +9,7 @@ import { addDays } from "@/lib/calendar";
 import { t, tx } from "@/lib/i18n";
 import { daysBetween, DAY_NAMES, MAX_PLAN_WEEKS, PHASE_KINDS, PHASE_LABELS, planDate, trainingPlanEntryMetrics, type PhaseKind, type TrainingPlanDocument } from "@/lib/plan";
 import { finite, isDay, quoted } from "./items";
+import { PLAN_SPORT_HUE } from "./hues";
 
 /** One workout or rest day in a brief. */
 export interface BriefEntry { id: string; week: number; day: number; kind: "workout" | "rest"; title: string; sport: string; minutes: number; load: number }
@@ -116,7 +117,7 @@ export type PlanEditOp =
 
 export interface PlanEditRow { label: string; now: PlanSession[]; proposed: PlanSession[]; loadNow: number; loadNext: number }
 
-const SPORT_HUE: Record<string, CoachHue> = { run: "mint", trailRun: "mint", bike: "cyan", ride: "cyan", swim: "blue", strength: "violet", hyrox: "violet", xcSki: "mint", indoorClimb: "orange", bouldering: "orange" };
+const SPORT_HUE: Record<string, CoachHue> = PLAN_SPORT_HUE;
 const hueOf = (sport: string): CoachHue | "none" => SPORT_HUE[sport] ?? "gold";
 const NONE = (name: string): PlanSession => ({ name, hue: "none" });
 

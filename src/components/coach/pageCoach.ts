@@ -62,13 +62,20 @@ export function usePageCoach(spec: PageCoach | null): void {
    dock opens and either sends the words or leaves them in the box for the athlete to finish. */
 export interface CoachRequest { text: string; send: boolean }
 let pending: CoachRequest | null = null;
+const wake = new Set<() => void>();
+export function onSideCoachNeeded(listener: () => void): () => void {
+  wake.add(listener);
+  if (pending) listener();
+  return () => { wake.delete(listener); };
+}
+
 const askListeners = new Set<(request: CoachRequest) => void>();
 
 /** Opens the side Coach with `text`: sent at once, or put in the box to finish (`send: false`). */
 export function askSideCoach(text: string, send: boolean): void {
   const request = { text, send };
   if (askListeners.size) askListeners.forEach((l) => l(request));
-  else pending = request;
+  else { pending = request; wake.forEach((listener) => listener()); }
 }
 
 /** For CoachDock: hears the page's requests, including one made before it was listening. */

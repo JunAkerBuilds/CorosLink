@@ -1,0 +1,22 @@
+{
+  "Adding to COROS…": "Añadiendo a COROS…",
+  "Amount": "Cantidad",
+  "COROS workout library": "Biblioteca de entrenamientos de COROS",
+  "Calendar unchanged": "Calendario sin cambios",
+  "Fastest {effort}": "{effort} más rápido",
+  "Goal {time}": "Objetivo {time}",
+  "Last week": "La última semana",
+  "Last {n} weeks": "Últimas {n} semanas",
+  "Right on your {goal} goal": "Justo en tu objetivo de {goal}",
+  "Search conversations": "Buscar conversaciones",
+  "Stations, in race order": "Estaciones, en orden de carrera",
+  "Your usual": "Lo habitual",
+  "about {time}": "unos {time}",
+  "after {leg}": "tras {leg}",
+  "replaces {name}": "sustituye a {name}",
+  "{gap} inside your {goal} goal": "{gap} por debajo de tu objetivo de {goal}",
+  "{gap} off your {goal} goal": "{gap} por encima de tu objetivo de {goal}",
+  "{low}–{high}": "{low}–{high}",
+  "{n} running": "{n} de carrera",
+  "{n} stations": "{n} estaciones"
+}

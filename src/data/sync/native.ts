@@ -199,7 +199,13 @@ export interface ActivityJournalBody {
 export interface ActivityDetailBody {
   laps?: { n: number; distanceM?: number; durationS: number; avgHr?: number; maxHr?: number; cadence?: number; elevationM?: number; name?: string }[];
   steps?: { n: number; distanceM?: number; durationS: number; avgHr?: number; maxHr?: number; cadence?: number; elevationM?: number; name?: string }[];
-  streams?: { axis: "distance" | "time"; x: number[]; speedMps?: number[]; hr?: number[]; elevationM?: number[]; cadence?: number[]; powerW?: number[] };
+  streams?: {
+    axis: "distance" | "time"; x: number[]; speedMps?: number[]; hr?: number[]; elevationM?: number[]; cadence?: number[]; powerW?: number[];
+    /** Running dynamics, from the FIT files read on this computer (phones don't send them yet); null where the watch measured nothing. */
+    groundContactMs?: (number | null)[];
+    verticalOscillationCm?: (number | null)[];
+    strideM?: (number | null)[];
+  };
   /** `[latitude, longitude]` pairs. */
   route?: [number, number][];
   zones?: { zone: number; fromBpm: number | null; toBpm: number | null; seconds: number }[];
@@ -309,7 +315,15 @@ export interface WatchStateBody {
   refused?: { key: string; at: RefDate }[];
   /** Not in the phone's body: "computer" when the desktop wrote it, syncing with the watch itself (Local mode). */
   via?: "computer";
+  /**
+   * Not in the phone's body either (a phone sends these in `view.training`): the watch's training profile as Local mode
+   * read it, for the training view this computer works out when no phone sends one.
+   */
+  training?: WatchTrainingBody;
 }
+
+/** The thresholds and zones set on the watch, in `view.training`'s shape. */
+export type WatchTrainingBody = Pick<ViewTrainingBody, "thresholdHr" | "maxHr" | "thresholdPaceSecPerKm" | "ftp" | "hrZones">;
 
 export type WatchChangeKey = "goal.calories" | "goal.exerciseMinutes" | "goal.steps" | "gpsMode" | "alarms";
 

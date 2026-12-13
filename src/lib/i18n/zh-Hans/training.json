@@ -1,4 +1,5 @@
 {
+  "COROS couldn’t match every HYROX station. Check the station names with Coach and try again.": "COROS 未能匹配所有 HYROX 站点。请与教练核对站点名称后重试。",
   "Dashboard": "概览",
   "Done": "完成",
   "Customise": "自定义",
@@ -292,6 +293,7 @@
   "Coach's take": "Coach 的看法",
   "Written from this workout's numbers": "根据本次训练的数据撰写",
   "Writing…": "正在撰写…",
+  "This summary may be outdated.": "此摘要可能已过时。",
   "Write again": "重新撰写",
   "More efficient as it went": "越跑越高效",
   "Held steady": "保持稳定",

@@ -228,7 +228,7 @@ describe("analysis tools", () => {
   });
   it("measures heart rate drift: less speed per beat in the second half", () => {
     const drift = synth([{ id: "d", daysAgo: 3, dist: 8000, dur: 2400, hr: 147, detail: pieces([[1200, 10 / 3, 140], [1200, 10 / 3, 154]]) }]);
-    const d = decoupling(trackOf(drift, "d")!, false, 1)!;
+    const d = decoupling(trackOf(drift, drift.activities[0])!, false, 1)!;
     expect(d.pct).toBeCloseTo((1 - 140 / 154) * 100, 1);
     expect(d.minutes).toBeCloseTo(40, 5);
     expect(readTrend(drift, clock, { metric: "decoupling" })).toMatch(/· 1× · mean 9\.\d+% · highest 9\.\d+%/);

@@ -7,24 +7,29 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useMessageWindow } from "./useMessageWindow";
 import { CoachBlockView } from "@/components/coach/CoachBlockView";
 import { ThreadContext, type ThreadApi } from "@/components/coach/thread";
-import { CoachError, latestCard, newConversationId, onCardChanged, sendToCoach, type CoachBlock, type WorkingCard } from "@/data/coach";
+import { CoachError, latestCard, newConversationId, onCardChanged, readableMessage, sendToCoach, type CoachBlock, type WorkingCard } from "@/data/coach";
 import { onSideCoachRequest, usePageCoachState, type PageCoach } from "./pageCoach";
+import { CoachMood, ThinkingLive, ThoughtFold } from "./Thinking";
+import type { CoachThought } from "@/lib/coach/thought";
 import "@/app/(app)/coach/coach.css";
 import { t, tx } from "@/lib/i18n";
 
 type Line =
   | { id: string; kind: "you"; text: string; change?: boolean }
-  | { id: string; kind: "coach"; blocks: CoachBlock[] }
+  | { id: string; kind: "coach"; blocks: CoachBlock[]; thought?: CoachThought }
   | { id: string; kind: "changed"; title: string; sub: string; undone?: boolean; path?: string; stale?: boolean }
   | { id: string; kind: "problem"; text: string; key?: boolean };
 
-interface Live { text: string; blocks: CoachBlock[]; working: WorkingCard | null; stages?: string[] }
+interface Live { text: string; blocks: CoachBlock[]; working: WorkingCard | null; stages?: string[]; startedAt: number }
 
 const OPEN_KEY = "coach.dock.open";
 const readOpen = () => { try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } };
 const keepOpen = (open: boolean) => { try { localStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch { /* fine */ } };
+/** The time a question went, for the trail's seconds. */
+const clockNow = () => Date.now();
 const lineId = () => `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
 /* The conversation outlives the window: closing, moving between pages and restarting keep it. A change from an
@@ -35,7 +40,18 @@ function readChat(): Kept | null {
   try {
     const kept = JSON.parse(localStorage.getItem(CHAT_KEY) ?? "null") as Kept | null;
     if (!kept || typeof kept.conversation !== "string" || !Array.isArray(kept.lines)) return null;
-    return { conversation: kept.conversation, lines: kept.lines.map((l) => (l.kind === "changed" ? { ...l, stale: true } : l)) };
+    // What was kept by another version, or damaged: lines it can't read are left out, cards as the Coach page reads them.
+    const lines = kept.lines.flatMap((l): Line[] => {
+      if (!l || typeof l !== "object" || typeof l.id !== "string") return [];
+      if (l.kind === "coach") {
+        if (!Array.isArray(l.blocks)) return [];
+        const read = readableMessage({ id: l.id, from: "coach", blocks: l.blocks, ...(l.thought ? { thought: l.thought } : {}) });
+        return read.from === "coach" ? [{ id: l.id, kind: "coach", blocks: read.blocks, ...(read.thought ? { thought: read.thought } : {}) }] : [];
+      }
+      if (l.kind === "changed") return typeof l.title === "string" ? [{ ...l, stale: true }] : [];
+      return (l.kind === "you" || l.kind === "problem") && typeof l.text === "string" ? [l] : [];
+    });
+    return { conversation: kept.conversation, lines };
   } catch { return null; }
 }
 function keepChat(kept: Kept): void {
@@ -82,6 +98,7 @@ export function CoachDock() {
   const bottom = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = live !== null;
+  const { start, earlier } = useMessageWindow(conversation, lines.length);
 
   useEffect(() => {
     mounted.current = true;
@@ -119,7 +136,7 @@ export function CoachDock() {
     abort.current = controller;
     deltaBuf.current = "";
     if (flushRaf.current !== null) { cancelAnimationFrame(flushRaf.current); flushRaf.current = null; }
-    setLive({ text: "", blocks: [], working: { kind: "working", id: "working", title: t("Coach is on it"), steps: [{ text: t("Reading this page"), done: false }] } });
+    setLive({ startedAt: clockNow(), text: "", blocks: [], working: { kind: "working", id: "working", title: t("Coach is on it"), steps: [{ text: t("Reading this page"), done: false, live: true }] } });
     const flushText = () => {
       if (flushRaf.current !== null) { cancelAnimationFrame(flushRaf.current); flushRaf.current = null; }
       const chunk = deltaBuf.current;
@@ -167,7 +184,7 @@ export function CoachDock() {
         inFlight.current = false;
         if (!mounted.current) return;
         setLive(null);
-        if (reply.from === "coach") add({ id: lineId(), kind: "coach", blocks: reply.blocks });
+        if (reply.from === "coach") add({ id: lineId(), kind: "coach", blocks: reply.blocks, ...(reply.thought ? { thought: reply.thought } : {}) });
       },
       (e: unknown) => {
         if (abort.current !== controller) return;
@@ -190,7 +207,7 @@ export function CoachDock() {
     add({ id: lineId(), kind: "you", text: words, change: true });
     const controller = new AbortController();
     abort.current = controller;
-    setLive({ text: "", blocks: [], working: null, stages: [t("Asking Coach")] });
+    setLive({ startedAt: clockNow(), text: "", blocks: [], working: null, stages: [t("Asking Coach")] });
     const onStage = (stage: string) => { if (mounted.current) setLive((l) => l && { ...l, stages: [...(l.stages ?? []).filter((s) => s !== stage), stage] }); };
     change.run(words, { signal: controller.signal, onStage }).then(
       (done) => { inFlight.current = false; if (!mounted.current) return; setLive(null); add({ id: lineId(), kind: "changed", ...done, path: pathname }); },
@@ -235,15 +252,15 @@ export function CoachDock() {
       </button>
       <aside id="coach-dock" className="cd-panel" aria-label={t("Coach")} inert={!open} onKeyDown={(e) => { if (e.key === "Escape") show(false); }}>
         <header className="cd-top">
-          <span className="cd-avatar" aria-hidden="true"><Image src="/img/coach-head.webp" alt="" width={32} height={32} /><i /></span>
+          <span className="cd-avatar" aria-hidden="true">{busy ? <CoachMood busy size={30} /> : <Image src="/img/coach-head.webp" alt="" width={32} height={32} />}<i /></span>
           <span className="cd-name"><strong>{t("Coach")}</strong><span title={page?.looking}>{page?.looking ? t("Sees {what}", { what: page.looking.replace(/^Looking at /, "") }) : page?.title ? t("Sees {what}", { what: page.title }) : t("Sees this page")}</span></span>
           <button type="button" className="cd-icon" title={t("New chat")} aria-label={t("New chat")} disabled={busy} onClick={() => { setLines([]); setConversation(newConversationId()); }}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M12 5v14M5 12h14" /></svg>
           </button>
-          <Link className="cd-icon" href="/coach" title={t("Open in Coach")} aria-label={t("Open in Coach")}>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+          <Link className="cd-open" href="/coach">
+            {t("Open in Coach")}<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.4, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M7 7h10v10M7 17 17 7" /></svg>
           </Link>
-          <button type="button" className="cd-icon" aria-label={t("Close Coach")} onClick={() => show(false)}>
+          <button type="button" className="cd-icon cd-close" aria-label={t("Close Coach")} onClick={() => show(false)}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.2, strokeLinecap: "round" }}><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </header>
@@ -273,9 +290,10 @@ export function CoachDock() {
             </div>
           ) : null}
 
-          {lines.map((line, i) => {
+          {start > 0 ? <button type="button" className="cd-btn" onClick={earlier}>{t("Earlier")}</button> : null}
+          {lines.slice(start).map((line, i) => {
             // An answer picked on Coach's question card shows on the card, not again as a bubble.
-            if (line.kind === "you" && answeredOnCard(lines[i - 1], line.text)) return null;
+            if (line.kind === "you" && answeredOnCard(lines[start + i - 1], line.text)) return null;
             if (line.kind === "you") return <p key={line.id} className="cd-you">{line.change ? <small>{change?.label ?? tx("plan change", "Change")}</small> : null}{line.text}</p>;
             if (line.kind === "problem") return (
               <div key={line.id} className="cd-row" data-tone="error"><strong>{line.text}</strong>{line.key ? <Link href="/coach">{t("Add one in Coach")}</Link> : null}</div>
@@ -293,20 +311,20 @@ export function CoachDock() {
               </div>
             );
             return (
-              <div key={line.id} className="cd-coach">
-                <Image aria-hidden="true" src="/img/coach-head.webp" alt="" width={26} height={26} />
-                <div className="cd-bubble co-blocks">{line.blocks.map((b, i) => <CoachBlockView key={b.kind === "text" ? i : b.id} block={b} />)}</div>
+              <div key={line.id} className="cd-coach cd-answer">
+                <span className="cd-by"><Image aria-hidden="true" src="/img/coach-head.webp" alt="" width={20} height={20} />{t("Coach")}</span>
+                <div className="cd-bubble co-blocks">{line.thought ? <ThoughtFold thought={line.thought} /> : null}{line.blocks.map((b, i) => <CoachBlockView key={b.kind === "text" ? i : b.id} block={b} />)}</div>
               </div>
             );
           })}
 
           {live ? (
-            <div className="cd-coach" aria-live="polite">
-              <span aria-hidden="true" className="cd-run"><Image src="/img/coach-run.webp" alt="" width={896} height={56} unoptimized /></span>
+            <div className="cd-coach cd-answer" aria-live="polite">
+              <span className="cd-by"><span aria-hidden="true" className="cd-run"><Image src="/img/coach-run.webp" alt="" width={896} height={56} unoptimized /></span>{t("Coach")}</span>
               <div className="cd-bubble co-blocks">
-                {live.blocks.map((b, i) => <CoachBlockView key={b.kind === "text" ? `t${i}` : b.id} block={b} />)}
+                <div inert aria-busy="true" className="co-preview">{live.blocks.map((b, i) => <CoachBlockView key={b.kind === "text" ? `t${i}` : b.id} block={b} />)}</div>
                 {live.text ? <p>{live.text}</p> : null}
-                {!live.text && live.working ? <CoachBlockView block={live.working} /> : null}
+                {!live.text && !live.blocks.length && live.working ? <ThinkingLive steps={live.working.steps} startedAt={live.startedAt} /> : null}
                 {live.stages ? <span className="cd-stage">{live.stages[live.stages.length - 1]}<span className="cd-ell" /></span> : null}
               </div>
             </div>
@@ -335,9 +353,7 @@ export function CoachDock() {
                   <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" /></svg>
                 </button>
               ) : (
-                <button type="submit" className="cd-send" aria-label={t("Send")} disabled={!draft.trim()}>
-                  <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ strokeWidth: 2.6, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-                </button>
+                <button type="submit" className="cd-send cd-ask" disabled={!draft.trim()}>{t("Ask")}</button>
               )}
             </div>
           </form>

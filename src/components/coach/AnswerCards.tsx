@@ -10,7 +10,7 @@ import { extent, indexAt, linePath } from "@/lib/chart";
 import { averageText, lastValues, paceBars, rangeNote, shareOf } from "@/lib/coach";
 import { clock, pace, thousands } from "@/lib/format";
 import { MILE_M } from "@/lib/units";
-import { ARROW, CardShell, CROSS, hueVar, Icon, ICONS, inkVar, OUT, Outcome, Stat, TICK, tint } from "./CardShell";
+import { ARROW, CardShell, CROSS, HeroShell, hueVar, Icon, ICONS, inkVar, OUT, Outcome, Stat, TICK, tint } from "./CardShell";
 import { TrainingTrend } from "./TrainingTrend";
 import { useThread } from "./thread";
 import { msg, t, tx } from "@/lib/i18n";
@@ -207,6 +207,9 @@ export function Trend({ card }: { card: TrendCard }) {
   return card.training ? <TrainingTrend card={card} /> : <HealthTrend card={card} />;
 }
 
+const PULSE = "M22 12h-4l-3 9L9 3l-3 9H2";
+
+/** A health metric night by night against the usual range, number first (board CK3PerformanceDesk, "A trend"). */
 function HealthTrend({ card }: { card: HealthTrendCard }) {
   const [range, setRange] = useState<Range>("30");
   const [picked, setPicked] = useState<number | null>(null);
@@ -215,61 +218,48 @@ function HealthTrend({ card }: { card: HealthTrendCard }) {
   const i = Math.min(picked ?? last, last);
   const firstDay = addDays(card.lastDay, -last);
   const lo = Math.min(card.usual[0], ...shown) - 6, hi = Math.max(card.usual[1], ...shown) + 6;
+  const H = 110;
   const y = (v: number) => `${((1 - shareOf(v, lo, hi)) * 100).toFixed(2)}%`;
   const x = (k: number) => `${(last ? (k / last) * 100 : 0).toFixed(2)}%`;
   const mark = card.markBack != null && card.markBack <= last ? last - card.markBack : null;
   const markDay = mark != null ? addDays(firstDay, mark) : null;
-  const latest = card.values[card.values.length - 1];
-  const stats = [
-    { label: t("This morning"), value: String(latest), unit: card.unit, hue: "cyan" as const },
-    { label: t("7-night average"), value: averageText(lastValues(card.values, 7)) ?? "—", unit: card.unit },
-    { label: t("30-night average"), value: averageText(lastValues(card.values, 30)) ?? "—", unit: card.unit },
-    { label: t("Your usual range"), value: t("{low} to {high}", { low: card.usual[0], high: card.usual[1] }), unit: card.unit },
-  ];
-  const ticks = [0, 1, 2, 3].map((k) => dayMonth(addDays(firstDay, Math.round((last * k) / 3))));
-  return (
-    <CardShell id={card.id} hue="cyan" icon={ICONS.trend} eyebrow={`${card.eyebrow} · ${n === 1 ? t("last night") : t("last {n} nights", { n })}`} title={card.title} read={card.read}
-      head={<Segmented small label={t("Range")} options={RANGES.map((r) => ({ ...r, label: t(r.label) }))} value={range} onChange={(r) => { setRange(r); setPicked(null); }} />}
-      actions={<Open href={card.href}>{card.hrefLabel}</Open>}>
-      <div className="cc-body">
-        <div className="cc-trend-top">
-          <div>{stats.map((s) => <Stat key={s.label} stat={s} />)}</div>
-          <span aria-live="polite">
-            <span>{shortDay(addDays(firstDay, i))}</span>
-            <span style={{ color: "var(--h-cyan-ink)" }}>{shown[i]} {card.unit}</span>
-            <span className="muted">{rangeNote(shown[i], card.usual)}</span>
-          </span>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <div className="cc-plot" style={{ flex: 1, minWidth: 0, height: 150 }} role="group" tabIndex={0}
-            aria-label={t("{metric} night by night. Left and right arrows move the reading.", { metric: card.metric })}
-            onMouseMove={(e) => setPicked(indexAt(e.clientX, e.currentTarget.getBoundingClientRect(), n))}
-            onMouseLeave={() => setPicked(null)}
-            onKeyDown={(e) => stepKey(e, i, n, setPicked)}>
-            <span aria-hidden="true" className="cc-band" style={{ left: 0, right: 0, top: y(card.usual[1]), height: `${(shareOf(card.usual[1], lo, hi) - shareOf(card.usual[0], lo, hi)) * 100}%`, background: tint("cyan") }} />
-            <svg role="img" width="100%" height="150" viewBox="0 0 600 150" preserveAspectRatio="none" style={{ overflow: "visible" }}
-              aria-label={t("{metric} for the last {n} nights, between {min} and {max} {unit}, against a usual range of {low} to {high}", { metric: card.metric, n, min: Math.min(...shown), max: Math.max(...shown), unit: card.unit, low: card.usual[0], high: card.usual[1] })}>
-              <path d={linePath(shown, 600, 150, lo, hi)} fill="none" style={{ stroke: "var(--h-cyan)", strokeWidth: 2, vectorEffect: "non-scaling-stroke", strokeLinejoin: "round", strokeLinecap: "round" }} />
-            </svg>
-            {mark != null && markDay ? (
-              <>
-                <span aria-hidden="true" className="cc-dot" data-marked style={{ left: x(mark), top: y(shown[mark]), background: "var(--h-coral)" }} />
-                <span aria-hidden="true" className="cc-flag" style={{ left: x(mark), top: y(shown[mark]) }}>{shortDay(markDay).split(" ").slice(0, 2).join(" ")} · {shown[mark]} {card.unit}</span>
-              </>
-            ) : null}
-            <span aria-hidden="true" className="cc-dot" style={{ left: x(last), top: y(shown[last]), background: "var(--h-cyan)" }} />
-            <span aria-hidden="true" className="cc-cursor" style={{ left: x(i) }} />
-            <span aria-hidden="true" className="cc-dot" data-ring style={{ left: x(i), top: y(shown[i]), borderColor: "var(--h-cyan)" }} />
-          </div>
-          <div aria-hidden="true" className="cc-axis">
-            <span style={{ top: y(card.usual[1]) }}>{card.usual[1]}</span>
-            <span style={{ top: y(card.usual[0]) }}>{card.usual[0]}</span>
-            {mark != null && shown[mark] < card.usual[0] - 4 ? <span style={{ top: y(shown[mark]) }}>{shown[mark]}</span> : null}
-          </div>
-        </div>
-        <div aria-hidden="true" className="cc-ticks">{ticks.map((tick, k) => <span key={k}>{tick}</span>)}</div>
+  const value = shown[i];
+  const inRange = value >= card.usual[0] && value <= card.usual[1];
+  const ticks = [0, 1, 2].map((k) => dayMonth(addDays(firstDay, Math.round((last * k) / 2))));
+  const picture = (
+    <div className="cc-trendpic">
+      <div className="cc-plot" style={{ height: H }} role="group" tabIndex={0}
+        aria-label={t("{metric} night by night. Left and right arrows move the reading.", { metric: card.metric })}
+        onMouseMove={(e) => setPicked(indexAt(e.clientX, e.currentTarget.getBoundingClientRect(), n))}
+        onMouseLeave={() => setPicked(null)}
+        onKeyDown={(e) => stepKey(e, i, n, setPicked)}>
+        <span aria-hidden="true" className="cc-band" style={{ left: 0, right: 0, top: y(card.usual[1]), height: `${(shareOf(card.usual[1], lo, hi) - shareOf(card.usual[0], lo, hi)) * 100}%`, background: tint("cyan", 14) }} />
+        <svg role="img" width="100%" height={H} viewBox={`0 0 600 ${H}`} preserveAspectRatio="none" style={{ overflow: "visible" }}
+          aria-label={t("{metric} for the last {n} nights, between {min} and {max} {unit}, against a usual range of {low} to {high}", { metric: card.metric, n, min: Math.min(...shown), max: Math.max(...shown), unit: card.unit, low: card.usual[0], high: card.usual[1] })}>
+          <path d={linePath(shown, 600, H, lo, hi)} fill="none" style={{ stroke: "var(--h-cyan)", strokeWidth: 2, vectorEffect: "non-scaling-stroke", strokeLinejoin: "round", strokeLinecap: "round" }} />
+        </svg>
+        {mark != null && markDay ? <span aria-hidden="true" className="cc-dot" data-marked style={{ left: x(mark), top: y(shown[mark]), background: "var(--h-coral)" }} /> : null}
+        <span aria-hidden="true" className="cc-dot" style={{ left: x(last), top: y(shown[last]), background: "var(--h-cyan)" }} />
+        {picked != null ? <><span aria-hidden="true" className="cc-cursor" style={{ left: x(i) }} /><span aria-hidden="true" className="cc-dot" data-ring style={{ left: x(i), top: y(shown[i]), borderColor: "var(--h-cyan)" }} /></> : null}
       </div>
-    </CardShell>
+      <div aria-hidden="true" className="cc-pticks">{ticks.map((tick, k) => <span key={k}>{k === 2 && picked == null ? t("Today") : tick}</span>)}</div>
+    </div>
+  );
+  return (
+    <HeroShell hue="cyan" icon={PULSE} label={card.metric} aria={`${card.metric}: ${card.title}`}
+      right={picked == null ? `${card.eyebrow} · ${n === 1 ? t("last night") : t("last {n} nights", { n })}` : shortDay(addDays(firstDay, i))}
+      value={String(value)} unit={card.unit}
+      status={picked == null ? card.title : rangeNote(value, card.usual)} statusHue={inRange ? "cyan" : "gold"}
+      picture={picture}
+      tiles={[
+        { value: averageText(lastValues(card.values, 7)) ?? "—", unit: card.unit, label: t("7-night average") },
+        { value: t("{low}–{high}", { low: card.usual[0], high: card.usual[1] }), label: t("Your usual") },
+        { value: averageText(lastValues(card.values, 30)) ?? "—", unit: card.unit, label: t("30-night average") },
+        ...(mark != null && markDay ? [{ value: String(shown[mark]), unit: card.unit, label: shortDay(markDay), hue: "coral" as const }] : []),
+      ]}
+      read={card.read}
+      foot={<Segmented small label={t("Range")} options={RANGES.map((r) => ({ ...r, label: t(r.label) }))} value={range} onChange={(r) => { setRange(r); setPicked(null); }} />}
+      actions={<Open href={card.href}>{card.hrefLabel}</Open>} />
   );
 }
 
@@ -286,7 +276,7 @@ export function Today({ card }: { card: TodayCard }) {
       <div className="cc-body">
         <div className="cc-dials">
           {card.dials.map((d) => (
-            <div key={d.label} className="cc-inset">
+            <div key={d.label} className="cc-inset" style={{ background: tint(d.hue, 9), boxShadow: `inset 0 0 0 1px ${tint(d.hue, 22)}` }}>
               <svg role="img" aria-label={t("{name} {n} of 100", { name: d.label, n: Math.round(d.fraction * 100) })} className="no-wipe" width="46" height="46" viewBox="0 0 46 46" style={{ flex: "none" }}>
                 <circle cx="23" cy="23" r="19" fill="none" style={{ stroke: "rgba(var(--fg-rgb), 0.08)", strokeWidth: 5 }} />
                 <circle className="cl-ring" cx="23" cy="23" r="19" fill="none" transform="rotate(-90 23 23)"
@@ -300,7 +290,7 @@ export function Today({ card }: { card: TodayCard }) {
             </div>
           ))}
           {f ? (
-          <div className="cc-inset">
+          <div className="cc-inset" style={{ background: tint("blue", 9), boxShadow: `inset 0 0 0 1px ${tint("blue", 22)}` }}>
             <span role="img" aria-label={t("Form {value} on a scale from {min} to plus {max}", { value: f.value, min: f.min, max: f.max })} className="cc-form">
               <i />
               <i style={{ top: Math.min(mark, zero) + 3, height: Math.max(4, Math.abs(mark - zero)), background: "color-mix(in srgb, var(--h-blue) 50%, transparent)" }} />

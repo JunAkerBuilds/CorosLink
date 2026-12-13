@@ -491,14 +491,36 @@ group("workout items (Syncer.workouts)", () => {
     };
   };
 
+  // The running dynamics this computer adds (CorosKit doesn't send them yet), taken out to compare with CorosKit's items.
+  const DYNAMICS = ["groundContactMs", "verticalOscillationCm", "strideM"];
+  const withoutDynamics = (items: { collection: string; id: string; body: unknown }[]) => items.map((i) => {
+    const streams = (i.body as { streams?: Record<string, unknown> }).streams;
+    if (i.collection !== "activity.detail" || !streams) return i;
+    return { ...i, body: { ...(i.body as object), streams: Object.fromEntries(Object.entries(streams).filter(([k]) => !DYNAMICS.includes(k))) } };
+  });
+
   for (const name of ["sport-record-synthetic", "sport-record-gear"] as const) {
     it(`matches CorosKit's items for ${name}`, () => {
       const file = fixture(`${name}.bin`);
       const expected = golden[name];
-      expect(asGolden(workoutItems(file, store().kept()).items)).toEqual(expected.none);
-      expect(asGolden(workoutItems(file, store().kept(), 160).items)).toEqual(expected["160"]);
+      expect(asGolden(withoutDynamics(workoutItems(file, store().kept()).items))).toEqual(expected.none);
+      expect(asGolden(withoutDynamics(workoutItems(file, store().kept(), 160).items))).toEqual(expected["160"]);
     });
   }
+
+  it("adds the run's running dynamics to its detail, in the page's units, a 0 left out", () => {
+    const detail = workoutItems(fixture("sport-record-synthetic.bin"), store().kept()).items.find((i) => i.collection === "activity.detail");
+    const streams = (detail?.body as { streams: Record<string, (number | null)[]> }).streams;
+    const n = streams.x.length;
+    expect([streams.groundContactMs.length, streams.verticalOscillationCm.length, streams.strideM.length]).toEqual([n, n, n]);
+    // The first sample has no reading: null, a gap.
+    expect([streams.groundContactMs[0], streams.verticalOscillationCm[0], streams.strideM[0]]).toEqual([null, null, null]);
+    // Milliseconds, centimetres (the FIT's millimetres over 10) and metres (over 1000).
+    expect([streams.groundContactMs[2], streams.verticalOscillationCm[2], streams.strideM[2]]).toEqual([251, 8.1, 1.01]);
+    // A walk's file records none of them: none are sent.
+    const walk = workoutItems(fixture("sport-record-gear.bin"), store().kept()).items.find((i) => i.collection === "activity.detail");
+    expect(Object.keys((walk?.body as { streams: object }).streams).filter((k) => DYNAMICS.includes(k))).toEqual([]);
+  });
 
   it("writes each summary as JSONEncoder does", () => {
     const sessions = ["sport-record-synthetic", "sport-record-gear"].flatMap((n) => decodeSportRecord(fixture(`${n}.bin`)).sessions);

@@ -1,4 +1,5 @@
 // Synced `activity` and `activity.detail` items → the Activities table and the activity page.
+import { climbOf, supportsElevation } from "@/lib/activityElevation";
 import type {
   Activity, ActivityDetail, ActivityExtras, ChartScales, Lap, RecordRow, RoutePoint, Sport, Streams, StrengthExercise, StrengthSession, Stroke, SwimData, Thresholds,
   ZoneTime,
@@ -57,7 +58,8 @@ export function activityFromNative(id: string, n: NativeActivity): Activity | nu
     durationS: positive(n.durationSeconds) ?? 0,
     avgHr: positive(n.averageHR),
     maxHr: positive(n.maxHR),
-    elevationGainM: finite(n.elevationGain) ? n.elevationGain : null,
+    supportsElevation: supportsElevation(n),
+    elevationGainM: climbOf(n),
     cadence: positive(n.averageCadence),
     load: finite(n.trainingLoad) ? n.trainingLoad : null,
   };
@@ -105,7 +107,7 @@ export function distanceFromSpeed(seconds: readonly number[], speedMps: readonly
 
 type LapBody = NonNullable<ActivityDetailBody["laps"]>[number];
 
-function lapsFrom(rows: readonly LapBody[] | undefined): Lap[] {
+function lapsFrom(rows: readonly LapBody[] | undefined, useElevation: boolean): Lap[] {
   if (!Array.isArray(rows)) return [];
   return rows
     .filter((l) => l != null && finite(l.durationS))
@@ -117,7 +119,7 @@ function lapsFrom(rows: readonly LapBody[] | undefined): Lap[] {
         avgHr: positive(l.avgHr),
         maxHr: positive(l.maxHr),
         cadence: positive(l.cadence),
-        elevationM: finite(l.elevationM) ? l.elevationM : null,
+        elevationM: useElevation && finite(l.elevationM) ? l.elevationM : null,
       };
       if (typeof l.name === "string" && l.name.trim()) lap.name = l.name;
       return lap;
@@ -144,11 +146,16 @@ function streamsFrom(activity: Activity, body: ActivityDetailBody["streams"]): S
     x: body.x,
     pace: speed ? paceFromSpeed(activity.sport, speed) : null,
     hr: stream(body.hr),
-    elevation: stream(body.elevationM),
+    elevation: activity.supportsElevation === false ? null : stream(body.elevationM),
     cadence: stream(body.cadence),
     power: stream(body.powerW),
   };
-  if (!streams.pace && !streams.hr && !streams.elevation) return null;
+  // Running dynamics, in the units the page charts them in; left off when not recorded.
+  const groundContact = stream(body.groundContactMs), verticalOsc = stream(body.verticalOscillationCm), stride = stream(body.strideM);
+  if (groundContact) streams.groundContact = groundContact;
+  if (verticalOsc) streams.verticalOsc = verticalOsc;
+  if (stride) streams.stride = stride;
+  if (!streams.pace && !streams.hr && !streams.elevation && !streams.power && !streams.cadence && !groundContact && !verticalOsc && !stride) return null;
   if (axis === "time" && speed) streams.distance = distanceFromSpeed(body.x, speed, activity.distanceM);
   return streams;
 }
@@ -225,6 +232,33 @@ export function effortsFor(activity: Activity, body: ActivityDetailBody | undefi
 const GYM_SLACK_S = 300;
 
 /** The logged gym workout that overlaps a strength activity the most, as the phone pairs them. */
+export function gymMatcher(workouts: readonly NativeGymWorkout[]): (activity: NativeActivity) => NativeGymWorkout | null {
+  // Preserve the phone's first-match tie break even with overlapping or out-of-order entries.
+  const sorted = workouts.map((workout, index) => ({ workout, index })).filter((r) => finite(r.workout.start))
+    .sort((a, b) => a.workout.start - b.workout.start);
+  let last = -Infinity;
+  const latestEnd = sorted.map(({ workout: w }) => last = Math.max(last, finite(w.end) ? w.end : w.start + 1));
+  return (activity) => {
+    if (!finite(activity.start) || activity.sport !== "strength") return null;
+    const from = activity.start - GYM_SLACK_S, to = activity.start + (positive(activity.durationSeconds) ?? 0) + GYM_SLACK_S;
+    let lo = 0, hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (latestEnd[mid] <= from) lo = mid + 1;
+      else hi = mid;
+    }
+    let best: NativeGymWorkout | null = null, most = 0, rank = Infinity;
+    for (let i = lo; i < sorted.length && sorted[i].workout.start < to; i++) {
+      const { workout: w, index } = sorted[i];
+      const overlap = Math.min(to, finite(w.end) ? w.end : w.start + 1) - Math.max(from, w.start);
+      if (overlap > most || (overlap > 0 && overlap === most && index < rank)) {
+        most = overlap; rank = index; best = w;
+      }
+    }
+    return best;
+  };
+}
+
 export function matchGymWorkout(activity: NativeActivity, workouts: readonly NativeGymWorkout[]): NativeGymWorkout | null {
   if (!finite(activity.start) || activity.sport !== "strength") return null;
   const from = activity.start - GYM_SLACK_S, to = activity.start + (positive(activity.durationSeconds) ?? 0) + GYM_SLACK_S;
@@ -507,7 +541,7 @@ export function swimFromBody(body: ActivityDetailBody | undefined, distanceM: nu
 
 function recordingFromBody(activity: Activity, body: ActivityDetailBody | undefined): ActivityDetail {
   if (!body) return { activity, laps: [], steps: null, streams: null, scales: null, route: null, zones: [] };
-  const steps = lapsFrom(body.steps);
+  const steps = lapsFrom(body.steps, activity.supportsElevation !== false);
   const streams = streamsFrom(activity, body.streams);
   const projected: RoutePoint[] = Array.isArray(body.route)
     ? projectRoute(body.route, ROUTE_BOX.width, ROUTE_BOX.height, ROUTE_BOX.pad, activity.distanceM ?? undefined)
@@ -515,7 +549,7 @@ function recordingFromBody(activity: Activity, body: ActivityDetailBody | undefi
   const route = projected.length >= 2 ? projected : null;
   const detail: ActivityDetail = {
     activity,
-    laps: lapsFrom(body.laps),
+    laps: lapsFrom(body.laps, activity.supportsElevation !== false),
     steps: steps.length ? steps : null,
     streams,
     scales: streams ? scalesOf(streams) : null,

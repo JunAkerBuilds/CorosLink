@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIGURE_GROUPS, LOAD_COLOURS, figureExtent, figureFraming, figureLevels, figureRest, groupOfTitle, readFigureGlb, readinessPaint, suggestionPaint, workoutPaint } from "./muscleFigure";
+import { FIGURE_GROUPS, LOAD_COLOURS, fatiguePaint, figureExtent, figureFraming, figureLevels, figureRest, groupOfTitle, readFigureGlb, readinessPaint, suggestionPaint, workoutPaint } from "./muscleFigure";
 
 const glb = () => {
   const file = readFileSync(path.resolve(import.meta.dirname, "../../public/models/MuscleFigure.glb"));
@@ -99,5 +99,14 @@ describe("the 3D muscle figure", () => {
     expect(push).toMatchObject({ framing: "torso", rest: 0 });
     expect(suggestionPaint([{ key: "lats", sets: 7 }, { key: "upperBack", sets: 5 }, { key: "biceps", sets: 3 }])).toMatchObject({ framing: "torso", rest: Math.PI });
     expect(suggestionPaint([{ key: "quads", sets: 9 }, { key: "glutes", sets: 6 }]).framing).toBe("legs");
+  });
+
+  it("shows Coach's strength card close up where the fatigue is, in the readiness colours", () => {
+    const legs = fatiguePaint([{ name: "Quads", state: "recovering", fatigue: 43 }, { name: "Hamstrings", state: "recovering", fatigue: 35 }, { name: "Glutes", state: "recovering", fatigue: 34 }, { name: "Chest", state: "ready", fatigue: 0 }], true);
+    expect(legs).toMatchObject({ framing: "hips", rest: Math.PI - 0.45 });
+    expect(legs.colours).toEqual(readinessPaint([{ name: "Quads", state: "recovering" }, { name: "Hamstrings", state: "recovering" }, { name: "Glutes", state: "recovering" }, { name: "Chest", state: "ready" }], true).colours);
+    const chest = fatiguePaint([{ name: "Chest", state: "recovering", fatigue: 60 }, { name: "Shoulders", state: "recovering", fatigue: 40 }, { name: "Quads", state: "ready", fatigue: 10 }], false);
+    expect(chest).toMatchObject({ framing: "shoulders", rest: 0.3 });
+    expect(fatiguePaint([{ name: "Lats", state: "recovering", fatigue: 44 }, { name: "Upper back", state: "recovering", fatigue: 38 }], true)).toMatchObject({ framing: "shoulders", rest: Math.PI - 0.45 });
   });
 });

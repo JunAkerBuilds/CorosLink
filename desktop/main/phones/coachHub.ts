@@ -9,9 +9,12 @@
 // them as a 32-bit Int and can't open a conversation past it.
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { MAX_HISTORY } from "@/lib/coach/limits";
+import { byteLength, MAX_ITEM_BYTES, readBody, wireBody } from "@/data/sync/size";
 import { t } from "@/lib/i18n";
 import { askedText, titleWithoutContext } from "@/lib/coach/context";
 import { conversationEntries, previewOf, type PhoneEntry } from "./coachEntries";
+import { thoughtOf, type ThoughtStep } from "@/lib/coach/thought";
 
 const REF_EPOCH_UNIX = 978_307_200;
 const refToIso = (ref: unknown) => new Date(((typeof ref === "number" && Number.isFinite(ref) ? ref : 0) + REF_EPOCH_UNIX) * 1000).toISOString();
@@ -19,6 +22,19 @@ const nowRef = () => Date.now() / 1000 - REF_EPOCH_UNIX;
 const messageItemId = (conversationId: string, n: number) => `${conversationId}.${String(n).padStart(4, "0")}`;
 const newId = () => randomUUID().toUpperCase();
 const SESSION_ID = /^[A-Za-z0-9._:-]{1,100}$/;
+
+/** A saved message with its cards unpacked; null when they can't be read (a damaged row), so one bad card costs only
+ *  its own message, not every turn after it. */
+function unpacked(message: unknown): unknown {
+  try { return (readBody("coach.message", { message }) as { message?: unknown }).message ?? null; } catch { return null; }
+}
+
+/** Whether a saved message is Coach's, asking the question `promptId`. */
+function asksQuestion(message: unknown, promptId: string): boolean {
+  const m = message as { from?: unknown; blocks?: unknown } | null;
+  return m?.from === "coach" && Array.isArray(m.blocks)
+    && m.blocks.some((b) => !!b && typeof b === "object" && (b as { kind?: unknown }).kind === "question" && (b as { id?: unknown }).id === promptId);
+}
 /** Events kept per session for a phone that drops off and comes back. */
 const LOG_LIMIT = 4000;
 const MAX_TEXT = 4000;
@@ -125,6 +141,7 @@ export class CoachHub {
 
   // ───────────── Reading ─────────────
 
+  /** A conversation's messages as saved: cards packed for sync stay packed (`unpacked` opens one). */
   private messages(sessionId: string): Stored[] {
     return this.options.items().list("coach.message")
       .filter((m) => m.body.conversationId === sessionId && typeof m.body.n === "number")
@@ -155,7 +172,8 @@ export class CoachHub {
       const messages = byConversation.get(c.id);
       if (!messages) continue;
       const entries = conversationEntries(messages.sort((a, b) => a.n - b.n).map((m) => m.message));
-      const info = (await this.infoOf(c.id, provider))!;
+      const info = await this.infoOf(c.id, provider);
+      if (!info) continue;
       const preview = previewOf(entries);
       rows.push({ ...info, ...(preview ? { preview } : {}), messageCount: entries.length });
     }
@@ -168,6 +186,8 @@ export class CoachHub {
     const had = this.live.get(id);
     if (had) return had;
     const info = await this.infoOf(id);
+    const opened = this.live.get(id);
+    if (opened) return opened;
     if (!info) throw new CoachRpcError("not_found", t("That conversation isn't on this computer any more."));
     const live: Live = { seq: this.base, log: [], from: this.base, entries: conversationEntries(this.messages(id).map((m) => m.message)), info, turn: null, subscribers: new Set() };
     this.live.set(id, live);
@@ -314,6 +334,8 @@ export class CoachHub {
     const done = this.sent.get(key);
     if (done) return { requestId: done };
     const live = await this.session(sessionId);
+    const concurrent = this.sent.get(key);
+    if (concurrent) return { requestId: concurrent };
     if (live.turn) throw new CoachRpcError("busy", t("Coach is still answering. Wait for it, or stop it first."));
 
     let text = typeof params.text === "string" ? params.text.trim() : "";
@@ -327,7 +349,11 @@ export class CoachHub {
     if (this.sent.size > 500) this.sent.delete(this.sent.keys().next().value!);
     const abort = new AbortController();
     live.turn = { requestId, abort, active: { requestId, text: "", thinking: "" } };
-    void this.run(live, text).finally(() => { live.turn = null; });
+    void this.run(live, text).catch((error) => {
+      if (this.live.get(sessionId) === live) this.emit(live, "turn.failed", {
+        requestId, message: error instanceof CoachRpcError ? error.message : t("That change couldn't be saved."), authError: false,
+      });
+    }).finally(() => { live.turn = null; });
     return { requestId };
   }
 
@@ -335,7 +361,9 @@ export class CoachHub {
   private answerQuestion(live: Live, answer: { promptId: string; choiceId?: string | null; text?: string | null }): string | null {
     const items = this.options.items();
     for (const m of this.messages(live.info.id).reverse()) {
-      const message = m.message as { from?: string; blocks?: Record<string, unknown>[] } | null;
+      // A question is never packed away, so its message is found from what is saved; only that one is unpacked.
+      if (!asksQuestion(m.message, answer.promptId)) continue;
+      const message = unpacked(m.message) as { from?: string; blocks?: Record<string, unknown>[] } | null;
       const at = message?.from === "coach" && Array.isArray(message.blocks) ? message.blocks.findIndex((b) => b.kind === "question" && b.id === answer.promptId) : -1;
       if (!message || at < 0) continue;
       const card = message.blocks![at] as { options?: { id: string; title: string }[] };
@@ -343,7 +371,7 @@ export class CoachHub {
       if (!words) return null;
       const blocks = message.blocks!.map((b, i) => (i === at ? { ...b, answered: { text: words, at: Date.now() } } : b));
       const id = messageItemId(live.info.id, m.n);
-      items.write([{ collection: "coach.message", id, body: { ...items.get("coach.message", id), message: { ...message, blocks } } }]);
+      this.writeMessage(id, { ...items.get("coach.message", id), message: { ...message, blocks } });
       return words;
     }
     throw new CoachRpcError("not_found", t("That question isn't in this conversation any more."));
@@ -351,10 +379,19 @@ export class CoachHub {
 
   private save(live: Live, n: number, message: object, conversation: Record<string, unknown>): void {
     const at = nowRef();
-    this.options.items().write([
-      { collection: "coach.conversation", id: live.info.id, body: { ...conversation, updatedAt: at } },
-      { collection: "coach.message", id: messageItemId(live.info.id, n), body: { conversationId: live.info.id, n, at, message } },
-    ]);
+    const existing = this.options.items().get("coach.conversation", live.info.id);
+    this.writeMessage(messageItemId(live.info.id, n), { conversationId: live.info.id, n, at, message },
+      { collection: "coach.conversation", id: live.info.id, body: { ...conversation, title: existing?.title ?? conversation.title, updatedAt: at } });
+  }
+
+  private writeMessage(id: string, message: object, conversation?: Change): void {
+    const body = wireBody("coach.message", message, byteLength(JSON.stringify(message))) as object;
+    const changes = [...(conversation ? [conversation] : []), { collection: "coach.message", id, body }];
+    if (changes.some((c) => byteLength(JSON.stringify(c.body)) > MAX_ITEM_BYTES)) {
+      throw new CoachRpcError("failed", t("That was too much to save at once."));
+    }
+    const result = this.options.items().write(changes) as { skipped?: number; conflicts?: number } | undefined;
+    if (result?.skipped || result?.conflicts) throw new CoachRpcError("failed", t("That change couldn't be saved."));
   }
 
   private async run(live: Live, text: string): Promise<void> {
@@ -365,7 +402,8 @@ export class CoachHub {
     const startedAt = nowRef();
     const conversation: Record<string, unknown> = { title: typeof had?.title === "string" ? had.title : titleFrom(text), startedAt: had?.startedAt ?? startedAt, suggestions: [], sources: [] };
     let n = thread.length ? thread[thread.length - 1].n + 1 : 0;
-    this.save(live, n, { id: newId(), from: "you", text }, conversation);
+    const questionId = newId();
+    this.save(live, n, { id: questionId, from: "you", text }, conversation);
     this.drafts.delete(id);
     n += 1;
     this.sync(live);
@@ -373,9 +411,19 @@ export class CoachHub {
     this.emit(live, "turn.started", { requestId });
 
     const failed = (message: string) => ({ kind: "failed", id: newId(), title: t("Coach couldn't answer"), text: message, tried: "" });
+    // The working card's last steps and the time taken, kept with the answer as the page keeps them ("Thought for 28 s").
+    const began = Date.now();
+    let trail: ThoughtStep[] = [];
     const finish = (blocks: object[], extra: Record<string, unknown>, problem: string | null) => {
       if (this.live.get(id) !== live) return;
-      this.save(live, n, { id: newId(), from: "coach", blocks }, { ...conversation, ...extra });
+      // A desktop deletion, retry or competing reply can land during the model call.
+      const store = this.options.items();
+      const question = store.get("coach.message", messageItemId(id, n - 1))?.message as { id?: unknown } | undefined;
+      if (!store.get("coach.conversation", id) || question?.id !== questionId || store.get("coach.message", messageItemId(id, n))) {
+        throw new CoachRpcError("failed", t("That change couldn't be saved."));
+      }
+      const thought = thoughtOf(trail, (Date.now() - began) / 1000);
+      this.save(live, n, { id: newId(), from: "coach", blocks, ...(thought ? { thought } : {}) }, { ...conversation, ...extra });
       this.sync(live);
       if (problem) this.emit(live, "turn.failed", { requestId, message: problem, authError: false });
       else this.emit(live, "turn.completed", { requestId });
@@ -384,7 +432,7 @@ export class CoachHub {
     let response: Response;
     try {
       response = await this.options.ask("/api/coach", {
-        text, history: thread.map((m) => m.message).filter(Boolean), offsetMin: new Date().getTimezoneOffset(), hubDays: null, plans: [], browserWorkouts: [],
+        text, history: thread.slice(-MAX_HISTORY).map((m) => unpacked(m.message)).filter(Boolean), offsetMin: new Date().getTimezoneOffset(), hubDays: null, plans: [], browserWorkouts: [],
       }, abort.signal);
     } catch {
       if (abort.signal.aborted) return finish([{ kind: "note", id: newId(), note: "read", text: t("Stopped before Coach answered.") }], {}, null);
@@ -397,11 +445,15 @@ export class CoachHub {
     }
 
     const blocks: object[] = [];
+    // The trail the phone draws: each tool's words once, when it starts, and the line on what Coach is doing between
+    // tools as thinking (CorosKit CoachTranscript: a `turn.tool` call starts a step; `turn.thinking` adds to the line).
+    const announced = new Set<string>();
+    let liveLine = "";
     let words = "", buffer = "", problem: string | null = null;
     let done: { blocks: object[]; suggestions?: string[]; sources?: unknown[] } | null = null;
     const take = (line: string) => {
       if (!line.trim()) return;
-      let event: { t: string; delta?: string; card?: { title?: string }; block?: { kind: string; id?: string; text?: string }; blocks?: object[]; suggestions?: string[]; sources?: unknown[]; message?: string };
+      let event: { t: string; delta?: string; card?: { title?: string; steps?: { text?: string; done?: boolean; live?: boolean }[] }; block?: { kind: string; id?: string; text?: string }; blocks?: object[]; suggestions?: string[]; sources?: unknown[]; message?: string };
       try { event = JSON.parse(line); } catch { return; }
       if (event.t === "text" && typeof event.delta === "string") {
         words += event.delta;
@@ -413,9 +465,22 @@ export class CoachHub {
         words = ""; active.text = "";
         this.emit(live, "turn.started", { requestId });
       } else if (event.t === "working") {
-        const tool = event.card?.title ?? "Reading";
-        active.tool = tool;
-        this.emit(live, "turn.tool", { requestId, tool, status: "call" });
+        trail = (event.card?.steps ?? []).filter((s): s is ThoughtStep => typeof s?.text === "string");
+        for (const step of event.card?.steps ?? []) {
+          if (typeof step?.text !== "string" || !step.text) continue;
+          if (step.live) {
+            if (step.text === liveLine) continue;
+            liveLine = step.text;
+            const delta = `${active.thinking ? "\n" : ""}${step.text}`;
+            active.thinking += delta;
+            this.emit(live, "turn.thinking", { requestId, delta });
+          } else if (!announced.has(step.text)) {
+            announced.add(step.text);
+            liveLine = "";
+            active.tool = step.text;
+            this.emit(live, "turn.tool", { requestId, tool: step.text, status: "call" });
+          }
+        }
       } else if (event.t === "block" && event.block) {
         const b = event.block, at = b.kind === "text" ? -1 : blocks.findIndex((x) => (x as { id?: string }).id === b.id);
         if (at >= 0) blocks[at] = b;

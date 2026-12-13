@@ -45,16 +45,17 @@ export const TICK = "M5 12l5 5 9-10";
 export const CROSS = "M6 6l12 12M18 6L6 18";
 export const ARROW = "M5 12h14M13 6l6 6-6 6";
 export const OUT = "M8 16L16 8M9 8h7v7";
+export const UNDO = "M3 7v6h6M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13";
 
-/** Label over a rounded figure, the way every card writes a number. */
-export function Stat({ stat, size = 19 }: { stat: CardStat; size?: number }) {
+/** A rounded figure over its label, the way every card writes a number (kcore facts). */
+export function Stat({ stat, size }: { stat: CardStat; size?: number }) {
   return (
     <div className="cc-stat">
-      <span>{stat.label}</span>
       <span>
         <span className="num" style={{ fontSize: size, color: stat.hue ? inkVar(stat.hue) : undefined }}>{stat.value}</span>
         {stat.unit ? <small>{stat.unit}</small> : null}
       </span>
+      <span>{stat.label}</span>
     </div>
   );
 }
@@ -64,36 +65,61 @@ export function Read({ hue, children }: { hue: CoachHue; children: ReactNode }) 
   return <p className="cc-read"><i aria-hidden="true" style={{ background: hueVar(hue) }} /><span>{children}</span></p>;
 }
 
-/** What happened to something a card asked for: a round mark, a bold word, the detail, then buttons. */
+/** What happened to something a card asked for: a round mark, the outcome and its detail, then buttons. */
 export function Outcome({ kind, title, detail, children }: { kind: "done" | "none" | "failed"; title: string; detail?: string; children?: ReactNode }) {
   return (
     <div className="cc-outcome" data-kind={kind} role="status">
-      <i aria-hidden="true"><Icon d={kind === "done" ? TICK : kind === "failed" ? CROSS : "M6 12h12"} size={13} width={2.8} /></i>
-      <strong>{title}</strong>
-      {detail ? <span>{detail}</span> : null}
+      <i aria-hidden="true"><Icon d={kind === "done" ? TICK : kind === "failed" ? CROSS : "M6 12h12"} size={15} width={3} /></i>
+      <span><strong>{title}</strong>{detail ? <small>{detail}</small> : null}</span>
       {children ? <span className="cc-outcome-actions">{children}</span> : null}
     </div>
   );
 }
 
+/** A small label in a hue, at the right of a card's kicker: "Needs you", "96 % of plan". */
+export function Chip({ hue, icon, children }: { hue: CoachHue; icon?: string; children: ReactNode }) {
+  return <span className="cc-chip" style={{ background: tint(hue, 15), color: inkVar(hue) }}>{icon ? <Icon d={icon} size={12} width={2.6} /> : null}{children}</span>;
+}
+
+export const HAND = "M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15";
+/** The gold chip on a card that waits for the athlete. */
+export const NeedsYou = () => <Chip hue="gold" icon={HAND}>{t("Needs you")}</Chip>;
+
+/** Coach's own words on a card: the head, "Coach", then two sentences at most. Mint whatever the card's colour. */
+export function CoachNote({ children, when, action, live }: { children: ReactNode; when?: string; action?: ReactNode; live?: boolean }) {
+  return (
+    <div className="cc-ai" aria-live={live ? "polite" : undefined}>
+      <span className="cc-ai-by"><img src="/img/coach-head.webp" alt="" width={18} height={18} />{t("Coach")}{when ? <span>{when}</span> : null}{action ? <span className="cc-ai-act">{action}</span> : null}</span>
+      <p>{children}</p>
+    </div>
+  );
+}
+
 /**
- * One Coach card: an icon tile in the card's colour, a small coloured line and a title, the body, and a footer
- * with the read and the card's buttons. A foldable card shuts down to its title and read; the choice is kept
- * in this browser.
+ * One Coach card: a badge in the card's colour, a grey kicker (chips at its right) and the title, one quiet line,
+ * the body, Coach's note, and the buttons at the right. `wait` draws the gold rim of a card that needs the athlete.
+ * A foldable card shuts down to its title and Coach's note; the choice is kept in this browser.
  */
-export function CardShell({ id, hue, icon, eyebrow, title, subtitle, label, foldable = true, startsFolded = false, head, read, actions, footer, note, busy, children }: {
-  id: string; hue: CoachHue; icon: string; eyebrow: string; title: string;
+export function CardShell({ id, hue, icon, eyebrow, kicker, title, subtitle, label, foldable = true, startsFolded = false, head, chips, wait, read, actions, footer, note, busy, children }: {
+  id: string; hue: CoachHue; icon: string; eyebrow: string;
+  /** The kicker drawn by the card itself (a workout's sport and day pill), in place of `eyebrow`. */
+  kicker?: ReactNode;
+  title: string;
   /** One quiet line under the title. */
-  subtitle?: string;
+  subtitle?: ReactNode;
   /** The card's accessible name when the title alone is not enough. */
   label?: string;
   foldable?: boolean; startsFolded?: boolean;
   /** Extra controls in the header, before the fold button. */
   head?: ReactNode;
+  /** Chips at the right of the kicker. */
+  chips?: ReactNode;
+  wait?: boolean;
+  /** Coach's read of the card, in Coach's note at the foot of the body. */
   read?: string;
-  /** Buttons at the right of the footer, shown while the card is open. */
+  /** Buttons at the foot of the card, shown while it is open. */
   actions?: ReactNode;
-  /** A footer of the card's own instead of read and actions. */
+  /** A footer of the card's own instead of the buttons. */
   footer?: ReactNode;
   /** What the data layer said when a button could not do its job. */
   note?: string;
@@ -103,11 +129,14 @@ export function CardShell({ id, hue, icon, eyebrow, title, subtitle, label, fold
   const choices = useStore(cardStore, CARDS_EMPTY);
   const folded = foldable && (choices.folded?.[id] ?? startsFolded);
   return (
-    <article className="cc-card" aria-label={label ?? title} aria-busy={busy || undefined}>
+    <article className="cc-card" aria-label={label ?? title} aria-busy={busy || undefined} data-wait={wait || undefined}>
       <header className="cc-head">
-        <span aria-hidden="true" className="cc-tile" style={{ background: tint(hue), color: inkVar(hue) }}><Icon d={icon} /></span>
-        <div>
-          <span style={{ color: inkVar(hue) }}>{eyebrow}</span>
+        <span aria-hidden="true" className="cc-tile" style={{ background: tint(hue, 15), color: inkVar(hue) }}><Icon d={icon} size={20} width={2.2} /></span>
+        <div className="cc-titles">
+          <div className="cc-kickrow">
+            {kicker ?? <span className="cc-kick">{eyebrow}</span>}
+            {chips ? <span className="cc-chips">{chips}</span> : null}
+          </div>
           <h3>{title}</h3>
           {subtitle ? <span className="cc-sub">{subtitle}</span> : null}
         </div>
@@ -119,13 +148,61 @@ export function CardShell({ id, hue, icon, eyebrow, title, subtitle, label, fold
         ) : null}
       </header>
       {folded ? null : children}
-      {footer ?? (read || actions ? (
-        <footer className="cc-foot">
-          {read ? <Read hue={hue}>{read}</Read> : null}
-          {actions && !folded ? <div className="cc-actions">{actions}</div> : null}
-        </footer>
-      ) : null)}
+      {read ? <div className="cc-body"><CoachNote>{read}</CoachNote></div> : null}
+      {footer ?? (actions && !folded ? <footer className="cc-foot"><div className="cc-actions">{actions}</div></footer> : null)}
       {note ? <p className="cc-note" role="status">{note}</p> : null}
+    </article>
+  );
+}
+
+/** One tile under a hero number: a figure with its unit and a quiet label. */
+export interface HeroTile { value: string; unit?: string; label: string; hue?: CoachHue }
+
+/** Coach's note on a number-first card: the head and two sentences, no "Coach" label. */
+export function SlimNote({ children }: { children: ReactNode }) {
+  return <div className="cc-ai cc-ai-slim"><img src="/img/coach-head.webp" alt="" width={22} height={22} /><p>{children}</p></div>;
+}
+
+/**
+ * A number-first card (Look B, board CK2Balance): the metric's name in its colour with when it's from at the right,
+ * one big number and its status word, the picture beside it, tiles, Coach's slim note, then the buttons.
+ */
+export function HeroShell({ hue, icon, label, right, value, unit, status, statusHue, picture, tiles, read, foot, actions, aria, children }: {
+  hue: CoachHue; icon: string; label: string; right?: ReactNode;
+  value: string; unit?: string;
+  status?: ReactNode; statusHue?: CoachHue;
+  picture?: ReactNode;
+  tiles?: readonly HeroTile[];
+  read?: string;
+  /** Controls at the left of the buttons (a range picker). */
+  foot?: ReactNode;
+  actions?: ReactNode;
+  aria?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <article className="cc-card cc-herocard" aria-label={aria ?? label}>
+      <div className="cc-hl">
+        <span style={{ color: inkVar(hue) }}><Icon d={icon} size={16} width={2.2} />{label}</span>
+        {right ? <span aria-live="polite">{right}</span> : null}
+      </div>
+      <div className="cc-hero" data-pic={picture ? "" : undefined}>
+        <div>
+          <span className="cc-big num">{value}{unit ? <small>{unit}</small> : null}</span>
+          {status ? <span className="cc-status" style={{ color: inkVar(statusHue ?? hue) }}>{status}</span> : null}
+        </div>
+        {picture ? <div className="cc-hero-pic">{picture}</div> : null}
+      </div>
+      {tiles?.length ? (
+        <div className="cc-tiles" style={{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }}>
+          {tiles.map((x) => (
+            <div key={x.label}><b className="num" style={x.hue ? { color: inkVar(x.hue) } : undefined}>{x.value}{x.unit ? <small>{x.unit}</small> : null}</b><span>{x.label}</span></div>
+          ))}
+        </div>
+      ) : null}
+      {children}
+      {read ? <SlimNote>{read}</SlimNote> : null}
+      {foot || actions ? <div className="cc-hero-foot">{foot}<div className="cc-actions">{actions}</div></div> : null}
     </article>
   );
 }

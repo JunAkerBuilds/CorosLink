@@ -110,6 +110,8 @@ const LOOK = { dark: { bones: 0x14181b, idle: 0x181d21 }, light: { bones: 0xb0b8
 const FOV = 24;
 /** The width to height the torso close up is framed for: its box on a wide card (strength.css .sg-hero-3d). */
 const TORSO_ASPECT = 0.88;
+/** How much of the figure, in metres, the shoulders and hips bands show across the box. */
+const BAND_WIDTH = { shoulders: 0.8, hips: 0.6 };
 
 interface Figure { meshes: { name: string; geometry: BufferGeometry }[]; extent: ReturnType<typeof figureExtent> }
 let figurePromise: Promise<Figure> | null = null;
@@ -197,6 +199,16 @@ function makeStage(host: HTMLElement, figure: Figure): Stage {
     const aspect = w / h;
     const half = Math.tan(((FOV / 2) * Math.PI) / 180);
     const top = figure.extent.top;
+    // Shoulders and hips: a band of the figure across the box's width (the shoulders fill about two thirds of it;
+    // the hips' band is narrower, so the hands hanging beside them stay out), centred on the shoulder blades or hips.
+    if (framing === "shoulders" || framing === "hips") {
+      const span = BAND_WIDTH[framing] / aspect, middle = framing === "shoulders" ? 1.42 : 0.8;
+      camera.aspect = aspect;
+      camera.position.set(0, middle + span * 0.1, span / 2 / half);
+      camera.lookAt(0, middle, 0);
+      camera.updateProjectionMatrix();
+      return;
+    }
     // Torso: chin to upper thighs (matches the rendered push close-up). Upper: head to mid-thigh, cut by the card's
     // edge. Legs: head to shins. Whole: head to feet (feet start at ~0.06 m), wide enough for a hand held out.
     const [low, high] = framing === "whole" ? [0.03, top + 0.03] : framing === "legs" ? [0.34, top + 0.04]

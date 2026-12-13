@@ -213,7 +213,7 @@ function TwoView({ pair: p, ids, origin, askHref, onSwap, onChange }: { pair: Pa
             <PowerZonesCard p={p} a={ca} b={cb} style={{ flex: "1 1 360px" }} />
             <HrZonesCard p={p} style={{ flex: "1 1 360px" }} />
           </div>
-          <ChartsCard p={p} ca={ca} cb={cb} title={t("Speed and heart rate along the way")} elevation />
+          <ChartsCard p={p} ca={ca} cb={cb} title={t("Speed and heart rate along the way")} elevation={!!p.a.detail.streams?.elevation} />
         </>
       ) : family === "swim" ? (
         <>

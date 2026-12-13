@@ -923,5 +923,6 @@
   "Sent to your provider with each message. Leave blank for the defaults.": "Se envían a tu proveedor con cada mensaje. Déjalo en blanco para usar las predeterminadas.",
   "View default coach instructions": "Ver las instrucciones predeterminadas de Coach",
   "Coach's built-in instructions, read-only. Yours are added after them.": "Las instrucciones integradas de Coach, solo lectura. Las tuyas se añaden después.",
-  "Save instructions": "Guardar instrucciones"
+  "Save instructions": "Guardar instrucciones",
+  "This screen couldn't be shown.": "No se pudo mostrar esta pantalla."
 }

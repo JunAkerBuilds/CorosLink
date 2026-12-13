@@ -19,10 +19,20 @@ export function parseStart(start: string): Date {
   return new Date(y, m - 1, d, hh || 0, mm || 0);
 }
 
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
 /** Thu 19 Nov */
 export function formatDay(start: string): string {
   const d = parseStart(start);
-  if (language() !== "en") return d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" });
+  if (language() !== "en") {
+    const tag = locale();
+    let format = dayFormats.get(tag);
+    if (!format) {
+      format = new Intl.DateTimeFormat(tag, { weekday: "short", day: "numeric", month: "short" });
+      dayFormats.set(tag, format);
+    }
+    return Number.isNaN(d.getTime()) ? d.toString() : format.format(d);
+  }
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 

@@ -7,7 +7,7 @@ import { parseStart } from "@/lib/activities";
 import { EFFORT_LEVELS, effortPosition, exact, type RelativeEffort } from "@/lib/activityDetail";
 import { clock } from "@/lib/format";
 import { t, tx } from "@/lib/i18n";
-import { speedIn, speedUnit } from "@/lib/units";
+import { speedIn, speedUnit, temp as deg } from "@/lib/units";
 
 /** A sport's name in the app's language. */
 export function sportWord(sport: Sport): string {
@@ -149,7 +149,7 @@ const AGAIN = "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7";
  * What Coach wrote about the workout. It is the one AI card on the page, so it has its own edge and glow. `onAgain`
  * has the note written again; `askHref` opens Coach on this workout. Both are left out for the sample athlete.
  */
-export function CoachCard({ text, style, onAgain, askHref }: { text: string; style?: React.CSSProperties; onAgain?: () => Promise<void>; askHref?: string }) {
+export function CoachCard({ text, outdated, style, onAgain, askHref }: { text: string; outdated?: boolean; style?: React.CSSProperties; onAgain?: () => Promise<void>; askHref?: string }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const again = () => {
@@ -172,7 +172,7 @@ export function CoachCard({ text, style, onAgain, askHref }: { text: string; sty
         <div className="ad-summary" aria-busy={busy || undefined}><img alt="" src="/img/coach-write.webp" /><p>{text}</p></div>
         {onAgain || askHref ? (
           <div className="ad-coach-foot">
-            <span className="ad-sub" role={problem ? "alert" : undefined}>{problem ?? t("Written from this workout's numbers")}</span>
+            <span className="ad-sub" role={problem ? "alert" : undefined}>{problem ?? (outdated ? t("This summary may be outdated.") : t("Written from this workout's numbers"))}</span>
             <span style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               {onAgain ? (
                 <Button onClick={again} disabled={busy}>
@@ -362,7 +362,6 @@ export function RecordsCard({ title, rows, medal, link, style }: {
   );
 }
 
-const deg = (v: number) => `${Math.round(v)}°`;
 
 const SMALL_CLOUD = "M7 14h10a3.5 3.5 0 0 0 .3-7A5 5 0 0 0 7.5 7.3A3.8 3.8 0 0 0 7 14z";
 /** The sky's icon, by its kind. */

@@ -19,6 +19,7 @@ export interface AthleteItems {
   days: NativeDayVitals[];
   nights: NativeSleepNight[];
   energy: Record<string, EnergyDayBody>;
+  feelByDay?: Record<string, FeelCheckBody>;
   training?: ViewTrainingBody;
   strength?: ViewStrengthBody;
   body?: ViewBodyBody;
@@ -70,6 +71,7 @@ export function athleteItems(rows: readonly Row[], now = new Date(), options?: {
       case "health.day": out.days.push(b as unknown as NativeDayVitals); break;
       case "health.night": out.nights.push(b as unknown as NativeSleepNight); break;
       case "energy.day": out.energy[row.id] = b as EnergyDayBody; break;
+      case "feel.check": (out.feelByDay ??= {})[row.id] = b as unknown as FeelCheckBody; break;
       case "view.training": out.training = b as ViewTrainingBody; break;
       case "view.strength": out.strength = b as ViewStrengthBody; break;
       case "view.body": out.body = b as ViewBodyBody; break;
@@ -94,8 +96,8 @@ export function athleteItems(rows: readonly Row[], now = new Date(), options?: {
     ? bestsFromVersioned(options.viewerId, versionedActivities, versionedDetails, now)
     : computeBests(out.activities, out.details, now);
   if (!out.training) {
-    const feel = rows.find((r) => r.collection === "feel.check" && r.id === dayKey(now) && isBag(r.body))?.body as FeelCheckBody | undefined;
-    out.training = localTraining({ activities: out.activities, details: out.details, days: out.days, nights: out.nights, feel }, now, computedBests);
+    const feel = out.feelByDay?.[dayKey(now)];
+    out.training = localTraining({ activities: out.activities, details: out.details, days: out.days, nights: out.nights, feel, watch: out.watch?.training }, now, computedBests);
   } else if (computedBests.length) {
     const merged = mergeBests(out.training.bests, computedBests);
     if (merged.length) out.training = { ...out.training, bests: merged };

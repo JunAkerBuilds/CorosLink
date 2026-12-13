@@ -3,7 +3,10 @@ import { LinkButton } from "@/components/ui";
 import type { OutlookCard } from "@/data/coach";
 import { clock } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { CardShell, hueVar, Icon, ICONS, inkVar, OUT, Stat } from "./CardShell";
+import { HeroShell, hueVar, Icon, inkVar, OUT } from "./CardShell";
+import { shortDay } from "@/lib/calendar";
+
+const FLAG = "M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7";
 
 /**
  * Where today's prediction sits against the goal on a track, slower to the left. The ends sit half the gap again
@@ -16,40 +19,34 @@ export function trackMarks(seconds: number, goal: number): { today: number; goal
   return { today: at(seconds), goal: at(goal) };
 }
 
-/** The phone's race prediction against the athlete's goal race and time. */
+/** The phone's race prediction against the athlete's goal race and time, number first (board CK3PerformanceDesk). */
 export function RaceOutlook({ card }: { card: OutlookCard }) {
   const goal = card.goalSeconds;
   const marks = goal !== undefined ? trackMarks(card.seconds, goal) : null;
   const pct = (f: number) => `${(f * 100).toFixed(2)}%`;
-  return (
-    <CardShell id={card.id} hue="blue" icon={ICONS.flag} eyebrow={card.eyebrow} title={card.title} read={card.read}
-      actions={<LinkButton href="/calendar" className="co-sm">{t("Open calendar")}<Icon d={OUT} size={14} width={2.2} /></LinkButton>}>
-      <div className="cc-body">
-        <div className="cc-outlook-top">
-          <Stat stat={{ label: t("Predicted {distance}", { distance: card.distance }), value: clock(card.seconds), hue: "blue" }} size={30} />
-          {goal !== undefined ? <Stat stat={{ label: t("Goal"), value: clock(goal) }} /> : null}
-          {card.daysToGo !== undefined ? <Stat stat={{ label: t("Days to go"), value: String(card.daysToGo) }} /> : null}
-        </div>
-        {marks && goal !== undefined ? (
-          <div className="cc-outlook-track">
-            <div role="img" aria-label={t("{distance}: predicted {today}, goal {goal}", { distance: card.distance, today: clock(card.seconds), goal: clock(goal) })}>
-              <span style={{ left: pct(marks.today), background: hueVar("blue") }} />
-              <span style={{ left: pct(marks.goal), background: "var(--fg)" }} />
-            </div>
-            <div aria-hidden="true">
-              <span style={{ left: pct(marks.today), color: inkVar("blue") }}>{t("Today")}</span>
-              <span style={{ left: pct(marks.goal) }}>{t("Goal")}</span>
-            </div>
-          </div>
-        ) : null}
-        {card.others.length ? (
-          <div className="cc-outlook-tiles">
-            {card.others.map((o) => (
-              <span key={o.name} className="cc-inset"><span className="muted">{o.name}</span><b className="num">{clock(o.seconds)}</b></span>
-            ))}
-          </div>
-        ) : null}
+  const gap = goal !== undefined ? card.seconds - goal : 0;
+  const status = goal === undefined ? card.title
+    : gap > 0 ? t("{gap} off your {goal} goal", { gap: clock(gap), goal: clock(goal) })
+    : gap < 0 ? t("{gap} inside your {goal} goal", { gap: clock(-gap), goal: clock(goal) })
+    : t("Right on your {goal} goal", { goal: clock(goal) });
+  const right = [card.day ? shortDay(card.day) : "", card.daysToGo !== undefined ? (card.daysToGo === 1 ? t("1 day") : t("{n} days", { n: card.daysToGo })) : ""].filter(Boolean).join(" · ");
+  const picture = marks && goal !== undefined ? (
+    <div className="cc-outlook-track">
+      <div role="img" aria-label={t("{distance}: predicted {today}, goal {goal}", { distance: card.distance, today: clock(card.seconds), goal: clock(goal) })}>
+        <span style={{ left: pct(marks.goal), background: "var(--fg)" }} />
+        <span style={{ left: pct(marks.today), background: hueVar("gold") }} />
       </div>
-    </CardShell>
+      <div aria-hidden="true">
+        <span style={{ left: pct(marks.goal) }}><b>{t("Goal {time}", { time: clock(goal) })}</b></span>
+        <span style={{ left: pct(marks.today), color: inkVar("gold") }}>{t("Now")}</span>
+      </div>
+    </div>
+  ) : null;
+  return (
+    <HeroShell hue="gold" icon={FLAG} label={card.race || card.distance} right={right} aria={card.title}
+      value={clock(card.seconds)} status={status} statusHue="gold" picture={picture}
+      tiles={card.others.slice(0, 4).map((o) => ({ value: clock(o.seconds), label: o.name }))}
+      read={card.read}
+      actions={<LinkButton href="/calendar" className="co-sm">{t("Open calendar")}<Icon d={OUT} size={14} width={2.2} /></LinkButton>} />
   );
 }

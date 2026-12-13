@@ -11,8 +11,9 @@
 // - Merged ids are remembered, so a later watch sync writing the old id again goes straight to the kept one.
 // A watch workout with a FIT file and no detail gets its detail from the FIT, as the watch sync makes it.
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { compareNotes, readNote } from "@/lib/ai/workoutNote";
 import type { ActivityDetailBody } from "@/data/sync/native";
 import { untouched, watchOrder } from "@/data/sync/strengthCorrections";
 import type { LocalStore } from "../localStore";
@@ -60,6 +61,14 @@ export function keeper(copies: readonly Copy[]): Copy {
 export function fillIn(kept: Body, other: Body): Body {
   const out = { ...kept };
   for (const [k, v] of Object.entries(other)) if (!filled(out[k]) && filled(v)) out[k] = v;
+  const a = kept.streams as Body | undefined, b = other.streams as Body | undefined;
+  if (a && b && (a.axis === "time" || a.axis === "distance") && a.axis === b.axis && Array.isArray(a.x) && sameNumbers(a.x, b.x)) {
+    const streams = { ...a };
+    for (const [key, values] of Object.entries(b)) {
+      if (!filled(a[key]) && Array.isArray(values) && values.length === a.x.length) streams[key] = values;
+    }
+    out.streams = streams;
+  }
   return out;
 }
 
@@ -97,7 +106,11 @@ export function mergeChanges(keep: Copy, drop: Copy, items: Items): Change[] {
     const m = /^workout\.(.+)\.([^.]+)$/.exec(note.id);
     if (!m || m[1] !== drop.id) continue;
     const id = `workout.${keep.id}.${m[2]}`;
-    if (!items.get("ai.note", id)) out.push({ collection: "ai.note", id, body: { ...note.body, key: keep.id } });
+    const existing = items.get("ai.note", id);
+    const held = readNote(existing), incoming = readNote(note.body);
+    if (!existing || (incoming && (!held || compareNotes(incoming, held) > 0))) {
+      out.push({ collection: "ai.note", id, body: { ...note.body, key: keep.id } });
+    }
     out.push({ collection: "ai.note", id: note.id, deleted: true });
   }
   const correction = items.get("strength.correction", drop.id);
@@ -135,6 +148,7 @@ export interface RulesHost {
   fitFolder: string;
   /** Where merged ids are remembered. */
   ledger: string;
+  parseFit?: (request: { fit: Uint8Array; sport: string; thresholdHR?: number }) => Promise<Body | null>;
   log?: (line: string) => void;
 }
 
@@ -143,6 +157,20 @@ export interface RulesHost {
  * phone does; 1 counted only those marked active. Sets read under an older rule are read again once (`fillSets`).
  */
 export const SETS_RULE = 2;
+
+/**
+ * The running dynamics a run's detail carries (activityItems' streams): 1 adds ground contact, vertical oscillation
+ * and stride length. Details made before carry none, so each run's is read again from its FIT file once (`fillDynamics`).
+ */
+export const DYNAMICS_RULE = 1;
+const DYNAMICS = ["groundContactMs", "verticalOscillationCm", "strideM"] as const;
+/** The sports the activity page charts running dynamics for. */
+const RUNS = new Set<string>(["run", "indoorRun", "trailRun", "track"]);
+
+/** The same numbers in the same order. */
+function sameNumbers(a: unknown, b: unknown): boolean {
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+}
 
 /**
  * Whether `next` is `had` read again under a newer rule: every set of `had` (by its start) and more. Sets from
@@ -188,12 +216,42 @@ export function remapCorrection(correction: unknown, had: unknown, next: unknown
 export class ActivityRules {
   private aliases: Record<string, string>;
   private busy = false;
+  private readonly pending = new Set<string>();
+  private repairs = Promise.resolve();
+
+  /** Parse one FIT at a time. A phone may have supplied the missing recording while we waited. */
+  private repair(id: string, file: string, sport: string, setsOnly: boolean): void {
+    if (this.pending.has(id)) return;
+    this.pending.add(id);
+    this.repairs = this.repairs.then(async () => {
+      try {
+        const detail = await this.host.parseFit!({ fit: await readFile(file), sport, thresholdHR: this.thresholdHR() });
+        const current = this.store.get("activity", id);
+        if (!current || (current.sport ?? "other") !== sport || !detail) return;
+        const had = this.store.get("activity.detail", id);
+        if (!setsOnly && !had && Object.values(detail).some(filled)) {
+          this.store.write([{ collection: "activity.detail", id, body: detail }]);
+        } else if (sport === "strength" && had && !filled(had.sets) && filled(detail.sets)) {
+          this.store.write([{ collection: "activity.detail", id, body: { ...had, sets: detail.sets } }]);
+        } else if (setsOnly && !filled(detail.sets)) {
+          this.noSets.add(id);
+          this.saveNoSets();
+        }
+      } catch { this.host.log?.("A FIT detail could not be restored. It will be retried on launch."); }
+      finally { this.pending.delete(id); }
+    });
+  }
+
+  whenRepaired(): Promise<void> { return this.repairs; }
   /** Strength workouts whose FIT file holds no sets: never read again (kept beside the ledger). */
   private readonly noSets = new Set<string>();
   private readonly noSetsFile: string;
   /** The SETS_RULE the sets here were read under (kept beside the ledger; 0 before it was kept). */
   private setsRule = 0;
   private readonly setsRuleFile: string;
+  /** The DYNAMICS_RULE the runs here were last read under (kept beside the ledger; 0 before it was kept). */
+  private dynamicsRule = 0;
+  private readonly dynamicsRuleFile: string;
 
   constructor(private readonly store: LocalStore, private readonly host: RulesHost) {
     try { this.aliases = JSON.parse(readFileSync(host.ledger, "utf8")) as Record<string, string>; } catch { this.aliases = {}; }
@@ -204,6 +262,8 @@ export class ActivityRules {
     } catch { /* none yet */ }
     this.setsRuleFile = path.join(path.dirname(host.ledger), "activity-sets-rule.json");
     try { this.setsRule = num(JSON.parse(readFileSync(this.setsRuleFile, "utf8"))) ?? 0; } catch { /* none yet */ }
+    this.dynamicsRuleFile = path.join(path.dirname(host.ledger), "activity-dynamics-rule.json");
+    try { this.dynamicsRule = num(JSON.parse(readFileSync(this.dynamicsRuleFile, "utf8"))) ?? 0; } catch { /* none yet */ }
   }
 
   private saveNoSets(): void {
@@ -265,6 +325,59 @@ export class ActivityRules {
     return got;
   }
 
+  /**
+   * A run whose detail has charts and none of the running dynamics, with a FIT file here (`files`, the FIT folder's
+   * names): the file, to read them from. The file is looked for first, so a history synced from a phone, with no FIT
+   * files here, never has its details read on the main thread.
+   */
+  private dynamicsFile(a: { id: string; body: Body }, files: ReadonlySet<string>): string | null {
+    if (!RUNS.has(String(a.body.sport))) return null;
+    const file = this.fit(a.id);
+    if (!file || !files.has(`${a.id}.fit`)) return null;
+    const streams = this.store.get("activity.detail", a.id)?.streams as Body | undefined;
+    if (!streams || !Array.isArray(streams.x) || DYNAMICS.some((k) => streams[k] !== undefined)) return null;
+    return file;
+  }
+
+  /**
+   * Under a newer DYNAMICS_RULE, once at launch: every run whose detail came without the running dynamics (made before
+   * they were sent) gets them from its FIT file, read off the main thread (`parse`: the FIT worker), one at a time.
+   * They're added to the detail as it is, and only onto the same samples, so a detail made from another recording keeps
+   * its own charts. The number of runs that got them.
+   */
+  async fillDynamics(parse: (request: { fit: Uint8Array; sport: string }) => Promise<Body | null>): Promise<number> {
+    if (this.dynamicsRule >= DYNAMICS_RULE) return 0;
+    let got = 0, failed = false;
+    let files: Set<string>;
+    try { files = new Set(await readdir(this.host.fitFolder)); }
+    catch (e) { files = new Set(); failed = (e as NodeJS.ErrnoException).code !== "ENOENT"; }
+    for (const a of this.store.list("activity")) {
+      const file = this.dynamicsFile(a, files);
+      if (!file) continue;
+      try {
+        const made = (await parse({ fit: await readFile(file), sport: String(a.body.sport) }))?.streams as Body | undefined;
+        // Read again: the detail may have changed while the file was parsed.
+        const had = this.store.get("activity.detail", a.id);
+        const streams = had?.streams as Body | undefined;
+        if (!had || !streams || !made || !sameNumbers(made.x, streams.x) || DYNAMICS.some((k) => streams[k] !== undefined)) continue;
+        const added = Object.fromEntries(DYNAMICS.flatMap((k) => (Array.isArray(made[k]) ? [[k, made[k]]] : [])));
+        if (!Object.keys(added).length) continue;
+        this.store.write([{ collection: "activity.detail", id: a.id, body: { ...had, streams: { ...streams, ...added } } }]);
+        got++;
+      } catch (e) {
+        failed = true;
+        this.host.log?.(`Running dynamics weren't read from a FIT file (${e instanceof Error ? e.name : "error"})`);
+      }
+    }
+    // A pass cut short is made again at the next launch; a whole one is kept.
+    if (!failed) {
+      this.dynamicsRule = DYNAMICS_RULE;
+      const temp = `${this.dynamicsRuleFile}.tmp`;
+      try { writeFileSync(temp, JSON.stringify(DYNAMICS_RULE)); renameSync(temp, this.dynamicsRuleFile); } catch { /* read again at the next launch */ }
+    }
+    return got;
+  }
+
   private items(): Items {
     return { get: (c, id) => this.store.get(c, id), list: (c) => this.store.list(c) };
   }
@@ -298,7 +411,7 @@ export class ActivityRules {
    */
   prepare(changes: readonly Change[]): Change[] {
     if (!changes.some((c) => c.collection === "activity" || c.collection === "activity.detail")) return [...changes];
-    const live = this.store.list("activity");
+    if (this.busy) return [...changes];
     const redirect = new Map<string, string>();
     const out: Change[] = [];
     const target = (id: string): string | undefined => {
@@ -309,7 +422,9 @@ export class ActivityRules {
       if (c.collection !== "activity" || c.deleted || !c.body) continue;
       if (this.store.get("activity", c.id)) continue;
       // COROS's id is never folded into a watch copy: that pair is merged after the write, keeping COROS's id.
-      const twin = target(c.id) ?? live.find((a) => a.id !== c.id && sameWorkout(a.body, c.body as Body) && (isCorosId(a.id) || !isCorosId(c.id)))?.id;
+      const start = num((c.body as Body).start);
+      const nearby = start === undefined ? [] : this.store.activitiesNear(start, SAME_START_S);
+      const twin = target(c.id) ?? nearby.find((a) => a.id !== c.id && sameWorkout(a.body, c.body as Body) && (isCorosId(a.id) || !isCorosId(c.id)))?.id;
       if (twin) redirect.set(c.id, twin);
     }
     for (const c of changes) {
@@ -336,12 +451,29 @@ export class ActivityRules {
     return this.run(null);
   }
 
+  private neighbors(ids: Set<string>): { id: string; body: Body }[] {
+    const rows = new Map<string, { id: string; body: Body }>();
+    for (const id of ids) {
+      const body = this.store.get("activity", id);
+      if (body) rows.set(id, { id, body });
+    }
+    // Visit the entire connected group so chained overlaps are resolved exactly as at launch.
+    for (const { body } of rows.values()) {
+      const start = num(body.start);
+      if (start === undefined) continue;
+      for (const row of this.store.activitiesNear(start, SAME_START_S)) {
+        if (!rows.has(row.id) && sameWorkout(body, row.body)) rows.set(row.id, row);
+      }
+    }
+    return [...rows.values()].sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
+  }
+
   private run(only: Set<string> | null): { merged: number; details: number } {
     this.busy = true;
     let merged = 0, details = 0;
     try {
       const items = this.items();
-      const activities = this.store.list("activity");
+      const activities = only ? this.neighbors(only) : this.store.list("activity");
       const groups = duplicateGroups(activities).filter((g) => !only || g.some((a) => only.has(a.id)));
       const changes: Change[] = [];
       for (const group of groups) {
@@ -350,6 +482,9 @@ export class ActivityRules {
         for (const drop of copies) {
           if (drop.id === keep.id) continue;
           const made = mergeChanges(keep, drop, items);
+          // A merged detail may exceed the item cap even though each input fits. Never delete
+          // the only copy when the replacement would be skipped by the store.
+          if (made.some((c) => c.body && Buffer.byteLength(JSON.stringify(c.body)) > 256 * 1024)) continue;
           changes.push(...made);
           const body = made.find((c) => c.collection === "activity" && c.id === keep.id)?.body as Body | undefined;
           const detail = made.find((c) => c.collection === "activity.detail" && c.id === keep.id)?.body as Body | undefined;
@@ -362,19 +497,24 @@ export class ActivityRules {
       if (changes.length) this.store.write(changes);
       // A detail for a copy merged away (a phone's, arriving after its activity) goes to the kept one.
       for (const id of only ?? []) {
-        const to = this.aliases[id], detail = items.get("activity.detail", id);
+        const to = this.aliases[id];
+        if (!to) continue;
+        const detail = items.get("activity.detail", id);
         if (!to || !detail || items.get("activity", id) || !items.get("activity", to)) continue;
         const had = items.get("activity.detail", to);
-        this.store.write([...(had ? [] : [{ collection: "activity.detail", id: to, body: detail }]), ...(had ? [{ collection: "activity.detail", id: to, body: fillIn(had, detail) }] : []), { collection: "activity.detail", id, deleted: true as const }]);
+        const body = had ? fillIn(had, detail) : detail;
+        if (Buffer.byteLength(JSON.stringify(body)) <= 256 * 1024) this.store.write([{ collection: "activity.detail", id: to, body }, { collection: "activity.detail", id, deleted: true }]);
       }
       // Watch workouts with a FIT file and no detail (CorosLink's archive, or a FIT carried to a kept copy).
       const threshold = this.thresholdHR();
       const made: Change[] = [];
-      for (const a of this.store.list("activity")) {
-        if (only && !only.has(a.id) && !groups.some((g) => g.some((x) => x.id === a.id))) continue;
-        if (items.get("activity.detail", a.id)) continue;
+      const existing = only ? null : new Set(this.store.versions("activity.detail").map((d) => d.id));
+      for (const a of activities) {
+        if (changes.length && !this.store.hasLive("activity", a.id)) continue;
+        if (existing ? existing.has(a.id) : this.store.hasLive("activity.detail", a.id)) continue;
         const file = this.fit(a.id);
         if (!file || !existsSync(file)) continue;
+        if (this.host.parseFit) { this.repair(a.id, file, String(a.body.sport ?? "other"), false); continue; }
         const detail = detailFromFit(readFileSync(file), String(a.body.sport ?? "other"), threshold);
         if (detail && Object.values(detail).some(filled)) { made.push({ collection: "activity.detail", id: a.id, body: detail }); details++; }
       }
@@ -385,6 +525,7 @@ export class ActivityRules {
         const body = this.store.get("activity", id);
         const file = body && !made.some((c) => c.id === id) ? this.setsFile({ id, body }) : null;
         if (!file) continue;
+        if (this.host.parseFit) { this.repair(id, file, "strength", true); continue; }
         const sets = detailFromFit(readFileSync(file), "strength")?.sets;
         if (filled(sets)) made.push({ collection: "activity.detail", id, body: { ...this.store.get("activity.detail", id)!, sets } });
         else { this.noSets.add(id); none = true; }

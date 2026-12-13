@@ -15,7 +15,7 @@ import {
   formatClock, paceIntensity, parseClock, shapePaths, type Pacing, type ShapeBucket, type ShapeSegment, type Sport, type StepKind, type StepTarget,
   type WorkoutItem, type WorkoutStep,
 } from "@/lib/workout";
-import { HUB_CLIMB_GRADES, defaultGradeSystem, hubIntensitiesFor, hubTargetsFor, hubWorkoutProblem, isClimb } from "@/server/hub/rules";
+import { HUB_CLIMB_GRADES, PACE_RANGE, defaultGradeSystem, exerciseStationKind, hubIntensitiesFor, hubTargetsFor, hubWorkoutProblem, isClimb } from "@/server/hub/rules";
 
 /* ───────────── The workout being built ───────────── */
 
@@ -138,7 +138,8 @@ export const OPEN_TEXT = msg("Ends when you press the lap button");
 
 const TARGET_ORDER: readonly HubStepTarget[] = ["reps", "routes", "distance", "time", "load", "open", "hrRecovery", "elevationGain"];
 
-const stationKind = (step: BuilderStep): number | undefined => (step.station ? step.exercise?.kind : undefined);
+// A station is known by its kind, else by its COROS code (T1397 is wall balls), as the COROS writer knows it.
+const stationKind = (step: BuilderStep): number | undefined => (step.station ? exerciseStationKind(step.exercise) : undefined);
 
 /** What a step may end on, in the order the builder lists it. */
 export function targetsFor(sport: HubSport, step: Pick<BuilderStep, "kind" | "station" | "exercise">): HubStepTarget[] {
@@ -541,6 +542,23 @@ function fromHubIntensity(intensity: HubIntensity): BuilderIntensity {
 }
 
 /** A COROS workout for the builder. `keepIds` false makes a new workout of it (a library workout planned afresh). */
+/**
+ * HYROX's stations in COROS's list, one a station in COROS's order (1 SkiErg … 8 wall balls): known by their kind, else
+ * by their code, as the COROS writer knows them. Where two rows are the same station, the step's own pick stands, then
+ * the row COROS gave a kind.
+ */
+export function hyroxStations(catalog: readonly HubExercise[], current?: string): HubExercise[] {
+  const rank = (e: HubExercise) => (current !== undefined && e.id === current ? 2 : (e.kind ?? 0) > 0 ? 1 : 0);
+  const byKind = new Map<number, HubExercise>();
+  for (const e of catalog) {
+    const kind = exerciseStationKind(e);
+    if (!kind) continue;
+    const had = byKind.get(kind);
+    if (!had || rank(e) > rank(had)) byKind.set(kind, e);
+  }
+  return [...byKind].sort((a, b) => a[0] - b[0]).map(([, e]) => e);
+}
+
 export function docFromHub(workout: HubWorkout, nextId: () => string, keepIds = true): BuilderDoc {
   const step = (s: HubWorkoutStep): BuilderStep => {
     const out: BuilderStep = { type: "step", id: nextId(), kind: s.kind, target: s.target, intensity: fromHubIntensity(s.intensity) };
@@ -548,7 +566,8 @@ export function docFromHub(workout: HubWorkout, nextId: () => string, keepIds = 
     for (const key of ["seconds", "meters", "count", "load", "bpm", "sets", "restSeconds"] as const) if (s[key] !== undefined) out[key] = s[key];
     if (s.name) out.name = s.name;
     if (s.exercise) out.exercise = s.exercise;
-    if (workout.sport === "hyrox" && s.kind === "training" && (s.exercise?.kind ?? 0) > 0) out.station = true;
+    // A station has sets even while an inline draft is still waiting for an exercise.
+    if (workout.sport === "hyrox" && s.kind === "training" && ((exerciseStationKind(s.exercise) ?? 0) > 0 || (!s.exercise && s.sets !== undefined && s.restSeconds !== undefined))) out.station = true;
     return out;
   };
   const items: BuilderItem[] = workout.blocks.flatMap((block): BuilderItem[] => {
@@ -642,9 +661,10 @@ export function stepProblem(doc: BuilderDoc, step: BuilderStep, browser = false)
   const sport = doc.sport;
   const i = step.intensity;
   if (i.kind === "effortPace") {
-    if (!(i.low && i.high && i.low >= 60 && i.high <= 3600 && i.low <= i.high)) return imperial() ? t("Paces go from {fast} to {slow}, fast to slow.", { fast: paceText(60), slow: paceText(3600) }) : t("Paces go from 1:00 to 60:00 per km, fast to slow.");
+    if (!(i.low && i.high && i.low >= PACE_RANGE[0] && i.high <= PACE_RANGE[1] && i.low <= i.high)) return t("Paces go from {fast} to {slow}, fast to slow.", { fast: paceText(PACE_RANGE[0]), slow: paceText(PACE_RANGE[1]) });
   } else if (isPercent(i.kind) && !percentRange(i)) return t("A custom range needs both ends, low then high.");
-  if (!intensitiesFor(sport, step).includes(i.kind) && i.kind !== "kept") return t("That target isn't available for this step.");
+  // An exercise with no target goes to COROS as bodyweight, so "none" is fine on a card.
+  if (!intensitiesFor(sport, step).includes(i.kind) && i.kind !== "kept" && !(i.kind === "none" && isCard(step, sport))) return t("That target isn't available for this step.");
   if (step.kind === "sendOff" && !(step.sendOffSeconds && step.sendOffSeconds >= 1 && step.sendOffSeconds <= 3600)) return t("A send-off needs its time.");
   const named = Boolean(step.name?.trim());
   if (isCard(step, sport)) {

@@ -1,6 +1,7 @@
 // Turns C-LINK's local store items (recorded activities, planned workouts, planned gym routines) and optionally
 // COROS Training Hub scheduled workouts into deterministic, content-hashed calendar events for Apple Calendar
 // (iCloud CalDAV), Google Calendar (API v3), and .ics export.
+import { climbOf } from "@/lib/activityElevation";
 import { createHash } from "node:crypto";
 import type { SavedWorkout } from "@/data/workouts";
 import { calendarDayKey, refToDate, type NativeActivity, type NativeGymPlanned, type NativeGymRoutine } from "@/data/sync/native";
@@ -140,8 +141,9 @@ function activityDescription(a: NativeActivity): string {
   if (a.durationSeconds && Number.isFinite(a.durationSeconds) && a.durationSeconds > 0) {
     lines.push(t("Duration: {value}", { value: formatDuration(a.durationSeconds) }));
   }
-  if (a.elevationGain && Number.isFinite(a.elevationGain) && a.elevationGain > 0) {
-    lines.push(t("Elevation gain: {value}", { value: height(a.elevationGain) }));
+  const gain = climbOf(a);
+  if (gain != null) {
+    lines.push(t("Elevation gain: {value}", { value: height(gain) }));
   }
   if (a.averageHR && Number.isFinite(a.averageHR) && a.averageHR > 0) {
     const avg = Math.round(a.averageHR);

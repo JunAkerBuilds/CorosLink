@@ -1,10 +1,11 @@
 // Compare: the activities to put side by side, the ones the picker offers, and Coach's take on them.
 // Everything is read from this computer; the take is written by the athlete's own AI, and only when they picked one.
 import { fromSample, fromSynced, type Loaded } from "@/data/core";
+import { WORKOUT_FACTS_VERSION } from "@/lib/ai/workoutNote";
 import { createStore } from "@/data/local/store";
 import { SAMPLE_ACTIVITIES, sampleActivityDetail, sampleRoute } from "@/data/sample/activities";
 import { syncView, type SyncView } from "@/data/sync";
-import { activitiesFromItems, matchGymWorkout } from "@/data/sync/activities";
+import { activitiesFromItems, gymMatcher } from "@/data/sync/activities";
 import { familyOf } from "@/data/sync/sports";
 import { syncedDetail, type Activity, type ActivityDetail, type Sport, type Stroke, type SwimData } from "@/data/activities";
 import type { ActivityDetailBody } from "@/data/sync/native";
@@ -79,9 +80,10 @@ export async function loadCompareChoices(id: string): Promise<Loaded<CompareChoi
   const family = syncedFamily(view, id);
   // A gym session goes by its logged workout's name ("Push day"), as the Strength screen names it.
   const gym = family === "strength" ? view.all("gym.workout").map((w) => w.body) : [];
+  const match = gymMatcher(gym);
   const named = (a: Activity) => {
     const body = gym.length ? view.get("activity", a.id) : undefined;
-    const name = body ? matchGymWorkout(body, gym)?.name?.trim() : undefined;
+    const name = body ? match(body)?.name?.trim() : undefined;
     return name || a.name;
   };
   const subject = { ...found, name: named(found) };
@@ -158,7 +160,7 @@ export async function loadComparison(ids: readonly string[]): Promise<Loaded<Com
 /* ───────────── Coach's take ───────────── */
 
 /** What the athlete's AI wrote about a comparison: a few words to lead, then two or three sentences. */
-export interface CompareNote { headline: string; text: string }
+export interface CompareNote { headline: string; text: string; factsVersion?: number }
 
 /** Notes already written, kept in this browser by the activities, language and units they were written for. */
 const notes = createStore<Record<string, CompareNote & { at: number }>>("compare.notes.v1", {});
@@ -168,7 +170,7 @@ const noteKey = (ids: readonly string[]) => `${ids.join(",")}|${language()}|${im
 
 export const keptCompareNote = (ids: readonly string[]): CompareNote | null => {
   const kept = notes.get()[noteKey(ids)];
-  return kept ? { headline: kept.headline, text: kept.text } : null;
+  return kept ? { headline: kept.headline, text: kept.text, factsVersion: kept.factsVersion } : null;
 };
 
 /** Whether Coach has an AI to write with: the athlete's own pick in Coach settings. Asking says nothing to any AI. */
@@ -200,7 +202,7 @@ export async function writeCompareNote(ids: readonly string[]): Promise<CompareN
   }
   const body = (await response.json().catch(() => null)) as { note?: CompareNote; error?: { message?: string } } | null;
   if (!response.ok || !body?.note) throw new Error(body?.error?.message ?? t("C-LINK couldn't finish that. Try again."));
-  const note = body.note;
+  const note = { ...body.note, factsVersion: WORKOUT_FACTS_VERSION };
   const key = noteKey(ids);
   notes.set((all) => {
     const next = { ...all, [key]: { ...note, at: Date.now() } };

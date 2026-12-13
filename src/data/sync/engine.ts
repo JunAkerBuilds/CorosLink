@@ -5,11 +5,12 @@
 // Edits show at once and stay marked unsent until the server confirms them: nothing here reports a save it
 // did not get.
 import { useSyncExternalStore } from "react";
-import { idbGet, idbSet } from "./idb";
+import { MAX_ITEM_BYTES } from "./size";
+import { readSyncCache, saveSyncCache } from "./idb";
 import { msg, t } from "@/lib/i18n";
 import type { Collection, SyncBodies } from "./native";
 import {
-  applyEdit, applyPull, applyPushed, baseOf, batches, emptyState, visible, visibleOne,
+  keyOf, preparePush, applyEdit, applyPull, applyPushed, baseOf, batches, emptyState, visible, visibleOne,
   type PullPage, type PushResult, type SyncState, type Unsent,
 } from "./state";
 
@@ -47,11 +48,13 @@ export class SyncError extends Error {
 }
 
 const INTERVAL_MS = 15_000;
-const SAVE_DELAY_MS = 400;
+const SAVE_DELAY_MS = 80;
 
 let status: SyncStatus = { account: "checking", viewer: null, syncing: false, lastSyncedAt: null, error: null, unsent: 0, serverItems: null };
 let state: SyncState = emptyState();
 let revision = 0;
+let resetRevision = 0;
+const collectionRevisions = new Map<string, number>();
 let ready: Promise<void> | null = null;
 let running: Promise<void> | null = null;
 let again = false;
@@ -67,19 +70,33 @@ function setStatus(next: Partial<SyncStatus>): void {
   emit();
 }
 
-/** Screens re-read when this moves. */
-function bump(): void {
+/** A wipe, cache load or account change invalidates every collection, even ones now empty. */
+function invalidate(collections?: Iterable<string>): void {
   revision += 1;
-  setStatus({});
+  if (!collections) {
+    resetRevision = revision;
+    collectionRevisions.clear();
+    return;
+  }
+  for (const name of collections) collectionRevisions.set(name, revision);
 }
 
 const cacheKey = (viewer: Viewer) => `v1:${viewer.id}`;
 
+let dirtyRows: Set<string> | null = null;
+const pushing = new Set<string>();
 function saveSoon(): void {
   const viewer = status.viewer;
-  if (!viewer) return;
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { saveTimer = null; void idbSet(cacheKey(viewer), state); }, SAVE_DELAY_MS);
+  if (!viewer || saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    if (status.viewer !== viewer) return;
+    const keys = dirtyRows;
+    dirtyRows = new Set();
+    void saveSyncCache(cacheKey(viewer), state, keys).then((ok) => {
+      if (!ok && status.viewer === viewer) dirtyRows = null;
+    });
+  }, SAVE_DELAY_MS);
 }
 
 async function call<T>(path: string, init?: { method: "POST"; body?: unknown }): Promise<T> {
@@ -111,6 +128,41 @@ const WORDS: Record<string, string> = {
 
 interface StatusAnswer { items: number; bytes: number; updatedAt: string | null; cursor: number }
 
+/** Retry a permanently rejected batch in halves. Keep only bad items pending and surface the error
+ * after the remaining saves. Network and account errors still abort the entire pass immediately. */
+async function pushBatch(viewer: Viewer, batch: Unsent[]): Promise<SyncError | null> {
+  const current = batch.filter((e) => state.unsent[keyOf(e.collection, e.id)]?.at === e.at);
+  if (!current.length || status.viewer !== viewer) return null;
+  if (current.length === 1 && preparePush(current[0]).bytes > MAX_ITEM_BYTES) {
+    return new SyncError("SYNC_TOO_LARGE", t(WORDS.SYNC_TOO_LARGE), 413);
+  }
+  for (const e of current) pushing.add(keyOf(e.collection, e.id));
+  try {
+    const answer = await call<{ results: PushResult[] }>("/api/sync", {
+      method: "POST",
+      body: { changes: current.map((e) => {
+        const base = baseOf(state, e);
+        return e.deleted ? { collection: e.collection, id: e.id, deleted: true, base } : { collection: e.collection, id: e.id, body: e.body, base };
+      }) },
+    });
+    if (status.viewer !== viewer) return null;
+    state = applyPushed(state, current, answer.results ?? []);
+    for (const e of current) dirtyRows?.add(keyOf(e.collection, e.id));
+    saveSoon();
+    if (answer.results?.some((r) => r.conflict)) again = true;
+    return null;
+  } catch (error) {
+    if (!(error instanceof SyncError) || (error.status !== 400 && error.status !== 413)) throw error;
+    if (current.length === 1) return error;
+  } finally {
+    for (const e of current) pushing.delete(keyOf(e.collection, e.id));
+  }
+  const mid = Math.floor(current.length / 2);
+  const first = await pushBatch(viewer, current.slice(0, mid));
+  const second = await pushBatch(viewer, current.slice(mid));
+  return first ?? second;
+}
+
 async function pass(): Promise<void> {
   const viewer = status.viewer;
   if (!viewer) return;
@@ -119,12 +171,11 @@ async function pass(): Promise<void> {
     if (status.viewer?.id !== viewer.id) return;
     const needsWork = remote.cursor !== state.cursor || Object.keys(state.unsent).length > 0;
     if (needsWork) setStatus({ syncing: true });
-    let changed = false;
     let dirty = false;
     if (remote.cursor < state.cursor) {
       // The store was wiped (or restored from a backup): forget what was cached and read it all again from 0.
-      state = { ...emptyState(), unsent: state.unsent };
-      changed = true;
+      dirtyRows = null; state = { ...emptyState(), unsent: state.unsent };
+      invalidate();
       dirty = true;
     }
     while (remote.cursor > state.cursor) {
@@ -132,8 +183,8 @@ async function pass(): Promise<void> {
       if (status.viewer?.id !== viewer.id) return;
       if (page.cursor < state.cursor) {
         // The same from a GET: a cursor lower than the saved one means the store was wiped meanwhile.
-        state = { ...emptyState(), unsent: state.unsent };
-        changed = true;
+        dirtyRows = null; state = { ...emptyState(), unsent: state.unsent };
+        invalidate();
         dirty = true;
         continue;
       }
@@ -142,39 +193,42 @@ async function pass(): Promise<void> {
       const before = state.cursor;
       const applied = applyPull(state, page);
       state = applied.state;
-      changed = changed || applied.changed;
+      for (const item of page.items) dirtyRows?.add(keyOf(item.collection, item.id));
+      if (applied.changed) invalidate(applied.collections);
       dirty = true;
-      if (!page.more || state.cursor === before) break;
+      if (!page.more) break;
+      if (state.cursor === before) throw new SyncError("INVALID_SYNC", t(WORDS.INVALID_SYNC));
     }
-    const waiting = Object.values(state.unsent);
-    for (const batch of batches(waiting)) {
-      const answer = await call<{ results: PushResult[] }>("/api/sync", {
-        method: "POST",
-        body: { changes: batch.map((e) => {
-          const base = baseOf(state, e);
-          return e.deleted ? { collection: e.collection, id: e.id, deleted: true, base } : { collection: e.collection, id: e.id, body: e.body, base };
-        }) },
-      });
-      if (status.viewer?.id !== viewer.id) return;
-      state = applyPushed(state, batch, answer.results ?? []);
-      dirty = true;
-      // Changed elsewhere since this browser read it: another pass reads that change, merges and sends again.
-      if (answer.results?.some((r) => r.conflict)) again = true;
-    }
-    if (changed) revision += 1;
+    const waiting = Object.values(state.unsent).filter((e) => !state.invalid?.[keyOf(e.collection, e.id)]);
     if (dirty) saveSoon();
+    let rejected: SyncError | null = null;
+    for (const batch of batches(waiting)) {
+      const error = await pushBatch(viewer, batch);
+      rejected ??= error;
+      if (status.viewer !== viewer) return;
+    }
+    if (state.invalid) {
+      setStatus({ syncing: false, error: t(WORDS.INVALID_SYNC) });
+      return;
+    }
+    if (rejected) {
+      // A bad legacy item must not make a fresh launch unusable when everything else loaded.
+      setStatus({ syncing: false, error: rejected.message });
+      return;
+    }
+    dirty ||= waiting.length > 0;
     const nextServerItems = waiting.length ? null : remote.items;
     const now = Date.now();
     const minuteChanged = status.lastSyncedAt === null || Math.floor(status.lastSyncedAt / 60_000) !== Math.floor(now / 60_000);
     if (dirty || status.syncing || status.error !== null || minuteChanged || status.serverItems !== nextServerItems) {
       setStatus({ syncing: false, error: null, lastSyncedAt: now, serverItems: nextServerItems });
     }
-    if (waiting.length) void call<StatusAnswer>("/api/sync/status").then((s) => setStatus({ serverItems: s.items }), () => {});
+    if (waiting.length) void call<StatusAnswer>("/api/sync/status").then((s) => { if (status.viewer === viewer) setStatus({ serverItems: s.items }); }, () => {});
   } catch (error) {
     if (error instanceof SyncError && error.status === 401) {
       // The store refused the session (its token changed); the route already dropped the cookie.
       state = emptyState();
-      revision += 1;
+      invalidate();
       setStatus({ account: "ended", viewer: null, syncing: false, error: null });
       return;
     }
@@ -210,10 +264,12 @@ async function boot(): Promise<void> {
     setStatus({ account: status.account === "ended" ? "ended" : "signedOut", viewer: null });
     return;
   }
-  const cached = await idbGet<SyncState>(cacheKey(session.viewer));
-  state = cached && typeof cached.cursor === "number" && cached.items && cached.unsent ? cached : emptyState();
+  const cached = await readSyncCache(cacheKey(session.viewer));
+  dirtyRows = cached?.legacy ? null : new Set();
+  state = cached?.state ?? emptyState();
   status = { ...status, account: "signedIn", viewer: session.viewer };
-  bump();
+  invalidate();
+  setStatus({});
   start();
   // With a cached copy the screens draw at once and the pass freshens them; without one they wait for it.
   if (state.cursor > 0) void syncNow().catch(() => {});
@@ -268,9 +324,18 @@ export async function syncView(): Promise<SyncView | null> {
 
 function edit(change: Omit<Unsent, "at">): void {
   if (!status.viewer) throw new SyncError("signed_out", t("C-LINK is still starting. Try again in a moment."));
-  state = applyEdit(state, { ...change, at: Date.now() + Math.random() });
+  const key = keyOf(change.collection, change.id);
+  if (state.invalid?.[key]) throw new SyncError("INVALID_SYNC", t(WORDS.INVALID_SYNC));
+  const edit = { ...change, at: Date.now() + Math.random() };
+  // A return to the last known value must still undo the request already in flight.
+  const next = pushing.has(key) ? { ...state, unsent: { ...state.unsent, [key]: edit } } : applyEdit(state, edit);
+  // Saving exactly what is already here changes nothing a screen reads: no reload (a screen that saves as it loads
+  // would load forever) and nothing to send.
+  if (!state.unsent[key] && !next.unsent[key]) return;
+  state = next;
   saveSoon();
-  bump();
+  invalidate([change.collection]);
+  setStatus({});
   void syncNow().catch(() => {});
 }
 
@@ -293,8 +358,8 @@ export function useSyncStatus(): SyncStatus {
 }
 
 /** A number that moves whenever the items a screen reads may have changed. `useLoaded` re-runs loaders on it. */
-export function useSyncRevision(): number {
-  return useSyncExternalStore(subscribe, () => revision, () => 0);
+export function useSyncRevision(collections?: readonly Collection[]): number {
+  return useSyncExternalStore(subscribe, () => syncRevision(collections), () => 0);
 }
 
 const NONE: never[] = [];
@@ -305,9 +370,10 @@ export function useSyncItems<C extends Collection>(collection: C): SyncItem<C>[]
   const read = (): SyncItem<C>[] => {
     if (!status.viewer) return NONE;
     const hit = memo.get(collection);
-    if (hit && hit.revision === revision) return hit.items as SyncItem<C>[];
+    const stamp = collectionRevisions.get(collection) ?? resetRevision;
+    if (hit && hit.revision === stamp) return hit.items as SyncItem<C>[];
     const items = view(status.viewer).all(collection);
-    memo.set(collection, { revision, items });
+    memo.set(collection, { revision: stamp, items });
     return items;
   };
   const items = useSyncExternalStore(subscribe, read, () => NONE as SyncItem<C>[]);
@@ -329,7 +395,12 @@ export function subscribeSync(cb: () => void): () => void {
   return subscribe(cb);
 }
 
-export const syncRevision = (): number => revision;
+export function syncRevision(collections?: readonly Collection[]): number {
+  if (!collections) return revision;
+  let latest = resetRevision;
+  for (const name of collections) latest = Math.max(latest, collectionRevisions.get(name) ?? 0);
+  return latest;
+}
 
 /** For tests and the dev console. */
 export function syncDebug(): { state: SyncState; status: SyncStatus } {

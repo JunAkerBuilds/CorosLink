@@ -24,6 +24,7 @@ import { tr } from "@/lib/i18n/react";
 import {
   bodyHeightIn, bodyHeightUnit, distanceIn, distanceStep, distanceUnit, height, heightIn, heightUnit, imperial, paceGap, paceIn, paceUnitLabel, speedIn, speedText, speedUnit,
   swimIn, swimPaceIn, swimPaceUnitLabel, swimUnit, weightIn, weightUnit,
+  temp, tempIn,
 } from "@/lib/units";
 import {
   EffortCard, FindingsCard, type FindingTile, GearCard, JournalCard, MissingCard, RecordsCard, RelativeEffortCard, StatGrid, CoachCard, ThresholdMeter, TimeCard, type TimeFacts, WeatherCard, WeekCard,
@@ -258,7 +259,7 @@ function Headline({ m, items, narrow }: { m: Model; items: { label: string; valu
         <div key={s.label}><span>{s.label}</span>{s.text ? <CountUp className="num" text={s.text} /> : <span className="num">{s.value}</span>}</div>
       ))}
       {m.percent != null ? (
-        <div className="ad-meter">
+        <div className="ad-head-meter">
           <div><span>{t("{pct}% of threshold heart rate", { pct: Math.round(m.percent) })}</span>{a.load != null ? <span className="ad-load">{t("Load {n}", { n: a.load })}</span> : null}</div>
           <ThresholdMeter percent={m.percent} label={t("Average heart rate at {pct} percent of threshold: {level} effort", { pct: Math.round(m.percent), level: t(EFFORT_LEVELS[m.level].title).toLowerCase() })} />
         </div>
@@ -519,7 +520,7 @@ function timeRows(m: Model): Stat[] {
   const rows: Stat[] = [];
   if (extras?.watchTempC) {
     const [lo, hi] = extras.watchTempC;
-    rows.push({ icon: "temp", label: t("Temperature"), value: lo === hi ? `${lo}°` : `${lo}–${hi}°`, note: t("The watch's sensor, warmed by your wrist") });
+    rows.push({ icon: "temp", label: t("Temperature"), value: temp(lo) === temp(hi) ? temp(lo) : `${Math.round(tempIn(lo))}–${temp(hi)}`, note: t("The watch's sensor, warmed by your wrist") });
   }
   return rows;
 }
@@ -546,6 +547,18 @@ function NotRead({ m }: { m: Model }) {
 }
 
 // ------------------------------------------------------- run, ride and others
+
+function summaryCard(m: Model, style?: React.CSSProperties) {
+  const { activity: a, extras } = m.detail;
+  if (!extras?.summary) return null;
+  const synced = m.origin === "synced";
+  return (
+    <CoachCard text={extras.summary} outdated={extras.summaryOutdated} style={style}
+      onAgain={synced ? () => writeNoteAgain(a.id) : undefined}
+      askHref={synced ? `/coach?ask=${encodeURIComponent(t("How did my workout “{name}” on {day} go?", { name: a.name, day: formatDayTime(a.start) }))}` : undefined}
+    />
+  );
+}
 
 function PaceLayout({ m }: { m: Model }) {
   const { detail, track } = m;
@@ -606,9 +619,6 @@ function PaceLayout({ m }: { m: Model }) {
   if (ride && power?.intensity != null) tiles.push({ label: t("Intensity factor"), value: power.intensity.toFixed(2), note: intensityLabel(power.intensity) });
   if (ride && power?.variability != null && a.durationS >= 1200) tiles.push({ label: t("Variability"), value: power.variability.toFixed(2), note: variabilityLabel(power.variability) });
   const kindChip = kind ? { text: t(kind), hue: m.percent != null ? EFFORT_LEVELS[m.level].hue : m.hue } : undefined;
-  const coach = (style?: React.CSSProperties) => (extras?.summary
-    ? <CoachCard text={extras.summary} style={style} {...(m.origin === "synced" ? { onAgain: () => writeNoteAgain(a.id), askHref: `/coach?ask=${encodeURIComponent(t("How did my workout “{name}” on {day} go?", { name: a.name, day: formatDayTime(a.start) }))}` } : {})} />
-    : null);
 
   // Pace zones: runs with a threshold pace, counting only the samples that were moving.
   const paceLines: ZoneLine[] = [];
@@ -699,13 +709,13 @@ function PaceLayout({ m }: { m: Model }) {
               <ZoneRows zones={powerLines} dot />
             </Card>
           ) : ride ? m.miss(t("Power zones"), "1 1 360px", 220) : null}
-          {climbs.length > 1 ? <ClimbsCard climbs={climbs} gainM={a.elevationGainM} /> : ride && !enough(streams?.elevation) ? m.miss(t("Climbs"), "1 1 320px", 220) : null}
+          {climbs.length > 1 ? <ClimbsCard climbs={climbs} gainM={a.elevationGainM} /> : ride && a.supportsElevation !== false && !enough(streams?.elevation) ? m.miss(t("Climbs"), "1 1 320px", 220) : null}
         </div>
       ) : null}
 
       {extras?.summary || tiles.length > 0 || kindChip || extras?.relativeEffort || m.origin === "synced" ? (
         <div className="ad-cols">
-          {coach({ flex: "1.3 1 380px" }) ?? m.miss(t("Summary"), "1.3 1 380px", 150)}
+          {summaryCard(m, { flex: "1.3 1 380px" }) ?? m.miss(t("Summary"), "1.3 1 380px", 150)}
           {tiles.length > 0 || kindChip ? <FindingsCard kind={kindChip} tiles={tiles} style={{ flex: "1 1 300px" }} /> : m.miss(t("Analysis"), "1 1 300px", 150)}
           {extras?.relativeEffort ? <RelativeEffortCard effort={extras.relativeEffort} link style={{ flex: "1 1 300px" }} /> : m.miss(t("Relative Effort"), "1 1 300px", 150)}
         </div>
@@ -827,9 +837,7 @@ function SwimLayout({ m }: { m: Model }) {
     <>
       {heart}
       {extras?.records?.length ? <RecordsCard title={t("Swim records")} rows={extras.records} /> : m.miss(t("Swim records"), undefined, 150)}
-      {extras?.summary
-        ? <CoachCard text={extras.summary} {...(m.origin === "synced" ? { onAgain: () => writeNoteAgain(a.id), askHref: `/coach?ask=${encodeURIComponent(t("How did my workout “{name}” on {day} go?", { name: a.name, day: formatDayTime(a.start) }))}` } : {})} />
-        : m.miss(t("Summary"), undefined, 150)}
+      {summaryCard(m) ?? m.miss(t("Summary"), undefined, 150)}
     </>
   );
 
@@ -952,6 +960,7 @@ function StrengthLayout({ m, actions, notice }: { m: Model; actions: ReactNode; 
       />
       {notice}
       <NotRead m={m} />
+      {summaryCard(m)}
       {timeline || effort ? <div className="ad-cols">{timeline ?? m.miss(t("Timeline"), "2 1 560px", 220)}{effort}</div> : m.miss(t("Timeline"), undefined, 220)}
       {workout?.exercises.length ? (
         <>

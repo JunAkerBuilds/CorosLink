@@ -4,9 +4,10 @@
 // Pure. Each answer is bounded: rows are capped and the answer says how to narrow it. The heavy ones walk at most
 // one stored stream (≤ 600 samples) per activity once, so a call over thousands of activities stays cheap.
 // Names the athlete typed go through `quoted`.
+import { climbOf } from "@/lib/activityElevation";
 import type { NativeActivity } from "@/data/sync/native";
 import { clock as clockText } from "@/lib/format";
-import { metresBetween as metres, routeOverlap } from "@/lib/routeMatch";
+import { metresBetween as metres, overlapWith, routeOverlap } from "@/lib/routeMatch";
 import { activityRange, findActivity, metricSeries, speedWords, trackOf, type HealthMetric, type Track } from "./read";
 import { dayLabel, dayOfRef, familyOf, finite, isDay, mondayOfDay, quoted, SPORT_WORDS, today, type AthleteItems, type Clock, type Family } from "./items";
 import type { HrZone } from "./zones";
@@ -195,7 +196,7 @@ export function readComparison(items: AthleteItems, clock: Clock, ids: unknown, 
   row("cadence", cad.map((v) => (v === null ? null : `${v}`)), diff(cad, 1, ""));
   const pow = nums((a) => a.averagePower);
   row("power", pow.map((v) => (v === null ? null : `${v} W`)), diff(pow, 1, " W"));
-  const climb = nums((a) => a.elevationGain);
+  const climb = nums(climbOf);
   row("climb", climb.map((v) => (v === null ? null : `+${v} m`)), diff(climb, 1, " m"));
   const load = nums((a) => a.trainingLoad);
   row("load", load.map((v) => (v === null ? null : `${v}`)), diff(load, 1, ""));
@@ -208,7 +209,7 @@ export function readComparison(items: AthleteItems, clock: Clock, ids: unknown, 
   const wpb = list.map((a) => (finite(a.averagePower) && finite(a.averageHR) && a.averageHR > 0 ? a.averagePower / a.averageHR : null));
   row("watts per heartbeat", wpb.map((v) => (v === null ? null : v.toFixed(4))), two && wpb[0] && wpb[1] ? signed(((wpb[1] - wpb[0]) / wpb[0]) * 100, 2, "%") : null);
 
-  const tracks = list.map((a) => trackOf(items, a.id));
+  const tracks = list.map((a) => trackOf(items, a));
   const dec = tracks.map((t, i) => (t ? decoupling(t, familyOf(list[i].sport) === "ride" && !!t.power?.some(finite), MOVING[familyOf(list[i].sport)]) : null));
   row("decoupling (how much less each heartbeat bought in the second half of moving time; above 5% is real drift)", dec.map((d) => (d ? pct(d.pct) : null)));
 
@@ -250,6 +251,7 @@ export function similarTo(items: AthleteItems, a: NativeActivity, matchAsked?: s
   const match = matchAsked === "route" || matchAsked === "distance" ? matchAsked : "auto";
   const fam = familyOf(a.sport), d0 = a.distanceMeters ?? 0, t0 = a.durationSeconds ?? 0, name = quoted(a.name).toLowerCase();
   const mine = routeOf(items, a.id);
+  const overlap = mine ? overlapWith(mine) : null;
   const hits: SimilarHit[] = [];
   if (match === "route" && !mine) return { hits, hasRoute: false, match };
   for (const b of items.activities) {
@@ -257,10 +259,10 @@ export function similarTo(items: AthleteItems, a: NativeActivity, matchAsked?: s
     const d = b.distanceMeters ?? 0, t = b.durationSeconds ?? 0;
     const off = d0 > 0 && d > 0 ? Math.abs(d - d0) / d0 : t0 > 0 && t > 0 ? Math.abs(t - t0) / t0 : Infinity;
     let how: string | null = null, route = false;
-    if (match !== "distance" && mine && off <= 0.3) {
+    if (match !== "distance" && mine && overlap && off <= 0.3) {
       const theirs = routeOf(items, b.id);
       if (theirs && metres(theirs[0], mine[0]) < 300) {
-        const o = routeOverlap(mine, theirs);
+        const o = overlap(theirs);
         if (o >= 0.8) { how = `same route, ${Math.round(o * 100)}% shared`; route = true; }
       }
     }
@@ -396,7 +398,7 @@ export function readTrend(items: AthleteItems, clock: Clock, input: TrendInput):
     const rows: { a: NativeActivity; pct: number; minutes: number }[] = [];
     let withStreams = 0;
     for (const a of r.list) {
-      const t = trackOf(items, a.id);
+      const t = trackOf(items, a);
       if (!t) continue;
       withStreams++;
       const d = decoupling(t, familyOf(a.sport) === "ride" && !!t.power?.some(finite), MOVING[familyOf(a.sport)]);
@@ -513,7 +515,7 @@ export function trendSeries(items: AthleteItems, clock: Clock, input: TrendInput
   if (metric === "decoupling") {
     const floor = minSec(30), rows: { a: NativeActivity; pct: number }[] = [];
     for (const a of r.list) {
-      const t = trackOf(items, a.id);
+      const t = trackOf(items, a);
       const d = t && decoupling(t, familyOf(a.sport) === "ride" && !!t.power?.some(finite), MOVING[familyOf(a.sport)]);
       if (d && d.minutes * 60 >= floor) rows.push({ a, pct: d.pct });
     }
@@ -615,7 +617,7 @@ export function effortsIn(items: AthleteItems, list: readonly NativeActivity[], 
   const byD = distances.map(() => [] as Effort[]), byT = durations.map(() => [] as Effort[]);
   let searched = 0, powered = false, spacing = 0;
   for (const a of list) {
-    const t = trackOf(items, a.id);
+    const t = trackOf(items, a);
     if (!t) continue;
     const pre = prefixes(t);
     if (pre.m < 2) continue;
@@ -793,7 +795,7 @@ export function readIntervals(items: AthleteItems, clock: Clock, id: unknown, in
     out.push(`Workout steps the watch recorded (${steps.length}):`);
     for (const s of steps.slice(0, 40)) out.push(`  ${s.n}${s.name ? ` "${quoted(s.name, 40)}"` : ""}: ${finite(s.distanceM) ? `${kmText(s.distanceM)} · ` : ""}${clockText(s.durationS, 2)}${pace(s.distanceM ?? 0, s.durationS)}${finite(s.avgHr) ? ` · HR ${s.avgHr}` : ""}${finite(s.maxHr) ? ` (max ${s.maxHr})` : ""}`);
   }
-  const t = trackOf(items, a.id);
+  const t = trackOf(items, a);
   if (!t) {
     const laps = d?.laps ?? [];
     out.push(laps.length ? "No stored streams to find reps in; read_training activity gives the laps." : "No stored streams or laps, so there are no reps to find.");
@@ -858,7 +860,7 @@ export function tallyZones(items: AthleteItems, clock: Clock, input: RangeInput 
       fromWatch++;
       for (const z of zones) got.set(z.zone, (got.get(z.zone) ?? 0) + z.seconds);
     } else {
-      const t = sortInto?.length ? trackOf(items, a.id) : null;
+      const t = sortInto?.length ? trackOf(items, a) : null;
       if (t?.hr?.some(finite)) {
         for (let i = 1; i < t.n; i++) {
           const dt = t.time[i] - t.time[i - 1], h = mid(t.hr, i), z = h > 0 && dt > 0 ? zoneOf(h, sortInto!) : null;

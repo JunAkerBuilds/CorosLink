@@ -224,17 +224,18 @@ export function overlayRows(p: Pair, axis: NonNullable<ReturnType<typeof sharedA
   const ride = p.a.family === "ride";
   const avg = (v: readonly number[]) => v.reduce((s, x) => s + x, 0) / v.length;
   const rows: (OverlayRow | null)[] = [];
+  const e = a.streams?.elevation;
+  const elevation = options.elevation && enough(e) ? along(axis.axisA, e, axis.at) : null;
   const elevationUnder = (w: number, h: number) => {
-    const e = a.streams?.elevation;
-    if (!options.elevation || !enough(e)) return null;
-    const vals = along(axis.axisA, e, axis.at);
+    if (!elevation) return null;
+    const vals = elevation;
     const [lo, hi] = extent(vals, (Math.max(...vals) - Math.min(...vals)) * 0.05 || 1);
     const pts = vals.map((v, i) => `${i ? "L" : "M"}${((i / (vals.length - 1)) * w).toFixed(1)} ${(h - ((v - lo) / (hi - lo)) * h * 0.85).toFixed(1)}`).join(" ");
     return <path d={`${pts} L${w} ${h} L0 ${h} Z`} style={{ fill: "rgba(var(--fg-rgb), 0.08)" }} />;
   };
   // Stops (a light, a gate) are taken out of the pace or speed line, so they don't draw spikes to the floor.
   rows.push(row(a, b, axis, (s) => (s.pace ? withoutStops(s.pace, !ride) : s.pace), (now, was) => ride
-    ? { key: "speed", label: t("Speed"), sub: options.elevation ? t("over the elevation") : t("Avg {value}", { value: `${speedIn(avg(now)).toFixed(1)} ${speedUnit()} · ${t("was {value}", { value: speedIn(avg(was)).toFixed(1) })}` }), unit: speedUnit(), color: "var(--fg)", text: (v) => speedIn(v).toFixed(1), height: options.elevation ? 130 : 110, under: elevationUnder }
+    ? { key: "speed", label: t("Speed"), sub: elevation ? t("over the elevation") : t("Avg {value}", { value: `${speedIn(avg(now)).toFixed(1)} ${speedUnit()} · ${t("was {value}", { value: speedIn(avg(was)).toFixed(1) })}` }), unit: speedUnit(), color: "var(--fg)", text: (v) => speedIn(v).toFixed(1), height: elevation ? 130 : 110, under: elevation ? elevationUnder : undefined }
     : { key: "pace", label: t("Pace"), sub: t("higher is faster"), unit: paceUnitLabel(), color: "var(--fg)", text: (v) => clock(Math.round(paceIn(v))), height: 110, flip: true }));
   rows.push(row(a, b, axis, (s) => s.hr, (now, was) => ({ key: "hr", label: t("Heart rate"), sub: t("Avg {value}", { value: `${Math.round(avg(now))} bpm · ${t("was {value}", { value: Math.round(avg(was)) })}` }), unit: "bpm", color: "var(--h-rose)", text: (v) => String(Math.round(v)), height: 100 })));
   rows.push(row(a, b, axis, (s) => s.power, (now, was) => ({ key: "power", label: t("Power"), sub: t("Avg {value}", { value: `${Math.round(avg(now))} W · ${t("was {value}", { value: Math.round(avg(was)) })}` }), unit: "W", color: "var(--h-amber)", text: (v) => String(Math.round(v)), height: 96 })));

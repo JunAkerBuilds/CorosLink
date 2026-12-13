@@ -6,6 +6,7 @@ import type { ComponentProps, ReactNode } from "react";
 import type { Origin } from "@/data/core";
 
 export { CountUp } from "./CountUp";
+export { ErrorBoundary } from "./ErrorBoundary";
 export { Dropdown, Select, type DropdownOption } from "./Dropdown";
 
 type Variant = "glass" | "primary" | "ink" | "plain";

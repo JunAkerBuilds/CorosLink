@@ -17,7 +17,7 @@ import {
 import { BrandMark } from "@/components/shell/BrandMark";
 import { MapsIcon } from "./MapsIcon";
 import { BASE_MAPS, baseMapName, baseStyle, isCarto, lngLat, overlayColor, setOverlays, setTerrain3d, TERRAIN_PITCH, useMap, type BaseMap, type Overlay } from "./basemap";
-import { clock, estimate, joinLegs, pointAt, profile, shares, straightLeg, SURFACE_LABEL, terrain, WAY_LABEL } from "./routeMath";
+import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, SURFACE_LABEL, terrain, WAY_LABEL, withAnswers, withMovedLegs } from "./routeMath";
 import { place, SHAPES, shapeName, shapeOutline, TEXT_CHARS, textOutline, type ShapeId, type Unit } from "./sketchShapes";
 
 type Mode = "generate" | "draw" | "sketch" | "explore";
@@ -98,6 +98,14 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const [mode, setMode] = useState<Mode>("generate");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Legs still with the router, each showing as a straight placeholder meanwhile. While any is, the drawn route isn't
+  // saved, synced, exported or shared: what went out would be the placeholder's straight line.
+  const [routingLegs, setRoutingLegs] = useState(0);
+  const legsOut = useRef(0);
+  const routed = <T,>(work: Promise<T>): Promise<T> => {
+    legsOut.current += 1; setRoutingLegs(legsOut.current);
+    return work.finally(() => { legsOut.current -= 1; setRoutingLegs(legsOut.current); });
+  };
 
   // Settings shared by the modes.
   const [sport, setSport] = useState<RouteSport>("run");
@@ -151,7 +159,6 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   /** 3D terrain: the ground raised, the map tilted, and right-drag turns it. */
   const [relief, setRelief] = useState(false);
   const [makeupOpen, setMakeupOpen] = useState(false);
-  const [hover, setHover] = useState<number | null>(null);
   const [routing, setRoutingState] = useState<RoutingConfig | null>(null);
   const [orsKey, setOrsKey] = useState("");
   /** OpenRouteService picked while no key is saved yet: the key field shows, routing stays keyless until one is. */
@@ -249,14 +256,20 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   }, [map, mode, start, end, kind, points, ready]);
 
   const cursor = useRef<maplibregl.Marker | null>(null);
-  useEffect(() => {
-    if (!map || !lib.current) return;
+  const pointCursor = (index: number | null) => {
+    const point = index == null ? undefined : shown?.points[index];
+    if (!map || !lib.current || !point) {
+      cursor.current?.remove();
+      cursor.current = null;
+      return;
+    }
+    if (cursor.current) cursor.current.setLngLat(lngLat(point));
+    else cursor.current = new lib.current.Marker({ element: dot("mp-pin mp-pin-cursor") }).setLngLat(lngLat(point)).addTo(map);
+  };
+  useEffect(() => () => {
     cursor.current?.remove();
     cursor.current = null;
-    if (hover == null || !shown) return;
-    const p = shown.points[Math.min(hover, shown.points.length - 1)];
-    cursor.current = new lib.current.Marker({ element: dot("mp-pin mp-pin-cursor") }).setLngLat(lngLat(p)).addTo(map);
-  }, [hover, shown, map]);
+  }, [map, shown]);
 
   // ---------- map clicks ----------
   const onMapClick = useRef<(ll: LatLon) => void>(() => {});
@@ -349,15 +362,19 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     map.fitBounds(b, { padding: { top: 150, bottom: 210, left: 380, right: 90 }, duration: 600, maxZoom: 15 });
   }, [map, shown]);
 
-  const show = (c: Current | null, fitIt = true) => { setCurrent(c); setHover(null); if (c && fitIt) fit(c.route); };
+  const show = (c: Current | null, fitIt = true) => { setCurrent(c); if (c && fitIt) fit(c.route); };
 
   const autoSaved = useRef<string | null>(null);
+  // Bumped by every change to the drawn line, so a save that finishes after one doesn't mark the newer line saved.
+  const drawnEdits = useRef(0);
+  useEffect(() => { drawnEdits.current += 1; }, [legs, points]);
   async function keep(c: Current, replaceAuto = false): Promise<string> {
     if (c.savedId) return c.savedId;
     if (replaceAuto && autoSaved.current) { await deleteRoute(autoSaved.current).catch(() => {}); autoSaved.current = null; }
+    const edits = drawnEdits.current;
     const s = await saveRoute({ name: c.name, sport: c.sport, kind: c.kind, source: c.source, route: c.route, waypoints: c.source === "draw" ? points : undefined });
     if (replaceAuto) autoSaved.current = s.id;
-    setCurrent({ ...c, savedId: s.id, name: s.name });
+    if (c.source !== "draw" || drawnEdits.current === edits) setCurrent({ ...c, savedId: s.id, name: s.name });
     void loadSaved();
     return s.id;
   }
@@ -400,30 +417,45 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const remember = () => setHistory((h) => ({ undo: [...h.undo.slice(-49), { points, legs }], redo: [] }));
   const leg = (from: LatLon, to: LatLon): Promise<RouteGeometry> =>
     snap ? routeLeg({ sport, surface, from, to, snap: true }) : heights([from, to]).catch(() => straightLeg(from, to));
+  // Every pair of points always has its leg (a straight one until the router answers), so moving a point never
+  // finds a gap. A late answer replaces only its own placeholder: if that leg was moved or undone meanwhile, it is dropped.
   async function addPoint(ll: LatLon) {
     remember();
-    const next = [...points, ll];
-    setPoints(next);
-    if (points.length) {
-      try { const l = await leg(points.at(-1)!, ll); setLegs((ls) => [...ls, l]); }
-      catch (e) { fail(e); setLegs((ls) => [...ls, straightLeg(points.at(-1)!, ll)]); }
-    }
+    const from = points.at(-1);
+    setPoints([...points, ll]);
     setCurrent(null);
+    if (!from) return;
+    const holder = straightLeg(from, ll);
+    setLegs((ls) => [...ls, holder]);
+    try { const l = await routed(leg(from, ll)); setLegs((ls) => withAnswers(ls, [[holder, l]])); }
+    catch (e) { fail(e); }
   }
   async function rebuild(next: LatLon[]) {
     setPoints(next);
-    const out: RouteGeometry[] = [];
-    for (let i = 1; i < next.length; i++) out.push(await leg(next[i - 1], next[i]).catch(() => straightLeg(next[i - 1], next[i])));
+    setCurrent(null);
+    const out = await routed((async () => {
+      const made: RouteGeometry[] = [];
+      for (let i = 1; i < next.length; i++) made.push(await leg(next[i - 1], next[i]).catch(() => straightLeg(next[i - 1], next[i])));
+      return made;
+    })());
     setLegs(out);
     setCurrent(null);
   }
   async function movePoint(i: number, ll: LatLon) {
+    if (legs.length !== points.length - 1) { remember(); await rebuild(points.map((p, j) => (j === i ? ll : p))); return; }
     remember();
     const next = points.slice(); next[i] = ll;
-    const nl = legs.slice();
-    if (i > 0) nl[i - 1] = await leg(next[i - 1], ll).catch(() => straightLeg(next[i - 1], ll));
-    if (i < next.length - 1) nl[i] = await leg(ll, next[i + 1]).catch(() => straightLeg(ll, next[i + 1]));
-    setPoints(next); setLegs(nl); setCurrent(null);
+    setPoints(next); setCurrent(null);
+    // This move's own straight placeholders go in at once: an earlier answer for these legs (a drag before this one,
+    // the point's first leg) then finds nothing of its own to replace and is dropped, and only this move's answer
+    // replaces them, unless a later move or an undo has taken them away meanwhile.
+    const before = i > 0 ? straightLeg(next[i - 1], ll) : null, after = i < next.length - 1 ? straightLeg(ll, next[i + 1]) : null;
+    setLegs((ls) => withMovedLegs(ls, i, before, after));
+    const [a, b] = await routed(Promise.all([
+      before && leg(next[i - 1], ll).catch(() => straightLeg(next[i - 1], ll)),
+      after && leg(ll, next[i + 1]).catch(() => straightLeg(ll, next[i + 1])),
+    ]));
+    setLegs((ls) => withAnswers(ls, [[before, a], [after, b]]));
   }
   useEffect(() => { moveRef.current = movePoint; });
   const undo = () => { const s = history.undo.at(-1); if (!s) return; setHistory((h) => ({ undo: h.undo.slice(0, -1), redo: [...h.redo, { points, legs }] })); setPoints(s.points); setLegs(s.legs); };
@@ -469,8 +501,9 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     const r = await loadRoute(id);
     setSavedOpen(false);
     if (r.source === "draw" && r.waypoints?.length) {
-      setMode("draw"); setPoints(r.waypoints); setLegs([{ points: r.points, distanceM: r.distanceM, ascentM: r.ascentM, descentM: r.descentM, makeup: r.makeup }]);
-      // One leg holds the whole saved line until a point is moved; rebuilding asks the router again only then.
+      setMode("draw"); setPoints(r.waypoints);
+      // The saved line, cut at its points: moving one asks the router for its two legs only.
+      setLegs(splitLegs({ points: r.points, distanceM: r.distanceM, ascentM: r.ascentM, descentM: r.descentM, makeup: r.makeup }, r.waypoints));
       setHistory({ undo: [], redo: [] });
     }
     show({ route: { points: r.points, distanceM: r.distanceM, ascentM: r.ascentM, descentM: r.descentM, makeup: r.makeup }, source: r.source, kind: r.kind, sport: r.sport, name: r.name, savedId: r.id });
@@ -492,7 +525,10 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     mounted.current = true;
     return () => { mounted.current = false; if (pollSync.current) { clearInterval(pollSync.current); pollSync.current = null; } };
   }, []);
+  /** The drawn route still has a leg with the router: it isn't the route yet (the Save, Sync, Export and Share buttons wait). */
+  const stillRouting = () => mode === "draw" && legsOut.current > 0;
   const startSync = (id?: string) => act("syncing", async () => {
+    if (!id && stillRouting()) return;
     const routeId = id ?? (current ? await keep(current) : mode === "draw" && shown ? await keep({ route: shown, source: "draw", kind: "loop", sport, name: t("Drawn route") }) : null);
     if (!routeId || !mounted.current) return;
     setSync(await syncRoute(routeId));
@@ -508,6 +544,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   });
 
   const exportGpx = () => act("saving", async () => {
+    if (stillRouting()) return;
     const source = current ?? (shown ? { route: shown, source: "draw" as const, kind: "loop" as const, sport, name: t("Drawn route") } : null);
     if (!source) return;
     const id = await keep(source);
@@ -516,6 +553,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   });
 
   const shareToPhone = (id?: string) => act("sharing", async () => {
+    if (!id && stillRouting()) return;
     const source = current ?? (shown ? { route: shown, source: "draw" as const, kind: "loop" as const, sport, name: t("Drawn route") } : null);
     const routeId = id ?? (source ? await keep(source) : null);
     if (routeId) setPhoneShare(await shareRoute(routeId));
@@ -541,26 +579,18 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   };
 
   const saveDrawn = () => act("saving", async () => {
-    if (!shown) return;
+    if (!shown || stillRouting()) return;
     await keep({ route: shown, source: mode === "sketch" ? "sketch" : "draw", kind: points.length > 2 && points[0] === points.at(-1) ? "loop" : "ab", sport, name: mode === "sketch" ? current?.name ?? t("Sketch") : t("Drawn route") });
   });
 
   // ---------- derived ----------
-  const prof = useMemo(() => (shown ? profile(shown.points) : null), [shown]);
   const est = shown ? estimate(current?.sport ?? sport, shown.distanceM, shown.ascentM) : null;
   const share = shares(shown?.makeup);
   const isSaved = Boolean(current?.savedId);
+  const drawnRouting = mode === "draw" && routingLegs > 0;
   const routeTag = `${sportName(current?.sport ?? sport)} · ${kindName(current?.kind ?? kind)}`;
   const syncing = sync && ["connecting", "sending", "checking"].includes(sync.state);
   const syncShown = sync && sync.state !== "idle";
-
-  const profilePath = useMemo(() => {
-    if (!prof) return null;
-    const span = Math.max(prof.max - prof.min, 20), W = 1000, H = 100;
-    const pts = prof.d.map((d, i) => `${((d / prof.total) * W).toFixed(1)},${(H - ((prof.e[i] - prof.min) / span) * (H - 10) - 4).toFixed(1)}`);
-    return { line: `M${pts.join("L")}`, area: `M0,${H}L${pts.join("L")}L${W},${H}Z` };
-  }, [prof]);
-  const hoverElevation = hover != null && shown ? shown.points[hover]?.[2] : undefined;
 
   return (
     <section className="mp-studio" aria-label={t("Route Studio map")} data-route={shown ? "" : undefined}>
@@ -669,7 +699,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
               <ToolButton icon="reverse" onClick={reverse} disabled={points.length < 2}>{t("Reverse")}</ToolButton>
               <ToolButton icon="trash" onClick={clearDraw} disabled={!points.length}>{t("Clear")}</ToolButton>
             </div>
-            <div className="mp-draw-state"><span><b>{points.length === 1 ? t("1 point") : t("{n} points", { n: points.length })}</b>{busy === "routing" ? ` · ${t("routing…")}` : points.length > 1 ? ` · ${t("last change routed")}` : ""}</span><span className="mp-tag">{snap ? t("Snapped") : t("Freehand")}</span></div>
+            <div className="mp-draw-state"><span><b>{points.length === 1 ? t("1 point") : t("{n} points", { n: points.length })}</b>{busy === "routing" || routingLegs > 0 ? ` · ${t("routing…")}` : points.length > 1 ? ` · ${t("last change routed")}` : ""}</span><span className="mp-tag">{snap ? t("Snapped") : t("Freehand")}</span></div>
           </div>
         )}
 
@@ -898,26 +928,13 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
               )}
               <span className="mp-grow" />
               <div className="mp-stat-actions">
-                {(mode === "draw" || mode === "sketch") && !isSaved && <button type="button" className="btn btn-glass" onClick={() => void saveDrawn()} disabled={busy === "saving"}><MapsIcon name="bookmark" size={16} />{t("Save route")}</button>}
-                <button type="button" className="btn btn-primary" onClick={() => void startSync()} disabled={Boolean(syncing) || busy === "syncing"} title={watch?.linked ? undefined : t("Turn on Local mode on the Watch page to send routes over Bluetooth")}><MapsIcon name="watch" size={16} />{t("Sync to watch")}</button>
-                <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Export GPX")} title={t("Export GPX")} onClick={() => void exportGpx()}><MapsIcon name="download" size={16} /></button>
-                <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Share to phone")} title={t("Share to phone")} onClick={() => void shareToPhone()} disabled={busy === "sharing"}><MapsIcon name="phone" size={16} /></button>
+                {(mode === "draw" || mode === "sketch") && !isSaved && <button type="button" className="btn btn-glass" onClick={() => void saveDrawn()} disabled={busy === "saving" || drawnRouting}><MapsIcon name="bookmark" size={16} />{t("Save route")}</button>}
+                <button type="button" className="btn btn-primary" onClick={() => void startSync()} disabled={Boolean(syncing) || busy === "syncing" || drawnRouting} title={watch?.linked ? undefined : t("Turn on Local mode on the Watch page to send routes over Bluetooth")}><MapsIcon name="watch" size={16} />{t("Sync to watch")}</button>
+                <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Export GPX")} title={t("Export GPX")} onClick={() => void exportGpx()} disabled={drawnRouting}><MapsIcon name="download" size={16} /></button>
+                <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Share to phone")} title={t("Share to phone")} onClick={() => void shareToPhone()} disabled={busy === "sharing" || drawnRouting}><MapsIcon name="phone" size={16} /></button>
               </div>
             </div>
-            {prof && profilePath ? (
-              <div className="mp-elev">
-                <div className="mp-elev-head"><span>{t("Elevation")}</span><small>{heightNumber(prof.min)}–{heightNumber(prof.max)} {heightUnit()}</small><span className="mp-grow" />
-                  <small>{hover != null && hoverElevation != null ? `${tenths(prof.total * (hover / Math.max(1, shown.points.length - 1)))} · ${heightNumber(hoverElevation)} ${heightUnit()}` : t("{time} at an easy effort", { time: clock(est!.seconds) })}</small></div>
-                <div className="mp-elev-chart" onMouseLeave={() => setHover(null)}
-                  onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover(pointAt(shown.points, ((e.clientX - r.left) / r.width) * prof.total)); }}>
-                  <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
-                    <path d={profilePath.area} className="mp-elev-area" />
-                    <path d={profilePath.line} className="mp-elev-line" vectorEffect="non-scaling-stroke" />
-                  </svg>
-                  {hover != null && <i className="mp-elev-cursor" style={{ left: `${(hoverDistance(shown, hover) / prof.total) * 100}%` }} />}
-                </div>
-              </div>
-            ) : null}
+            <ElevationProfile route={shown} seconds={est!.seconds} onPoint={pointCursor} />
           </>
         ) : (
           <div className="mp-stats-empty"><MapsIcon name="route" size={18} />{mode === "explore" ? t("Follow a marked route to see live stats") : t("Pick a start point or draw a route to see live stats")}</div>
@@ -927,18 +944,38 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   );
 }
 
-function hoverDistance(route: RouteGeometry, index: number): number {
-  return lengthTo(route.points, index);
-}
-function lengthTo(points: RouteGeometry["points"], index: number): number {
-  let run = 0;
-  for (let i = 1; i <= index && i < points.length; i++) {
-    const a = points[i - 1], b = points[i];
-    const R = 6_371_000, rad = Math.PI / 180, dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
-    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
-    run += 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-  }
-  return run;
+/** Hover updates the small elevation panel and the map marker, without redrawing Route Studio. */
+function ElevationProfile({ route, seconds, onPoint }: { route: RouteGeometry; seconds: number; onPoint: (i: number | null) => void }) {
+  const prof = useMemo(() => profile(route.points), [route.points]);
+  const [picked, setPicked] = useState<{ route: RouteGeometry; index: number } | null>(null);
+  const hover = picked?.route === route ? picked.index : null;
+  const profilePath = useMemo(() => {
+    if (!prof) return null;
+    const span = Math.max(prof.max - prof.min, 20), W = 1000, H = 100;
+    const pts = prof.d.map((d, i) => `${((d / prof.total) * W).toFixed(1)},${(H - ((prof.e[i] - prof.min) / span) * (H - 10) - 4).toFixed(1)}`);
+    return { line: `M${pts.join("L")}`, area: `M0,${H}L${pts.join("L")}L${W},${H}Z` };
+  }, [prof]);
+  if (!prof || !profilePath) return null;
+  const hoverElevation = hover == null ? null : prof.e[hover];
+  const point = (index: number | null) => {
+    if (index === hover) return;
+    setPicked(index == null ? null : { route, index });
+    onPoint(index == null ? null : prof.indices[index]);
+  };
+  return (
+    <div className="mp-elev">
+      <div className="mp-elev-head"><span>{t("Elevation")}</span><small>{heightNumber(prof.min)}–{heightNumber(prof.max)} {heightUnit()}</small><span className="mp-grow" />
+        <small>{hover != null && hoverElevation != null ? `${tenths(prof.d[hover])} · ${heightNumber(hoverElevation)} ${heightUnit()}` : t("{time} at an easy effort", { time: clock(seconds) })}</small></div>
+      <div className="mp-elev-chart" onMouseLeave={() => point(null)}
+        onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); if (r.width) point(pointAt(prof.d, ((e.clientX - r.left) / r.width) * prof.total)); }}>
+        <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d={profilePath.area} className="mp-elev-area" />
+          <path d={profilePath.line} className="mp-elev-line" vectorEffect="non-scaling-stroke" />
+        </svg>
+        {hover != null && <i className="mp-elev-cursor" style={{ left: `${(prof.d[hover] / prof.total) * 100}%` }} />}
+      </div>
+    </div>
+  );
 }
 
 function Stat({ label, value, unit }: { label: string; value: string; unit?: string }) {

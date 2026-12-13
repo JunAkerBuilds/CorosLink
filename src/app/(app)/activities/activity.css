@@ -96,9 +96,9 @@ a.ad-foot { display: block; font-weight: 600; text-decoration: none; color: var(
 .ad-headline > div > span:first-child { font-size: 12px; color: var(--muted); }
 .ad-headline .num { font-size: 30px; font-weight: 800; line-height: 1.1; white-space: nowrap; }
 .ad-headline .num small { font: 500 14px var(--font-inter), Inter, sans-serif; color: var(--muted); }
-.ad-headline > .ad-meter { grid-column: span 2; justify-content: center; gap: 8px; }
-.ad-meter > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.ad-meter > div > span:first-child { font-size: 13px; font-weight: 600; color: var(--fg); }
+.ad-headline > .ad-head-meter { grid-column: span 2; justify-content: center; gap: 8px; }
+.ad-head-meter > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ad-head-meter > div > span:first-child { font-size: 13px; font-weight: 600; color: var(--fg); }
 
 /* Labelled figures in a grid: Details, Power, Swim, Session, Weather. */
 .ad-stats { display: grid; grid-template-columns: repeat(var(--ad-cols, 2), minmax(0, 1fr)); }
@@ -257,7 +257,7 @@ a.ad-foot { display: block; font-weight: 600; text-decoration: none; color: var(
   .ad-headline > div { padding: 14px 16px; border-bottom: 1px solid var(--line); }
   .ad-headline > div:nth-child(2n) { border-right: 0; }
   .ad-headline .num { font-size: 24px; }
-  .ad-headline > .ad-meter { border-bottom: 0; }
+  .ad-headline > .ad-head-meter { border-bottom: 0; }
   .ad-stats:not([data-keep]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ad-charts { flex-basis: 100%; padding: 16px; }
   .ad-figure { max-width: none; flex-basis: 100%; }

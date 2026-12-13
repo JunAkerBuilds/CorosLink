@@ -9,7 +9,7 @@ import type { HubClimbSystem, HubExercise, HubSport, HubStepTarget } from "@/dat
 import { loadExerciseList, newStepId, removeWorkout, scheduleWorkout, type BuilderData } from "@/data/workouts";
 import {
   addInPlace, allowsRepeats, withTarget, CUSTOM_ZONE, DEFAULT_NAME, defaultIntensity, defaultPool, defaultTarget, derivedText, DESCRIPTION_MAX, distanceText, docChecks, docReady, docShape,
-  docTotals, docUnwired, fitToSport, formatPaceRange, GRADE_SYSTEMS, GRADE_OFFSETS, gradeOffsetText, gradesOf, gradeSystemOf, stepGradeSystem, stepGradeSystems, withStepGradeSystem, HEART_BASES, INTENSITY_LABEL, intensitiesFor, isCard, KIND_LABEL,
+  docTotals, docUnwired, fitToSport, formatPaceRange, hyroxStations, GRADE_SYSTEMS, GRADE_OFFSETS, gradeOffsetText, gradesOf, gradeSystemOf, stepGradeSystem, stepGradeSystems, withStepGradeSystem, HEART_BASES, INTENSITY_LABEL, intensitiesFor, isCard, KIND_LABEL,
   kindsFor, listSteps, newRepeat, newStep, OPEN_TEXT, pacingFor, parseNumber, parsePaceRange, PER_SET_LABEL, repeatText, REST_CHIPS, setsText, shapeLabel, SPORTS,
   stepProblem, STROKES, TARGET_LABEL, targetsFor, withGradeSystem, withKind, zonesFor,
   type BuilderDoc, type BuilderIntensity, type BuilderIntensityKind, type BuilderItem, type BuilderKind, type BuilderRepeat, type BuilderStep, type HeartBasis,
@@ -595,7 +595,7 @@ function StepRow(props: RowProps) {
 function ExerciseCard(props: RowProps) {
   const { step, doc, n, numbers, browser, exercises, exerciseNote, dragging, dropSide, canUp, canDown, onChange, onRemove, onMove, grip, onDragOver, onDrop } = props;
   const station = doc.sport === "hyrox";
-  const options = station ? exercises.filter((e) => (e.kind ?? 0) > 0) : exercises;
+  const options = station ? hyroxStations(exercises, step.exercise?.id) : exercises;
   const targets = targetsFor(doc.sport, step);
   const rest = step.restSeconds ?? 60;
   const named = Boolean(step.exercise || (browser && step.name?.trim()) || step.coros);

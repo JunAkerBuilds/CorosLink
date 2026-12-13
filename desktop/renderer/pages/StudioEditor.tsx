@@ -18,7 +18,7 @@ import {
 } from "../../watchface/engine/watchfaceSimulation";
 import {
   allLayersOf, buildInput, clickOrder, colour, colourOf, detailsOf, editMode, grouped, initialDesign, isChartPart, LAYER_GROUPS, layersOf, masterSize, moveTo,
-  openFaceSource, previewTreesOf, renderFace, renderWebsitePreviewAnimation, resolutionOf, rowOf, rowsOf, separateTime, setVisible, sourceDetailsOf, spotActive, spotKeyOf, spotsOf, supportsAlwaysOn,
+  facePainter, openFaceSource, previewTreesOf, renderFace, renderWebsitePreviewAnimation, resolutionOf, rowOf, rowsOf, separateTime, setVisible, sourceDetailsOf, spotActive, spotKeyOf, spotsOf, supportsAlwaysOn,
   type Design, type EditorLayer, type FaceSource, type Mode, type SpotChoice,
 } from "../studioFace";
 import { currentGesture } from "../studioGesture";
@@ -77,6 +77,11 @@ const ICON: Partial<Record<EditorLayer["kind"], string>> = {
 
 /** The face being edited, its name and its undo steps (name and design together). */
 interface Snapshot { name: string; design: Design }
+interface Shot {
+  frame: HTMLCanvasElement;
+  design: Design;
+  parts?: { under: HTMLCanvasElement; over: HTMLCanvasElement };
+}
 interface Doc { now: Snapshot | null; past: Snapshot[]; future: Snapshot[] }
 
 /** The inspector's width: dragged by its left edge, kept on this computer, 280–600 px. */
@@ -127,12 +132,11 @@ export default function StudioEditor() {
   const [snapped] = useState(snapStore);
   const [sim, setSim] = useState<WatchfaceSimulation>(() => createWatchfaceSimulation());
   const [speed, setSpeed] = useState<SimSpeed>("min");
-  // The face as last drawn, with the design it was drawn from, and which drawing the page has on screen.
-  const [shot, setShot] = useState<{ src: string; design: Design; parts?: { under: string; over: string } } | null>(null);
+  // The last complete frame and the design it represents.
+  const [shot, setShot] = useState<Shot | null>(null);
   // The animation on the canvas: playing, or held on one frame picked in the inspector.
   const [playback, setPlayback] = useState<AnimationPlayback>({ playing: true, still: 0 });
-  const [onScreen, setOnScreen] = useState<string | null>(null);
-  const frame = shot?.src ?? null;
+  const frame = shot?.frame ?? null;
   // A drag in progress: the layers moving. How far they've gone is on the face box as --st-drag-x / --st-drag-y, set
   // straight on the element each frame, so a pointer move doesn't render the editor again. `held` keeps the drag
   // frames on screen after the drop until the face drawn at the new place is.
@@ -246,37 +250,48 @@ export default function StudioEditor() {
   // The simulation's clock: one tick a tenth of a second, at the chosen speed.
   useEffect(() => {
     if (!sim.playing) return;
-    const tm = setInterval(() => setSim((s) => ({ ...s, dateTime: advanceSimulationDateTime(s.dateTime, SIM_SPEEDS[speed] / 10) })), 100);
+    const tm = setInterval(() => {
+      if (!document.hidden) setSim((s) => ({ ...s, dateTime: advanceSimulationDateTime(s.dateTime, SIM_SPEEDS[speed] / 10) }));
+    }, 100);
     return () => clearInterval(tm);
   }, [sim.playing, speed]);
   const scenario = useMemo(() => activeSimulationScenario(sim), [sim]);
 
   // The watch, drawn by the engine. One drawing at a time; a newer request replaces one still waiting.
   const pixels = Math.min(800, Math.round(FACE_PX * zoom * (typeof devicePixelRatio === "number" ? devicePixelRatio : 1)));
-  const queue = useRef<{ running: boolean; next: (() => Promise<{ src: string; design: Design; parts?: { under: string; over: string } }>) | null }>({ running: false, next: null });
-  useEffect(() => {
-    if (!source || !design) return;
-    const q = queue.current;
-    // With an animation, the face is also drawn in two parts the frames play between (the watch draws them over the
-    // background and under the time and data).
+  const latest = useRef({ design });
+  const queue = useRef<{ running: boolean; next: (() => Promise<Shot>) | null }>({ running: false, next: null });
+  const paint = useMemo(() => {
+    if (!source || !design) return null;
+    // Prepare only when this design reaches the head of the queue.
+    let painter: ReturnType<typeof facePainter> | undefined;
     const animated = mode === "current" && !!resolveWatchfaceModeDesign(design, mode).animation?.enabled;
-    q.next = async () => {
-      const [src, under, over] = await Promise.all([renderFace(source, design, mode, pixels, scenario, true, choice, undefined, tree || undefined),
-        animated ? renderFace(source, design, mode, pixels, scenario, true, choice, "under", tree || undefined) : undefined,
-        animated ? renderFace(source, design, mode, pixels, scenario, true, choice, "over", tree || undefined) : undefined]);
-      return { src, design, parts: under && over ? { under, over } : undefined };
+    return async (reading: typeof scenario): Promise<Shot> => {
+      painter ??= facePainter(source, design, mode, pixels, true, choice, tree || undefined);
+      const [frame, under, over] = await Promise.all([painter(reading),
+        animated ? painter(reading, "under") : undefined, animated ? painter(reading, "over") : undefined]);
+      return { frame, design, parts: under && over ? { under, over } : undefined };
     };
+  }, [source, design, mode, pixels, choice, tree]);
+  useEffect(() => {
+    if (!paint) return;
+    const q = queue.current;
+    q.next = () => paint(scenario);
     if (q.running) return;
     q.running = true;
     void (async () => {
       while (q.next) {
         const work = q.next;
         q.next = null;
-        try { setShot(await work()); } catch (e) { console.warn("Studio couldn't draw the face.", e); }
+        try {
+          const done = await work();
+          setShot(done);
+          if (done.design === latest.current.design) setHeld((h) => h?.from === done.design ? h : null);
+        } catch (e) { console.warn("Studio couldn't draw the face.", e); }
       }
       q.running = false;
     })();
-  }, [source, design, mode, pixels, scenario, choice, tree]);
+  }, [paint, scenario]);
 
   // The layers as listed: images that share a place on the watch are one row (studioFace.ts, "Spots").
   const spots = useMemo(() => (source && design ? spotsOf(allLayersOf(source, design, mode)) : []), [source, design, mode]);
@@ -359,8 +374,7 @@ export default function StudioEditor() {
   const scenarioNow = useRef(scenario);
   const choiceNow = useRef(choice);
   const framesNow = useRef(frames);
-  const latest = useRef({ design, shot });
-  useEffect(() => { scenarioNow.current = scenario; choiceNow.current = choice; framesNow.current = frames; latest.current = { design, shot }; });
+  useEffect(() => { scenarioNow.current = scenario; choiceNow.current = choice; framesNow.current = frames; latest.current = { design }; });
   // `?check=placement` (the placement smoke run, smokeStudioPlacement.ts): once the face is open, checks that every
   // layer sits in the export where the preview shows it, after a move too, and in its drag picture. Loaded only then.
   const placementRun = useRef(false);
@@ -384,14 +398,8 @@ export default function StudioEditor() {
       if (ink && latest.current.design === root) edit((x) => fn(x, ink));
     } catch (e) { setProblem(said(e)); } finally { setAligning(false); }
   }, [source, mode, scenario, choice, edit, aligning]);
-  // After a drop the drag frames stay until the face drawn from the moved design is on screen; the picture's own
-  // "shown" event lets them go.
-  // Only while the drop is the latest change: any later edit or undo ends it.
-  const holding = held && doc.past[doc.past.length - 1]?.design === held.from && !redrawn(held, design, shot, onScreen) ? held : null;
-  const shownNow = useCallback((src: string) => {
-    setOnScreen(src);
-    setHeld((h) => (h && redrawn(h, latest.current.design, latest.current.shot, src) ? null : h));
-  }, []);
+  // FaceCanvas installs the new drawing before paint, so a drag can end in the same commit as its redraw.
+  const holding = held && doc.past[doc.past.length - 1]?.design === held.from && design !== held.from && shot?.design !== design ? held : null;
   const waiting = !!holding;
   useEffect(() => {
     // Not while a drop waits for its redraw: that drawing comes first.
@@ -1302,7 +1310,7 @@ export default function StudioEditor() {
           <div className="st-canvas-face" onPointerDown={(e) => { if (e.target === e.currentTarget) setSel(null); }}>
             <div className="st-bezel" style={{ width: FACE_PX * zoom, height: FACE_PX * zoom }}>
               <div ref={faceBox} className="st-face-box" onDragStart={(e) => e.preventDefault()} onPointerLeave={() => { if (!drag) { setHover(null); setHoverChartPart(null); } }}>
-                <FaceView src={frame} size={FACE_PX * zoom} label={t("{name} on {watch}", { name, watch: watch.label })} over={over} onShown={shownNow}>
+                <FaceView src={frame} size={FACE_PX * zoom} label={t("{name} on {watch}", { name, watch: watch.label })} over={over}>
                   {guides ? <div className="st-safe" aria-hidden="true" /> : null}
                   <SnapMarks store={snapped} scale={scale} guide={guide} gap={gap} />
                   {left === "add" ? items.filter((i) => !i.added && i.bounds).map((i) => (
@@ -1472,10 +1480,6 @@ const SPOT_ICON: Record<string, string> = { bluetoothStatus: "bt", bluetoothOff:
 const LIBRARY_ORDER = ["time", "health", "activity", "weather", "training", "charts", "device", "basic"] as const;
 /** Rows that open a file picker. */
 const PICKS = new Set(["art:image", "animation"]);
-
-/** Whether the face on screen is the one drawn after a drop (or the drop changed nothing). */
-const redrawn = (held: { from: Design }, design: Design | null, shot: { src: string; design: Design } | null, onScreen: string | null) =>
-  design === held.from || (!!shot && shot.design === design && onScreen === shot.src);
 
 interface Snapped { lines: SnapGuide[]; gaps: SnapGap[]; outlines: Box[] }
 const NO_SNAP: Snapped = { lines: [], gaps: [], outlines: [] };

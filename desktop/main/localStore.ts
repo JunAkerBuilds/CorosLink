@@ -5,6 +5,8 @@
 // runs on it, and the paired phone syncs to it the same way (phones/).
 import { randomBytes } from "node:crypto";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { compareNotes, NOTE_COLLECTION, readNote } from "@/lib/ai/workoutNote";
+import { keepPackedBlocks } from "@/data/sync/size";
 import { canonical } from "@/data/sync/canonical";
 
 export const LOCAL_TOKEN_PREFIX = "clink_local_";
@@ -37,11 +39,12 @@ const refuse = (status: number, code: string, message: string): Response => repl
 
 export class LocalStore {
   private readonly db: DatabaseSync;
+  private lastStatus?: { items: number; bytes: number; updatedAt: string | null; cursor: number };
   private readonly q: Record<string, StatementSync>;
   /** The token the app's own session carries; asked for on every sync call so nothing else on this computer reads it. */
   readonly token: string;
 
-  constructor(file: string) {
+  constructor(readonly file: string) {
     this.db = new DatabaseSync(file);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -51,6 +54,8 @@ export class LocalStore {
         deleted INTEGER NOT NULL DEFAULT 0, body TEXT, PRIMARY KEY (collection, id)
       ) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS items_by_version ON items (version);
+      CREATE INDEX IF NOT EXISTS activity_start ON items(json_extract(body, '$.start'))
+        WHERE collection = 'activity' AND deleted = 0;
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
     this.q = {
@@ -60,18 +65,21 @@ export class LocalStore {
       setWipedAt: this.db.prepare("INSERT INTO meta (key, value) VALUES ('wipedAt', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"),
       token: this.db.prepare("SELECT value FROM meta WHERE key = 'token'"),
       setToken: this.db.prepare("INSERT INTO meta (key, value) VALUES ('token', ?)"),
+      exists: this.db.prepare("SELECT deleted FROM items WHERE collection = ? AND id = ?"),
       one: this.db.prepare("SELECT * FROM items WHERE collection = ? AND id = ?"),
       after: this.db.prepare("SELECT * FROM items WHERE version > ? ORDER BY version LIMIT ?"),
-      waiting: this.db.prepare("SELECT COUNT(*) AS n FROM items WHERE version > ?"),
+      waiting: this.db.prepare("SELECT EXISTS(SELECT 1 FROM items WHERE version > ?) AS n"),
       put: this.db.prepare(`INSERT INTO items (collection, id, version, updated_at, deleted, body) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(collection, id) DO UPDATE SET version = excluded.version, updated_at = excluded.updated_at, deleted = excluded.deleted, body = excluded.body`),
-      status: this.db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(body)), 0) AS bytes FROM items WHERE deleted = 0"),
+      status: this.db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(octet_length(body)), 0) AS bytes FROM items WHERE deleted = 0"),
       newest: this.db.prepare("SELECT MAX(updated_at) AS at FROM items"),
       live: this.db.prepare("SELECT COUNT(*) AS n FROM items WHERE deleted = 0"),
       count: this.db.prepare("SELECT COUNT(*) AS n FROM items WHERE deleted = 0 AND collection = ?"),
       wipe: this.db.prepare("DELETE FROM items"),
       everything: this.db.prepare("SELECT * FROM items WHERE deleted = 0 AND body IS NOT NULL ORDER BY collection, id"),
       collection: this.db.prepare("SELECT * FROM items WHERE deleted = 0 AND body IS NOT NULL AND collection = ? ORDER BY id"),
+      nearby: this.db.prepare(`SELECT id, body FROM items INDEXED BY activity_start WHERE collection = 'activity' AND deleted = 0
+        AND json_extract(body, '$.start') BETWEEN ? AND ? ORDER BY id`),
       versions: this.db.prepare("SELECT id, version FROM items WHERE deleted = 0 AND body IS NOT NULL AND collection = ? ORDER BY id"),
     };
     const saved = this.q.token.get() as { value: string } | undefined;
@@ -136,6 +144,13 @@ export class LocalStore {
     return (this.q.collection.all(collection) as unknown as DbRow[]).map((r) => ({ id: r.id, version: r.version, body: JSON.parse(r.body ?? "{}") as Record<string, unknown> }));
   }
 
+  /** Look for a watch/phone twin without parsing the athlete's whole history. */
+  activitiesNear(start: number, radius: number): { id: string; body: Record<string, unknown> }[] {
+    return this.q.nearby.all(start - radius, start + radius).map((row) => ({
+      id: String(row.id), body: JSON.parse(String(row.body)) as Record<string, unknown>,
+    }));
+  }
+
   /** One collection's live ids and versions without reading or parsing bodies (for change checks like CoachHub). */
   versions(collection: string): { id: string; version: number }[] {
     return this.q.versions.all(collection) as unknown as { id: string; version: number }[];
@@ -163,7 +178,11 @@ export class LocalStore {
 
   /** Whether the store has ever held the item: live, or deleted since (a deletion marker). */
   known(collection: string, id: string): boolean {
-    return this.q.one.get(collection, id) !== undefined;
+    return this.q.exists.get(collection, id) !== undefined;
+  }
+
+  hasLive(collection: string, id: string): boolean {
+    return this.q.exists.get(collection, id)?.deleted === 0;
   }
 
   /**
@@ -184,7 +203,7 @@ export class LocalStore {
       }
       if (!isBag(change.body)) throw new Error("The store refused a write (400).");
       const bodyJson = canonical(change.body);
-      if (bodyJson.length > MAX_ITEM) { skipped++; continue; }
+      if (Buffer.byteLength(bodyJson) > MAX_ITEM) { skipped++; continue; }
       prepared.push({ collection: change.collection, id: change.id, bodyJson, base: change.base });
     }
     if (!prepared.length) return { written, conflicts, skipped };
@@ -238,9 +257,13 @@ export class LocalStore {
       return reply({ items });
     }
     if (url.pathname === "/api/v1/me/sync/status" && request.method === "GET") {
-      const { n, bytes } = this.q.status.get() as { n: number; bytes: number };
-      const { at } = this.q.newest.get() as { at: string | null };
-      return reply({ items: Number(n), bytes: Number(bytes), updatedAt: at, cursor: this.cursor });
+      const cursor = this.cursor;
+      if (this.lastStatus?.cursor !== cursor) {
+        const { n, bytes } = this.q.status.get() as { n: number; bytes: number };
+        const { at } = this.q.newest.get() as { at: string | null };
+        this.lastStatus = { items: Number(n), bytes: Number(bytes), updatedAt: at, cursor };
+      }
+      return reply(this.lastStatus);
     }
     if (url.pathname !== "/api/v1/me/sync") return refuse(404, "NOT_FOUND", "Not found.");
     if (request.method === "GET") return this.pull(url);
@@ -258,12 +281,15 @@ export class LocalStore {
     if (!Number.isInteger(since) || since < 0 || !Number.isInteger(limit)) return refuse(400, "INVALID_SYNC", "since and limit must be whole numbers.");
     // A cursor from before a wipe: the client drops its cache and starts again from 0.
     if (since > this.cursor || (since > 0 && since <= this.wipedAt)) return reply({ items: [], cursor: 0, more: false });
+    // Coach reads in this process. Yield between smaller pages so decoding a library of
+    // recordings leaves time for window events. A single large row still advances the cursor.
+    const budget = url.searchParams.get("compact") === "1" ? 192 * 1024 : MAX_PAGE;
     const items: Row[] = [];
     let bytes = 0;
     for (const dbRow of this.q.after.iterate(since, limit) as IterableIterator<DbRow>) {
-      // Measure envelope + raw body size before JSON.parse so rows past MAX_PAGE are never parsed.
-      const size = (dbRow.body?.length ?? 0) + dbRow.collection.length + dbRow.id.length + 96;
-      if (items.length > 0 && bytes + size > MAX_PAGE) break;
+      // Measure envelope + raw body size before JSON.parse so rows past this page are never parsed.
+      const size = Buffer.byteLength(dbRow.body ?? "") + dbRow.collection.length + dbRow.id.length + 96;
+      if (items.length > 0 && bytes + size > budget) break;
       items.push(toRow(dbRow));
       bytes += size;
     }
@@ -292,9 +318,27 @@ export class LocalStore {
           this.q.put.run(collection, id, ++cursor, at, 1, null);
           return { collection, id, version: cursor, changed: true };
         }
-        const bodyJson = change.bodyJson!;
+        let bodyJson = change.bodyJson!;
+        if (collection === "coach.message" && found?.body?.includes('"packedBlocks"') && !deleted) {
+          const incoming = JSON.parse(bodyJson) as unknown;
+          const kept = keepPackedBlocks(JSON.parse(found.body), incoming);
+          if (kept !== incoming) {
+            bodyJson = canonical(kept);
+            if (Buffer.byteLength(bodyJson) > MAX_ITEM) return { collection, id, version: found.version, changed: false, conflict: true };
+          }
+        }
         if (found && !deleted && found.body === bodyJson) return { collection, id, version: found.version, changed: false };
-        if (moved) return { collection, id, version: found!.version, changed: false, conflict: true };
+        let upgradesFacts = false;
+        // A stale workout note is already superseded. Retrying the same body cannot resolve it.
+        if (collection === NOTE_COLLECTION && found?.body && !deleted) {
+          const held = readNote(JSON.parse(found.body)), incoming = readNote(JSON.parse(bodyJson));
+          // A phone might have uploaded a legacy note while a rewrite was in flight.
+          upgradesFacts = !!held && !!incoming && (incoming.factsVersion ?? 0) > (held.factsVersion ?? 0);
+          if (held && (!incoming || compareNotes(incoming, held) <= 0)) {
+            return { collection, id, version: found.version, changed: false };
+          }
+        }
+        if (moved && !upgradesFacts) return { collection, id, version: found!.version, changed: false, conflict: true };
         this.q.put.run(collection, id, ++cursor, at, 0, bodyJson);
         return { collection, id, version: cursor, changed: true };
       });
@@ -310,7 +354,7 @@ export class LocalStore {
   }
 
   private push(raw: string): Response {
-    if (raw.length > MAX_REQUEST) return refuse(413, "SYNC_TOO_LARGE", "At most 1 MB per request.");
+    if (Buffer.byteLength(raw) > MAX_REQUEST) return refuse(413, "SYNC_TOO_LARGE", "At most 1 MB per request.");
     let parsed: unknown;
     try { parsed = JSON.parse(raw); } catch { return refuse(400, "INVALID_SYNC", "Send JSON."); }
     const changes = isBag(parsed) ? parsed.changes : null;
@@ -328,7 +372,7 @@ export class LocalStore {
       }
       if (!isBag(change.body)) return refuse(400, "INVALID_SYNC", "A change needs a body or deleted: true.");
       const bodyJson = canonical(change.body);
-      if (bodyJson.length > MAX_ITEM) return refuse(400, "INVALID_SYNC", "An item is larger than 256 KB.");
+      if (Buffer.byteLength(bodyJson) > MAX_ITEM) return refuse(400, "INVALID_SYNC", "An item is larger than 256 KB.");
       prepared.push({ collection: change.collection, id: change.id, bodyJson, base });
     }
     const { results, cursor } = this.applyPrepared(prepared);

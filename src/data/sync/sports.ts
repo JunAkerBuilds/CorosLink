@@ -1,6 +1,7 @@
 // Synced items → the Sports hub and each sport's page. Pure: plain bodies and `now` in, the
 // screens' types out. Headlines and section names follow the phone (SportFindings.swift, SwimFindings.swift,
 // SportPages.swift); the numbers come from src/lib/sports.ts.
+import { climbOf, supportsElevation } from "@/lib/activityElevation";
 import type {
   Bar, BarChart, Chip, Figure, HoursWeek, HubCard, HubRing, LineChart, Missing, PowerTile, RecentSession, RidePage, RunPage, SplitShare, SportPage, Sports, SportsHub, Standout, SwimPage, Tile,
 } from "@/data/sports";
@@ -93,7 +94,7 @@ export function actFromNative(n: NativeActivity): SportAct | null {
     id: n.id, at: refToDate(n.start), family: familyOf(n.sport, n.sportCode), kind: kindOf(n.sport, n.sportCode),
     name: typeof n.name === "string" && n.name.trim() ? n.name : t(SPORT_TITLE[n.sport] ?? SPORT_TITLE.other),
     meters: positive(n.distanceMeters), seconds: positive(n.durationSeconds) ?? 0, avgHr: positive(n.averageHR),
-    climbM: finite(n.elevationGain) ? n.elevationGain : null, avgPowerW: positive(n.averagePower),
+    supportsElevation: supportsElevation(n), climbM: climbOf(n), avgPowerW: positive(n.averagePower),
   };
 }
 
@@ -126,7 +127,7 @@ export function recordingFrom(act: SportAct, body: ActivityDetailBody): Recordin
     dist = [0];
     for (let i = 1; i < n; i++) dist.push(dist[i - 1] + ((Math.max(0, speed[i - 1]) + Math.max(0, speed[i])) / 2) * Math.max(0, t[i] - t[i - 1]));
   }
-  return { id: act.id, at: act.at, t, hr: same(s.hr), power: same(s.powerW), speed, dist, elev: same(s.elevationM) };
+  return { id: act.id, at: act.at, t, hr: same(s.hr), power: same(s.powerW), speed, dist, elev: act.supportsElevation === false ? undefined : same(s.elevationM) };
 }
 
 /** A pool swim's lengths, when its detail has them. The pool is the file's, or the swim's distance over its lengths. */

@@ -233,8 +233,21 @@ describe("the library and sending", () => {
     expect(findOnWatch(track, [w("RUN.MP3")])).toBeTruthy();
     expect(findOnWatch(track, [w("Run.mp3", 99)])).toBeUndefined();
     expect(findOnWatch({ ...track, sentAs: "Run (1).mp3" }, [w("Run (1).mp3")])).toBeTruthy();
+    const either = { ...track, sentAs: "Run (1).mp3" };
+    expect(findOnWatch(either, [w("Run.mp3"), w("Run (1).mp3")])?.path).toBe("Run.mp3");
+    expect(findOnWatch(either, [w("Run (1).mp3"), w("Run.mp3")])?.path).toBe("Run (1).mp3");
     const accented = { ...track, file: "KAROL G, Tiësto - PROVENZA - REMIX.mp3".normalize("NFC") };
     expect(findOnWatch(accented, [w(accented.file.normalize("NFD"))])).toBeTruthy();
+  });
+
+  it("polls only progress while the watch scan and library are unchanged", async () => {
+    const drive = new WatchDrive({ volumes: async () => [] });
+    const media = new MediaService(folder(), drive);
+    const before = await media.state();
+    const poll = async () => (await media.answer(new Request("clink://app/api/desktop/media?since=" + before.revision))).json();
+    expect(await poll()).toEqual({ revision: before.revision, ejected: false, job: null, downloading: 0 });
+    drive.invalidate();
+    expect(await poll()).toMatchObject({ watch: { connected: false }, library: [] });
   });
 
   it("refuses writes that don't come from the app's own pages", async () => {

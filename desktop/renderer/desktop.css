@@ -8,6 +8,11 @@
 }
 [data-titlebar="inset"] :is(a, button, input, select, textarea, [role="button"], [role="switch"], kbd) { -webkit-app-region: no-drag; app-region: no-drag; }
 [data-titlebar="inset"] .rail { padding-top: 46px; }
+/* Coach's list starts below the strip, open or folded: with the sidebar folded, its window buttons and arrows reach over
+   the list. So Coach's full-height page doesn't drop below the arrows the way other screens do (historyArrows.css):
+   folding the sidebar moves nothing on it. */
+[data-titlebar="inset"] .co-list { padding-top: 52px; }
+[data-titlebar="inset"] .rail[data-collapsed="true"] ~ .shell-main:has(> .co-wrap) { padding-top: 0; }
 
 /* Windows and Linux, the same seamless window (desktop/main/windowChrome.ts): no title bar or menu strip, the
    minimise, maximise and close buttons over the top-right corner, and the same drag strip along the top edge.

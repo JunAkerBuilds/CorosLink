@@ -8,9 +8,10 @@ import {
   type SleepNight, dayMinutes, isBroken, isNapsOnly, lastNight, latestNight, longestPieceMinutes, napPoints, nightPoints, utcCalendar,
 } from "./insights";
 import { type CalendarDay, dayKey, utcCalendarDay } from "./native";
+import { WatchProfile } from "./profile";
 import {
-  type SleepProfile, defaultSleepProfile, insightsFromHistory, newWatchHealth, recordDailyHistory, recordProfile, restingHeartRate,
-  scheduleContains,
+  type SleepProfile, defaultSleepProfile, healthFromJSON, healthToJSON, insightsFromHistory, newWatchHealth, recordDailyHistory, recordProfile,
+  restingHeartRate, scheduleContains, watchTraining,
 } from "./watchHealth";
 
 const day = (year: number, month: number, d: number): CalendarDay => ({ year, month, day: d });
@@ -86,6 +87,33 @@ describe("watch health", () => {
     expect(health.insights.fitness).toBeUndefined(); // a profile without heart rates adds nothing
     recordProfile(health, { maxHR: 196, thresholdHR: 171, ftp: 0 });
     expect(health.insights.fitness).toEqual({ thresholdHR: 171, maxHR: 196, predictions: [] });
+  });
+
+  it("keeps the profile's threshold pace and zones on this computer, for watch.state's training numbers", () => {
+    const health = newWatchHealth();
+    expect(watchTraining(health)).toBeUndefined();
+    // A profile with no zones or threshold pace set adds neither.
+    recordProfile(health, Object.assign(new WatchProfile(), { maxHR: 196, thresholdHR: 171 }));
+    expect([health.zones, health.insights.fitness?.thresholdPace]).toEqual([undefined, undefined]);
+    const profile = Object.assign(new WatchProfile(), { maxHR: 196, thresholdHR: 171, thresholdPace: 270_000, thresholdHRZones: [140, 152, 162, 171, 180] });
+    profile.zoneType = "threshold";
+    recordProfile(health, profile);
+    const zones = {
+      basis: "threshold",
+      zones: [
+        { zone: 1, fromBpm: null, toBpm: 139 }, { zone: 2, fromBpm: 140, toBpm: 152 }, { zone: 3, fromBpm: 153, toBpm: 162 },
+        { zone: 4, fromBpm: 163, toBpm: 171 }, { zone: 5, fromBpm: 172, toBpm: 180 }, { zone: 6, fromBpm: 181, toBpm: null },
+      ],
+    };
+    expect(health.zones).toEqual(zones);
+    // Seconds per km, as COROS's fitness numbers give it.
+    expect(health.insights.fitness?.thresholdPace).toBe(270);
+    expect(watchTraining(health)).toEqual({ thresholdHr: 171, maxHr: 196, thresholdPaceSecPerKm: 270, hrZones: zones });
+    // Kept in health.json; a damaged entry there is dropped, never the rest of the file.
+    const json = JSON.parse(JSON.stringify(healthToJSON(health))) as Record<string, unknown>;
+    expect(healthFromJSON(json).zones).toEqual(zones);
+    const damaged = healthFromJSON({ ...json, zones: { basis: "threshold", zones: [{ zone: 1, fromBpm: "x" }] } });
+    expect([damaged.zones, damaged.insights.fitness?.thresholdHR]).toEqual([undefined, 171]);
   });
 
   it("counts exercise time from the watch", () => {

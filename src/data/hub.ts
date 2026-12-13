@@ -267,12 +267,12 @@ function setSession(next: HubSessionInfo): HubSessionInfo {
   return next;
 }
 
-async function call<T>(path: string, init?: { method: "POST" | "PUT" | "DELETE"; body?: unknown }): Promise<T> {
+async function call<T>(path: string, init?: { method?: "POST" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal }): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api/hub/${path}`, {
-      method: init?.method ?? "GET", credentials: "same-origin", cache: "no-store",
-      headers: { Accept: "application/json", ...(init ? { "X-Clink-Hub": "1" } : {}), ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      method: init?.method ?? "GET", signal: init?.signal, credentials: "same-origin", cache: "no-store",
+      headers: { Accept: "application/json", ...(init?.method ? { "X-Clink-Hub": "1" } : {}), ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
   } catch {
@@ -299,14 +299,14 @@ async function call<T>(path: string, init?: { method: "POST" | "PUT" | "DELETE";
 const query = (values: Record<string, string>): string => new URLSearchParams(values).toString();
 
 /** Who is signed in to COROS here. `verify` also asks COROS whether the session still stands. */
-export async function hubSession(verify = false): Promise<HubSessionInfo> {
+export async function hubSession(verify = false, signal?: AbortSignal): Promise<HubSessionInfo> {
   const mine = ++turn;
   try {
-    const info = await call<HubSessionInfo>(verify ? "session?verify=1" : "session");
+    const info = await call<HubSessionInfo>(verify ? "session?verify=1" : "session", { signal });
     return mine === turn ? setSession(info) : current ?? info;
   } catch (error) {
     // Never leave a screen waiting on a read that failed.
-    if (current === undefined) setSession({ state: "signedOut" });
+    if (!signal?.aborted && current === undefined) setSession({ state: "signedOut" });
     throw error;
   }
 }
@@ -360,8 +360,8 @@ export function useHubSession(): HubSessionInfo | undefined {
 // MARK: Calendar
 
 /** Every day from `from` to `to` (at most 400 days), in order, each with its planned workouts. */
-export async function hubCalendar(from: HubDay, to: HubDay): Promise<Loaded<HubCalendarDay[]>> {
-  return fromCoros((await call<{ days: HubCalendarDay[] }>(`calendar?${query({ from, to })}`)).days);
+export async function hubCalendar(from: HubDay, to: HubDay, signal?: AbortSignal): Promise<Loaded<HubCalendarDay[]>> {
+  return fromCoros((await call<{ days: HubCalendarDay[] }>(`calendar?${query({ from, to })}`, { signal })).days);
 }
 
 /**

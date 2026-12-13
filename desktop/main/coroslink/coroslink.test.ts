@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { MAX_ITEM_BYTES, readBody } from "@/data/sync/size";
 import { refToMs } from "@/data/sync/native";
 import type { RouteSave } from "../../maps/types";
 import { ActivityRules } from "../activities/duplicates";
@@ -269,6 +270,27 @@ describe("bringing it over", () => {
     expect(tiles.links.detail).toMatch(/Strava again later/);
     // Coach's AI, two MCP servers, the routing key.
     expect(tiles.prefs.figure).toBe("4");
+  });
+
+  it("packs a plan that passes a character limit but exceeds the sync byte limit, preserving every entry", async () => {
+    const { source, store, host } = setup();
+    const db = new DatabaseSync(path.join(source, "coroslink.sqlite"));
+    const description = "跑".repeat(90_000);
+    db.prepare("UPDATE training_plans SET document_json = json_set(document_json, '$.entries[0].workout.description', ?) WHERE source = 'local'").run(description);
+    db.close();
+    expect(Buffer.byteLength(description)).toBeGreaterThan(MAX_ITEM_BYTES);
+    const move = new CorosLinkMove(host);
+    await move.start(["plans"]);
+    await move.running;
+    const saved = store.list("training.plan");
+    expect(saved).toHaveLength(1);
+    expect(Buffer.byteLength(JSON.stringify(saved[0].body))).toBeLessThanOrEqual(MAX_ITEM_BYTES);
+    expect(readBody("training.plan", saved[0].body)).toMatchObject({
+      id: "plan:7d1e",
+      entries: [{ id: "entry:1", workout: { description, doc: expect.any(Object) } }, { id: "entry:2", kind: "rest" }],
+    });
+    expect(store.list("training.workout").length).toBeGreaterThan(0);
+    store.close();
   });
 
   it("copies into C-LINK, leaves CorosLink's folder exactly as it was, and adds nothing the second time", async () => {

@@ -1,4 +1,5 @@
 // Synced items → calendar entries and week totals. Pure: plain item bodies and `now` in.
+import { climbOf } from "@/lib/activityElevation";
 import type { CalendarEntry, CalendarSport, WeekTotals } from "@/data/training";
 import { mondayOf } from "@/lib/calendar";
 import { t } from "@/lib/i18n";
@@ -34,7 +35,7 @@ export function syncedEntries(
     metres: p.a.distanceMeters && p.a.distanceMeters > 0 ? p.a.distanceMeters : undefined,
     seconds: p.a.durationSeconds && p.a.durationSeconds > 0 ? p.a.durationSeconds : undefined,
     load: p.a.trainingLoad != null && p.a.trainingLoad > 0 ? Math.round(p.a.trainingLoad) : undefined,
-    elevation: p.a.elevationGain != null && p.a.elevationGain > 0 ? p.a.elevationGain : undefined,
+    elevation: climbOf(p.a) ?? undefined,
   }));
   const routineOf = new Map(routines.map((r) => [r.id, r]));
   const plans: CalendarEntry[] = planned

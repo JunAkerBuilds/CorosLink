@@ -14,11 +14,15 @@
 // - A strength workout a phone sent without the watch's sets gets its FIT file once, for the sets in it.
 // - A pool swim whose detail has no lengths yet has its FIT file read once (the one kept here, else COROS's), for the
 //   lengths in it.
+// - An activity here with COROS's id and no detail (moved from CorosLink, which kept only what COROS lists) gets its
+//   FIT file too: newest first, at most 50 a run, with runs every few minutes until none is left. One COROS has no
+//   file for is left alone for 30 days.
 // - The first run reaches back 30 days; later runs from the day before the last complete one. At most 50 new
 //   activities a run, so a long gap fills over a few runs without holding COROS for minutes.
 // - Older history comes in behind that: once a run has caught up, what is left of its 50 goes back through the
 //   account 90 days at a time, newest first, until two years in a row have nothing (or 2010). While it is filling,
 //   runs come every few minutes rather than every half hour, so a long history is in within hours of signing in.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
@@ -35,6 +39,8 @@ const FIRST_DAYS = 30;
 const LOOK_BACK_DAYS = 30;
 const MAX_NEW = 50;
 const MAX_TRIES = 3;
+/** An activity COROS gave no file for is asked about again after this long. */
+const NO_FILE_DAYS = 30;
 /** Older history: how much of it one list call covers, how many calls a run makes at most, and when to stop. */
 const HISTORY_WINDOW_DAYS = 90;
 const HISTORY_WINDOWS_A_RUN = 8;
@@ -53,6 +59,8 @@ export interface ImportStore {
   get(collection: string, id: string): Body | undefined;
   known(collection: string, id: string): boolean;
   write(changes: readonly { collection: string; id: string; body?: object }[]): unknown;
+  list(collection: string): { id: string; body: Body }[];
+  versions(collection: string): { id: string }[];
 }
 
 export interface ImportHost {
@@ -97,6 +105,8 @@ interface Saved {
   history?: { before: string; empty: number; done?: boolean };
   /** The name COROS listed last run for each activity in the run's window, to tell when it has been renamed there. */
   names?: Record<string, string>;
+  /** Activities COROS gave no file for after every try: the day (`YYYYMMDD`) it gave up on each. */
+  noFile?: Record<string, string>;
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -121,24 +131,29 @@ export function importedBody(a: HubActivity): Body | null {
   return isBlip(summary) ? null : activityBody(summary);
 }
 
-/** `detailFromFit` in a worker thread; in-process when the worker isn't built or can't start. */
-export function detailInWorker(script: string): (request: FitDetailRequest) => Promise<Body | null> {
+/**
+ * `detailFromFit` in a worker thread; in-process when the worker isn't built or can't start. A worker that fails
+ * (times out, crashes, stops) gives null, as a file with nothing to make; with `failures: "throw"` it rejects instead,
+ * for a pass that must be made again rather than counted as done.
+ */
+export function detailInWorker(script: string, failures: "null" | "throw" = "null"): (request: FitDetailRequest) => Promise<Body | null> {
   return (request) => {
     const inProcess = () => Promise.resolve(detailFromFit(request.fit, request.sport, request.thresholdHR));
     if (!existsSync(script)) return inProcess();
     let worker: Worker;
     try { worker = new Worker(script); } catch { return inProcess(); }
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       let settled = false;
-      const finish = (detail: Body | null) => {
+      const finish = (detail: Body | null, failure?: string) => {
         if (settled) return;
-        settled = true; clearTimeout(timer); resolve(detail);
+        settled = true; clearTimeout(timer);
+        if (failure && failures === "throw") reject(new Error(failure)); else resolve(detail);
         void worker.terminate();
       };
-      const timer = setTimeout(() => finish(null), 60_000);
+      const timer = setTimeout(() => finish(null, "The FIT worker took too long"), 60_000);
       worker.once("message", (response: FitDetailResponse) => finish(response.detail));
-      worker.once("error", () => finish(null));
-      worker.once("exit", () => finish(null));
+      worker.once("error", () => finish(null, "The FIT worker failed"));
+      worker.once("exit", () => finish(null, "The FIT worker stopped"));
       worker.postMessage(request);
     });
   };
@@ -162,6 +177,8 @@ export class CorosImport {
   /** Strength workouts whose FIT was asked for this time the app runs: not asked again until it restarts. */
   private readonly setsAsked = new Set<string>();
   private readonly lengthsAsked = new Set<string>();
+  /** Activities without a detail beyond the ones this run asked for: the next run comes soon. */
+  private moreMissing = false;
 
   constructor(private readonly host: ImportHost) {
     this.hub = host.hub ?? new TrainingHub();
@@ -173,7 +190,8 @@ export class CorosImport {
       this.saved = { pending: typeof raw.pending === "object" && raw.pending ? raw.pending : {}, ...(typeof raw.through === "string" && /^\d{8}$/.test(raw.through) ? { through: raw.through } : {}),
         ...(typeof raw.lastRun === "string" ? { lastRun: raw.lastRun } : {}), ...(typeof raw.added === "number" ? { added: raw.added } : {}),
         ...(isHistory(raw.history) ? { history: raw.history } : {}),
-        ...(typeof raw.names === "object" && raw.names && !Array.isArray(raw.names) ? { names: Object.fromEntries(Object.entries(raw.names as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string")) } : {}) };
+        ...(typeof raw.names === "object" && raw.names && !Array.isArray(raw.names) ? { names: Object.fromEntries(Object.entries(raw.names as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string")) } : {}),
+        ...(typeof raw.noFile === "object" && raw.noFile && !Array.isArray(raw.noFile) ? { noFile: Object.fromEntries(Object.entries(raw.noFile as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string")) } : {}) };
     } catch {
       this.saved = { pending: {} };
     }
@@ -187,7 +205,25 @@ export class CorosImport {
 
   /** Older history still to come in, and the last run went through: the next run comes soon. */
   private filling(): boolean {
-    return this.status.state === "idle" && !!this.saved.history && !this.saved.history.done;
+    return this.status.state === "idle" && (this.moreMissing || (!!this.saved.history && !this.saved.history.done));
+  }
+
+  /**
+   * Activities here under COROS's id with no detail and none on its way (moved from CorosLink, or listed by a phone
+   * that never sent one) join the ones waiting for their FIT file: newest first, up to a run's allowance.
+   */
+  private queueMissing(today: Date): void {
+    const store = this.host.store();
+    const noFile = this.saved.noFile ?? {};
+    const again = hubDay(new Date(today.getTime() - NO_FILE_DAYS * DAY_MS));
+    for (const [id, day] of Object.entries(noFile)) if (day <= again) delete noFile[id];
+    const have = new Set(store.versions("activity.detail").map((v) => v.id));
+    const missing = store.list("activity")
+      .filter(({ id, body }) => /^\d+$/.test(id) && typeof body.sportCode === "number" && !have.has(id) && !this.saved.pending[id] && !noFile[id])
+      .sort((x, y) => Number(y.body.start ?? 0) - Number(x.body.start ?? 0));
+    const room = Math.max(0, MAX_NEW - Object.keys(this.saved.pending).length);
+    for (const { id, body } of missing.slice(0, room)) this.saved.pending[id] = { sportType: body.sportCode as number, tries: 0 };
+    this.moreMissing = missing.length > room;
   }
 
   /** Runs soon after launch, then every `everyMs` while the app is open. */
@@ -296,30 +332,34 @@ export class CorosImport {
       }
       return this.finish("failed", 0, said(e));
     }
-    let added = 0, capped = false, setsAsked = 0;
+    this.queueMissing(today);
+    let added = 0, capped = false, setsAsked = 0, filled = 0;
+    const batch = this.importBatch(session);
     const namesBefore = this.saved.names ?? {};
     // Kept for what this run lists, so the list never grows past the window.
     this.saved.names = Object.fromEntries(listed.flatMap((a) => (a.name ? [[a.id, a.name]] : [])));
     try {
       // Oldest first, so a capped run leaves the newest for the next one and `through` stays honest.
       for (const a of listed.sort((x, y) => x.startTime - y.startTime)) {
-        if (this.host.localMode()) return this.finish("localMode", added);
+        if (this.host.localMode()) return this.finish("localMode", added + batch.flush());
         const store = this.host.store();
         if (store.known("activity", a.id)) {
           this.takeNewName(store, a, namesBefore[a.id]);
-          if (this.saved.pending[a.id] && store.get("activity", a.id) && !store.get("activity.detail", a.id)) await this.fillDetail(session, a.id);
+          if (this.saved.pending[a.id] && store.get("activity", a.id) && !store.get("activity.detail", a.id)) filled += Number(await this.fillDetail(session, a.id));
           else if (setsAsked < MAX_NEW && (await this.fillSets(session, a) || await this.fillLengths(session, a))) setsAsked++;
           continue;
         }
-        if (added >= MAX_NEW) { capped = true; break; }
-        if (await this.bringIn(session, a)) added++;
+        if (added + batch.size >= MAX_NEW) { capped = true; break; }
+        added += await batch.add(a);
       }
+      added += batch.flush();
       // Caught up: what is left of this run's allowance goes to older history.
       if (!capped) added += await this.olderHistory(session, today, MAX_NEW - added);
       // Activities from before this run's window still waiting for their detail.
       const listedIds = new Set(listed.map((a) => a.id));
-      for (const id of Object.keys(this.saved.pending)) if (!listedIds.has(id)) await this.fillDetail(session, id);
+      for (const id of Object.keys(this.saved.pending)) if (!listedIds.has(id)) filled += Number(await this.fillDetail(session, id));
     } catch (e) {
+      added += batch.flush();
       if (e instanceof Error && e.name === "HubExpired") {
         // What came in so far stays; the next run, with the new session, carries on from the same day.
         if (!again && await this.renewed(session)) return this.go(true);
@@ -329,6 +369,7 @@ export class CorosImport {
     }
     if (!capped) this.saved.through = hubDay(today);
     if (added) this.host.log?.(`COROS import: ${added} activit${added === 1 ? "y" : "ies"} brought in`);
+    if (filled) this.host.log?.(`COROS import: details brought in for ${filled} activit${filled === 1 ? "y" : "ies"} already here`);
     return this.finish("idle", added);
   }
 
@@ -341,17 +382,36 @@ export class CorosImport {
     this.host.log?.("COROS import: an activity was renamed on COROS");
   }
 
-  /** Brings one listed activity in with its detail. False when it is left out or arrived some other way meanwhile. */
-  private async bringIn(session: HubSession, a: HubActivity): Promise<boolean> {
-    const body = importedBody(a);
-    if (!body) return false;
-    const detail = await this.fetchDetail(session, a.id, a.sportType, String(body.sport));
-    // The FIT may have taken a while: a phone or the watch may have brought the activity in meanwhile.
-    if (this.host.store().known("activity", a.id)) return false;
-    this.host.store().write([{ collection: "activity", id: a.id, body }, ...(detail ? [{ collection: "activity.detail", id: a.id, body: detail }] : [])]);
-    if (detail) delete this.saved.pending[a.id];
-    else this.saved.pending[a.id] = { sportType: a.sportType, tries: 1 };
-    return true;
+  /** Bound a batch by count and time. Re-check ownership immediately before the single SQLite write:
+   * the phone may have imported or deleted one of these workouts while the next FIT was downloading. */
+  private importBatch(session: HubSession) {
+    const staged = new Map<string, { body: Body; detail: Body | null; sportType: number }>();
+    const store = this.host.store();
+    let started = 0;
+    const flush = () => {
+      if (!staged.size) return 0;
+      const pending = [...staged].filter(([id]) => !store.known("activity", id));
+      staged.clear();
+      if (!pending.length || this.host.store() !== store) return 0;
+      store.write(pending.flatMap(([id, { body, detail }]) => [
+        { collection: "activity", id, body },
+        ...(detail && !store.known("activity.detail", id) ? [{ collection: "activity.detail", id, body: detail }] : []),
+      ]));
+      for (const [id, { sportType }] of pending) {
+        if (store.known("activity.detail", id)) delete this.saved.pending[id];
+        else this.saved.pending[id] = { sportType, tries: 1 };
+      }
+      return pending.length;
+    };
+    const add = async (a: HubActivity) => {
+      const body = importedBody(a);
+      if (!body || staged.has(a.id)) return 0;
+      if (!staged.size) started = Date.now();
+      const detail = await this.fetchDetail(session, a.id, a.sportType, String(body.sport));
+      staged.set(a.id, { body, detail, sportType: a.sportType });
+      return staged.size >= 8 || Date.now() - started >= 1000 ? flush() : 0;
+    };
+    return { add, flush, get size() { return staged.size; } };
   }
 
   /**
@@ -366,12 +426,16 @@ export class CorosImport {
       const start = new Date(end.getTime() - (HISTORY_WINDOW_DAYS - 1) * DAY_MS);
       const listed = await activities(this.hub, session, hubDay(start), hubDay(end));
       let stoppedOn: string | null = null;
-      for (const a of listed.sort((x, y) => y.startTime - x.startTime)) {
-        if (this.host.localMode()) return added;
-        if (this.host.store().known("activity", a.id)) continue;
-        if (added >= allowance) { stoppedOn = hubDay(new Date(a.startTime * 1000)); break; }
-        if (await this.bringIn(session, a)) added++;
-      }
+      const batch = this.importBatch(session);
+      try {
+        for (const a of listed.sort((x, y) => y.startTime - x.startTime)) {
+          if (this.host.localMode()) break;
+          if (this.host.store().known("activity", a.id)) continue;
+          if (added + batch.size >= allowance) { stoppedOn = hubDay(new Date(a.startTime * 1000)); break; }
+          added += await batch.add(a);
+        }
+      } finally { added += batch.flush(); }
+      if (this.host.localMode()) return added;
       if (stoppedOn) { h.before = hubDay(new Date(fromHubDay(stoppedOn).getTime() + DAY_MS * 1.5)); break; }
       h.before = hubDay(start);
       h.empty = listed.length ? 0 : h.empty + HISTORY_WINDOW_DAYS;
@@ -383,19 +447,24 @@ export class CorosImport {
     return added;
   }
 
-  /** Asks again for the FIT of an activity in without a detail, until it has tried enough. */
-  private async fillDetail(session: HubSession, id: string): Promise<void> {
+  /** Asks again for the FIT of an activity in without a detail, until it has tried enough. True when the detail came in. */
+  private async fillDetail(session: HubSession, id: string): Promise<boolean> {
     const waiting = this.saved.pending[id];
     const store = this.host.store();
     const activity = store.get("activity", id);
-    if (!waiting || !activity || store.get("activity.detail", id)) { delete this.saved.pending[id]; return; }
+    if (!waiting || !activity || store.get("activity.detail", id)) { delete this.saved.pending[id]; return false; }
     const detail = await this.fetchDetail(session, id, waiting.sportType, String(activity.sport ?? "other"));
     if (detail) {
-      if (!this.host.store().get("activity.detail", id)) this.host.store().write([{ collection: "activity.detail", id, body: detail }]);
       delete this.saved.pending[id];
-    } else if (++waiting.tries >= MAX_TRIES) {
-      delete this.saved.pending[id];
+      if (this.host.store().get("activity.detail", id)) return false;
+      this.host.store().write([{ collection: "activity.detail", id, body: detail }]);
+      return true;
     }
+    if (++waiting.tries >= MAX_TRIES) {
+      delete this.saved.pending[id];
+      (this.saved.noFile ??= {})[id] = hubDay(this.now());
+    }
+    return false;
   }
 
   /**
@@ -404,8 +473,9 @@ export class CorosImport {
    */
   private async fillSets(session: HubSession, a: HubActivity): Promise<boolean> {
     const store = this.host.store();
-    const activity = store.get("activity", a.id), had = store.get("activity.detail", a.id);
-    if (activity?.sport !== "strength" || !had || Array.isArray(had.sets) || this.setsAsked.has(a.id)) return false;
+    if (this.setsAsked.has(a.id) || store.get("activity", a.id)?.sport !== "strength") return false;
+    const had = store.get("activity.detail", a.id);
+    if (!had || Array.isArray(had.sets)) return false;
     if (existsSync(path.join(this.host.fitFolder, `${a.id}.fit`))) return false;
     this.setsAsked.add(a.id);
     let sets: unknown;
@@ -423,14 +493,15 @@ export class CorosImport {
    */
   private async fillLengths(session: HubSession, a: HubActivity): Promise<boolean> {
     const store = this.host.store();
-    const activity = store.get("activity", a.id), had = store.get("activity.detail", a.id);
-    if (activity?.sport !== "poolSwim" || !had || Array.isArray(had.lengths) || this.lengthsAsked.has(a.id)) return false;
+    if (this.lengthsAsked.has(a.id) || store.get("activity", a.id)?.sport !== "poolSwim") return false;
+    const had = store.get("activity.detail", a.id);
+    if (!had || Array.isArray(had.lengths)) return false;
     this.lengthsAsked.add(a.id);
     const has = (detail: Body | null) => Array.isArray(detail?.lengths) && detail.lengths.length > 0;
     let detail: Body | null = null, asked = false;
     try {
       const file = path.join(this.host.fitFolder, `${a.id}.fit`);
-      if (existsSync(file)) detail = await this.detail({ fit: readFileSync(file), sport: "poolSwim" });
+      if (existsSync(file)) detail = await this.detail({ fit: await readFile(file), sport: "poolSwim" });
     } catch { /* COROS's file is asked for instead */ }
     if (!has(detail)) {
       asked = true;
@@ -459,9 +530,9 @@ export class CorosImport {
     const detail = await this.detail({ fit, sport, ...(typeof threshold === "number" && Number.isFinite(threshold) ? { thresholdHR: threshold } : {}) });
     if (!detail) return null;
     try {
-      mkdirSync(this.host.fitFolder, { recursive: true });
+      await mkdir(this.host.fitFolder, { recursive: true });
       const file = path.join(this.host.fitFolder, `${id}.fit`);
-      if (!existsSync(file)) writeFileSync(file, fit);
+      await writeFile(file, fit, { flag: "wx", mode: 0o600 });
     } catch { /* the detail stands without the file */ }
     return detail;
   }

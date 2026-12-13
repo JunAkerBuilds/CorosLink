@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.17";
+export const RELEASE = "0.2.0-clink.18";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -60,45 +60,47 @@ export const ICON = {
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
 export const FEATURES: Feature[] = [
   {
-    id: "calendar-sync", icon: ICON.calendar, tint: "blue", open: "/connect#cn-calendars",
-    title: msg("Your training in your calendar"),
-    detail: msg("Activities and planned workouts go to Apple Calendar or Google Calendar, or out as an .ics file."),
+    id: "coach-edit", icon: ICON.wrench, tint: "violet", open: "/coach",
+    title: msg("Edit Coach's workouts"),
+    detail: msg("Change a workout Coach suggests before you add it: its steps, its lifts and its day."),
     points: [
-      { icon: ICON.calendar, text: msg("Apple Calendar over iCloud, with an app-specific password") },
-      { icon: ICON.globe, text: msg("Google Calendar, signed in with your own Google Cloud client") },
-      { icon: ICON.swap, text: msg("Syncs by itself after a change, or from the Calendar page") },
+      { icon: ICON.wrench, text: msg("Each step opens as a form with the targets COROS takes") },
+      { icon: ICON.weight, text: msg("Lifts change in place, with your last and best weights") },
+      { icon: ICON.chat, text: msg("Coach looks at your change and gives its view") },
     ],
   },
   {
-    id: "compare", icon: ICON.chart, tint: "mint", open: "/activities",
-    title: msg("Compare activities"),
-    detail: msg("Put two to four activities side by side, from an activity's Compare button or picked on Activities."),
+    id: "coach-health", icon: ICON.sparkle, tint: "mint", open: "/coach",
+    title: msg("Coach's health cards"),
+    detail: msg("Ask about readiness, sleep, stress or your body, and Coach answers with a card."),
     points: [
-      { icon: ICON.route, text: msg("Finds the same route from the GPS tracks") },
-      { icon: ICON.trophy, text: msg("Two runs race each other round the route, split by split") },
-      { icon: ICON.swim, text: msg("Swims compare rep by rep, strength set by set") },
+      { icon: ICON.chart, text: msg("Readiness with what moved it, resting heart rate against your usual") },
+      { icon: ICON.weight, text: msg("A strength card with your muscles in 3D") },
+      { icon: ICON.sparkle, text: msg("See each step while Coach works, then what it found") },
     ],
   },
   {
-    id: "coach-own", icon: ICON.chat, tint: "violet", open: "/coach/settings",
-    title: msg("Coach, your way"),
-    detail: msg("Write your own instructions for Coach, and choose whether it draws charts without being asked."),
+    id: "run-dynamics", icon: ICON.route, tint: "blue", open: "/activities",
+    title: msg("Running dynamics"),
+    detail: msg("A run's page shows ground contact, vertical oscillation and stride length from its FIT file."),
     points: [
-      { icon: ICON.chat, text: msg("Your instructions go with every question, the phone's too") },
-      { icon: ICON.chart, text: msg("Charts off: Coach draws one only when you ask") },
+      { icon: ICON.route, text: msg("Runs with their FIT file on this computer get them too") },
+      { icon: ICON.watch, text: msg("Local mode takes your watch's threshold pace and zones for Effort") },
     ],
   },
 ];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Watch: closing C-LINK while the watch connects no longer shows an error"),
-  msg("Watch: a link that dropped is noticed, and a sync, a face install or a slot read connects again"),
-  msg("Studio: Send to watch says whether the watch is connected, connecting or not"),
-  msg("Activities: heart rate and pace use the six zones set on your watch"),
-  msg("Activities: a synced pool swim's lengths fill its own page"),
-  msg("Sports: your pages show your own numbers, never sample data"),
-  msg("Studio Community: the Animated ribbon marks the faces that are animated"),
+  msg("Workouts sent to COROS match Training Hub: climbing grades are no longer one grade too hard"),
+  msg("Coach: editing a HYROX workout keeps each station's sets and rest"),
+  msg("Coach: a workout you declined stays declined"),
+  msg("Temperatures follow your units: Fahrenheit when imperial"),
+  msg("Activities moved from CorosLink get their charts, map and laps from COROS"),
+  msg("Activities: the effort meter in the headline shows again"),
+  msg("Sports: the pages no longer keep loading again"),
+  msg("Route Studio: moving a point re-routes only its two legs, and a drag stays where you left it"),
+  msg("A screen that can't be shown says so, and the rest of C-LINK keeps working"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

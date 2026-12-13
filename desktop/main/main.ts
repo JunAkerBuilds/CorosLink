@@ -400,14 +400,20 @@ void app.whenReady().then(async () => {
   app.once("quit", () => { try { store.close(); } catch { /* already closed */ } });
   // One workout, one activity: a run read from the watch and the same run from the phone become one (activities/
   // duplicates.ts), on every write and once over everything here at launch.
-  const activityRules = new ActivityRules(store, { fitFolder: path.join(data, "watch", "fit"), ledger: path.join(data, "activity-merges.json"), log: (line) => errors.add("app", line) });
+  const parseFit = detailInWorker(path.join(__dirname, "activityFit.cjs"));
+  const activityRules = new ActivityRules(store, { parseFit, fitFolder: path.join(data, "watch", "fit"), ledger: path.join(data, "activity-merges.json"), log: (line) => errors.add("app", line) });
   store.attachRules(activityRules);
   {
     const { merged, details } = activityRules.cleanup();
     if (merged || details) errors.add("app", `Workouts: ${merged} duplicate${merged === 1 ? "" : "s"} merged, ${details} detail${details === 1 ? "" : "s"} made from FIT files`);
   }
-  // The sets the watch logged, for strength workouts whose detail came without them: parsed in the FIT worker.
-  void activityRules.fillSets(detailInWorker(path.join(__dirname, "activityFit.cjs"))).catch(() => { /* asked again at the next launch */ });
+  // The sets the watch logged, for strength workouts whose detail came without them, then the running dynamics, for
+  // runs whose detail came without them: parsed in the FIT worker, one pass after the other.
+  // A worker that fails mid-pass leaves the pass to be made again at the next launch, not marked done.
+  const parseFitOrRetry = detailInWorker(path.join(__dirname, "activityFit.cjs"), "throw");
+  void activityRules.whenRepaired().then(() => activityRules.fillSets(parseFitOrRetry)).catch(() => 0).then(() => activityRules.fillDynamics(parseFitOrRetry))
+    .then((runs) => { if (runs) errors.add("app", `Workouts: running dynamics added to ${runs} run${runs === 1 ? "" : "s"} from FIT files`); })
+    .catch(() => { /* asked again at the next launch */ });
   // Developer mode, and with it sample data in a store of its own (devMode.ts). `npm run dev:sample` starts in it.
   const dev = new DevMode(data, store, { devMode: !app.isPackaged, sample: false });
   if (process.env.CLINK_SAMPLE) dev.set({ devMode: true, sample: true });

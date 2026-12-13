@@ -11,7 +11,7 @@ import type { WatchfaceTarget } from "../../watchface/watchfaceTargets";
 import { FaceView } from "./FaceView";
 import { Icon } from "./StudioIcon";
 import { communityAnimation, communityPicture, communityProgress, type CommunityFace, type CommunityProgress } from "../studio";
-import { downloads, isAnimated, modelFor, useCommunityList } from "../studioCommunity";
+import { communityWindow, downloads, isAnimated, modelFor, useCommunityList } from "../studioCommunity";
 
 type Sort = "newest" | "trending" | "downloads";
 const SORTS: { value: Sort; label: string; icon: string }[] = [
@@ -32,6 +32,46 @@ const ago = (iso: string | null) => {
   if (days < 60) return t("{n} weeks ago", { n: Math.floor(days / 7) });
   return new Date(iso).toLocaleDateString(language() === "en" ? undefined : locale(), { month: "short", year: "numeric" });
 };
+
+/** Measure the actual auto-fill grid so resizing, zoom and font metrics keep the scroll height intact.
+ * Unmount distant rows to release their images and animation blobs. Keep keyboard focus mounted. */
+function useCommunityGrid(grid: React.RefObject<HTMLDivElement | null>, count: number, key?: string) {
+  const [range, setRange] = useState<ReturnType<typeof communityWindow>>();
+  const windowed = count > 36;
+  useEffect(() => {
+    const el = grid.current;
+    if (!windowed || !el) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const card = el.firstElementChild;
+      if (!card || !el.clientWidth) return;
+      const css = getComputedStyle(el);
+      const columns = css.gridTemplateColumns.split(" ").length;
+      const stride = card.getBoundingClientRect().height + parseFloat(css.rowGap);
+      if (!(stride > 0)) return;
+      const focused = el.querySelector<HTMLElement>(".stc-card:focus-within")?.dataset.index;
+      const next = communityWindow(count, columns, stride, el.getBoundingClientRect().top, window.innerHeight, Number(focused));
+      setRange((old) => old && old.start === next.start && old.end === next.end &&
+        old.before === next.before && old.after === next.after ? old : next);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(el);
+    schedule();
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    el.addEventListener("focusout", schedule);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+      el.removeEventListener("focusout", schedule);
+    };
+  }, [grid, count, key, windowed]);
+  return windowed && range && range.start < count ? range : { start: 0, end: Math.min(count, 36), before: 0, after: 0 };
+}
 
 export function CommunityTab({ target, opening, onOpen }: {
   target: WatchfaceTarget; opening: string | null;
@@ -77,6 +117,8 @@ export function CommunityTab({ target, opening, onOpen }: {
 
   const list = useCommunityList({ q: search || undefined, model: watch || undefined, style: style || undefined, sort });
   const faces = list.page?.items ?? [];
+  const grid = useRef<HTMLDivElement>(null);
+  const visible = useCommunityGrid(grid, faces.length, list.key);
   const styles = list.page?.facets.styles ?? [];
   const total = list.page?.pagination.total ?? 0;
   const { loadMore, hasMore, loading, error } = list;
@@ -97,7 +139,7 @@ export function CommunityTab({ target, opening, onOpen }: {
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
-  const toTop = () => top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const toTop = () => top.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 
   const watchLabel = (w: string) => (!w ? t("Every watch") : mine(w) ? t("Fits my {watch}", { watch: target.label }) : w);
   const watchOptions = ["", ...(known ? [target.label] : []), ...COMMUNITY_WATCHES.filter((w) => !mine(w))];
@@ -174,14 +216,14 @@ export function CommunityTab({ target, opening, onOpen }: {
 
       {list.sort !== sort && sort !== "newest" && faces.length ? <p className="st-hint">{t("The catalog can't sort that way yet; newest first.")}</p> : null}
 
-      <div className="st-grid">
-        {faces.map((face) => {
+      <div className="st-grid" ref={grid} style={{ paddingTop: visible.before, paddingBottom: visible.after }}>
+        {faces.slice(visible.start, visible.end).map((face, i) => {
           const busy = status(face);
           const fresh = isNew(face);
           const notListed = !watch && known && !face.models.some(mine);
           const animated = isAnimated(face);
           return (
-            <article key={face.id} className="st-card stc-card">
+            <article key={face.id} data-index={visible.start + i} className="st-card stc-card">
               <button type="button" className="st-stage" disabled={!!opening} onClick={() => open(face)} aria-label={t("Open {name}", { name: face.title })}>
                 {animated ? <AnimatedFace face={face} /> : <FaceView src={communityPicture(face)} size={140} label={face.title} />}
                 {animated ? <span className="stc-ribbon">{t("Animated")}</span> : null}
@@ -198,7 +240,7 @@ export function CommunityTab({ target, opening, onOpen }: {
             </article>
           );
         })}
-        {loading ? Array.from({ length: faces.length ? 6 : 12 }, (_, i) => (
+        {loading && visible.end >= faces.length ? Array.from({ length: faces.length ? 6 : 12 }, (_, i) => (
           <div key={`sk${i}`} className="st-card stc-skel" aria-hidden="true">
             <div className="st-stage"><span className="stc-sk stc-sk-face" /></div>
             <div className="st-card-foot"><div className="stc-sk-lines"><span className="stc-sk" /><span className="stc-sk" /></div><span className="stc-sk stc-sk-pill" /></div>

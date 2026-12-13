@@ -13,6 +13,25 @@ describe("canonical", () => {
 });
 
 describe("pull", () => {
+  it("merges unsent edits against the last readable plan after a repair, including across restarts", () => {
+    const key = { collection: "training.plan", id: "a" };
+    const body = { name: "A", entries: [1] };
+    const first = pulled(emptyState(), [{ ...key, body, version: 1 }], 1).state;
+    let state = applyEdit(first, { ...key, body: { ...body, name: "B" }, at: 2 });
+    for (const version of [2, 3]) {
+      const broken = { ...key, version, body: { entries: { bytes: 12, deflateV1: "?" } } };
+      state = structuredClone(pulled(state, [broken], version).state);
+      expect(visibleOne(state, key.collection, key.id)).toBeUndefined();
+    }
+    const fixed = pulled(state, [{ ...key, version: 4, body: { ...body, entries: [2] } }], 4);
+    expect(fixed.invalid).toBe(false);
+    expect(fixed.state.unsent["training.plan/a"].body).toEqual({ name: "B", entries: [2] });
+    const deleted = applyEdit(first, { ...key, deleted: true, at: 2 });
+    const damaged = pulled(deleted, [{ ...key, version: 2, body: { entries: { bytes: -1, deflateV1: "?" } } }], 2);
+    const updated = pulled(damaged.state, [{ ...key, version: 3, body: { ...body, name: "C" } }], 3);
+    expect(updated.state.unsent).toEqual({});
+    expect(visibleOne(updated.state, key.collection, key.id)?.body).toMatchObject({ name: "C" });
+  });
   it("adds, replaces and removes items and moves the cursor", () => {
     let s = pulled(emptyState(), [item("A", 1, { g: 1 }), item("B", 2, { g: 2 })], 2);
     expect(s.changed).toBe(true);
@@ -153,6 +172,8 @@ describe("batches", () => {
     const many = Array.from({ length: 450 }, (_, i): Unsent => ({ collection: "fuel.entry", id: String(i), body: { i }, at: i }));
     expect(batches(many).map((b) => b.length)).toEqual([200, 200, 50]);
     const big = Array.from({ length: 3 }, (_, i): Unsent => ({ collection: "activity.detail", id: String(i), body: { s: "x".repeat(400_000) }, at: i }));
-    expect(batches(big).map((b) => b.length)).toEqual([2, 1]);
+    expect(batches(big, 200, 500_000).map((b) => b.length)).toEqual([1, 1, 1]);
+    const valid = big.map((e) => ({ ...e, body: { s: "x".repeat(200_000) } }));
+    expect(batches(valid, 200, 500_000).map((b) => b.length)).toEqual([2, 1]);
   });
 });

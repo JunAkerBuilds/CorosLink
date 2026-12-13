@@ -923,5 +923,6 @@
   "Sent to your provider with each message. Leave blank for the defaults.": "随每条消息发送给你的服务商。留空则使用默认设置。",
   "View default coach instructions": "查看教练的默认指令",
   "Coach's built-in instructions, read-only. Yours are added after them.": "教练的内置指令，只读。你的指令会加在它们之后。",
-  "Save instructions": "保存指令"
+  "Save instructions": "保存指令",
+  "This screen couldn't be shown.": "无法显示此页面。"
 }

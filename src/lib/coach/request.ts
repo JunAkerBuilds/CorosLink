@@ -36,7 +36,8 @@ const SPORTS: readonly Sport[] = ["run", "ride", "swim", "strength"];
 const HUB_SPORTS: readonly string[] = ["run", "trailRun", "bike", "swim", "strength", "hyrox", "xcSki", "indoorClimb", "bouldering"];
 
 export const MAX_TEXT = 4000;
-export const MAX_HISTORY = 40;
+export { MAX_HISTORY } from "./limits";
+import { MAX_HISTORY, MAX_BROWSER_WORKOUTS } from "./limits";
 
 function message(raw: unknown): CoachMessage | null {
   if (!isBag(raw) || typeof raw.id !== "string") return null;
@@ -100,7 +101,7 @@ export function parseRequest(raw: unknown, nowMs: number, checkWorkout: (value: 
   const offset = finite(raw.offsetMin) && Math.abs(raw.offsetMin) <= 16 * 60 ? Math.round(raw.offsetMin) : 0;
   const history = (Array.isArray(raw.history) ? raw.history.slice(-MAX_HISTORY) : []).map(message).filter((m): m is CoachMessage => m !== null);
   const browser: SavedWorkout[] = [];
-  for (const w of Array.isArray(raw.browserWorkouts) ? raw.browserWorkouts.slice(0, 200) : []) {
+  for (const w of Array.isArray(raw.browserWorkouts) ? raw.browserWorkouts.slice(0, MAX_BROWSER_WORKOUTS) : []) {
     if (!isBag(w) || typeof w.id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(w.id) || !isDay(w.date) || !SPORTS.includes(w.sport as Sport)) continue;
     const summary = isBag(w.summary) ? w.summary : {};
     browser.push({

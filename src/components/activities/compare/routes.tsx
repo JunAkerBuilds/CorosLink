@@ -11,7 +11,7 @@ import { extent } from "@/lib/chart";
 import { bestEfforts, change, EFFORT_DISTANCES, lastValue, meanByPart, paceByPart, paceInZones } from "@/lib/compare";
 import { clock } from "@/lib/format";
 import { t, tx } from "@/lib/i18n";
-import { heightIn, heightUnit, paceIn, paceUnitLabel } from "@/lib/units";
+import { heightIn, heightUnit, paceIn, paceUnitLabel, temp } from "@/lib/units";
 import { activityOf, dayOf, secondsText, type CourseTrack, type Effort, type Pair } from "./model";
 import { ChangeChip, OverlayCharts, Section, Swatch, type OverlayRow } from "./parts";
 
@@ -73,7 +73,7 @@ function RouteSide({ s, course, side }: { s: CompareSide; course: CourseTrack | 
     [t("Distance"), formatDistance(a)],
     [t("Ascent"), gain != null ? `+${Math.round(heightIn(gain))} ${heightUnit()}` : "—"],
     [t("Climb a km"), gain != null && km ? `${Math.round(heightIn(gain / km))} ${heightUnit()}` : "—"],
-    [t("Start"), weather ? `${start} · ${Math.round(weather.tempC)}°` : start],
+    [t("Start"), weather ? `${start} · ${temp(weather.tempC)}` : start],
   ];
   return (
     <div className="cmp-route">

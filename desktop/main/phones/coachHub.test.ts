@@ -150,6 +150,38 @@ describe("Coach for phones", () => {
     expect((await hub.getSession(id)).entries[0]).toMatchObject({ prompt: { answer: "Saturday" } });
   });
 
+  it("sends each tool's words once as it starts, and Coach's line between tools as thinking", async () => {
+    // The phone's trail (CorosKit CoachTranscript) starts a step on each `turn.tool` call and shows the last line of
+    // `turn.thinking`; the working card's own title ("Coach is on it") is not a tool.
+    const working = (...steps: object[]) => ({ t: "working", card: { kind: "working", id: "working", title: "Coach is on it", steps } });
+    const { hub, frames, client, store } = setUp(() => lines(
+      working({ text: "Reading your question", done: false, live: true }),
+      working({ text: "Reading your activities", done: false }),
+      working({ text: "Reading your activities", done: true }, { text: "Putting it together", done: false, live: true }),
+      working({ text: "Reading your activities", done: true }, { text: "Reading your sleep", done: false }),
+      working({ text: "Reading your activities", done: true }, { text: "Reading your sleep", done: true }, { text: "Putting it together", done: false, live: true }),
+      { t: "text", delta: "Easy day." },
+      { t: "done", blocks: [{ kind: "text", text: "Easy day." }], suggestions: [], sources: [], tokens: 10 },
+    ));
+    const { session } = await hub.createSession();
+    await hub.subscribe(client, session.id, null);
+    await hub.send({ sessionId: session.id, clientMessageId: "a", text: "How am I?" });
+    await settle(hub, session.id);
+    const trail = frames.filter((f) => f.event === "turn.tool" || f.event === "turn.thinking").map((f) => [f.event, (f.data as { tool?: string; delta?: string }).tool ?? (f.data as { delta: string }).delta]);
+    expect(trail).toEqual([
+      ["turn.thinking", "Reading your question"],
+      ["turn.tool", "Reading your activities"],
+      ["turn.thinking", "\nPutting it together"],
+      ["turn.tool", "Reading your sleep"],
+      ["turn.thinking", "\nPutting it together"],
+    ]);
+    expect(frames.find((f) => f.event === "turn.tool")?.data).toMatchObject({ status: "call" });
+    // The answer keeps the steps as the page keeps them ("Thought for N s"), without the line between tools.
+    const saved = store.get("coach.message", `${session.id}.0001`) as { message: { thought?: { seconds: number; steps: { text: string }[] } } };
+    expect(saved.message.thought?.steps.map((x) => x.text)).toEqual(["Reading your activities", "Reading your sleep"]);
+    expect(saved.message.thought?.seconds).toBeGreaterThanOrEqual(1);
+  });
+
   it("saves a failed answer as the page does, and says so", async () => {
     const { hub, frames, client, store } = setUp(() => lines({ t: "text", delta: "Hal" }, { t: "error", code: "model", message: "The AI refused." }));
     const { session } = await hub.createSession();
@@ -190,4 +222,54 @@ describe("a conversation as the phone reads it", () => {
       { kind: "toolNotice", message: "Knee is sore" },
     ]);
   });
+});
+
+it("never reports a completed phone turn for an unrepresentable reply", async () => {
+  const { hub, client, frames, store } = setUp(() => lines({ t: "done", blocks: [{ kind: "text", text: "界".repeat(90_000) }] }));
+  try {
+    const { session } = await hub.createSession();
+    await hub.subscribe(client, session.id, null);
+    await hub.send({ sessionId: session.id, clientMessageId: "large", text: "Build a plan" });
+    await settle(hub, session.id);
+    expect(frames.some((f) => f.event === "turn.failed")).toBe(true);
+    expect(frames.some((f) => f.event === "turn.completed")).toBe(false);
+    expect(store.get("coach.message", session.id + ".0001")).toBeUndefined();
+  } finally { hub.stop(); store.close(); }
+});
+
+it("accepts a concurrent retry once and doesn't overwrite a slot claimed on desktop", async () => {
+  let release!: (response: Response) => void;
+  const wait = new Promise<Response>((resolve) => { release = resolve; });
+  const { hub, store, frames, client } = setUp(() => wait);
+  try {
+    const { session } = await hub.createSession();
+    const request = { sessionId: session.id, clientMessageId: "one", text: "New run?" };
+    const [first, second] = await Promise.all([hub.send(request), hub.send(request)]);
+    expect(second).toEqual(first);
+    await hub.subscribe(client, session.id, null);
+    const id = session.id + ".0001";
+    const desktop = { conversationId: session.id, n: 1, at: 4, message: { id: "other", from: "you", text: "Desktop question" } };
+    store.write([{ collection: "coach.message", id, body: desktop }]);
+    release(lines({ t: "done", blocks: [{ kind: "text", text: "Late answer" }] }));
+    await settle(hub, session.id);
+    expect(store.get("coach.message", id)).toEqual(desktop);
+    expect(frames.some((f) => f.event === "turn.failed")).toBe(true);
+  } finally { hub.stop(); store.close(); }
+});
+
+it("answers a phone even when an earlier card can't be unpacked, leaving only that message out of the history", async () => {
+  const { store, hub, asked } = setUp();
+  const id = "C2";
+  store.write([
+    { collection: "coach.conversation", id, body: { title: "Plan", startedAt: 0, updatedAt: 0 } },
+    { collection: "coach.message", id: `${id}.0000`, body: { conversationId: id, n: 0, at: 0, message: { id: "a", from: "you", text: "Plan my week" } } },
+    // Packed, but damaged: its preview doesn't match what it holds.
+    { collection: "coach.message", id: `${id}.0001`, body: { conversationId: id, n: 1, at: 0, message: { id: "b", from: "coach", blocks: [{ kind: "workout", id: "w" }], packedBlocks: { deflateV1: "eJyLjgUAARUAuQ==", bytes: 2 } } } },
+    { collection: "coach.message", id: `${id}.0002`, body: { conversationId: id, n: 2, at: 0, message: { id: "c", from: "coach", blocks: [{ kind: "text", text: "Done." }] } } },
+  ]);
+  await hub.send({ sessionId: id, clientMessageId: "m", text: "And today?" });
+  await settle(hub, id);
+  expect(asked.find((a) => a.path === "/api/coach")?.body).toMatchObject({ history: [{ id: "a" }, { id: "c" }] });
+  expect(store.get("coach.message", `${id}.0003`)).toMatchObject({ message: { from: "you", text: "And today?" } });
+  expect(store.get("coach.message", `${id}.0004`)).toMatchObject({ message: { from: "coach" } });
 });

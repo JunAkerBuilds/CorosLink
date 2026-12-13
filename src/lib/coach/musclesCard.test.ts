@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { seedItems } from "@/data/sampleSeed";
+import { msToRef, type NativeGymSet, type NativeGymWorkout } from "@/data/sync/native";
 import { strengthFromItems } from "@/data/sync/strength";
 import { athleteItems, type Clock } from "./items";
 import { freshMuscles, musclesCard } from "./musclesCard";
@@ -44,6 +45,18 @@ describe("the muscle readiness card", () => {
     expect(fresh).toContain("Calves");
     expect(fresh).not.toContain("Lats");
     expect(fresh).not.toContain("Biceps");
+  });
+
+  it("counts the week's working sets: done, not warm-ups", () => {
+    const set = (id: string, kind: NativeGymSet["kind"], done: boolean): NativeGymSet => ({ id, kind, reps: 8, weightKg: 60, ...(done ? { doneAt: msToRef(NOW.getTime() - 86_400_000) } : {}) });
+    const gym = (id: string, daysAgo: number, sets: NativeGymSet[]): NativeGymWorkout => ({ id, name: id, start: msToRef(NOW.getTime() - daysAgo * 86_400_000), entries: [{ id: `${id}-e`, exerciseID: "squat", sets }] });
+    const made = musclesCard({ ...items, gymWorkouts: [
+      gym("Legs", 1, [set("a", "warmUp", true), set("b", "normal", true), set("c", "drop", true), set("d", "normal", false)]),
+      gym("Push", 3, [set("e", "normal", true), set("f", "failure", true)]),
+      gym("Old", 9, [set("g", "normal", true)]),
+    ] }, clock, "m", {});
+    if ("error" in made) throw new Error(made.error);
+    expect(made.card.week).toMatchObject({ sessions: 2, sets: 4, last: { name: "Legs" } });
   });
 
   it("refuses when the phone hasn't sent muscles", () => {

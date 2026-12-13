@@ -1,6 +1,8 @@
 // Saved routes: kept on this computer, one JSON file per route plus an index of summaries (rebuilt from the files
 // when it's missing or unreadable). GPX 1.1 in and out. Points are kept exactly as given: 2–40,000 of them, never
 // simplified (the watch takes up to 40,000), and anything longer is refused rather than thinned.
+import { existsSync } from "node:fs";
+import { Worker } from "node:worker_threads";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -127,13 +129,17 @@ export class RouteStore {
     });
   }
 
-  private add(route: SavedRoute): Promise<SavedRoute> {
+  private async add(route: SavedRoute): Promise<SavedRoute> {
+    await this.storeRoute({ summary: summaryOf(route), json: JSON.stringify(route) });
+    return route;
+  }
+
+  private storeRoute({ summary, json }: PreparedRoute): Promise<void> {
     return this.serial(async () => {
       const list = await this.summaries();
-      await writeFile(this.file(route.id), JSON.stringify(route));
-      this.index = [...list, summaryOf(route)];
+      await writeFile(this.file(summary.id), json);
+      this.index = [...list, summary];
       await this.writeIndex();
-      return route;
     });
   }
 
@@ -175,27 +181,60 @@ export class RouteStore {
 
   /** One GPX file: each track (or, when it has none, each route) becomes a saved route. */
   async importGpx(text: string, name?: string | null): Promise<SavedRouteSummary[]> {
-    const lines = parseGpx(text);
-    const fallback = cleanName(name) ?? lines.fileName ?? "Imported route";
-    const saved: SavedRouteSummary[] = [];
-    for (const [i, line] of lines.lines.entries()) {
-      const points = line.points;
-      const { ascentM, descentM } = climb(points);
-      const route = await this.add({
-        id: randomUUID(),
-        name: (lines.lines.length === 1 ? cleanName(name) : null) ?? line.name ?? (lines.lines.length > 1 ? `${fallback} ${i + 1}` : fallback),
-        sport: line.sport,
-        kind: meters(points[0], points[points.length - 1]) <= LOOP_CLOSE_M ? "loop" : "ab",
-        distanceM: Math.round(lengthOf(points)),
-        ascentM, descentM,
-        createdAt: new Date(this.now().getTime() + i).toISOString(),
-        points,
-        source: "import",
-      });
-      saved.push(summaryOf(route));
-    }
-    return saved;
+    const prepared = await prepareImport({ text, name, now: this.now().getTime() });
+    for (const route of prepared) await this.storeRoute(route);
+    return prepared.map((route) => route.summary);
   }
+}
+
+export interface GpxRequest { text: string; name?: string | null; now: number }
+interface PreparedRoute { summary: SavedRouteSummary; json: string }
+export type GpxResult = { routes: PreparedRoute[] } | { message: string; code: string; status: number };
+
+/** Measure and serialize on the worker too, keeping 40,000 individual tuples out of the message queue. */
+export function prepareRoutes({ text, name, now }: GpxRequest): PreparedRoute[] {
+  const lines = parseGpx(text);
+  const fallback = cleanName(name) ?? lines.fileName ?? "Imported route";
+  return lines.lines.map((line, i) => {
+    const points = line.points;
+    const route: SavedRoute = {
+      id: randomUUID(),
+      name: (lines.lines.length === 1 ? cleanName(name) : null) ?? line.name ?? (lines.lines.length > 1 ? `${fallback} ${i + 1}` : fallback),
+      sport: line.sport,
+      kind: meters(points[0], points[points.length - 1]) <= LOOP_CLOSE_M ? "loop" : "ab",
+      distanceM: Math.round(lengthOf(points)),
+      ...climb(points),
+      createdAt: new Date(now + i).toISOString(),
+      points,
+      source: "import",
+    };
+    return { summary: summaryOf(route), json: JSON.stringify(route) };
+  });
+}
+
+async function prepareImport(input: GpxRequest): Promise<PreparedRoute[]> {
+  const script = path.join(__dirname, "routeGpx.cjs");
+  // Small files are cheaper to parse than starting a worker. Source-only tests have no bundle.
+  if (input.text.length < 192 * 1024 || !existsSync(script)) return prepareRoutes(input);
+  const worker = new Worker(script, { workerData: input });
+  return new Promise<PreparedRoute[]>((resolve, reject) => {
+    let settled = false;
+    const finish = (result: GpxResult | Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (result instanceof Error) reject(result);
+      else if ("routes" in result) resolve(result.routes);
+      else reject(new RoutingProblem(t(result.message), result.code, result.status));
+    };
+    const timer = setTimeout(() => {
+      finish(new Error("GPX import timed out"));
+      void worker.terminate();
+    }, 30_000);
+    worker.once("message", finish);
+    worker.once("error", finish);
+    worker.once("exit", () => finish(new Error("GPX worker stopped before returning a result")));
+  });
 }
 
 // ---- GPX ----

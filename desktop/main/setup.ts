@@ -2,11 +2,12 @@
 // sports picked there, and the two things it turns on for this computer: opening at login and a weekly backup.
 // Kept in setup.json in the data folder.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { refToDate, type RefDate } from "@/data/sync/native";
-import { packBackup } from "./backup";
+import { Worker } from "node:worker_threads";
+import { weeklyBackup, type BackupJob } from "./weeklyBackup";
 import type { LocalStore } from "./localStore";
 import { t } from "@/lib/i18n";
 
@@ -84,7 +85,24 @@ export interface SetupHost {
 const tilde = (p: string) => (p.startsWith(homedir()) ? "~" + p.slice(homedir().length) : p);
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
+function runBackup(job: BackupJob, store: LocalStore): Promise<void> {
+  // Opening :memory: again, even inline, would create a different, empty database.
+  if (job.database === ":memory:") return weeklyBackup({ ...job, snapshot: store.items() });
+  const script = path.join(__dirname, "weeklyBackup.cjs");
+  if (!existsSync(script)) return weeklyBackup(job);
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(script, { workerData: job });
+    worker.once("message", (result: { ok: boolean; error?: string }) => {
+      if (result.ok) resolve();
+      else reject(new Error(result.error));
+    });
+    worker.once("error", reject);
+    worker.once("exit", () => reject(new Error("Backup worker exited without a result")));
+  });
+}
+
 export class FirstRun {
+  private backingUp = false;
   private readonly file: string;
   private saved: Saved;
   readonly backupFolder: string;
@@ -160,11 +178,12 @@ export class FirstRun {
   /** Writes this computer's data to the backup folder when a week has passed, and keeps the newest few. */
   async backUpIfDue(now = new Date()): Promise<string | null> {
     const store = this.host.realStore();
-    if (!this.saved.weeklyBackup || !store || store.size === 0 || !backupDue(this.saved.lastBackupAt, now)) return null;
+    if (this.backingUp || !this.saved.weeklyBackup || !store || !backupDue(this.saved.lastBackupAt, now) || store.size === 0) return null;
+    this.backingUp = true;
     try {
       await mkdir(this.backupFolder, { recursive: true });
       const target = path.join(this.backupFolder, `${BACKUP_PREFIX}${now.toISOString().slice(0, 10)}.clinkbackup`);
-      await writeFile(target, await packBackup(store.items(), "", now), { mode: 0o600 });
+      await runBackup({ database: store.file, target, createdAt: now.toISOString() }, store);
       for (const old of backupsToRemove(await readdir(this.backupFolder))) await unlink(path.join(this.backupFolder, old)).catch(() => {});
       this.saved.lastBackupAt = now.toISOString();
       this.save();
@@ -172,6 +191,6 @@ export class FirstRun {
     } catch (error) {
       this.host.log(`The weekly backup failed: ${String(error)}`);
       return null;
-    }
+    } finally { this.backingUp = false; }
   }
 }

@@ -10,6 +10,7 @@ import type { Sport } from "@/lib/workout";
 import { compareCard, fuelCard, fuelTargetsOn, planCheckCard, recapCard, todayCard, trendCard } from "./cards";
 import { msg, t, tx } from "@/lib/i18n";
 import { finite, isDay, quoted, shiftDay, shownDay, today, type AthleteItems, type Clock } from "./items";
+import { healthCard, HEALTH_KINDS } from "./healthCards";
 import { findEntry, parsePlanChange, planCard, planTarget, type PlanOp } from "./plan";
 import { addToDraft, findPlan, listPlansText, planEdit, readPlanText, type DraftWorkout, type MadeWorkout, type PlanBrief, type PlanDraft } from "./plans";
 import { activityRange, findActivity, profileText, readActivities, readActivity, readCalendar, readFuel, readHealth, readStreams, readStrength, readTraining, type PlanEntry } from "./read";
@@ -105,6 +106,7 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "show_race_outlook", description: "Card: the phone's race prediction for one distance against the race the athlete is training for, with the other predicted distances. Send the race, its day and the goal time when the athlete told you them (remembered facts); leave out what you don't know, never guess.", input_schema: obj({ distance: { type: "string", enum: Object.keys(OUTLOOK_DISTANCES) }, race_name: { type: "string", description: "The race's name, e.g. Lisbon Half." }, race_date: DATE, goal_time: { type: "string", description: "The athlete's goal time, h:mm:ss." }, title: TITLE, read: READ }, ["distance"]) },
   { name: "show_zones", description: "Card: time in heart rate zones over a period (default the last 28 days) as the easy (Z1–2) / middle (Z3) / hard (Z4+) split, with one bar a week. The same numbers as read_zones.", input_schema: obj({ start_date: DATE, end_date: DATE, days: { type: "integer" }, sport: { type: "string", description: "run, ride, swim, strength or other; leave out for all." }, title: TITLE, read: READ }) },
   { name: "show_today", description: "Card: how today looks, with sleep, HRV, Energy, readiness, form, resting heart rate, load and what is planned.", input_schema: obj({ title: TITLE, read: READ }) },
+  { name: "show_health_card", description: "Card for one health number, drawn from what the phone synced: readiness (score, why, seven mornings, the three parts moving it most), resting_hr (last night against the usual band, 30 nights), stress (the day's average and its COROS level, seven days), daily_activity (steps, exercise minutes and active kcal against the watch's daily goals, seven days of steps), body (weight and its 90-day change, body fat, lean mass, body age) or sleep_night (one night: time asleep, bed to wake, score, the stages; date picks the night by the day it ended). When the phone is a few days behind, the card shows the latest day it sent, under that day's date. Use it when one of these numbers answers the question.", input_schema: obj({ kind: { type: "string", enum: [...HEALTH_KINDS] }, date: DATE, title: TITLE, read: READ }, ["kind"]) },
   { name: "get_plan_compliance", description: "Card: planned against done for one week, day by day, with what was skipped. A planned workout counts as done when an activity of the same sport was recorded that day.", input_schema: obj({ week_of: { ...DATE, description: "Any day of the week, YYYY-MM-DD; default this week." }, title: TITLE, read: READ }) },
   { name: "show_muscles", description: "Card: each muscle group's fatigue from the phone with the Strength page's state (ready, recovering, overdue), most tired first, with a button that asks you for a workout for the fresh ones.", input_schema: obj({ title: TITLE, read: READ }) },
   { name: "show_fuel", description: "Card: today's food against the target, with what is left of each macro. With meal, it also offers one meal idea the athlete can log with a button; nothing is logged until they press it.", input_schema: obj({ title: TITLE, read: READ, meal: { type: "object", properties: { slot: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"] }, name: { type: "string" }, kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" } }, required: ["slot", "name", "kcal", "protein_g", "carbs_g", "fat_g"] } }) },
@@ -180,7 +182,7 @@ export const TOOL_WORDS: Record<string, string> = {
   read_strength_progress: msg("Reading strength progress"), read_activities: msg("Reading your activities"), read_activity_streams: msg("Reading your activities"), read_training: msg("Reading your training"), read_health: msg("Reading sleep and recovery"),
   list_calendar: msg("Reading your calendar"), read_fuel: msg("Reading Fuel"), list_saved_workouts: msg("Reading your routines"), show_workout_recap: msg("Drawing the recap"), show_intervals: msg("Drawing the reps"),
   show_best_efforts: msg("Finding best efforts"),
-  show_comparison: msg("Comparing the two"), show_route_history: msg("Charting the route"), show_trend: msg("Drawing the trend"), show_load: msg("Drawing fitness and fatigue"), show_today: msg("Putting today together"), show_race_outlook: msg("Looking ahead to the race"), get_plan_compliance: msg("Checking the plan"), show_lift_progress: msg("Drawing your lifts"),
+  show_comparison: msg("Comparing the two"), show_route_history: msg("Charting the route"), show_trend: msg("Drawing the trend"), show_load: msg("Drawing fitness and fatigue"), show_today: msg("Putting today together"), show_health_card: msg("Reading your health"), show_race_outlook: msg("Looking ahead to the race"), get_plan_compliance: msg("Checking the plan"), show_lift_progress: msg("Drawing your lifts"),
   show_muscles: msg("Reading your muscles"),
   show_fuel: msg("Adding up today's food"), propose_workout: msg("Building the workout"), propose_plan_change: msg("Laying out the change"), write_workout_brief: msg("Writing the brief"),
   log_workout_debrief: msg("Writing the debrief"), remember_fact: msg("Making a note"), request_coach_input: msg("Asking you"),
@@ -219,6 +221,7 @@ const detailOf = (made: CoachWorkout, card: { summary: string }): string => (mad
 async function makeForPlan(raw: unknown, day: string, ctx: ToolContext): Promise<(MadeWorkout & { detail: string }) | { error: string }> {
   const made = parseWorkout(raw, day, `w-${ctx.newId().toLowerCase()}`, await catalogFor(raw, ctx));
   if ("error" in made) return { error: `Workout: ${made.error}` };
+  if (!made.hub && !made.workout) return { error: "Connect Training Hub to match HYROX stations before including them in a plan." };
   const card = workoutCard(made, made.workout ? pacingFor(ctx.items, ctx.clock, made.workout.sport) : null, { id: "x", date: day, units: ctx.units });
   return { name: made.name, sport: made.sport, workout: made.workout, hub: made.hub, detail: detailOf(made, card), ...(card.totals ? { load: card.totals.load } : {}) };
 }
@@ -370,6 +373,18 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
     }
     case "show_today":
       return built(todayCard(items, clock, ctx.newId(), ctx.entries, input), SHOWN, { title: t("Health"), detail: t("Today"), href: "/health" });
+    case "show_health_card": {
+      const kind = HEALTH_KINDS.find((k) => k === input.kind);
+      if (!kind) return fail(`kind must be one of ${HEALTH_KINDS.join(", ")}.`);
+      const made = healthCard(kind, items, clock, ctx.newId(), input);
+      if ("error" in made) return fail(made.error);
+      const c = made.card;
+      // What the card says, for the model: the numbers it shows, never more.
+      const said = c.kind === "readiness"
+        ? `Readiness ${c.score} (${c.band}): ${c.why}${c.change != null ? `, ${c.change >= 0 ? "+" : ""}${c.change} since yesterday` : ""}. Parts: ${c.parts.map((p) => `${p.name} ${p.score} (${p.reading})`).join("; ")}.${c.cap ? ` Capped at ${c.cap.limit}: ${c.cap.why}.` : ""}`
+        : `${c.eyebrow} (${c.when}): ${c.value}${c.more ? ` ${c.unit ?? ""} ${c.more.value} ${c.more.unit}` : c.unit ? ` ${c.unit}` : ""}${c.status ? `, ${c.status}` : ""}. ${c.tiles.map((x) => `${x.label} ${x.value}${x.unit ? ` ${x.unit}` : ""}`).join("; ")}.`;
+      return { text: `${SHOWN}\nOn the card: ${said}`, block: c, source: { title: t("Health"), detail: c.kind === "readiness" ? t("Readiness") : c.eyebrow, href: c.kind === "readiness" ? "/health" : c.href } };
+    }
     case "get_plan_compliance": {
       const made = planCheckCard(items, clock, ctx.newId(), ctx.entries, input);
       if ("error" in made) return fail(made.error);
@@ -404,7 +419,9 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       if (input.workout === undefined) return fail("No workout: send workout, or saved_workout with a saved workout's id.");
       const made = parseWorkout(input.workout, input.date, id, await catalogFor(input.workout, ctx));
       if ("error" in made) return fail(`Workout: ${made.error}`);
-      const where = made.hub ? (ctx.hub ? "" : "\nTraining Hub isn't connected, so it will be saved on this computer's calendar, not on COROS or the watch; say so in a few words.") : "\nA gym workout without COROS's own exercises is saved on this computer's calendar, not on the watch; say so in a few words.";
+      const where = !made.workout && (!made.hub || !ctx.hub)
+        ? "\nThis is a preview. The athlete needs a connected Training Hub before adding it. Say so, and do not promise a local save."
+        : made.hub ? (ctx.hub ? "" : "\nTraining Hub isn't connected, so it will be saved on this computer's calendar, not on COROS or the watch; say so in a few words.") : "\nA gym workout without COROS's own exercises is saved on this computer's calendar, not on the watch; say so in a few words.";
       return { text: `${AWAITING}${where}`, block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id, date: input.date, note: input.note, units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.strength?.exerciseNames)) };
     }
     case "propose_workout_change": {
@@ -415,6 +432,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       if (entry.coros && !entry.coros.workout) return fail(`“${entry.name}” has steps this app can't rewrite. It can be moved or removed.`);
       const made = parseWorkout(input.workout, entry.date, `w-${ctx.newId().toLowerCase()}`, await catalogFor(input.workout, ctx));
       if ("error" in made) return fail(`Workout: ${made.error}`);
+      if (!made.hub && !made.workout) return fail("Connect Training Hub to match HYROX stations before changing a scheduled workout.");
       if (entry.coros && !made.hub) return fail("this workout is on the COROS calendar, and COROS can't hold the new version: every strength training step needs an exercise from search_exercises.");
       if (entry.browser && !made.workout) return fail("this workout is saved in the browser's calendar, which holds only time and distance steps (and gym sets). Keep to those, or the athlete can re-add it with Training Hub connected.");
       return { text: "awaiting_confirmation: the athlete sees a card with the workout as it would be. Nothing changes until they press Apply change. Say briefly what is different and stop.", block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id: ctx.newId(), date: entry.date, note: input.note, replaces: planTarget(entry), units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.strength?.exerciseNames)) };
@@ -440,6 +458,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
         }
         const made = parseWorkout(w.workout, day, `w-${ctx.newId().toLowerCase()}`, await catalogFor(w.workout, ctx));
         if ("error" in made) return fail(`Workout ${i + 1} (day ${dayNo}): ${made.error}`);
+        if (!made.hub && !made.workout) return fail("Connect Training Hub to match HYROX stations before scheduling the plan.");
         const card = workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id: "x", date: day, units: ctx.units });
         ops.push({ op: "add_workout", day, name: made.name, sport: HUB_SPORT_AS[made.sport], workout: made.workout, hub: made.hub, detail: detailOf(made, card), ...(card.totals ? { load: card.totals.load } : {}) });
       }

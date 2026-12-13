@@ -18,7 +18,7 @@ import type { WatchSession } from "./session";
 import { userInfo } from "./settingsFile";
 import { storageUsed } from "./storage";
 import { DAILY_HISTORY, readAlarmBytes, readPedometerBytes, readProfile, readSettingsFile, readStorage, readSyncFile, readUserInfo, SPORT_RECORDS } from "./watchData";
-import { decodeHealth, defaultSleepProfile, encodeHealth, newWatchHealth, parsePedometer, recordDailyHistory, recordPedometer, recordProfile, sleepProfileFromUserInfo, type WatchHealth } from "./watchHealth";
+import { decodeHealth, defaultSleepProfile, encodeHealth, newWatchHealth, parsePedometer, recordDailyHistory, recordPedometer, recordProfile, sleepProfileFromUserInfo, watchTraining, type WatchHealth } from "./watchHealth";
 import { applyChanges, type PendingChange } from "./watchSettings";
 import { BATTERY_HISTORY_DAYS, thinned, watchStateBody, type WatchState } from "./watchState";
 import { sendWeatherIfDue, type WeatherPlace } from "./weather";
@@ -182,8 +182,10 @@ export async function sync(host: SyncHost, request: SyncRequest): Promise<SyncRe
   if (schedule) state.sleepSchedule = { bedtime: schedule.bedtime, wake: schedule.wake };
   state.gpsModes = satelliteChoices(targetOf(info))?.map((m) => gpsModeName(m as SatelliteMode));
   state.batteryHistory = thinned(battery, 1000);
-  // Not in the iPhone's body: where it synced, so the Watch page says "with this computer".
-  items.push(item("watch.state", "me", { ...watchStateBody(state, now()), via: "computer" }));
+  // Not in the iPhone's body: where it synced, so the Watch page says "with this computer"; and the watch's training
+  // profile (thresholds, zones), which a phone sends in view.training, for this computer's own training view.
+  const training = watchTraining(health);
+  items.push(item("watch.state", "me", { ...watchStateBody(state, now()), via: "computer", ...(training ? { training } : {}) }));
 
   return {
     items, applied: applied.applied, refused: applied.refused, problems,

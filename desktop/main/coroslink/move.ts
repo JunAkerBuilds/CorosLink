@@ -20,6 +20,7 @@ import path from "node:path";
 import type { LocalStore } from "../localStore";
 import type { RouteSave } from "../../maps/types";
 import type { McpServerInput } from "../ai/mcpStore";
+import { MAX_ITEM_BYTES, wireBody } from "@/data/sync/size";
 import { savedFromDoc } from "@/lib/savedWorkout";
 import { duplicateGroups } from "../activities/duplicates";
 import { findCorosLink, freeBytes, type DetectOptions, type FoundCorosLink } from "./detect";
@@ -113,8 +114,6 @@ const WATCH_KEYS = ["coros.ble.loginAuth", "coros.ble.accountAuth"];
 const PROJECT_ID = /^[a-f0-9-]{36}$/i;
 /** A safeStorage value as CorosLink kept it: base64 of "v10…"/"v11…". */
 const SEALED = /^djE[wx]/;
-/** The store refuses an item past 256 KB (localStore.ts); src/data/local/synced.ts keeps under the same line. */
-const MAX_ITEM_CHARS = 250_000;
 
 /** Everything about the CorosLink found that the Move screen shows, read once. */
 interface Survey {
@@ -320,7 +319,15 @@ export class CorosLinkMove {
         changes.push({ collection: "training.library", id, body: workout });
       }
     }
-    const fits = changes.filter((c) => JSON.stringify(c.body).length <= MAX_ITEM_CHARS);
+    const fits: Change[] = [];
+    for (const change of changes) {
+      const bytes = Buffer.byteLength(JSON.stringify(change.body));
+      if (bytes <= MAX_ITEM_BYTES) { fits.push(change); continue; }
+      const body = wireBody(change.collection, change.body, bytes);
+      if (body && typeof body === "object" && body !== change.body && Buffer.byteLength(JSON.stringify(body)) <= MAX_ITEM_BYTES) {
+        fits.push({ ...change, body });
+      }
+    }
     return { changes: fits, plans: plans.length, workouts: workouts.length, tooLarge: changes.length - fits.length };
   }
 

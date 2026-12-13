@@ -15,7 +15,7 @@ import { linePath, sparkPath } from "@/lib/chart";
 import { boardOrder, columnBars, dayTime, HEAT_STEP, heatCell, heatIndexAt, heatPaths, hMin, hoursClock, monthCells, openingLine, placeShown } from "@/lib/dashboard";
 import { FEEL_LEVELS, FEEL_TAGS, feelAdjustment, loadHue } from "@/lib/feel";
 import { clock, thousands } from "@/lib/format";
-import { distanceIn, distanceUnit, paceText } from "@/lib/units";
+import { distanceIn, distanceUnit, paceText, temp, tempIn } from "@/lib/units";
 import { sky, type WeatherNow } from "@/lib/openMeteo";
 import { loadWeatherNow } from "@/data/weatherNow";
 import { locale, msg, t, tx } from "@/lib/i18n";
@@ -845,11 +845,11 @@ function WeatherChip() {
   }, []);
   if (!w) return null;
   const words = sky(w.code);
-  const range = w.highC != null && w.lowC != null ? t("H {high}° · L {low}°", { high: Math.round(w.highC), low: Math.round(w.lowC) }) : null;
+  const range = w.highC != null && w.lowC != null ? t("H {high}° · L {low}°", { high: Math.round(tempIn(w.highC)), low: Math.round(tempIn(w.lowC)) }) : null;
   return (
     <p className="db-weather" title={t("Weather from Open-Meteo, where your latest route started")}>
       <SkyIcon kind={skyKind(w.code, w.isDay)} />
-      <strong>{Math.round(w.tempC)}°</strong>
+      <strong>{temp(w.tempC)}</strong>
       {words ? <span>{words}</span> : null}
       {range ? <span className="db-weather-range">{range}</span> : null}
     </p>

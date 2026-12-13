@@ -4,7 +4,7 @@
 // nothing is asked or written.
 import type { NextRequest } from "next/server";
 import type { ActivityDetailBody, NativeActivity } from "@/data/sync/native";
-import { cleaned, fingerprint, instructions, languageTag, NOTE_COLLECTION, noteId, readNote, refNow, shortened, workoutFacts, type NoteBody } from "@/lib/ai/workoutNote";
+import { cleaned, fingerprint, instructions, languageTag, NOTE_COLLECTION, WORKOUT_FACTS_VERSION, noteId, readNote, refNow, shortened, workoutFacts, type NoteBody } from "@/lib/ai/workoutNote";
 import { fail, json, notReady, upstream } from "@/server/local/http";
 import { callerOf } from "@/server/ai/caller";
 import { AIError, aiWriter } from "@/server/ai/writer";
@@ -14,7 +14,7 @@ import { t } from "@/lib/i18n";
 const MAX_BODY = 4096;
 const ID = /^[A-Za-z0-9._:-]{1,100}$/;
 
-interface Item { collection: string; id: string; deleted?: boolean; body?: unknown }
+interface Item { version?: number; collection: string; id: string; deleted?: boolean; body?: unknown }
 
 async function items(token: string, keys: string[]): Promise<Item[] | Response> {
   const response = await upstream(`/api/v1/me/sync/items?${keys.map((key) => `key=${encodeURIComponent(key)}`).join("&")}`, { token });
@@ -47,9 +47,13 @@ export async function POST(request: NextRequest): Promise<Response> {
   const facts = workoutFacts(activity, detail, { imperial: asked.imperial === true, utcOffsetMinutes: offset });
   const mark = fingerprint(facts);
 
-  // Written already from the same facts: that text stands, whoever wrote it.
-  const existing = readNote(read.find((item) => item.collection === NOTE_COLLECTION)?.body);
-  if (existing && asked.again !== true && (existing.writer === "phone" || existing.fingerprint === mark)) return json({ note: existing, written: false });
+  // Legacy notes stay visible until the athlete asks for a rewrite.
+  const stored = read.find((item) => item.collection === NOTE_COLLECTION);
+  const existing = readNote(stored?.body);
+  if (existing && ((existing.factsVersion ?? 0) > WORKOUT_FACTS_VERSION ||
+      (asked.again !== true && (!existing.factsVersion || existing.writer === "phone" || existing.fingerprint === mark)))) {
+    return json({ note: existing, written: false });
+  }
 
   const writer = await aiWriter();
   if (!writer) return fail(503, "not_set_up", t("Summaries need an AI. Pick one in Coach settings."));
@@ -65,8 +69,23 @@ export async function POST(request: NextRequest): Promise<Response> {
     const known = error instanceof AIError ? error : new AIError("unreachable", t("The AI couldn't be reached."));
     return fail(known.code === "rate_limited" ? 429 : 502, known.code, known.message);
   }
-  const note: NoteBody = { kind: "workout", key, language, text, writer: "server", model: writer.label, fingerprint: mark, writtenAt: refNow() };
-  const saved = await upstream("/api/v1/me/sync", { method: "POST", token: caller.token, body: JSON.stringify({ changes: [{ collection: NOTE_COLLECTION, id, body: note }] }) });
-  // Not saved: the text is still handed back, and said to be unsaved so the caller keeps its own copy.
-  return json({ note, written: true, saved: saved.ok });
+  // Sync times have second precision. Two rapid rewrites still need a definite order.
+  const writtenAt = Math.max(refNow(), existing?.factsVersion === WORKOUT_FACTS_VERSION ? existing.writtenAt + 1 : 0);
+  const note: NoteBody = {
+    kind: "workout", key, language, text, writer: "server", model: writer.label,
+    fingerprint: mark, factsVersion: WORKOUT_FACTS_VERSION, writtenAt,
+  };
+  const saved = await upstream("/api/v1/me/sync", {
+    method: "POST", token: caller.token,
+    body: JSON.stringify({ changes: [{ collection: NOTE_COLLECTION, id, base: stored?.version ?? 0, body: note }] }),
+  });
+  // A phone may have written a newer note while the model was answering.
+  const result = saved.ok ? await saved.json() as { results?: { changed: boolean }[] } : null;
+  if (result?.results?.[0]?.changed === false) {
+    const latest = await items(caller.token, [`${NOTE_COLLECTION}/${id}`]);
+    if (latest instanceof Response) return latest;
+    const winner = readNote(latest[0]?.body);
+    if (winner) return json({ note: winner, written: false });
+  }
+  return json({ note, written: true, saved: result?.results?.[0]?.changed === true });
 }

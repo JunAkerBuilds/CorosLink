@@ -10,7 +10,7 @@ import { exact, splitsFromTrack } from "@/lib/activityDetail";
 import { bestIndex, betterEachTime, daysBetween, metresPerBeat, type Better } from "@/lib/compare";
 import { clock } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { distanceStep, distanceUnit, paceIn, paceUnitLabel, speedIn, speedUnit, swimPaceIn, swimPaceUnitLabel } from "@/lib/units";
+import { distanceStep, distanceUnit, paceIn, paceUnitLabel, speedIn, speedUnit, swimPaceIn, swimPaceUnitLabel, temp } from "@/lib/units";
 import { activityOf, courseOf, FOOT, secondsText, type FindingFigure } from "./model";
 import { CoachTake, Section } from "./parts";
 
@@ -44,7 +44,7 @@ export function ManyView({ sides, ids, origin, askHref, style }: { sides: readon
     { label: t("Avg power"), unit: "W", values: acts.map((a) => a.avgPowerW ?? null), text: (v) => String(Math.round(v)), better: sport === "Ride" ? "higher" : "none" },
     { label: t("Cadence"), unit: sport === "Ride" ? "rpm" : "spm", values: acts.map((a) => a.cadence), text: (v) => String(Math.round(v)), better: "none" },
     { label: t("Load"), values: acts.map((a) => a.load), text: (v) => String(Math.round(v)), better: "none" },
-    { label: t("Weather"), values: cols.map((c) => c.side.detail.extras?.weather?.tempC ?? null), text: (v) => `${Math.round(v)}°`, better: "none" },
+    { label: t("Weather"), values: cols.map((c) => c.side.detail.extras?.weather?.tempC ?? null), text: temp, better: "none" },
   ];
   const rows = all.filter((r) => r.values.filter((v) => v != null).length >= 2);
   const hasDistance = acts.every((a) => a.distanceM != null);

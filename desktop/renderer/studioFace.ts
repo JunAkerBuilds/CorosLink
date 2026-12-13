@@ -562,6 +562,11 @@ export function previewTreesOf(source: FaceSource): { directory: string; width: 
  * lays it out; the canvas is the same size either way.
  */
 export async function renderFaceCanvas(source: FaceSource, root: Design, mode: Mode, size: number, scenario?: WatchfacePreviewScenario, round = true, choice?: SpotChoice, part?: "under" | "over", tree?: string): Promise<HTMLCanvasElement> {
+  return facePainter(source, root, mode, size, round, choice, tree)(scenario, part);
+}
+
+/** A simulation changes readings, never the layout or artwork. Reuse these only for this exact design and size. */
+export function facePainter(source: FaceSource, root: Design, mode: Mode, size: number, round: boolean, choice?: SpotChoice, tree?: string) {
   const design = resolveWatchfaceModeDesign(root, mode);
   const sourceDetails = modeDetails(source, root, mode);
   // One state of each shared spot, as the watch shows it (Bluetooth's on, off and airplane images are one place).
@@ -579,33 +584,39 @@ export async function renderFaceCanvas(source: FaceSource, root: Design, mode: M
     batteryIconResolutionScale: k, effectResolutionScale: k, nativeSpriteResolutionScale: k,
     ...(options.ampmStyle && shown && master ? { ampmStyle: scaleAmPmStyleForResolution(options.ampmStyle, master, shown) } : {}),
   };
-  const background = await renderDesignBackgroundCanvas(design, width);
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  if (part === "under") {
-    canvas.getContext("2d", { colorSpace: "display-p3" })!.drawImage(background, 0, 0, size, size);
+  let artwork: Promise<HTMLCanvasElement> | undefined, under: HTMLCanvasElement | undefined;
+  return async (scenario?: WatchfacePreviewScenario, part?: "under" | "over"): Promise<HTMLCanvasElement> => {
+    if (part === "under" && under) return under;
+    artwork ??= renderDesignBackgroundCanvas(design, width).catch((error) => { artwork = undefined; throw error; });
+    const background = await artwork;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    if (part === "under") {
+      canvas.getContext("2d", { colorSpace: "display-p3" })!.drawImage(background, 0, 0, size, size);
+      if (round) maskCanvasToCircle(canvas);
+      under = canvas;
+      return canvas;
+    }
+    await drawStudioPreview(canvas, background, details, {
+      ...options,
+      ...treeOptions,
+      ...(part === "over" ? { transparentBackground: true, animationStill: null } : {}),
+      previewMode: hasWatchfaceAod(source.details) ? mode : "current",
+      ...simulationStudioOptions(scenario),
+      hiddenStatusKeys,
+      // The barometer trend being looked at in the selectable slot (screen state; the watch picks by the pressure).
+      ...(choice?.[TREND_CHOICE] ? { previewBarometerTrend: choice[TREND_CHOICE] as "down" | "flat" | "up" } : {}),
+    }, source.loadAssets);
+    await drawNativeDataPreview(canvas, width, design.nativeData, scenario, mode === "current" ? await chartCompanions(source, root) : null);
+    if (mode === "current" && design.weatherIndicator?.enabled) {
+      if (!design.nativeData?.weather_temp) await drawWeatherTemperaturePreview(canvas, width, design.weatherIndicator, scenario?.values?.weather_temp);
+      const url = await weatherPreviewDataUrl(width, design.weatherIndicator.color, design.weatherIndicator, scenario?.weather);
+      if (url) drawWeatherPreviewLayer(canvas, await loadStudioImage(url), design, width);
+    }
     if (round) maskCanvasToCircle(canvas);
     return canvas;
-  }
-  await drawStudioPreview(canvas, background, details, {
-    ...options,
-    ...treeOptions,
-    ...(part === "over" ? { transparentBackground: true, animationStill: null } : {}),
-    previewMode: hasWatchfaceAod(source.details) ? mode : "current",
-    ...simulationStudioOptions(scenario),
-    hiddenStatusKeys,
-    // The barometer trend being looked at in the selectable slot (screen state; the watch picks by the pressure).
-    ...(choice?.[TREND_CHOICE] ? { previewBarometerTrend: choice[TREND_CHOICE] as "down" | "flat" | "up" } : {}),
-  }, source.loadAssets);
-  await drawNativeDataPreview(canvas, width, design.nativeData, scenario, mode === "current" ? await chartCompanions(source, root) : null);
-  if (mode === "current" && design.weatherIndicator?.enabled) {
-    if (!design.nativeData?.weather_temp) await drawWeatherTemperaturePreview(canvas, width, design.weatherIndicator, scenario?.values?.weather_temp);
-    const url = await weatherPreviewDataUrl(width, design.weatherIndicator.color, design.weatherIndicator, scenario?.weather);
-    if (url) drawWeatherPreviewLayer(canvas, await loadStudioImage(url), design, width);
-  }
-  if (round) maskCanvasToCircle(canvas);
-  return canvas;
+  };
 }
 
 /**

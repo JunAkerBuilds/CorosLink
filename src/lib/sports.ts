@@ -14,6 +14,8 @@ export const DEFAULT_SPORTS: readonly Family[] = ["run", "ride", "swim", "streng
 
 /** One activity, as the list holds it. `kind` is the phone's own sport name ("trailRun", "indoorBike"). */
 export interface SportAct {
+  /** Preserved from the native sport before grouping by family. */
+  supportsElevation?: boolean;
   id: string;
   at: Date;
   family: Family;

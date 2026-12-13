@@ -2,6 +2,7 @@
 // one-line read; every number on the card comes from here, never from the model.
 import type { CardStat, CoachHue, CompareCard, FuelCard, PlanCheckCard, PlanDayState, RecapCard, TodayCard, TrainingTrendCard, TrendCard } from "@/data/coach";
 import { targetsFor, usableProfile } from "@/data/sync/fuel";
+import { FAMILY_HUE } from "./hues";
 import { restingKcal } from "@/data/sync/fuelTargets";
 import { calendarDayKey, type ActivityDetailBody, type NativeActivity } from "@/data/sync/native";
 import { clock as clockText, signed } from "@/lib/format";
@@ -275,7 +276,7 @@ export function todayCard(items: AthleteItems, clock: Clock, id: string, entries
 const ENERGY_WORDS = { charging: msg("Charging"), steady: msg("Steady"), usingSlowly: msg("Draining slowly"), usingFast: msg("Draining fast") } as const;
 const DAY_STATE: Record<PlanDayState, string> = { done: msg("done"), skipped: msg("skipped"), planned: msg("planned"), rest: msg("rest"), "moved-away": msg("moved away"), "moved-here": msg("moved here") };
 
-const SPORT_HUE: Record<string, CoachHue> = { run: "mint", ride: "cyan", swim: "blue", strength: "violet", other: "gold" };
+const SPORT_HUE: Record<string, CoachHue> = FAMILY_HUE;
 
 /** Planned against done for one Monday week. A planned day counts as done when an activity of the same sport was recorded on it. */
 export function planCheckCard(items: AthleteItems, clock: Clock, id: string, entries: readonly PlanEntry[], input: { week_of?: unknown; title?: unknown; read?: unknown }): Built<PlanCheckCard> {

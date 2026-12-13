@@ -2,6 +2,7 @@ import { fromCoros, fromSample, fromSynced, type Loaded } from "./core";
 import { hubCalendar, hubSession } from "./hub";
 import { sampleSportActivities, sampleSports, sampleSportsNow } from "./sample/sports";
 import { put, syncView, type SyncView } from "./sync";
+import { canonical } from "./sync/canonical";
 import { bestsFromViewAsync, mergeBests } from "./sync/bests";
 import { actFromNative, plannedFromHub, sportsFromItems, type PlannedWorkout } from "./sync/sports";
 import { trainingOfAsync } from "./sync/trainingLocal";
@@ -146,11 +147,12 @@ export interface Sports {
 /** What Training Hub has planned for the rest of this week, when it is connected. A failure there leaves the plan out. */
 async function plannedThisWeek(now: Date): Promise<{ planned: PlannedWorkout[]; hub: boolean }> {
   try {
-    const session = await hubSession();
+    const signal = AbortSignal.timeout(5000);
+    const session = await hubSession(false, signal);
     if (session.state !== "signedIn") return { planned: [], hub: false };
     const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
     const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
-    return { planned: plannedFromHub((await hubCalendar(dayKey(monday), dayKey(sunday))).data), hub: true };
+    return { planned: plannedFromHub((await hubCalendar(dayKey(monday), dayKey(sunday), signal)).data), hub: true };
   } catch {
     return { planned: [], hub: false };
   }
@@ -169,7 +171,8 @@ function trainingSnapshots(view: SyncView, now: Date): { day: string; body: Trai
   if (vo2max == null && !predictions.length) return kept;
   const body: TrainingSnapshotBody = { ...(vo2max != null ? { vo2max } : {}), ...(predictions.length ? { predictions } : {}) };
   const last = kept[kept.length - 1];
-  if (last && JSON.stringify(last.body) === JSON.stringify(body)) return kept;
+  // The store keeps keys sorted: compared as it keeps them, or every load would save the same snapshot again.
+  if (last && canonical(last.body) === canonical(body)) return kept;
   const today = dayKey(now);
   try { put("training.snapshot", today, body); } catch { return kept; }
   return [...kept.filter((k) => k.day !== today), { day: today, body }];
@@ -195,18 +198,20 @@ export async function loadSports(): Promise<Loaded<Sports>> {
   const view = await syncView();
   if (!view) return fromSample(sampleSports());
   const now = new Date();
-  const { planned, hub } = await plannedThisWeek(now);
+  const calendar = plannedThisWeek(now);
   const training = await trainingOfAsync(view, now);
-  const data = sportsFromItems({
+  const local = {
     activities: view.all("activity").map((i) => i.body),
     details: view.all("activity.detail").map((i) => ({ id: i.id, body: i.body })),
     training, snapshots: trainingSnapshots(view, now), bestsHistory: await bestsOverSixWeeks(view, training, now),
     strength: view.get("view.strength", "me"),
     body: view.get("view.body", "me"),
     gym: view.all("gym.workout").map((i) => i.body),
-    planned,
-  }, now);
-  return hub && planned.length ? fromCoros(data) : fromSynced(data);
+  };
+  const result = fromSynced(sportsFromItems({ ...local, planned: [] }, now));
+  result.refresh = calendar.then(({ hub, planned }) =>
+    hub && planned.length ? fromCoros(sportsFromItems({ ...local, planned }, now)) : null);
+  return result;
 }
 
 /** Only the person's sports, most time first, for what lists them outside the Sports pages (the Go to palette). */

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "@/lib/calendar";
 import { buildDashboard } from "./dashboard";
-import { calendarDayOf, dateToRef, type NativeActivity, type NativeDayVitals, type NativeSleepNight } from "./native";
-import { band, effortOf, estimatedMaxHR, FITNESS_DAYS, fitnessOf, loadOf, loadStatus, localTraining, readinessOf, zoneWeight } from "./trainingLocal";
+import { calendarDayOf, dateToRef, type Collection, type NativeActivity, type NativeDayVitals, type NativeSleepNight } from "./native";
+import { band, effortOf, estimatedMaxHR, FITNESS_DAYS, fitnessOf, loadOf, loadStatus, localTraining, readinessOf, trainingOf, zoneWeight } from "./trainingLocal";
+import type { SyncItem, SyncView } from "./engine";
 
 // Friday 20 November 2026, 14:10 local.
 const NOW = new Date(2026, 10, 20, 14, 10);
@@ -120,6 +121,34 @@ describe("the dashboard with no phone", () => {
 
   it("is nothing when the computer has nothing", () => {
     expect(localTraining({ activities: [], days: [], nights: [] }, NOW)).toBeUndefined();
+  });
+});
+
+describe("the watch's thresholds with no phone", () => {
+  const hrZones = { basis: "threshold" as const, zones: [{ zone: 1, fromBpm: null, toBpm: 139 }, { zone: 2, fromBpm: 140, toBpm: null }] };
+  // An FTP of 0 isn't one.
+  const watch = { thresholdHr: 171, maxHr: 196, thresholdPaceSecPerKm: 270, ftp: 0, hrZones };
+  const own = { thresholdHr: 171, maxHr: 196, thresholdPaceSecPerKm: 270, hrZones };
+  const viewOf = (items: { [C in Collection]?: { id: string; body: unknown }[] }): SyncView => ({
+    viewer: { id: "local", handle: "local", displayName: "local", avatarUrl: null },
+    all: <C extends Collection>(c: C) => (items[c] ?? []).map((i) => ({ ...i, version: 1 })) as unknown as SyncItem<C>[],
+    get: <C extends Collection>(c: C, id: string) => items[c]?.find((i) => i.id === id)?.body as SyncItem<C>["body"] | undefined,
+  });
+
+  it("come from the watch.state Local mode writes, with or without anything else", () => {
+    expect(localTraining({ activities: [], days: [], nights: [], watch }, NOW)).toEqual(own);
+    const training = localTraining({ activities: back(60).map((d) => act(d, 45)), days: [], nights: [], watch }, NOW);
+    expect(training).toMatchObject(own);
+    expect(training?.fitness).toBeDefined();
+    const state = { name: "PACE 4 Pro", via: "computer", training: watch };
+    expect(trainingOf(viewOf({ "watch.state": [{ id: "me", body: state }] }), NOW, { bests: false })).toEqual(own);
+  });
+
+  it("give way to the phone's training view, and reach Coach", async () => {
+    const phone = { thresholdHr: 165 };
+    expect(trainingOf(viewOf({ "watch.state": [{ id: "me", body: { training: watch } }], "view.training": [{ id: "me", body: phone }] }), NOW, { bests: false })).toEqual(phone);
+    const { athleteItems } = await import("@/lib/coach/items");
+    expect(athleteItems([{ collection: "watch.state", id: "me", body: { training: watch } }], NOW).training).toMatchObject(own);
   });
 });
 

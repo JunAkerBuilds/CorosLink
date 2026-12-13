@@ -1,5 +1,5 @@
 "use client";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button, LinkButton, OriginBadge, Segmented, CountUp } from "@/components/ui";
 import { TurntableFigure } from "@/components/viz/TurntableFigure";
 import { BARS_H, BARS_W, liftCurve, pillBars } from "@/components/strength/charts";
@@ -7,7 +7,7 @@ import { useNotWired } from "@/components/shell/useNotWired";
 import { useLoaded, type Origin } from "@/data/core";
 import { openHevy, useHevy } from "@/data/hevy";
 import Link from "next/link";
-import { loadStrength, strengthAction, type GymWorkout, type MuscleState, type RangeKey, type Strength, type StrengthAction } from "@/data/strength";
+import { STRENGTH_COLLECTIONS, loadStrength, strengthAction, type GymWorkout, type MuscleState, type RangeKey, type Strength, type StrengthAction } from "@/data/strength";
 import { clock, thousands } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
 import { weightIn, weightTotal, weightUnit } from "@/lib/units";
@@ -30,7 +30,7 @@ export default function StrengthPage() {
   // Hevy workouts this browser has read are part of the gym log: the screen reads again when they change.
   const hevy = useHevy();
   useEffect(() => { void openHevy(); }, []);
-  const loaded = useLoaded(loadStrength, String(hevy.revision));
+  const loaded = useLoaded(loadStrength, String(hevy.revision), STRENGTH_COLLECTIONS);
   if (loaded.status === "loading") return <main className="page sg-page"><div className="skeleton" style={{ minHeight: 520 }} /></main>;
   if (loaded.status === "error") return <main className="page sg-page"><p className="notice" role="alert">{loaded.error.message}</p></main>;
   return <StrengthScreen data={loaded.data} origin={loaded.origin} />;
@@ -213,13 +213,7 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
               <span className="actions"><LinkButton href="/connect">{t("Connections")}</LinkButton></span>
             </p>
           ) : hevy.syncing && hevy.workouts === null ? <p className="notice sg-table-note" role="status">{t("Reading your Hevy workouts…")}</p> : null}
-          <div role="table" aria-label={t("Gym workouts")}>
-            <div role="row" className="sg-cols sg-thead">
-              <span role="columnheader">{t("Date")}</span><span role="columnheader">{t("Workout")}</span><span role="columnheader">{t("Top sets")}</span>
-              <span role="columnheader" className="sg-right">{t("Sets")}</span><span role="columnheader" className="sg-right">{t("Weight lifted")}</span><span role="columnheader" className="sg-right">{t("Time")}</span>
-            </div>
-            {data.workouts.map((w) => <WorkoutRow key={w.id ?? w.date} workout={w} />)}
-          </div>
+          <WorkoutTable workouts={data.workouts} />
           {data.workouts.length ? null : <p className="notice sg-table-note">{t("Nothing from your phone yet")}</p>}
         </div>
       </section>
@@ -231,13 +225,49 @@ function StrengthScreen({ data, origin }: { data: Strength; origin: Origin }) {
   );
 }
 
+const WORKOUTS_PER_PAGE = 40;
+
+function WorkoutTable({ workouts }: { workouts: readonly GymWorkout[] }) {
+  const [selected, setSelected] = useState(0);
+  const table = useRef<HTMLDivElement>(null);
+  const pages = Math.max(1, Math.ceil(workouts.length / WORKOUTS_PER_PAGE));
+  const page = Math.min(selected, pages - 1);
+  const first = page * WORKOUTS_PER_PAGE;
+  const shown = workouts.slice(first, first + WORKOUTS_PER_PAGE);
+  const go = (next: number) => {
+    setSelected(next);
+    table.current?.focus({ preventScroll: true });
+    table.current?.scrollIntoView({ block: "start" });
+  };
+  return (
+    <>
+      <div ref={table} role="table" tabIndex={-1} aria-label={t("Gym workouts")} aria-rowcount={workouts.length + 1}>
+        <div role="row" className="sg-cols sg-thead" aria-rowindex={1}>
+          <span role="columnheader">{t("Date")}</span><span role="columnheader">{t("Workout")}</span><span role="columnheader">{t("Top sets")}</span>
+          <span role="columnheader" className="sg-right">{t("Sets")}</span><span role="columnheader" className="sg-right">{t("Weight lifted")}</span><span role="columnheader" className="sg-right">{t("Time")}</span>
+        </div>
+        {shown.map((w, i) => <WorkoutRow key={`${w.source ?? "phone"}:${w.id ?? w.date + w.name}`} workout={w} index={first + i + 2} />)}
+      </div>
+      {pages > 1 ? (
+        <div className="sg-table-head">
+          <span role="status">{t("{from} to {to} of {total}", { from: first + 1, to: first + shown.length, total: workouts.length })}</span>
+          <div className="actions">
+            <Button disabled={!page} onClick={() => go(page - 1)}>{t("Previous")}</Button>
+            <Button disabled={page + 1 === pages} onClick={() => go(page + 1)}>{t("Next")}</Button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /** A row of the workouts table. One with sets (from Hevy or the phone) opens the workout's own page; one the watch alone logged opens its activity. */
-function WorkoutRow({ workout: w }: { workout: GymWorkout }) {
+function WorkoutRow({ workout: w, index }: { workout: GymWorkout; index: number }) {
   const href = !w.id ? null : w.source === "watch" ? `/activities/${encodeURIComponent(w.id)}`
     : w.activityId ? `/activities/${encodeURIComponent(w.activityId)}` : w.exercises?.length ? `/strength/${encodeURIComponent(w.id)}` : null;
   const name = <><b>{w.name}</b>{w.source === "hevy" ? <span className="sg-src">Hevy</span> : w.source === "watch" ? <span className="sg-src">{t("Watch")}</span> : null}</>;
   return (
-    <div role="row" className="sg-cols sg-row" data-opens={href ? "" : undefined}>
+    <div role="row" aria-rowindex={index} className="sg-cols sg-row" data-opens={href ? "" : undefined}>
       <span role="cell" className="muted">{w.date}</span>
       <span role="cell" className="sg-name">{href ? <Link href={href} className="sg-open">{name}</Link> : name}</span>
       <span role="cell" className="soft sg-clip" title={w.top}>{w.top}</span>

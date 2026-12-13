@@ -4,7 +4,7 @@ import { swimNumbers, swimSets } from "@/lib/activityDetail";
 import { seedItems } from "@/data/sampleSeed";
 import { setLanguageWords } from "@/lib/i18n";
 import {
-  activitiesFromItems, activityFromNative, detailFromBody, distanceFromSpeed, gymWorkoutFromWatch, localStart, matchGymWorkout, paceFromSpeed, recordsFor, ROUTE_BOX,
+  activitiesFromItems, activityFromNative, detailFromBody, distanceFromSpeed, gymWorkoutFromWatch, localStart, gymMatcher, matchGymWorkout, paceFromSpeed, recordsFor, ROUTE_BOX,
   SPORT_FAMILY, strengthFromGym, strengthFromWatch, swimFromBody, thresholdsFrom,
 } from "./activities";
 import { SPORT_TITLE } from "./geo";
@@ -45,7 +45,7 @@ describe("activities table from synced items", () => {
   it("leaves what the phone did not send empty instead of zero", () => {
     const a = activityFromNative("1", { id: "1", name: "", sport: "trailRun", start: dateToRef(new Date(2026, 10, 1, 9, 5)), averageHR: 0 })!;
     expect(a).toEqual({
-      id: "1", start: "2026-11-01T09:05", name: "Trail run", sport: "Run", sportName: "Trail run",
+      id: "1", start: "2026-11-01T09:05", name: "Trail run", sport: "Run", sportName: "Trail run", supportsElevation: true,
       distanceM: null, durationS: 0, avgHr: null, maxHr: null, elevationGainM: null, cadence: null, load: null,
     });
   });
@@ -209,6 +209,15 @@ describe("activity page from synced items", () => {
     expect(noHr.streams!.pace).toEqual([250, 250, 200]);
     // A stream shorter than the axis is not drawn.
     expect(detailFromBody(run, { streams: { axis: "distance", x: [0, 100, 200], hr: [100, 110] } }).streams).toBeNull();
+  });
+
+  it("reads the running dynamics a FIT file gave, a gap taking the reading before it", () => {
+    const streams = { axis: "distance" as const, x: [0, 100, 200], hr: [140, 150, 155] };
+    const dyn = detailFromBody(run, { streams: { ...streams, groundContactMs: [null, 251, 248], verticalOscillationCm: [8.1, null, 8], strideM: [1.01, 1.02, 1.03] } }).streams!;
+    expect([dyn.groundContact, dyn.verticalOsc, dyn.stride]).toEqual([[251, 251, 248], [8.1, 8.1, 8], [1.01, 1.02, 1.03]]);
+    // Not recorded (a phone's detail, an older one): none.
+    const plain = detailFromBody(run, { streams }).streams!;
+    expect([plain.groundContact, plain.verticalOsc, plain.stride]).toEqual([undefined, undefined, undefined]);
   });
 });
 
@@ -527,4 +536,17 @@ describe("a pool swim's lengths from its FIT file", () => {
     const run = activityFromNative("R", { id: "R", name: "Run", sport: "run", start: START, distanceMeters: 150, durationSeconds: 260 })!;
     expect(detailFromBody(run, { poolM: 25, lengths }).extras).toBeUndefined();
   });
+});
+
+it("matches the same gym log as a full scan, including ties and long overlapping sessions", () => {
+  const rows: NativeGymWorkout[] = [
+    { id: "first", start: 700, end: 1600 }, { id: "later", start: 500, end: 1600 },
+    { id: "open", start: 2650 }, { id: "long", start: 2000, end: 6000 },
+    { id: "short", start: 3100, end: 3110 }, { id: "last", start: 7000 },
+  ];
+  const match = gymMatcher(rows);
+  for (let start = 0; start <= 8000; start += 5) {
+    const activity: NativeActivity = { id: "a", name: "Gym", sport: "strength", start, durationSeconds: 180 };
+    expect(match(activity)).toBe(matchGymWorkout(activity, rows));
+  }
 });

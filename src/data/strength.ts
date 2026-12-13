@@ -4,7 +4,7 @@ import { hevyForStrength } from "./hevy";
 import { mergeGymLogs } from "@/lib/hevy";
 import { sampleStrength } from "./sample/strength";
 import { syncView } from "./sync";
-import { exerciseNames, gymWorkoutFromWatch, matchGymWorkout } from "./sync/activities";
+import { exerciseNames, gymWorkoutFromWatch, gymMatcher } from "./sync/activities";
 import type { NativeGymSetKind, NativeGymWorkout } from "./sync/native";
 import { strengthFromItems, workoutDetail } from "./sync/strength";
 
@@ -116,6 +116,10 @@ export interface Strength {
   workouts: GymWorkout[];
 }
 
+export const STRENGTH_COLLECTIONS = [
+  "gym.workout", "gym.meta", "view.strength", "activity", "activity.detail", "strength.correction",
+] as const;
+
 export async function loadStrength(): Promise<Loaded<Strength>> {
   const view = await syncView();
   if (!view) return fromSample(sampleStrength());
@@ -127,8 +131,10 @@ export async function loadStrength(): Promise<Loaded<Strength>> {
   // Strength workouts the gym log has none for (logged on the watch alone) are workouts too, with the sets the watch
   // logged as the athlete corrected them.
   const names: Record<string, string> = { ...exerciseNames(view) };
+  const match = gymMatcher(phone);
+  const matchMerged = phone === merged.workouts ? match : gymMatcher(merged.workouts);
   const watch = view.all("activity").flatMap((a): NativeGymWorkout[] => {
-    if (a.body.sport !== "strength" || matchGymWorkout(a.body, merged.workouts)) return [];
+    if (a.body.sport !== "strength" || matchMerged(a.body)) return [];
     const workout = gymWorkoutFromWatch(a.id, a.body, view.get("activity.detail", a.id), names, view.get("strength.correction", a.id));
     return workout ? [workout] : [];
   });
@@ -136,7 +142,7 @@ export async function loadStrength(): Promise<Loaded<Strength>> {
   // A phone's workout the watch recorded too opens as its activity, which is its page.
   const recorded = new Map<string, string>();
   for (const a of view.all("activity")) {
-    const w = matchGymWorkout(a.body, phone);
+    const w = match(a.body);
     if (w) recorded.set(w.id, a.id);
   }
   for (const row of strength.workouts) if (row.id && recorded.has(row.id)) row.activityId = recorded.get(row.id);
@@ -155,7 +161,8 @@ export async function loadGymWorkout(id: string): Promise<Loaded<GymWorkoutDetai
   if (!workout) return fromSynced(null);
   const detail = workoutDetail(workout, merged.workouts, { ...(hevy?.names ?? {}), ...names }, merged.fromHevy);
   // The activity page shows a phone's workout the watch recorded too, as its page does.
-  const activity = view.all("activity").find((a) => matchGymWorkout(a.body, phone) === workout);
+  const match = gymMatcher(phone);
+  const activity = view.all("activity").find((a) => match(a.body) === workout);
   if (activity) detail.activityId = activity.id;
   return fromSynced(detail);
 }

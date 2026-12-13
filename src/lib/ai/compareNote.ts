@@ -2,13 +2,12 @@
 // instructions, and what is kept of its answer. Pure. Every difference is worked out here, never by the model.
 import type { ActivityDetailBody, NativeActivity } from "@/data/sync/native";
 import { sameRoute, type LatLon } from "@/lib/routeMatch";
-import { clock, cleaned, languageName, shortened, workoutFacts, type FactOptions } from "./workoutNote";
+import { clock, cleaned, languageName, shortened, PACE_SPORTS, swimUnits, workoutFacts, type FactOptions } from "./workoutNote";
 
 export interface CompareItem { activity: NativeActivity; detail?: ActivityDetailBody }
 
 const LETTERS = ["A", "B", "C", "D"];
 const MILE = 1609.344;
-const PACE_SPORTS = new Set(["run", "trailRun", "indoorRun", "track", "walk", "hike"]);
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const words = (v: number, places: number, up: string, down: string, unit = "") => `${Math.abs(v).toFixed(places)}${unit} ${v >= 0 ? up : down}`;
@@ -36,24 +35,28 @@ export function compareFacts(items: readonly CompareItem[], options: FactOptions
     const ta = num(a.activity.durationSeconds), tb = num(b.activity.durationSeconds);
     const da = num(a.activity.distanceMeters), db = num(b.activity.distanceMeters);
     const same = a.activity.sport === b.activity.sport;
+    const swim = a.activity.sport === "poolSwim" || a.activity.sport === "openWater" ? swimUnits(options.imperial) : null;
     if (!same) add(`Different sports (${a.activity.sport} and ${b.activity.sport}): only time, heart rate, load and calories compare, and neither is better.`);
     if (num(a.activity.start) != null && num(b.activity.start) != null) add(`Days apart: ${Math.round(Math.abs((a.activity.start as number) - (b.activity.start as number)) / 86400)}`);
     const ra = a.detail?.route, rb = b.detail?.route;
     if (same && da && db && Array.isArray(ra) && Array.isArray(rb) && ra.length >= 10 && rb.length >= 10) {
       add(sameRoute({ distanceM: da, points: ra as LatLon[] }, { distanceM: db, points: rb as LatLon[] }) ? "Same route" : "Different routes");
     }
-    if (same && da && db) add(`Distance: ${words((da - db) / unit, 2, "longer", "shorter", ` ${unitName}`)}`);
+    if (same && da && db) {
+      const delta = (da - db) / (swim?.metres ?? unit), places = swim ? 0 : 2;
+      add(Number(delta.toFixed(places)) === 0 ? "Same distance" : `Distance: ${words(delta, places, "longer", "shorter", ` ${swim?.label ?? unitName}`)}`);
+    }
     if (ta && tb) add(`Time: ${clock(Math.abs(ta - tb))} ${ta <= tb ? (same ? "quicker" : "shorter") : (same ? "slower" : "longer")}`);
     if (same && da && db && ta && tb) {
-      if (PACE_SPORTS.has(String(a.activity.sport))) add(`Average pace: ${Math.round(Math.abs((ta / da - tb / db) * unit))} s per ${unitName} ${ta / da <= tb / db ? "faster" : "slower"}`);
+      if (PACE_SPORTS.has(a.activity.sport)) add(`Average pace: ${Math.round(Math.abs((ta / da - tb / db) * unit))} s per ${unitName} ${ta / da <= tb / db ? "faster" : "slower"}`);
       else if (a.activity.sport === "bike" || a.activity.sport === "indoorBike") add(`Average speed: ${words(((da / ta) - (db / tb)) * 3.6 * (1000 / unit), 1, "faster", "slower", ` ${unitName}/h`)}`);
-      else if (a.activity.sport === "poolSwim" || a.activity.sport === "openWater") add(`Pace per 100 m: ${Math.round(Math.abs((ta / da - tb / db) * 100))} s ${ta / da <= tb / db ? "faster" : "slower"}`);
+      else if (swim) add(`Pace per 100 ${swim.label}: ${Math.round(Math.abs((ta / da - tb / db) * 100 * swim.metres))} s ${ta / da <= tb / db ? "faster" : "slower"}`);
     }
     const ha = num(a.activity.averageHR), hb = num(b.activity.averageHR);
     if (ha && hb) add(`Average heart rate: ${Math.abs(ha - hb) < 1 ? "the same" : words(ha - hb, 0, "higher", "lower", " bpm")}`);
     const pa = num(a.activity.averagePower), pb = num(b.activity.averagePower);
     if (same && pa && pb) add(`Average power: ${Math.abs(pa - pb) < 1 ? "the same" : words(pa - pb, 0, "more", "less", " W")}`);
-    if (same && da && db && ta && tb && ha && hb && PACE_SPORTS.has(String(a.activity.sport))) {
+    if (same && da && db && ta && tb && ha && hb && PACE_SPORTS.has(a.activity.sport)) {
       const ea = da / ((ta / 60) * ha), eb = db / ((tb / 60) * hb);
       add(`Metres per heartbeat (aerobic efficiency): ${ea.toFixed(3)} against ${eb.toFixed(3)}, ${words(((ea - eb) / eb) * 100, 1, "more", "less", "%")}`);
     }

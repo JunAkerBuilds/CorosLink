@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import type { Collection } from "@/data/sync/native";
 import { useSyncRevision } from "@/data/sync/engine";
 
 /**
@@ -14,6 +15,8 @@ export type Origin = "sample" | "browser" | "coros" | "synced";
 export interface Loaded<T> {
   data: T;
   origin: Origin;
+  /** Optional enrichment of an already usable local result. Ignore it once the loader is stale. */
+  refresh?: Promise<Loaded<T> | null>;
 }
 
 export const fromSample = <T,>(data: T): Loaded<T> => ({ data, origin: "sample" });
@@ -38,14 +41,20 @@ export type LoadState<T> =
  * Runs an async loader from the data layer and tracks its state. `key` re-runs it when it changes, and so does
  * every change to the synced items (a pull that brought something, an edit made here), without a loading flash.
  */
-export function useLoaded<T>(loader: () => Promise<Loaded<T>>, key: string = ""): LoadState<T> & { reload: () => void } {
+export function useLoaded<T>(loader: () => Promise<Loaded<T>>, key: string = "", collections?: readonly Collection[]): LoadState<T> & { reload: () => void } {
   const [state, setState] = useState<LoadState<T>>({ status: "loading" });
   const [tick, setTick] = useState(0);
-  const synced = useSyncRevision();
+  const synced = useSyncRevision(collections);
   useEffect(() => {
     let live = true;
     loader().then(
-      (r) => { if (live) setState({ status: "ready", data: r.data, origin: r.origin }); },
+      (r) => {
+        if (!live) return;
+        setState({ status: "ready", data: r.data, origin: r.origin });
+        void r.refresh?.then((next) => {
+          if (live && next) setState({ status: "ready", data: next.data, origin: next.origin });
+        }, () => { /* keep the complete local view */ });
+      },
       (e) => { if (live) setState({ status: "error", error: e instanceof Error ? e : new Error(String(e)) }); },
     );
     return () => { live = false; };

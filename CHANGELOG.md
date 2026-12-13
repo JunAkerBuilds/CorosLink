@@ -3,6 +3,42 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.18] - 2026-12-13
+
+### New
+- Coach: edit a workout Coach suggests before you add it. Each step opens as a form in its sport's words, with every
+  target COROS takes for that sport and your own zones; a gym workout's lifts change in place, with your last and best
+  weights from the gym log; the pencil opens the whole workout with its day, pool length and notes. Coach's version
+  stays one click away, and once the workout is yours Coach looks at your change and says what it thinks.
+- Coach: health cards. Ask about readiness, resting heart rate, stress, daily activity, your body or last night's
+  sleep and Coach answers with a card drawn from what your phone synced. The strength card shows the Strength page's
+  3D figure coloured by fatigue.
+- Coach: while Coach works you see each step it takes, then "Thought for…", which opens to what each step found.
+  With no conversation open, Coach's home shows today's readiness, what is waiting for you and ways to start.
+- Activities: running dynamics on a run's page and its splits: ground contact time, vertical oscillation and stride
+  length, from the run's FIT file. Runs already on this computer with their FIT file get them once after the update.
+- Local mode: with no phone paired, Effort, pace zones and the pace chart's zone colours come from the watch's own
+  threshold pace and zones.
+
+### Fixes
+- Workouts sent to COROS are saved as Training Hub's own builder saves them: fixed climbing grades were one grade too
+  hard, and COROS's pool lengths, HYROX stations, strength sets with no rest and COROS's limits now match.
+- Coach: editing a HYROX workout keeps each station's sets and rest, and the station pickers list every station.
+- Coach: a workout you declined stays declined, and a sync while Coach looks at your change no longer drops its note.
+- Coach: a lift Coach wrote without a rest shows and saves the minute COROS gives it, not "No rest"; a pace range
+  keeps what you type in each field.
+- Coach on the phone: one card that can't be read no longer stops every question in its conversation.
+- Temperatures follow your units: Fahrenheit when imperial, on activity weather, the Dashboard, the watch's
+  thermometer range and Compare.
+- Activities moved from CorosLink get their charts, map and laps from COROS, newest first, over the next few runs.
+- Activities: the effort meter in the headline shows again.
+- Sports: the pages no longer reload over and over once race predictions are saved.
+- Route Studio: a reopened drawn route is edited point by point; dragging a point twice quickly keeps the line where
+  you left it; Save, Sync, Export and Share wait while a leg is still routing; the climb stays with the part of the
+  route that climbs.
+- A screen, a Coach card or the side Coach that can't be drawn says so in its place, and the rest of C-LINK keeps
+  working. Coach loads when first opened, and GPX imports and weekly backups run in the background.
+
 ## [0.2.0-clink.17] - 2026-12-10
 
 ### New

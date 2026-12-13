@@ -3,7 +3,8 @@
 // and streams events as lines of JSON.
 // It writes nothing: cards are applied by the browser, through the same data layer as every other screen.
 import type { NextRequest } from "next/server";
-import { athleteItems, type Row } from "@/lib/coach/items";
+import { coachHistory as pull } from "@/server/coach/history";
+import { athleteItems } from "@/lib/coach/items";
 import { runCoach, type CoachEvent } from "@/lib/coach/loop";
 import { contextText, historyTurns, RULES } from "@/lib/coach/prompt";
 import { shiftDay, today } from "@/lib/coach/items";
@@ -11,7 +12,7 @@ import { planEntries } from "@/lib/coach/read";
 import { zonesFromHub, type AthleteZones } from "@/lib/coach/zones";
 import { parseRequest } from "@/lib/coach/request";
 import type { ToolContext } from "@/lib/coach/tools";
-import { fail, notReady, readAccount, sameSite, upstream } from "@/server/local/http";
+import { fail, notReady, readAccount, sameSite } from "@/server/local/http";
 import { askAllowed, usingMockModel } from "@/server/coach/access";
 import { CoachModelError, modelError } from "@/server/coach/anthropic";
 import { calendarDays, hubLoaders, sharedSession } from "@/server/coach/hub";
@@ -23,27 +24,6 @@ import { t } from "@/lib/i18n";
 
 /** A question with up to 16 MB of files, base64 encoded, and the conversation so far. */
 const MAX_BODY = 24_000_000;
-const MAX_PAGES = 80;
-
-/** Every live item in the store, read with the session's token. */
-async function pull(token: string): Promise<Row[] | Response> {
-  const rows: Row[] = [];
-  let since = 0;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const response = await upstream(`/api/v1/me/sync?since=${since}&limit=500`, { token });
-    if (response.status === 401) return notReady();
-    if (!response.ok) return fail(502, "sync_unavailable", t("The data on this computer couldn't be read, so Coach can't answer yet."));
-    const body = (await response.json()) as { items?: { collection: string; id: string; deleted?: boolean; version?: number; body?: unknown }[]; cursor?: number; more?: boolean };
-    for (const item of body.items ?? []) {
-      if (!item.deleted) rows.push({ collection: item.collection, id: item.id, body: item.body, ...(typeof item.version === "number" ? { version: item.version } : {}) });
-    }
-    if (!body.more || typeof body.cursor !== "number" || body.cursor <= since) break;
-    since = body.cursor;
-  }
-  // A later version of an item replaces the earlier one read in the same pull.
-  return [...new Map(rows.map((r) => [`${r.collection}/${r.id}`, r])).values()];
-}
-
 export async function POST(request: NextRequest): Promise<Response> {
   if (!sameSite(request)) return fail(403, "forbidden", t("That request didn't come from this app."));
   const account = await readAccount();
@@ -60,7 +40,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (!host && !usingMockModel()) return fail(402, "no_key", t("Coach needs an AI. Pick one in Coach settings."));
   if (!(await askAllowed(account.viewer.id))) return fail(429, "slow_down", t("That's a lot of questions in a minute. Give it a moment."));
 
-  const rows = await pull(account.token);
+  const rows = await pull(account.token, request.signal);
   if (rows instanceof Response) return rows;
   const items = athleteItems(rows, new Date(asked.clock.nowMs), { viewerId: account.viewer.id });
   // The Training Hub session the athlete shares between phone and web, when their account holds one. It is used
@@ -68,7 +48,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   const session = sharedSession(rows);
   let hubDays = asked.hubDays, zones: AthleteZones | null = null, hubTrouble = false;
   if (session && !request.signal.aborted) {
-    const hub = new TrainingHub(), now = today(asked.clock);
+    // Calendar and zones are optional. Cancel the actual fetches when their budget expires or the user stops.
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(2000)]);
+    const hub = new TrainingHub((url, init) => fetch(url, { ...init, signal })), now = today(asked.clock);
     const [calendar, dashboard, profile] = await Promise.allSettled([
       hubDays ? Promise.resolve(hubDays) : calendarDays(session, shiftDay(now, -14), shiftDay(now, 45), hub),
       hub.get("dashboard/query", {}, session),

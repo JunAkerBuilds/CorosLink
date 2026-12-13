@@ -8,7 +8,7 @@ import { change, daysBetween, flatPace, heartRateWinner, lastValue, meanByPart, 
 import { clock, thousands } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Family } from "@/lib/sports";
-import { distanceIn, distanceUnit, heightIn, heightUnit, paceIn, paceUnitLabel, speedIn, speedUnit, swimIn, swimPaceIn, swimPaceUnitLabel, swimUnit, weightIn, weightUnit } from "@/lib/units";
+import { distanceIn, distanceUnit, heightIn, heightUnit, paceIn, paceUnitLabel, speedIn, speedUnit, swimIn, swimPaceIn, swimPaceUnitLabel, swimUnit, temp, weightIn, weightUnit } from "@/lib/units";
 
 /** The families whose pace is on foot. */
 export const FOOT: readonly Family[] = ["run", "walk", "hike"];
@@ -316,7 +316,7 @@ export function likeForLike(p: Pair, extra: { sameOrder?: number; samePool?: num
   if (extra.sameOrder) out.push({ icon: "check", text: t("Same {n} exercises, same order", { n: extra.sameOrder }) });
   out.push({ icon: "calendar", text: apartText(daysBetween(b.start, a.start)) });
   const wa = p.a.detail.extras?.weather, wb = p.b.detail.extras?.weather;
-  if (wa && wb) out.push({ icon: "temp", text: t("{a} and {b}", { a: `${Math.round(wa.tempC)}°`, b: `${Math.round(wb.tempC)}°` }) });
+  if (wa && wb) out.push({ icon: "temp", text: t("{a} and {b}", { a: temp(wa.tempC), b: temp(wb.tempC) }) });
   if (wa?.windKmh != null && wb?.windKmh != null && (p.a.family === "ride" || Math.max(wa.windKmh, wb.windKmh) >= 20)) {
     out.push({ icon: "wind", text: t("Wind {a} and {b}", { a: Math.round(speedIn(wa.windKmh)), b: `${Math.round(speedIn(wb.windKmh))} ${speedUnit()}` }) });
   }

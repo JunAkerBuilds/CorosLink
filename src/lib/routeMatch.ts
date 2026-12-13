@@ -43,9 +43,16 @@ const prepare = (pts: readonly LatLon[], origin: LatLon): Prepared => ({ origin,
 
 /** How much two routes share: the smaller of each one's share of points within 150 m of the other. 0 to 1. */
 export function routeOverlap(a: readonly LatLon[], b: readonly LatLon[]): number {
-  if (a.length === 0 || b.length === 0) return 0;
-  const pa = prepare(a, a[0]), pb = prepare(b, a[0]);
-  return Math.min(shareNear(pa.few, pb.many), shareNear(pb.few, pa.many));
+  return overlapWith(a)(b);
+}
+
+export function overlapWith(a: readonly LatLon[]): (b: readonly LatLon[]) => number {
+  const pa = a.length ? prepare(a, a[0]) : null;
+  return (b) => {
+    if (!pa || !b.length) return 0;
+    const pb = prepare(b, pa.origin);
+    return Math.min(shareNear(pa.few, pb.many), shareNear(pb.few, pa.many));
+  };
 }
 
 /** A route as far as matching needs it. */

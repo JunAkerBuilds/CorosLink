@@ -1,8 +1,11 @@
 // The short note under one workout, written on the server from the athlete's synced items (docs/sync-contract.md
 // 5.10). Pure: the facts the model is given, the instructions, and what is kept of its answer. The wording of the
 // instructions is the phone's own (ActivitySummaryWriter.swift), so a note reads the same wherever it was written.
+import { climbOf } from "@/lib/activityElevation";
 import type { ActivityDetailBody, NativeActivity } from "@/data/sync/native";
 
+// Shared with SyncNote on both phones. Older notes have no revision.
+export const WORKOUT_FACTS_VERSION = 1;
 export const NOTE_COLLECTION = "ai.note";
 export type NoteKind = "workout";
 export const NOTE_KINDS: readonly NoteKind[] = ["workout"];
@@ -19,6 +22,28 @@ export interface NoteBody {
   /** What the text was written from: the same facts give the same fingerprint, so it isn't written twice. */
   fingerprint?: string;
   writtenAt: number;
+  factsVersion?: number;
+}
+
+/** Positive when a should replace b. A later clock on an old client cannot undo a corrected note. */
+export function compareNotes(a: NoteBody, b: NoteBody): number {
+  return (a.factsVersion ?? 0) - (b.factsVersion ?? 0) || a.writtenAt - b.writtenAt;
+}
+
+export function preferredNote(notes: NoteBody[], language: string): NoteBody | undefined {
+  const tag = language.toLowerCase().replaceAll("_", "-"), base = tag.split("-")[0];
+  const normalized = (n: NoteBody) => n.language.toLowerCase().replaceAll("_", "-");
+  const matches = (n: NoteBody) => normalized(n).split("-")[0] === base;
+  return notes.reduce<NoteBody | undefined>((held, n) => {
+    // Portuguese catalogs differ by region. Skip the other region, keeping offline fallbacks from other languages.
+    if (base === "pt" && tag !== base && matches(n) && normalized(n) !== base && normalized(n) !== tag) return held;
+    if (!held) return n;
+    if (matches(n) !== matches(held)) return matches(n) ? n : held;
+    if ((n.factsVersion ?? 0) === (held.factsVersion ?? 0) && (normalized(n) === tag) !== (normalized(held) === tag)) {
+      return normalized(n) === tag ? n : held;
+    }
+    return compareNotes(n, held) > 0 ? n : held;
+  }, undefined);
 }
 
 const REF_EPOCH = 978307200;
@@ -62,7 +87,8 @@ export function clock(seconds: number): string {
   return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
 }
 
-const PACE_SPORTS = new Set(["run", "trailRun", "treadmill", "trackRun", "walk", "hike"]);
+export const PACE_SPORTS = new Set<NativeActivity["sport"]>(["run", "trailRun", "indoorRun", "track", "walk", "hike"]);
+export const swimUnits = (imperial?: boolean) => imperial ? { metres: 0.9144, label: "yd" } : { metres: 1, label: "m" };
 const MILE = 1609.344;
 
 export interface FactOptions { imperial?: boolean; /** Minutes east of UTC where the athlete is, for the time of day. */ utcOffsetMinutes?: number }
@@ -76,7 +102,8 @@ export function workoutFacts(activity: NativeActivity, detail: ActivityDetailBod
   const add = (name: string, value: string | null | undefined) => { if (value) lines.push(`${name}: ${value}`); };
   const unit = options.imperial ? MILE : 1000, unitName = options.imperial ? "mi" : "km";
   const pace = (secondsPerMetre: number) => `${clock(secondsPerMetre * unit)} /${unitName}`;
-  const usesPace = PACE_SPORTS.has(String(activity.sport));
+  const usesPace = PACE_SPORTS.has(activity.sport);
+  const swim = activity.sport === "poolSwim" || activity.sport === "openWater" ? swimUnits(options.imperial) : null;
 
   add("Sport", String(activity.sport));
   add("Name", activity.name);
@@ -85,16 +112,19 @@ export function workoutFacts(activity: NativeActivity, detail: ActivityDetailBod
     add("When", `${at.toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}, ${two(at.getUTCHours())}:${two(at.getUTCMinutes())}`);
   }
   const distance = activity.distanceMeters ?? 0, time = activity.durationSeconds ?? 0;
-  if (distance > 50) add("Distance", `${(distance / unit).toFixed(2)} ${unitName}`);
+  const hasDistance = swim ? distance > 0 : distance > 50;
+  if (hasDistance) add("Distance", swim ? `${Math.round(distance / swim.metres)} ${swim.label}` : `${(distance / unit).toFixed(2)} ${unitName}`);
   if (time > 0) add("Time", clock(time));
-  if (distance > 50 && time > 0) {
-    if (usesPace) add("Average pace", pace(time / distance));
+  if (hasDistance && time > 0) {
+    if (swim) add("Average pace", `${clock(time / distance * 100 * swim.metres)} /100 ${swim.label}`);
+    else if (usesPace) add("Average pace", pace(time / distance));
     else add("Average speed", `${((distance / unit) / (time / 3600)).toFixed(1)} ${unitName}/h`);
   }
   if (activity.averageHR) add("Average heart rate", `${Math.round(activity.averageHR)} bpm`);
   if (activity.maxHR) add("Highest heart rate", `${Math.round(activity.maxHR)} bpm`);
-  if (activity.elevationGain && activity.elevationGain >= 1) {
-    add("Elevation gain", options.imperial ? `${Math.round(activity.elevationGain * 3.28084)} ft` : `${Math.round(activity.elevationGain)} m`);
+  const gain = climbOf(activity);
+  if (gain != null) {
+    add("Elevation gain", options.imperial ? `${Math.round(gain * 3.28084)} ft` : `${Math.round(gain)} m`);
   }
   if (activity.averagePower) add("Average power", `${Math.round(activity.averagePower)} W`);
   if (activity.trainingLoad) add("Training load (a points score, not a time)", `${Math.round(activity.trainingLoad)} points`);
@@ -154,6 +184,7 @@ export function readNote(body: unknown): NoteBody | null {
   return {
     kind: "workout", key: b.key, language: b.language, text: b.text, writer: b.writer === "phone" ? "phone" : "server",
     ...(typeof b.model === "string" ? { model: b.model } : {}), ...(typeof b.fingerprint === "string" ? { fingerprint: b.fingerprint } : {}),
+    ...(typeof b.factsVersion === "number" && Number.isSafeInteger(b.factsVersion) && b.factsVersion > 0 ? { factsVersion: b.factsVersion } : {}),
     writtenAt: typeof b.writtenAt === "number" ? b.writtenAt : 0,
   };
 }

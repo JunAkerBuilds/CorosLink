@@ -52,6 +52,14 @@ describe("sync", () => {
       goals: { calories: 500 }, gpsModes: ["all", "dual"], sleepSchedule: { bedtime: 1380, wake: 420 },
       storage: { totalBytes: 34_359_738_368, usedBytes: 34_359_738_368 - 22_350_000_000 },
     });
+    // Not in the iPhone's body: the watch's training profile, for the computer's training view (no phone sends one).
+    expect(state.training).toEqual({
+      thresholdHr: 172, maxHr: 190, thresholdPaceSecPerKm: 285,
+      hrZones: { basis: "maxHr", zones: [
+        { zone: 1, fromBpm: null, toBpm: 113 }, { zone: 2, fromBpm: 114, toBpm: 133 }, { zone: 3, fromBpm: 134, toBpm: 152 },
+        { zone: 4, fromBpm: 153, toBpm: 171 }, { zone: 5, fromBpm: 172, toBpm: 181 }, { zone: 6, fromBpm: 182, toBpm: null },
+      ] },
+    });
     expect(state.alarms).toEqual([]);
     expect((state.battery as { percent: number }).percent).toBeTypeOf("number");
 

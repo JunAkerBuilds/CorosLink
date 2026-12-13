@@ -16,6 +16,18 @@ const remember = (key: string, entry: Cached) => {
   while (cache.size > 24) cache.delete(cache.keys().next().value!);
 };
 
+/** Keep a small margin for scrolling and tabbing. The first and last rendered rows must
+ * be complete so the responsive grid lays out exactly as it would with every face mounted. */
+export function communityWindow(count: number, columns: number, stride: number, top: number, height: number, focused?: number) {
+  const rows = Math.ceil(count / columns);
+  const first = Math.max(0, Math.floor(-top / stride) - 3);
+  const last = Math.ceil((height - top) / stride) + 3;
+  const pinned = focused !== undefined && focused >= 0 && focused < count ? Math.floor(focused / columns) : undefined;
+  const start = Math.max(0, Math.min(first, pinned ?? first, rows - 1));
+  const end = Math.min(rows, Math.max(start + 1, last, (pinned ?? start) + 1));
+  return { start: start * columns, end: Math.min(count, end * columns), before: start * stride, after: (rows - end) * stride };
+}
+
 /** Merges a new page into what's shown: a changing catalog can repeat a face at a page boundary. */
 export function mergePage(shown: CommunityPage | null, next: CommunityPage): CommunityPage {
   const items = new Map(shown?.items.map((f) => [f.id, f]));

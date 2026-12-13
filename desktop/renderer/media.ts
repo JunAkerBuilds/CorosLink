@@ -14,7 +14,7 @@ export interface LibraryTrack {
   sentAs?: string; onWatch: string | null; source?: string;
 }
 export interface Job { book?: string; total: number; done: number; current: string | null; sentBytes: number; totalBytes: number; running: boolean; cancelled?: true; error?: string }
-export interface MediaState { watch: WatchStatus; library: LibraryTrack[]; job: Job | null; ejected: boolean; downloading: number }
+export interface MediaState { revision?: string; watch: WatchStatus; library: LibraryTrack[]; job: Job | null; ejected: boolean; downloading: number }
 
 export class MediaProblem extends Error {
   constructor(message: string, readonly code: string) { super(message); }
@@ -43,7 +43,13 @@ const post = <T>(route: string, body: object = {}) => fetch(`${BASE}${route}`, {
   method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body),
 }).then((a) => parse<T>(a));
 
-export const readMedia = () => fetch(BASE, { cache: "no-store" }).then((a) => parse<MediaState>(a));
+export async function readMedia(previous?: MediaState | null): Promise<MediaState> {
+  const url = previous?.revision ? BASE + "?since=" + encodeURIComponent(previous.revision) : BASE;
+  const next = await parse<MediaState | Omit<MediaState, "watch" | "library">>(await fetch(url, { cache: "no-store" }));
+  if ("library" in next) return next;
+  if (!previous || next.revision !== previous.revision) throw new MediaProblem(t("That didn't work."), "stale");
+  return { ...previous, ...next };
+}
 export const refreshMedia = () => post<MediaState>("/refresh");
 export const sendToWatch = (ids: string[]) => post<MediaState>("/send", { ids });
 export const cancelSend = () => post<MediaState>("/send/cancel");

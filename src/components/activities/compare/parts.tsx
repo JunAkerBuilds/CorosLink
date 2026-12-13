@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button, Card, LinkButton } from "@/components/ui";
 import { Icon, SPORT_ICON } from "@/components/sports/parts";
+import { WORKOUT_FACTS_VERSION } from "@/lib/ai/workoutNote";
 import { compareCoachReady, keptCompareNote, writeCompareNote, type CompareNote } from "@/data/compare";
 import type { Origin } from "@/data/core";
 import { indexAt, linePath } from "@/lib/chart";
@@ -194,7 +195,7 @@ export function CoachTake({ ids, origin, figures, footnote, askHref, style }: {
         </div>
         <Figures figures={figures} />
         <div className="ad-coach-foot">
-          <span className="ad-sub" role={problem ? "alert" : undefined}>{problem ?? footnote}</span>
+          <span className="ad-sub" role={problem ? "alert" : undefined}>{problem ?? (shown && (shown.factsVersion ?? 0) < WORKOUT_FACTS_VERSION ? t("This summary may be outdated.") : footnote)}</span>
           <span style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             <Button onClick={write} disabled={writing || ai?.ready !== true}>
               <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={AGAIN} /></svg>

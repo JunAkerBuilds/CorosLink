@@ -168,5 +168,11 @@
   "That sign-in ran out. Enter your email and password again.": "Diese Anmeldung ist abgelaufen. Gib E-Mail und Passwort erneut ein.",
   "Sign in to see the map.": "Melde dich an, um die Karte zu sehen.",
   "That item isn't the browser's to change.": "Dieses Element darf der Browser nicht ändern.",
-  "COROS signed you in again. Try that again.": "COROS hat dich erneut angemeldet. Versuch es noch einmal."
+  "COROS signed you in again. Try that again.": "COROS hat dich erneut angemeldet. Versuch es noch einmal.",
+  "A workout holds at most 39 steps.": "Ein Training hat höchstens 39 Schritte.",
+  "A drill ends on a distance.": "Eine Technikübung endet nach einer Distanz.",
+  "Weight goes from 0 to 999.5.": "Das Gewicht reicht von 0 bis 999,5.",
+  "Heart rate targets go from 30 to 240 bpm.": "Herzfrequenzziele reichen von 30 bis 240 bpm.",
+  "Paces go from 2:00 to 24:00 per km.": "Paces gehen von 2:00 bis 24:00 pro km.",
+  "COROS doesn't take that target.": "Dieses Ziel nimmt COROS nicht an."
 }
