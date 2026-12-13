@@ -30,12 +30,22 @@ updated).
 
 ## Version overrides
 
-Two more overrides in `package.json` only lift vulnerable versions; no shim:
+Three more overrides in `package.json` only lift versions; no shim:
 
 - `"tar": "^8.0.2"`: app-builder-lib 26 asks for tar `^7.5.7`, and tar 7 has
-  the advisories fixed in 8.0.0–8.0.2. app-builder-lib and node-gyp call only
-  `create` and `extract` (`file`, `cwd`, `strip`, `filter`), which tar 8 keeps.
-  tar 8 needs Node 22, which CI uses. Drop the override once
-  `npm view app-builder-lib dependencies.tar` allows 8.
+  the advisories fixed in 8.0.0–8.0.2. app-builder-lib calls only `create` and
+  `extract` with a `file`, which tar 8 keeps. tar 8 needs Node 22, which CI
+  uses. Drop the override once `npm view app-builder-lib dependencies.tar`
+  allows 8.
+- `"node-gyp": "^13.2.0"`: goes with the tar override. node-gyp 12 extracts
+  the Node and Electron headers by piping the download into `tar.extract()`
+  with no `file`, a stream mode tar 8 removed ("extract needs input or file").
+  That breaks `npm ci` on a machine without cached headers, since npm runs
+  `node-gyp rebuild` for better-sqlite3 (CI, 2026-12-11). node-gyp 13.2 is the
+  first to extract with tar 8's `input`. @electron/rebuild 4.2 still asks for
+  `^12.2.0`; 13's only breaking change is Node `^22.22.2`. Drop the override
+  with the tar one, or once `npm view @electron/rebuild dependencies.node-gyp`
+  allows 13. To check a change here, run `npm ci` with
+  `npm_config_devdir` pointing at an empty folder so the headers download.
 - `"cross-spawn": "^7.1.2"`: keeps every copy on 7.1.x (GHSA-ghv9-86vm-4v8m,
   GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). Its users already accept 7.1.

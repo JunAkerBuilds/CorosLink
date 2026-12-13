@@ -464,7 +464,8 @@
     "minimatch": "$minimatch",
     "glob@^7": "$glob",
     "cross-spawn": "^7.1.2",
-    "tar": "^8.0.2"
+    "tar": "^8.0.2",
+    "node-gyp": "^13.2.0"
   },
   "allowScripts": {
     "better-sqlite3@13.2.0": true,
