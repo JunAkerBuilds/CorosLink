@@ -3284,6 +3284,8 @@ export function applyCorosWatchfaceConfigOverrides(
     }
   }
   appendableKeys.add("control_temperature_negative_sign_icon");
+  // The colon Studio gives a sunrise, sunset or exercise time it adds.
+  appendableKeys.add("control_colon_icon");
   for (const prefix of ["exercise", "sunrise", "sunset"]) {
     for (const suffix of [
       "icon_pos",
@@ -3298,6 +3300,10 @@ export function applyCorosWatchfaceConfigOverrides(
   }
   for (const suffix of [
     "icon_dir",
+    // The battery choice added to a template without one places its level
+    // pictures; without this the build refused the face ("The template's
+    // config does not define: control_battery_icon_pos").
+    "icon_pos",
     "level_rect",
     "level_font",
     "level_font_color"

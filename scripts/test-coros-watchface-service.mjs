@@ -155,6 +155,18 @@ assert.equal(
   "[bg_color]=0x000000\r\n[kcal_progress_arc]={208,208,185,185,-135,135,10,0}\r\n[kcal_progress_arc_color]=0xFF8800\r\n[kcal_progress_rect]={108,382,308,394,left|vcenter}\r\n[kcal_progress_color]=0xFF8800\r\n[exercise_progress_arc]={208,208,166,166,-135,135,10,0}\r\n[exercise_progress_arc_color]=0x00CCFF\r\n[exercise_progress_rect]={108,364,308,376,left|vcenter}\r\n[exercise_progress_color]=0x00CCFF\r\n",
   "native calorie and exercise progress keys must be appendable to sparse current and AOD configs"
 );
+assert.equal(
+  applyCorosWatchfaceConfigOverrides(
+    "[bg_color]=0x000000\r\n",
+    {
+      control_battery_icon_dir: "studio\\control_battery",
+      control_battery_icon_pos: "{12,8}",
+      control_colon_icon: "studio\\control_colon.png"
+    }
+  ),
+  "[bg_color]=0x000000\r\n[control_battery_icon_dir]=studio\\control_battery\r\n[control_battery_icon_pos]={12,8}\r\n[control_colon_icon]=studio\\control_colon.png\r\n",
+  "a battery choice Studio adds to a template without one must append its position (and the slot colon)"
+);
 assert.deepEqual(
   [...validateConfigTextReplacements([
     {
