@@ -4,7 +4,7 @@ import type { HubWorkout } from "@/data/hub";
 import { HubProblem } from "./errors";
 import type { Json, JsonObject } from "./json";
 import { hubTotals, hubWorkoutProblem } from "./rules";
-import { attachSources, buildProgram, readCatalog, readProgram, toWeb } from "./workout";
+import { attachSources, buildProgram, readCatalog, readCatalogAnatomy, readProgram, toWeb } from "./workout";
 
 const intervals: HubWorkout = {
   name: "6 × 800 m", sport: "run", description: "Track session", blocks: [
@@ -400,5 +400,64 @@ describe("the exercise catalog", () => {
     expect(catalog[2]).toEqual({ id: "3", name: "Wall Balls", kind: 8, code: "S2001", overview: "sid_strength_wall_balls" });
     expect(catalog[0]).toEqual({ id: "2", name: "Barbell Back Squat" });
     expect(catalog[1].id).toBe("1");
+  });
+
+  describe("an exercise's muscles from the catalog", () => {
+    const SQUAT = "426109589008859999", CURL = "426109589008850001";
+    const answer: Json = { data: [
+      { id: SQUAT, name: "T1301", overview: "sid_strength_squat", part: [3], muscle: [7, 9], muscleRelevance: [1, 2], equipment: [2], animationId: 1301, nameText: "Back Squat" },
+      { id: CURL, name: "T1205", overview: "sid_strength_curl", part: [1], muscle: [4], muscleRelevance: [1], equipment: [3], nameText: "Biceps Curl" },
+    ] };
+    const catalog = readCatalogAnatomy(answer);
+    const legs = (exercise: { id: string; name: string }): HubWorkout => ({ name: "Legs", sport: "strength", description: "", blocks: [{ repeats: null, steps: [
+      { kind: "training", target: "reps", count: 8, intensity: { kind: "weight", low: 60 }, exercise, sets: 3 }] }] });
+
+    it("reads each exercise's body parts, muscles and equipment", () => {
+      expect(catalog.get(SQUAT)).toEqual({ part: [3], muscle: [7, 9], muscleRelevance: [1, 2], equipment: [2], animationId: 1301 });
+      expect(readCatalogAnatomy({ data: [{ id: "1", name: "T1" }] }).size).toBe(0);
+    });
+
+    it("gives a new catalog exercise the catalog's, as Training Hub's builder does", () => {
+      expect(rows(buildProgram(legs({ id: SQUAT, name: "Back Squat" }), null, {}, catalog))[0]).toMatchObject({
+        originId: SQUAT, part: [3], muscle: [7, 9], muscleRelevance: [1, 2], equipment: [2], animationId: 1301 });
+    });
+
+    it("leaves an exercise the catalog doesn't know as before: whole body, bodyweight", () => {
+      const row = rows(buildProgram(legs({ id: "999", name: "Own" }), null, {}, catalog))[0];
+      expect(row).toMatchObject({ part: [0], equipment: [1] });
+      expect(row).not.toHaveProperty("muscle");
+      expect(rows(buildProgram(legs({ id: SQUAT, name: "Back Squat" })))[0]).toMatchObject({ part: [0], equipment: [1] });
+    });
+
+    it("keeps COROS's own row for the same exercise, and swaps the muscles for another", () => {
+      const source = { ...buildProgram(legs({ id: SQUAT, name: "Back Squat" }), null, {}, catalog), id: "7" };
+      rows(source)[0].muscle = [7];
+      const same = roundTrip(source);
+      expect(rows(buildProgram(attachSources(same, source), source, {}, new Map()))[0]).toMatchObject({ muscle: [7], part: [3] });
+      const other = roundTrip(source);
+      other.blocks[0].steps[0].exercise = { id: CURL, name: "Biceps Curl" };
+      const row = rows(buildProgram(attachSources(other, source), source, {}, catalog))[0];
+      expect(row).toMatchObject({ originId: CURL, part: [1], muscle: [4], muscleRelevance: [1], equipment: [3] });
+      expect(row).not.toHaveProperty("animationId");
+    });
+
+    it("repairs a row saved without muscles, and leaves an exercise the catalog doesn't know as COROS has it", () => {
+      const before = { ...buildProgram(legs({ id: SQUAT, name: "Back Squat" })), id: "8" };
+      expect(rows(before)[0]).not.toHaveProperty("muscle");
+      expect(rows(buildProgram(attachSources(roundTrip(before), before), before, {}, catalog))[0]).toMatchObject({ part: [3], muscle: [7, 9], equipment: [2] });
+      const own = { ...buildProgram(legs({ id: "999", name: "Own" })), id: "9" };
+      rows(own)[0].equipment = [5];
+      expect(rows(buildProgram(attachSources(roundTrip(own), own), own, {}, catalog))[0]).toMatchObject({ part: [0], equipment: [5] });
+    });
+
+    it("takes the muscles away with a dropped exercise", () => {
+      const source = buildProgram(legs({ id: SQUAT, name: "Back Squat" }), null, {}, catalog);
+      const read = roundTrip(source);
+      read.blocks[0].steps[0] = { id: read.blocks[0].steps[0].id, kind: "rest", target: "time", seconds: 60, intensity: { kind: "none" } };
+      const row = rows(buildProgram(attachSources(read, source), source, {}, catalog))[0];
+      expect(row).toMatchObject({ originId: "0", part: [0], equipment: [1] });
+      expect(row).not.toHaveProperty("muscle");
+      expect(row).not.toHaveProperty("muscleRelevance");
+    });
   });
 });

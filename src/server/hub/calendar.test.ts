@@ -19,6 +19,9 @@ class FakeCalendar {
   loseAddAnswers = 0;
   expire = false;
   posts: { path: string; body: JsonObject }[] = [];
+  gets: string[] = [];
+  /** The `/training/exercise/query` answer; "fail" answers 500. */
+  catalog: Json | "fail" = [];
 
   add(id: number, name: string, day: string, program: JsonObject = { exercises: [], sportType: 1 }) {
     this.entries.push({ id, day, program: { ...program, idInPlan: String(id), name } });
@@ -34,6 +37,7 @@ class FakeCalendar {
       let data: Json = null;
       const body = init?.body ? JSON.parse(String(init.body)) as JsonObject : {};
       if (init?.method === "POST") this.posts.push({ path: url.pathname, body });
+      else this.gets.push(url.pathname);
       if (this.expire) return Response.json({ result: "1019", message: "Login expired" });
       if (url.pathname === "/training/schedule/query") {
         const first = url.searchParams.get("startDate")!, last = url.searchParams.get("endDate")!;
@@ -58,6 +62,9 @@ class FakeCalendar {
           this.maxId = Math.max(this.maxId, id);
           if (this.loseAddAnswers > 0) { this.loseAddAnswers -= 1; status = 500; }
         }
+      } else if (url.pathname === "/training/exercise/query") {
+        if (this.catalog === "fail") status = 500;
+        else data = this.catalog;
       } else if (url.pathname === "/training/program/calculate") {
         data = { planDistance: 480000, planDuration: 1440, planTrainingLoad: 61, exerciseBarChart: [{ height: 1 }] };
       } else if (url.pathname === "/training/program/query") {
@@ -158,6 +165,30 @@ describe("changing the schedule", () => {
     expect(exercises.map((row) => row.id)).toEqual(["1", "2", "3", "4", "5"]);
     expect(exercises[2].groupId).toBe("2");
     expect(reset.id).toBe("0");
+  });
+
+  it("sends a strength workout's exercises with the catalog's muscles, read once and only for one", async () => {
+    const fake = calendar();
+    fake.catalog = [{ id: "426109589008859999", name: "T1301", nameText: "Back Squat", part: [3], muscle: [7, 9], muscleRelevance: [1, 2], equipment: [2] }];
+    const squat = { kind: "training", target: "reps", count: 8, intensity: { kind: "weight", low: 60 }, exercise: { id: "426109589008859999", name: "Back Squat" }, sets: 3 } as const;
+    const legs: HubWorkout = { name: "Legs", sport: "strength", description: "", blocks: [{ repeats: null, steps: [squat] }, { repeats: null, steps: [squat] }] };
+    await schedule(fake.hub(), session, legs, friday, {});
+    const sent = (fake.posts[fake.posts.length - 1].body.programs as JsonObject[])[0];
+    expect((sent.exercises as JsonObject[]).map((row) => row.muscle)).toEqual([[7, 9], [7, 9]]);
+    expect(fake.gets.filter((path) => path === "/training/exercise/query")).toHaveLength(1);
+    await schedule(fake.hub(), session, tempo, friday, {});
+    expect(fake.gets.filter((path) => path === "/training/exercise/query")).toHaveLength(1);
+  });
+
+  it("still saves when the catalog can't be read, without the muscles", async () => {
+    const fake = calendar();
+    fake.catalog = "fail";
+    const legs: HubWorkout = { name: "Legs", sport: "strength", description: "", blocks: [{ repeats: null, steps: [
+      { kind: "training", target: "reps", count: 8, intensity: { kind: "none" }, exercise: { id: "426109589008859999", name: "Back Squat" }, sets: 3 }] }] };
+    await schedule(fake.hub(), session, legs, friday, {});
+    const sent = ((fake.posts[fake.posts.length - 1].body.programs as JsonObject[])[0].exercises as JsonObject[])[0];
+    expect(sent).toMatchObject({ originId: "426109589008859999", part: [0], equipment: [1] });
+    expect(sent).not.toHaveProperty("muscle");
   });
 
   it("adds a new workout with COROS's totals and the next idInPlan", async () => {
