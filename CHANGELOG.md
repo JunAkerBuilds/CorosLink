@@ -13,9 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Faces with a battery choice added in Studio build again.** A face whose middle slot got a battery choice it didn't come with (as C-LINK desktop's Studio adds) was refused at export with "The template's config does not define: control_battery_icon_pos." The battery's position, and the colon Studio gives a sunrise, sunset or exercise time it adds, may now be added to a template that lacks them. This also lets the C-LINK phone apps add such faces from the gallery.
 
+- **Portuguese reads as European Portuguese in the newest screens.** The C-LINK offer, the list of unsaved work shown before restarting to update, and Studio's animation controls had Brazilian forms. They now say *ecrã*, *definição* and *fotograma*, and quote names in «guillemets». (#183)
+
 ### Security
 
-- **Dependency updates for known vulnerabilities.** cross-spawn 7.1.2 (used to start Coach's tool servers and the build scripts), and for the build tools tar 8 (electron-builder, and node-gyp 13.2, the first node-gyp that extracts with tar 8) and minimatch 11.0.12. This clears the 27 advisories OSV-Scanner reported against `package-lock.json`.
+- **Dependency updates for known vulnerabilities.** cross-spawn 7.1.2 (used to start Coach's tool servers and the build scripts), and for the build tools tar 8 (electron-builder, and node-gyp 13.2, the first node-gyp that extracts with tar 8) and minimatch 11.0.12. This clears the 27 advisories OSV-Scanner reported against `package-lock.json`. semver 7.8.6 in the app updater and the installer builder clears one more (GHSA-rfgr-cjwv-66j6).
 
 ## [0.1.85] - 2026-11-26
 
