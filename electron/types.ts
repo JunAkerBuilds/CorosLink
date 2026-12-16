@@ -3185,11 +3185,11 @@ export interface AppUpdateSnapshot {
   /** When false, available updates are not downloaded until the user asks. */
   autoDownload: boolean;
   /**
-   * Which releases this install follows: "legacy" gets normal CorosLink
-   * releases, "clink" (macOS only) gets the C-LINK beta prereleases.
+   * Which releases this install follows: "clink" (the C-LINK beta prereleases) on macOS, Windows and Linux
+   * since 0.1.86; "legacy" (normal CorosLink releases) only where C-LINK doesn't ship.
    */
   track: AppUpdateTrack;
-  /** The one-time "C-LINK is here" offer was answered (switched or Not now). */
+  /** The one-time "CorosLink is now C-LINK" notice was seen. */
   clinkOfferAnswered: boolean;
 }
 
