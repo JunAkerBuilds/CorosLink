@@ -312,7 +312,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       if (id.startsWith("routine-")) {
         const r = items.routines.find((x) => x.id === id.slice(8));
         if (!r) return fail(`no saved workout ${quoted(id, 60)}. Find it with list_saved_workouts.`);
-        const names = items.strength?.exerciseNames ?? {};
+        const names = items.exerciseNames;
         return { text: [`# ${quoted(r.name) || "Routine"} (saved workout ${id}, C-LINK gym routine${r.folder ? `, folder “${quoted(r.folder, 40)}”` : ""})`, ...(r.entries ?? []).map((e, i) => `${i + 1}. ${quoted(names[e.exerciseID]) || e.exerciseID} · ${(e.sets ?? []).length} sets: ${(e.sets ?? []).map((x) => `${finite(x.reps) ? x.reps : finite(x.seconds) ? `${x.seconds} s` : "?"}${finite(x.weightKg) ? ` @ ${x.weightKg} kg` : ""}`).join(", ")}${finite(e.restSeconds) ? ` · rest ${e.restSeconds} s` : ""}`)].join("\n") };
       }
       if (!id.startsWith("coros-")) return fail("workout must be an id from list_saved_workouts (routine-… or coros-…).");
@@ -336,7 +336,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
     case "search_exercises": {
       const query = quoted(input.query, 200);
       if (!query) return fail("search_exercises needs a query.");
-      const own = searchExercises(Object.entries(items.strength?.exerciseNames ?? {}).map(([id, n]) => ({ id, name: String(n) })), query, 20).map((e) => e.name);
+      const own = searchExercises(Object.entries(items.exerciseNames).map(([id, n]) => ({ id, name: String(n) })), query, 20).map((e) => e.name);
       const ownLine = own.length ? `\nIn their own gym log: ${own.join("; ")}` : "";
       if (!ctx.hub) return { text: `${NO_HUB} Use plain exercise names; the workout is then saved on this computer's calendar, not on the watch.${ownLine}` };
       const catalog = await ctx.hub.catalog();
@@ -414,7 +414,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
         const found = await ctx.hub.libraryWorkout(saved.slice(6));
         if ("problem" in found) return fail(found.problem);
         if (!found.workout) return fail("that saved workout has steps this app can't write, so it can't be put on a day from here.");
-        return { text: `${AWAITING}\nThis is their saved COROS workout exactly as saved.`, block: { ...workoutCard({ workout: null, hub: found.workout, name: found.name, sport: found.workout.sport }, null, { id, date: input.date, note: input.note, units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.strength?.exerciseNames)), saved: { id: found.id, name: found.name } } };
+        return { text: `${AWAITING}\nThis is their saved COROS workout exactly as saved.`, block: { ...workoutCard({ workout: null, hub: found.workout, name: found.name, sport: found.workout.sport }, null, { id, date: input.date, note: input.note, units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.exerciseNames)), saved: { id: found.id, name: found.name } } };
       }
       if (input.workout === undefined) return fail("No workout: send workout, or saved_workout with a saved workout's id.");
       const made = parseWorkout(input.workout, input.date, id, await catalogFor(input.workout, ctx));
@@ -422,7 +422,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       const where = !made.workout && (!made.hub || !ctx.hub)
         ? "\nThis is a preview. The athlete needs a connected Training Hub before adding it. Say so, and do not promise a local save."
         : made.hub ? (ctx.hub ? "" : "\nTraining Hub isn't connected, so it will be saved on this computer's calendar, not on COROS or the watch; say so in a few words.") : "\nA gym workout without COROS's own exercises is saved on this computer's calendar, not on the watch; say so in a few words.";
-      return { text: `${AWAITING}${where}`, block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id, date: input.date, note: input.note, units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.strength?.exerciseNames)) };
+      return { text: `${AWAITING}${where}`, block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id, date: input.date, note: input.note, units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.exerciseNames)) };
     }
     case "propose_workout_change": {
       const entry = findEntry(ctx.entries, input);
@@ -435,7 +435,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       if (!made.hub && !made.workout) return fail("Connect Training Hub to match HYROX stations before changing a scheduled workout.");
       if (entry.coros && !made.hub) return fail("this workout is on the COROS calendar, and COROS can't hold the new version: every strength training step needs an exercise from search_exercises.");
       if (entry.browser && !made.workout) return fail("this workout is saved in the browser's calendar, which holds only time and distance steps (and gym sets). Keep to those, or the athlete can re-add it with Training Hub connected.");
-      return { text: "awaiting_confirmation: the athlete sees a card with the workout as it would be. Nothing changes until they press Apply change. Say briefly what is different and stop.", block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id: ctx.newId(), date: entry.date, note: input.note, replaces: planTarget(entry), units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.strength?.exerciseNames)) };
+      return { text: "awaiting_confirmation: the athlete sees a card with the workout as it would be. Nothing changes until they press Apply change. Say briefly what is different and stop.", block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id: ctx.newId(), date: entry.date, note: input.note, replaces: planTarget(entry), units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.exerciseNames)) };
     }
     case "propose_training_plan": {
       if (!isDay(input.start_date)) return fail("start_date must be a date, YYYY-MM-DD.");

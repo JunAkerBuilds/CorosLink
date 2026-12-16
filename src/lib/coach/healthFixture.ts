@@ -28,7 +28,7 @@ export function healthFixture(options: { shortNight?: boolean } = {}): AthleteIt
   }
   const measurements = Array.from({ length: 30 }, (_, i) => ({ day: key(NOW - (89 - i * 3) * 86_400_000), weightKg: Math.round((73.6 - i * 0.04 + 0.25 * Math.sin(i)) * 10) / 10, bodyFatPct: 14.8 }));
   return {
-    activities: [], details: {}, days, nights, energy: {}, fuelEntries: [], gymWorkouts: [], routines: [], planned: [], measurements, memory: [], briefs: [],
+    activities: [], details: {}, days, nights, energy: {}, fuelEntries: [], gymWorkouts: [], watchWorkouts: new Set(), exerciseNames: {}, routines: [], planned: [], measurements, memory: [], briefs: [],
     // The watch's daily goals, the phone's body age and the Fuel profile's age.
     watch: { goals: { steps: 10_000, exerciseMinutes: 30, calories: 600 } },
     body: { bodyAge: { value: 31, at: msToRef(NOW - 86_400_000) } },

@@ -552,8 +552,8 @@ export function readFuel(items: AthleteItems, clock: Clock, input: { day?: strin
 const setText = (s: { weightKg?: number; reps?: number; seconds?: number; rpe?: number; kind?: string }) =>
   `${finite(s.weightKg) ? `${s.weightKg} kg × ` : ""}${finite(s.reps) ? s.reps : finite(s.seconds) ? `${s.seconds} s` : "?"}${finite(s.rpe) ? ` @${s.rpe}` : ""}${s.kind && s.kind !== "normal" ? ` (${s.kind})` : ""}`;
 
-function gymLines(w: NativeGymWorkout, names: Record<string, string>, clock: Clock): string[] {
-  const out = [`${dayLabel(dayOfRef(w.start, clock))} "${quoted(w.name) || "Gym workout"}"${finite(w.end) ? ` · ${clockText(w.end - w.start)}` : ""}:`];
+function gymLines(w: NativeGymWorkout, names: Record<string, string>, clock: Clock, watch: boolean): string[] {
+  const out = [`${dayLabel(dayOfRef(w.start, clock))} "${quoted(w.name) || "Gym workout"}"${finite(w.end) ? ` · ${clockText(w.end - w.start)}` : ""}${watch ? ` · logged on the watch [activity ${w.id}]` : ""}:`];
   for (const e of w.entries ?? []) {
     const sets = (e.sets ?? []).filter((s) => s.doneAt != null);
     if (sets.length) out.push(`  ${quoted(names[e.exerciseID]) || e.exerciseID}: ${sets.map(setText).join(", ")}`);
@@ -562,11 +562,12 @@ function gymLines(w: NativeGymWorkout, names: Record<string, string>, clock: Clo
 }
 
 export function readStrength(items: AthleteItems, clock: Clock, input: { topic?: string; limit?: number }): string {
-  const names = items.strength?.exerciseNames ?? {}, topic = input.topic ?? "workouts", out: string[] = [];
+  const names = items.exerciseNames, topic = input.topic ?? "workouts", out: string[] = [];
   if (topic === "workouts" || topic === "all") {
     const list = items.gymWorkouts.slice(0, Math.max(1, Math.min(12, Math.round(input.limit ?? 5))));
-    out.push(list.length ? `Last ${list.length} gym workouts (of ${items.gymWorkouts.length}), newest first:` : "No gym workouts from the phone.");
-    for (const w of list) out.push(...gymLines(w, names, clock));
+    out.push(list.length ? `Last ${list.length} gym workouts (of ${items.gymWorkouts.length}), newest first:` : "No gym workouts: none logged on the phone, and no strength activity with sets from the watch.");
+    if (list.some((w) => items.watchWorkouts.has(w.id))) out.push("Workouts logged on the watch name each exercise by the watch's category (Squat, Crunch), so one name can cover several lifts.");
+    for (const w of list) out.push(...gymLines(w, names, clock, items.watchWorkouts.has(w.id)));
   }
   if (topic === "routines" || topic === "all") {
     out.push(items.routines.length ? "Saved routines:" : "No saved routines from the phone.");

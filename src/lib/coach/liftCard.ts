@@ -33,7 +33,7 @@ export function liftRow(name: string, sessions: readonly StrengthSession[], body
 }
 
 export function liftsCard(items: AthleteItems, clock: Clock, id: string, input: { exercise?: unknown; start_date?: unknown; end_date?: unknown; days?: unknown; limit?: unknown; title?: unknown; read?: unknown }): Built<LiftsCard> {
-  const names = items.strength?.exerciseNames ?? {};
+  const names = items.exerciseNames;
   const range = { start_date: typeof input.start_date === "string" ? input.start_date : undefined, end_date: typeof input.end_date === "string" ? input.end_date : undefined, days: finite(input.days) ? input.days : undefined };
   const { from, to, byExercise } = strengthSessions(items, clock, range);
   if (!byExercise.size) return { error: `no logged gym sets from ${from} to ${to}, so there is no lift to draw.` };
