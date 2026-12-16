@@ -48,6 +48,7 @@
   "COROS gave no steps for {name}, so C-LINK can't move it. Move it in the COROS app.": "A COROS não indicou os passos de {name}, por isso o C-LINK não o pode mover. Mova-o na aplicação COROS.",
   "The move didn't finish. Try again.": "A mudança não terminou. Tente novamente.",
   "COROS gave no steps for that saved workout.": "A COROS não indicou os passos desse treino guardado.",
+  "A saved workout keeps its sport. Save this one as a new workout.": "Um treino guardado mantém a sua modalidade. Guarde este como um novo treino.",
   "COROS took the workout but didn't say where it saved it. Look in your COROS workout library.": "A COROS recebeu o treino, mas não indicou onde o guardou. Procure na sua biblioteca de treinos da COROS.",
   "Europe": "Europa",
   "Mainland China": "China continental",

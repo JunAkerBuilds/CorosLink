@@ -2,7 +2,7 @@
 // tests in TrainingHubWorkoutTests.swift). No request leaves the test.
 import { describe, expect, it } from "vitest";
 import type { HubWorkout } from "@/data/hub";
-import { copyScheduled, library, libraryProgram, moveDone, moveScheduled, moveStep, newMove, parseSchedule, resetForCreate, schedule, scheduled, scheduledOne, toPlanned, toSaved, update, remove, dayCode, dayOfCode } from "./calendar";
+import { copyScheduled, library, libraryProgram, moveDone, moveScheduled, moveStep, newMove, parseSchedule, resetForCreate, schedule, scheduled, scheduledOne, toPlanned, toSaved, update, updateInLibrary, remove, dayCode, dayOfCode } from "./calendar";
 import { TrainingHub, type HubSession } from "./client";
 import { HubExpired, HubMoveFailed } from "./errors";
 import type { Json, JsonObject } from "./json";
@@ -323,5 +323,38 @@ describe("the saved-workout library", () => {
     expect(saved.workout?.blocks[0].steps[0].meters).toBe(5000);
     await expect(libraryProgram(hub, session, "502")).rejects.toThrow("COROS gave no steps for that saved workout.");
     expect(toSaved({ name: "x" })).toBeNull();
+  });
+
+  it("edits a saved workout in place, on the program COROS has now", async () => {
+    const fake = new FakeCalendar();
+    const hub = fake.hub();
+    const edited = JSON.parse(JSON.stringify((await libraryProgram(hub, session, "501")).workout)) as HubWorkout;
+    edited.name = "Tempo 6 km";
+    edited.blocks[0].steps[0].meters = 6000;
+    await updateInLibrary(hub, session, "501", edited, {});
+    // The totals are worked out by COROS, then the whole program goes back under its own id.
+    expect(fake.posts.map((post) => post.path)).toEqual(["/training/program/calculate", "/training/program/update"]);
+    const program = fake.posts[1].body;
+    expect(program).toMatchObject({ id: "501", name: "Tempo 6 km", sportType: 1, distance: 480000, duration: 1440, trainingLoad: 61 });
+    expect((program.exercises as JsonObject[])[0]).toMatchObject({ id: 1, targetValue: 600_000 });
+  });
+
+  it("gives a saved workout's new steps ids after the ones COROS has", async () => {
+    const fake = new FakeCalendar();
+    const hub = fake.hub();
+    const edited = JSON.parse(JSON.stringify((await libraryProgram(hub, session, "501")).workout)) as HubWorkout;
+    edited.blocks.push({ repeats: null, steps: [{ kind: "cooldown", target: "distance", meters: 1000, intensity: { kind: "none" } }] });
+    await updateInLibrary(hub, session, "501", edited, {});
+    const rows = fake.posts[1].body.exercises as JsonObject[];
+    expect(rows.map((row) => row.id)).toEqual([1, 2]);
+    expect(rows[1]).toMatchObject({ targetValue: 100_000 });
+  });
+
+  it("writes nothing when the saved workout has no steps to read, or the sport changed", async () => {
+    const fake = new FakeCalendar();
+    const hub = fake.hub();
+    await expect(updateInLibrary(hub, session, "502", tempo, {})).rejects.toThrow("COROS gave no steps for that saved workout.");
+    await expect(updateInLibrary(hub, session, "501", { ...tempo, sport: "bike" }, {})).rejects.toThrow("A saved workout keeps its sport.");
+    expect(fake.posts).toEqual([]);
   });
 });

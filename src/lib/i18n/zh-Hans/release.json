@@ -317,5 +317,12 @@
   "Activities: the effort meter in the headline shows again": "活动：标题中的强度条重新显示",
   "Sports: the pages no longer keep loading again": "运动：页面不再反复重新加载",
   "Route Studio: moving a point re-routes only its two legs, and a drag stays where you left it": "Route Studio：移动一个点只会重新规划它的两段路线，拖动的点会停在你松开的位置",
-  "A screen that can't be shown says so, and the rest of C-LINK keeps working": "无法显示的页面会提示，C-LINK 的其他部分照常运行"
+  "A screen that can't be shown says so, and the rest of C-LINK keeps working": "无法显示的页面会提示，C-LINK 的其他部分照常运行",
+  "Edit saved workouts": "编辑已保存的训练",
+  "Change a workout in your Workout Library itself. Days you've planned it on stay as they were.": "直接在训练库中修改训练。已经安排了它的日子保持不变。",
+  "Edit opens it in the builder, and Save changes keeps it in its place": "“编辑”会在编辑器中打开它，“保存更改”让它留在原处",
+  "Planning it on a day can update the saved workout too": "把它安排到某天时，也可以同时更新已保存的训练",
+  "Remove workouts from your COROS library here too": "现在也可以在这里从 COROS 训练库移除训练",
+  "Studio: Create link asks you to sign in again when your COROS session has run out": "Studio：COROS 登录已过期时，“生成链接”会请你重新登录",
+  "Studio: Escape in the COROS sign-in closes only the sign-in": "Studio：在 COROS 登录中按 Esc 只关闭登录"
 }

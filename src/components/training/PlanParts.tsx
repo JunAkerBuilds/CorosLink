@@ -17,6 +17,7 @@ export function Icon({ d, size = 18, width = 1.9 }: { d: string; size?: number; 
 export const ICONS = {
   heart: "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5a4 4 0 0 1 7 2.5c0 5.5-7 10-7 10z",
   trash: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12",
+  pencil: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
   close: "M6 6l12 12M18 6L6 18",
   dots: "M6 12h.01M12 12h.01M18 12h.01",
   warn: "M12 8v5M12 16.5v.5",

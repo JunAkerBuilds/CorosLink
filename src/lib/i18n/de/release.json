@@ -317,5 +317,12 @@
   "Activities: the effort meter in the headline shows again": "Aktivitäten: Die Anstrengungsanzeige in der Kopfzeile erscheint wieder",
   "Sports: the pages no longer keep loading again": "Sport: Die Seiten laden nicht mehr immer wieder neu",
   "Route Studio: moving a point re-routes only its two legs, and a drag stays where you left it": "Route Studio: Das Verschieben eines Punkts plant nur seine zwei Abschnitte neu, und ein gezogener Punkt bleibt, wo du ihn loslässt",
-  "A screen that can't be shown says so, and the rest of C-LINK keeps working": "Ein Bildschirm, der nicht angezeigt werden kann, sagt es, und der Rest von C-LINK läuft weiter"
+  "A screen that can't be shown says so, and the rest of C-LINK keeps working": "Ein Bildschirm, der nicht angezeigt werden kann, sagt es, und der Rest von C-LINK läuft weiter",
+  "Edit saved workouts": "Gespeicherte Trainings bearbeiten",
+  "Change a workout in your Workout Library itself. Days you've planned it on stay as they were.": "Ändere ein Training direkt in deiner Trainingsbibliothek. Tage, an denen du es schon geplant hast, bleiben, wie sie waren.",
+  "Edit opens it in the builder, and Save changes keeps it in its place": "Bearbeiten öffnet es im Builder, und Änderungen speichern behält es an seinem Platz",
+  "Planning it on a day can update the saved workout too": "Planst du es an einem Tag, kannst du das gespeicherte Training gleich mit aktualisieren",
+  "Remove workouts from your COROS library here too": "Entferne Trainings jetzt auch hier aus deiner COROS-Bibliothek",
+  "Studio: Create link asks you to sign in again when your COROS session has run out": "Studio: Link erstellen bittet dich, dich erneut anzumelden, wenn deine COROS-Sitzung abgelaufen ist",
+  "Studio: Escape in the COROS sign-in closes only the sign-in": "Studio: Escape in der COROS-Anmeldung schließt nur die Anmeldung"
 }

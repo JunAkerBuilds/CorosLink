@@ -48,6 +48,7 @@
   "COROS gave no steps for {name}, so C-LINK can't move it. Move it in the COROS app.": "COROS 未提供 {name} 的步骤，C-LINK 无法移动它。请在 COROS App 中移动。",
   "The move didn't finish. Try again.": "移动未完成，请重试。",
   "COROS gave no steps for that saved workout.": "COROS 未提供该已保存训练的步骤。",
+  "A saved workout keeps its sport. Save this one as a new workout.": "已保存的训练不能更换运动类型。请将它另存为新训练。",
   "COROS took the workout but didn't say where it saved it. Look in your COROS workout library.": "COROS 已接收训练，但未说明保存位置。请在你的 COROS 训练库中查看。",
   "Europe": "欧洲",
   "Mainland China": "中国大陆",

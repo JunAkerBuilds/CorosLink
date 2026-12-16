@@ -1,9 +1,10 @@
 "use client";
-// The Workout Library's Workouts tab: every saved workout as a card, to open, plan on a day, or (when kept in this
-// browser) take out of the library. Plans are the other tab.
+// The Workout Library's Workouts tab: every saved workout as a card, to open and plan on a day, to edit in the
+// library itself, or to take out of it. Plans are the other tab.
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import { LibraryTabs } from "@/components/training/LibraryTabs";
 import { LoadError, LoadingPage } from "@/components/training/LoadStates";
 import { Icon, ICONS, PlanDialog } from "@/components/training/PlanParts";
@@ -19,13 +20,23 @@ import { t } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
 
 export default function WorkoutLibraryPage() {
+  return (
+    <Suspense fallback={<LoadingPage label={t("Workout Library")} />}>
+      <LibraryScreen />
+    </Suspense>
+  );
+}
+
+function LibraryScreen() {
+  // The saved workout the editor has just written, to say so once the list shows it.
+  const saved = useSearchParams().get("saved");
   const state = useLoaded(loadAddToCalendar);
   if (state.status === "loading") return <LoadingPage label={t("Workout Library")} />;
   if (state.status === "error") return <LoadError error={state.error} onRetry={state.reload}><LinkButton href="/calendar">{t("Back to the calendar")}</LinkButton></LoadError>;
-  return <Library data={state.data} origin={state.origin} reload={state.reload} />;
+  return <Library data={state.data} origin={state.origin} reload={state.reload} saved={saved} />;
 }
 
-function Library({ data, origin, reload }: { data: AddData; origin: Origin; reload: () => void }) {
+function Library({ data, origin, reload, saved }: { data: AddData; origin: Origin; reload: () => void; saved: string | null }) {
   const { library, today, toCoros, pacing } = data;
   const [sport, setSport] = useState<HubSport | "all">("all");
   const [query, setQuery] = useState("");
@@ -33,8 +44,9 @@ function Library({ data, origin, reload }: { data: AddData; origin: Origin; relo
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<{ id: string; date: string } | null>(null);
   const [removing, setRemoving] = useState<LibraryRow | null>(null);
-  // Only workouts kept in this browser can be taken out here; COROS's library is changed in the COROS app.
-  const canRemove = origin === "browser";
+  // COROS's library and the one kept on this computer can be edited and thinned out here; the sample athlete's can't.
+  const canChange = origin !== "sample";
+  const savedName = saved ? library.find((w) => w.id === saved)?.name : undefined;
 
   const sports = useMemo(() => SPORTS.filter((s) => library.some((w) => w.sport === s.sport)), [library]);
   const shown = sports.some((s) => s.sport === sport) ? sport : "all";
@@ -70,6 +82,7 @@ function Library({ data, origin, reload }: { data: AddData; origin: Origin; relo
         </div>
       </div>
       {problem ? <p role="alert" className="pl-bad" style={{ margin: 0, fontWeight: 600 }}>{problem}</p> : null}
+      {savedName && !problem ? <p role="status" className="pl-good" style={{ margin: 0, fontWeight: 600 }}>{t("Saved “{name}” to your library", { name: savedName })}</p> : null}
 
       {library.length > 0 ? <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
         {sports.length > 1 ? (
@@ -86,7 +99,7 @@ function Library({ data, origin, reload }: { data: AddData; origin: Origin; relo
         <div className="pl-grid wl-grid">
           {rows.map((row) => (
             <WorkoutTile key={row.id} row={row} today={today} pacing={pacing} busy={busy === row.id} locked={busy !== null}
-              done={done?.id === row.id ? done.date : null} canRemove={canRemove}
+              done={done?.id === row.id ? done.date : null} canChange={canChange}
               onSchedule={(date) => schedule(row, date)} onRemove={() => setRemoving(row)} />
           ))}
         </div>
@@ -110,19 +123,22 @@ function Library({ data, origin, reload }: { data: AddData; origin: Origin; relo
             <Button data-first onClick={() => setRemoving(null)}>{t("Keep it")}</Button>
             <Button variant="ink" onClick={() => {
               const id = removing.id;
-              setRemoving(null);
-              removeLibraryWorkout(id).then(reload, (e: unknown) => setProblem(e instanceof Error ? e.message : t("That didn’t work.")));
+              setRemoving(null); setProblem(null);
+              removeLibraryWorkout(id, toCoros).then(reload, (e: unknown) => {
+                const text = e instanceof Error ? e.message : t("That didn’t work.");
+                setProblem(toCoros ? t("COROS didn’t take it: {problem}", { problem: text }) : text);
+              });
             }}>{t("Remove")}</Button>
           </>}>
-          <p>{t("It comes out of the library on this computer. Days it is already planned on stay.")}</p>
+          <p>{toCoros ? t("It comes out of your COROS workout library. Days it is already planned on stay.") : t("It comes out of the library on this computer. Days it is already planned on stay.")}</p>
         </PlanDialog>
       ) : null}
     </main>
   );
 }
 
-function WorkoutTile({ row, today, pacing, busy, locked, done, canRemove, onSchedule, onRemove }: {
-  row: LibraryRow; today: string; pacing: AddData["pacing"]; busy: boolean; locked: boolean; done: string | null; canRemove: boolean;
+function WorkoutTile({ row, today, pacing, busy, locked, done, canChange, onSchedule, onRemove }: {
+  row: LibraryRow; today: string; pacing: AddData["pacing"]; busy: boolean; locked: boolean; done: string | null; canChange: boolean;
   onSchedule: (date: string) => void; onRemove: () => void;
 }) {
   const [date, setDate] = useState(today);
@@ -162,7 +178,8 @@ function WorkoutTile({ row, today, pacing, busy, locked, done, canRemove, onSche
         )}
         <span style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {done ? null : <Button disabled={locked || !valid} aria-label={valid ? t("Schedule {name} on {day}", { name: row.name, day: shortDay(date) }) : t("Schedule {name} on a day from today on", { name: row.name })} onClick={() => onSchedule(date)}>{busy ? t("Saving…") : t("Schedule")}</Button>}
-          {canRemove ? <Button className="pl-round" disabled={locked} aria-label={t("Remove {name} from the library", { name: row.name })} onClick={onRemove}><Icon d={ICONS.trash} size={15} /></Button> : null}
+          {canChange ? <LinkButton className="pl-round" href={`/calendar/library/edit?id=${encodeURIComponent(row.id)}`} aria-label={t("Edit {name}", { name: row.name })}><Icon d={ICONS.pencil} size={15} /></LinkButton> : null}
+          {canChange ? <Button className="pl-round" disabled={locked} aria-label={t("Remove {name} from the library", { name: row.name })} onClick={onRemove}><Icon d={ICONS.trash} size={15} /></Button> : null}
         </span>
       </div>
     </Card>

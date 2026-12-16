@@ -1,10 +1,11 @@
 import { fromBrowser, fromCoros, fromSample, NotWiredError, SAMPLE_TODAY, type Loaded } from "@/data/core";
 import { calendarDayKey, type NativeDayVitals, type ViewTrainingBody } from "@/data/sync/native";
 import {
-  HubError, hubCalendar, hubExercises, hubRemoveScheduled, hubSaveWorkout, hubScheduleWorkout, hubSession, hubUpdateScheduled, hubWorkout, hubWorkoutProblem, hubWorkouts,
+  HubError, hubCalendar, hubDeleteWorkout, hubExercises, hubRemoveScheduled, hubSaveWorkout, hubScheduleWorkout, hubSession, hubUpdateScheduled, hubUpdateWorkout, hubWorkout,
+  hubWorkoutProblem, hubWorkouts,
   type HubExercise, type HubSport, type HubWorkout,
 } from "@/data/hub";
-import { deleteWorkout, libraryWorkouts, removeFromLibrary, savedWorkouts, saveToLibrary, saveWorkout } from "@/data/local/workouts";
+import { deleteWorkout, libraryWorkouts, removeFromLibrary, savedWorkouts, saveToLibrary, saveWorkout, updateInLibrary } from "@/data/local/workouts";
 import { sampleLibrary } from "@/data/sample/workoutLibrary";
 import { sampleNumbers, sampleProfile, sampleWorkouts } from "@/data/sample/workouts";
 import { syncView } from "@/data/sync";
@@ -151,8 +152,12 @@ export interface BuilderData {
   repeatWeeks: number;
   /** The COROS calendar entry it is, when it is one. */
   coros: CorosRef | null;
-  /** Opened from the library to plan: it is already there, so saving doesn't add another copy unless asked. */
+  /** Opened from the library to plan: it is already there, so saving doesn't add another copy. */
   fromLibrary: boolean;
+  /** The saved workout it was opened from, when that one can be written: scheduling can update it too. */
+  libraryId?: string | null;
+  /** Opened to change the saved workout itself: saving writes the library, not a day. */
+  editsLibrary?: boolean;
   /** The COROS saved workout it was opened from: its steps keep COROS's own rows when it is planned. */
   library?: string | null;
   /** Saving goes to the COROS calendar (else to this browser). */
@@ -161,13 +166,13 @@ export interface BuilderData {
   numbers: AthleteNumbers | null;
 }
 
-export interface BuilderQuery { id?: string | null; date?: string | null; sport?: string | null; library?: string | null }
+export interface BuilderQuery { id?: string | null; date?: string | null; sport?: string | null; library?: string | null; edit?: string | null }
 
 const docOfSaved = (w: Workout): BuilderDoc => w.doc ?? legacyDoc(w, sampleProfile.zones, newStepId);
 
 /**
  * What the builder opens with: a workout from the COROS calendar or this browser (`id`), a library workout to
- * plan afresh (`library`), or a new workout of `sport` on `date`.
+ * plan afresh (`library`) or to change in the library itself (`edit`), or a new workout of `sport` on `date`.
  */
 export async function loadWorkoutBuilder(query: BuilderQuery): Promise<Loaded<BuilderData>> {
   const at = await standing();
@@ -191,14 +196,25 @@ export async function loadWorkoutBuilder(query: BuilderQuery): Promise<Loaded<Bu
     if (planned) return fromSample({ ...base, doc: docOfSaved(planned), date: planned.date, toCoros: false });
     throw new Error(t("This workout is not saved on this computer any more."));
   }
+  if (query.edit) {
+    // The saved workout itself: its steps keep COROS's ids, so what the builder can't show about them survives the save.
+    if (at.toCoros) {
+      const saved = (await hubWorkout(query.edit)).data;
+      if (!saved.workout) throw new Error(t("This workout has steps the builder can't edit yet. Change it in the COROS app."));
+      return fromCoros({ ...base, doc: docFromHub(saved.workout, newStepId), date, toCoros: true, fromLibrary: true, libraryId: query.edit, editsLibrary: true });
+    }
+    const kept = libraryWorkouts().find((w) => w.id === query.edit);
+    if (kept) return fromBrowser({ ...base, doc: { ...docOfSaved(kept), name: kept.name }, date, toCoros: false, fromLibrary: true, libraryId: kept.id, editsLibrary: true });
+    throw new Error(t("This workout is not in your library any more."));
+  }
   if (query.library) {
     if (at.toCoros) {
       const saved = (await hubWorkout(query.library)).data;
       if (!saved.workout) throw new Error(t("This workout has steps the builder can't edit yet. Schedule it from the COROS app."));
-      return fromCoros({ ...base, doc: docFromHub(saved.workout, newStepId), date, toCoros: true, fromLibrary: true, library: query.library });
+      return fromCoros({ ...base, doc: docFromHub(saved.workout, newStepId), date, toCoros: true, fromLibrary: true, library: query.library, libraryId: query.library });
     }
     const kept = libraryWorkouts().find((w) => w.id === query.library);
-    if (kept) return fromBrowser({ ...base, doc: docOfSaved(kept), date, toCoros: false, fromLibrary: true });
+    if (kept) return fromBrowser({ ...base, doc: docOfSaved(kept), date, toCoros: false, fromLibrary: true, libraryId: kept.id });
     const sample = at.sample ? sampleLibrary.find((w) => w.id === query.library) : undefined;
     if (sample) return fromSample({ ...base, doc: sample.doc, date, toCoros: false, fromLibrary: true });
     throw new Error(t("This workout is not in your library any more."));
@@ -226,6 +242,8 @@ export interface ScheduleRequest {
   savedId?: string | null;
   repeatWeeks?: number;
   saveToLibrary: boolean;
+  /** A copy opened from this saved workout: write its steps over that workout too, in place of a new library copy. */
+  updateLibrary?: string | null;
   pacing: Record<Sport, Pacing> | null;
 }
 
@@ -260,7 +278,9 @@ export async function scheduleWorkout(request: ScheduleRequest): Promise<Schedul
   if (!request.toCoros) {
     const id = request.savedId ?? newWorkoutId();
     saveWorkout(savedFromDoc(doc, date, id, request.pacing, request.savedId ? request.repeatWeeks ?? 1 : 1));
-    if (request.saveToLibrary) keepInBrowserLibrary(doc, date);
+    if (request.updateLibrary) {
+      if (!updateKept(request.updateLibrary, doc)) return { where: "browser", ref: id, libraryProblem: t("This workout is not in your library any more.") };
+    } else if (request.saveToLibrary) keepInBrowserLibrary(doc, date);
     return { where: "browser", ref: id };
   }
   const workout = forCoros(doc, request.numbers);
@@ -272,9 +292,10 @@ export async function scheduleWorkout(request: ScheduleRequest): Promise<Schedul
   // Only a copy whose steps still carry COROS's ids has rows to bring over.
   const from = request.library && listSteps(doc.items).some((step) => step.coros !== undefined) ? request.library : undefined;
   const ref = (await hubScheduleWorkout(date, workout, {}, from)).data;
-  if (!request.saveToLibrary) return { where: "coros", ref };
+  if (!request.saveToLibrary && !request.updateLibrary) return { where: "coros", ref };
   try {
-    await hubSaveWorkout(workout, {}, from);
+    if (request.updateLibrary) await hubUpdateWorkout(request.updateLibrary, workout);
+    else await hubSaveWorkout(workout, {}, from);
     return { where: "coros", ref };
   } catch (e) {
     return { where: "coros", ref, libraryProblem: e instanceof Error ? e.message : t("COROS didn't save the library copy.") };
@@ -284,6 +305,28 @@ export async function scheduleWorkout(request: ScheduleRequest): Promise<Schedul
 function keepInBrowserLibrary(doc: BuilderDoc, date: string): void {
   const name = doc.name.trim() || t(DEFAULT_NAME);
   saveToLibrary({ id: `lib-${newWorkoutId()}`, name, sport: calendarSport(doc.sport), date, repeatWeeks: 1, items: docToLegacy(doc) ?? [], doc: { ...doc, name } });
+}
+
+/** Writes the builder's workout over the kept workout `id`, in its place. False when it is not kept any more. */
+function updateKept(id: string, doc: BuilderDoc): boolean {
+  const kept = libraryWorkouts().find((w) => w.id === id);
+  if (!kept) return false;
+  const name = doc.name.trim() || t(DEFAULT_NAME);
+  return updateInLibrary({ ...kept, name, sport: calendarSport(doc.sport), items: docToLegacy(doc) ?? [], doc: { ...doc, name } });
+}
+
+/**
+ * Saves the builder's workout over the saved workout `id` itself, with no day: in the COROS workout library when
+ * signed in to Training Hub, otherwise in this browser. Days it is already planned on stay as they were.
+ */
+export async function saveLibraryWorkout(request: { id: string; doc: BuilderDoc; toCoros: boolean; numbers?: AthleteNumbers | null }): Promise<void> {
+  const { id, doc } = request;
+  if (!docReady(doc, !request.toCoros)) throw new Error(t("Some steps still need a value."));
+  if (request.toCoros) {
+    await hubUpdateWorkout(id, forCoros(doc, request.numbers));
+    return;
+  }
+  if (!updateKept(id, doc)) throw new Error(t("This workout is not in your library any more."));
 }
 
 /** Takes a planned workout off the COROS calendar, or out of this browser. */
@@ -354,11 +397,12 @@ export async function loadAddToCalendar(): Promise<Loaded<AddData>> {
 }
 
 /**
- * Takes a workout out of the library kept in this browser. COROS's library is changed in the COROS app, and the
- * sample athlete's can't be changed.
+ * Takes a workout out of the library: COROS's when signed in to Training Hub, otherwise the one kept in this
+ * browser. Days it is already planned on stay. The sample athlete's can't be changed.
  */
-export async function removeLibraryWorkout(id: string): Promise<void> {
-  removeFromLibrary(id);
+export async function removeLibraryWorkout(id: string, toCoros = false): Promise<void> {
+  if (toCoros) await hubDeleteWorkout(id);
+  else removeFromLibrary(id);
 }
 
 /** Plans a library workout on `date`, through the same save as the builder. */

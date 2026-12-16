@@ -323,6 +323,20 @@ export async function addToLibrary(hub: TrainingHub, session: HubSession, workou
   return id;
 }
 
+/**
+ * Replaces a saved workout's steps, name and description in the COROS workout library, keeping its ID
+ * (`/training/program/update`). The program is read again from COROS first, so the edit lands on what COROS has
+ * now; a step or repeat that kept its `id` keeps COROS's own row. Days it is already planned on stay as they were.
+ */
+export async function updateInLibrary(hub: TrainingHub, session: HubSession, id: string, workout: HubWorkout, units: Units): Promise<void> {
+  const read = await hub.get("training/program/detail", { id, supportRestExercise: "1" }, session);
+  if (!isObject(read) || !Array.isArray(read.exercises)) throw new HubProblem(t("COROS gave no steps for that saved workout."));
+  const source: JsonObject = { ...read, id: read.id ?? id };
+  if (sportOfCode(int(source.sportType)) !== workout.sport) throw new HubProblem(t("A saved workout keeps its sport. Save this one as a new workout."));
+  const program = await calculate(hub, session, buildProgram(attachSources(workout, source), source, units));
+  await hub.post("training/program/update", program, session);
+}
+
 /** Takes a workout out of the COROS workout library. Calendar entries made from it stay. */
 export async function removeFromLibrary(hub: TrainingHub, session: HubSession, id: string): Promise<void> {
   await hub.post("training/program/delete", [id] as unknown as JsonObject, session);

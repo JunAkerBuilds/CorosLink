@@ -3,6 +3,21 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.19] - 2026-12-16
+
+### New
+- Workout Library: edit a saved workout in the library itself. Each workout has an Edit button that opens it in the
+  builder, and Save changes writes it back in its place: in your COROS workout library when you're signed in to
+  Training Hub (read again from COROS first, so what the builder can't show about a step survives), otherwise in the
+  library on this computer. Days you've already planned it on stay as they were.
+- Workout Library: planning a saved workout on a day can update the saved workout too, and workouts in your COROS
+  library can now be removed from C-LINK.
+
+### Fixes
+- Studio: Create link (Send → COROS app) asks you to sign in again when your COROS session has run out, with your
+  saved email filled in, instead of ending in an error.
+- Studio: Escape in the COROS sign-in closes only the sign-in, not Send behind it.
+
 ## [0.2.0-clink.18] - 2026-12-13
 
 ### New

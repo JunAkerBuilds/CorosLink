@@ -1,5 +1,5 @@
 // The COROS saved-workout library.
-import { addToLibrary, library, libraryProgram, removeFromLibrary } from "@/server/hub/calendar";
+import { addToLibrary, library, libraryProgram, removeFromLibrary, updateInLibrary } from "@/server/hub/calendar";
 import { HubInvalid } from "@/server/hub/errors";
 import { hub, hubRoute, readBody, withSession } from "@/server/hub/http";
 import { hubTotals, hubWorkoutProblem } from "@/server/hub/rules";
@@ -32,6 +32,15 @@ export const POST = hubRoute({ write: true }, async (request) => {
       return { id, name: wanted.name, sportCode: null, sport: wanted.sport, hasSteps: true, workout: wanted, totals: hubTotals(wanted) };
     }),
   };
+});
+
+/** Replaces a saved workout's steps, name and description, keeping its ID: `{ id, workout, imperial?, pounds? }`. */
+export const PUT = hubRoute({ write: true }, async (request) => {
+  const body = await readBody(request);
+  const id = corosId(body.id, "The saved workout");
+  const edited = workout(body.workout);
+  await withSession((session) => updateInLibrary(hub, session, id, edited, units(body)));
+  return { ok: true };
 });
 
 /** Takes a saved workout out of the library: `?id=`. */

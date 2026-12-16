@@ -1,7 +1,24 @@
 // Convert in Send → File: which faces are rebuilt from their own layout, and what is said before and after.
 import { describe, expect, it } from "vitest";
 import { getWatchfaceTarget } from "../watchface/watchfaceTargets";
-import { convertDetail, convertedNote, nativeLayout } from "./studioSend";
+import { convertDetail, convertedNote, nativeLayout, shareSignIn } from "./studioSend";
+import { StudioProblem } from "./studio";
+
+describe("Create link", () => {
+  const account = { signedIn: true, region: "us" as const, email: "runner@example.org", savedEmail: "runner@example.org", canSave: true };
+
+  it("prompts for sign-in with the server message and only the saved account after expiry", () => {
+    expect(shareSignIn(new StudioProblem("Session expired", "signedOut"), account)).toEqual({
+      account: { signedIn: false, savedEmail: account.savedEmail, canSave: true },
+      message: "Session expired",
+    });
+  });
+
+  it("leaves the account alone for network and upload errors", () => {
+    expect(shareSignIn(new StudioProblem("Offline", "offline"), account)).toBeNull();
+    expect(shareSignIn(new StudioProblem("Upload refused", "coros"), account)).toBeNull();
+  });
+});
 
 const watch = (model: string) => getWatchfaceTarget(model)!;
 const tree = (size: number) => ({ directory: `watchface_${size}x${size}` }) as never;

@@ -6,7 +6,16 @@ import { renderCompiledWatchfacePreview, type CompiledWatchfaceCheck, type Compi
 import { WATCH_LANGUAGE_NAMES, effectiveWatchLanguages, loadWatchLanguagesPreference } from "../watchface/engine/watchfaceLanguages";
 import type { CorosWatchfaceDesignState, CorosWatchfaceTemplateDetails } from "../watchface/types";
 import { watchfaceBinTarget, type WatchfaceTarget } from "../watchface/watchfaceTargets";
-import { preparedAssets, type ConversionResult, type PreparedFace } from "./studio";
+import { preparedAssets, StudioProblem, type AccountStatus, type ConversionResult, type PreparedFace } from "./studio";
+
+/** The main process already dropped the session. Keep the saved sign-in available for the prompt. */
+export function shareSignIn(error: unknown, account: AccountStatus | null) {
+  if (!(error instanceof StudioProblem) || error.code !== "signedOut") return null;
+  return {
+    account: { signedIn: false, savedEmail: account?.savedEmail, canSave: account?.canSave ?? false },
+    message: error.message,
+  };
+}
 
 export interface CompiledLook {
   dataUrl: string; width: number; height: number; checks: Array<CompiledWatchfaceCheck & { mode: "current" | "aod" }>;

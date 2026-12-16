@@ -317,5 +317,12 @@
   "Activities: the effort meter in the headline shows again": "Activités : la jauge d'effort de l'en-tête s'affiche de nouveau",
   "Sports: the pages no longer keep loading again": "Sports : les pages ne se rechargent plus sans cesse",
   "Route Studio: moving a point re-routes only its two legs, and a drag stays where you left it": "Route Studio : déplacer un point ne recalcule que ses deux tronçons, et un point glissé reste là où vous le lâchez",
-  "A screen that can't be shown says so, and the rest of C-LINK keeps working": "Un écran qui ne peut pas s'afficher le dit, et le reste de C-LINK continue de fonctionner"
+  "A screen that can't be shown says so, and the rest of C-LINK keeps working": "Un écran qui ne peut pas s'afficher le dit, et le reste de C-LINK continue de fonctionner",
+  "Edit saved workouts": "Modifiez vos séances enregistrées",
+  "Change a workout in your Workout Library itself. Days you've planned it on stay as they were.": "Modifiez une séance directement dans votre Bibliothèque de séances. Les jours où vous l’avez déjà planifiée restent tels quels.",
+  "Edit opens it in the builder, and Save changes keeps it in its place": "Modifier l’ouvre dans l’éditeur, et Enregistrer les modifications la garde à sa place",
+  "Planning it on a day can update the saved workout too": "La planifier sur un jour peut aussi mettre à jour la séance enregistrée",
+  "Remove workouts from your COROS library here too": "Retirez aussi d’ici des séances de votre bibliothèque COROS",
+  "Studio: Create link asks you to sign in again when your COROS session has run out": "Studio : Créer un lien vous demande de vous reconnecter quand votre session COROS a expiré",
+  "Studio: Escape in the COROS sign-in closes only the sign-in": "Studio : Échap dans la connexion COROS ne ferme que la connexion"
 }

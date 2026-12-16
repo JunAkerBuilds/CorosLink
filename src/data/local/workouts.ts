@@ -42,6 +42,17 @@ export function saveToLibrary(workout: Workout): void {
   libraryStore.set((prev) => [...usable<Workout>(prev).filter((w) => w.name !== workout.name), workout]);
 }
 
+/** Replaces the kept workout with the same id, in its place. False when it is not in the library any more. */
+export function updateInLibrary(workout: Workout): boolean {
+  let found = false;
+  libraryStore.set((prev) => usable<Workout>(prev).map((w) => {
+    if (w.id !== workout.id) return w;
+    found = true;
+    return workout;
+  }));
+  return found;
+}
+
 /** Takes a kept workout out of the library. Days it was planned on stay. */
 export function removeFromLibrary(id: string): void {
   libraryStore.set((prev) => usable<Workout>(prev).filter((w) => w.id !== id));

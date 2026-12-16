@@ -83,6 +83,7 @@ describe("Local-Only Mode", () => {
   it("stops writes to COROS and its upload bucket, and the start of an upload", () => {
     expect(uploadsToCoros(u("https://teamapi.coros.com/training/schedule/update"), "POST")).toBe(true);
     expect(uploadsToCoros(u("https://teamapi.coros.com/training/program/add"), "POST")).toBe(true);
+    expect(uploadsToCoros(u("https://teamapi.coros.com/training/program/update"), "POST")).toBe(true);
     // Map areas only ask which map files cover some squares.
     expect(uploadsToCoros(u("https://mapstatic.coros.com/openapi/tileMap/getMapPackage"), "POST")).toBe(false);
     expect(uploadsToCoros(u("https://t.coros.com/api/proxy/oss/sts"), "GET")).toBe(true);

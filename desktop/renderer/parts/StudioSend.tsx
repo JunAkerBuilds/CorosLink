@@ -21,7 +21,7 @@ import {
   installPrepared, prepareSend, said, savePreparedTo, sendToPhone, shareToCoros, stopPhone, watchConnection, watchSlots,
   type AccountStatus, type FaceSlots, type CorosShareLink, type PhoneSend, type PhoneSendStatus, type PreparedFace,
 } from "../studio";
-import { baseName, compiledLook, convertDetail, convertedNote, describeCheck, languagesLine, nativeLayout, type CompiledLook } from "../studioSend";
+import { baseName, compiledLook, convertDetail, convertedNote, describeCheck, languagesLine, nativeLayout, shareSignIn, type CompiledLook } from "../studioSend";
 import { AccountDialog, regionName } from "./StudioAccount";
 import { readWatchLink, showWatchFace } from "../watchLink";
 import { Icon } from "./StudioIcon";
@@ -291,7 +291,7 @@ function PhoneHandoff(p: TabProps) {
 
 function AppTab(p: TabProps) {
   const [account, setAccount] = useState<AccountStatus | null>(null);
-  const [signIn, setSignIn] = useState(false);
+  const [signIn, setSignIn] = useState<{ message?: string } | null>(null);
   const [faceName, setFaceName] = useState(p.name);
   const [background, setBackground] = useState("");
   const [link, setLink] = useState<(CorosShareLink & { days: number }) | null>(null);
@@ -305,7 +305,16 @@ function AppTab(p: TabProps) {
       const built = await p.prepared();
       const made = await shareToCoros(built.id, { name: faceName.trim() || p.name, backgroundImageId: background.trim() ? Number(background) : 13 });
       setLink({ ...made, days: Math.max(1, Math.round((Date.parse(made.expiresAt) - Date.now()) / 86_400_000)) });
-    } catch (e) { p.fail(said(e)); } finally { setBusy(false); }
+    } catch (e) {
+      const prompt = shareSignIn(e, account);
+      if (prompt) {
+        setAccount(prompt.account);
+        setLink(null);
+        setSignIn({ message: prompt.message });
+      } else {
+        p.fail(said(e));
+      }
+    } finally { setBusy(false); }
   };
   const badId = background.trim() !== "" && !/^\d{1,9}$/.test(background.trim());
 
@@ -342,11 +351,11 @@ function AppTab(p: TabProps) {
           <div className="st-send-row">
             <span className="st-account-icon"><Icon name="user" size={15} /></span>
             <span className="st-grow">{t("Sign in to COROS to make a link.")}</span>
-            <Button variant="primary" disabled={!account} onClick={() => setSignIn(true)}>{t("Sign in")}</Button>
+            <Button variant="primary" disabled={!account} onClick={() => setSignIn({})}>{t("Sign in")}</Button>
           </div>
         )}
       </div>
-      {signIn && account ? <AccountDialog account={account} onClose={() => setSignIn(false)} onChange={(a) => { setAccount(a); if (a.signedIn) setSignIn(false); }} /> : null}
+      {signIn && account ? <AccountDialog account={account} initialProblem={signIn.message} onClose={() => setSignIn(null)} onChange={(a) => { setAccount(a); if (a.signedIn) setSignIn(null); }} /> : null}
     </div>
   );
 }

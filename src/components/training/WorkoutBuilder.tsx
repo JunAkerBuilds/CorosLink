@@ -6,7 +6,7 @@ import { Button, Card, CountUp, LinkButton, OriginBadge, Select } from "@/compon
 import { WorkoutShape } from "@/components/viz/WorkoutShape";
 import { NotWiredError, useLoaded, type Origin } from "@/data/core";
 import type { HubClimbSystem, HubExercise, HubSport, HubStepTarget } from "@/data/hub";
-import { loadExerciseList, newStepId, removeWorkout, scheduleWorkout, type BuilderData } from "@/data/workouts";
+import { loadExerciseList, newStepId, removeLibraryWorkout, removeWorkout, saveLibraryWorkout, scheduleWorkout, type BuilderData } from "@/data/workouts";
 import {
   addInPlace, allowsRepeats, withTarget, CUSTOM_ZONE, DEFAULT_NAME, defaultIntensity, defaultPool, defaultTarget, derivedText, DESCRIPTION_MAX, distanceText, docChecks, docReady, docShape,
   docTotals, docUnwired, fitToSport, formatPaceRange, hyroxStations, GRADE_SYSTEMS, GRADE_OFFSETS, gradeOffsetText, gradesOf, gradeSystemOf, stepGradeSystem, stepGradeSystems, withStepGradeSystem, HEART_BASES, INTENSITY_LABEL, intensitiesFor, isCard, KIND_LABEL,
@@ -55,8 +55,13 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
   const router = useRouter();
   const { date, toCoros, coros, savedId, numbers } = initial;
   const existing = Boolean(coros || savedId);
+  // The saved workout itself is open: Save changes writes the library, and there is no day.
+  const editing = initial.editsLibrary && initial.libraryId ? initial.libraryId : null;
+  // A copy of a saved workout, opened to plan on a day: scheduling can write its steps over that workout too.
+  const copyOf = !editing && !existing && !toPlan && initial.fromLibrary ? initial.libraryId ?? null : null;
   const [doc, setDoc] = useState<BuilderDoc>(initial.doc);
   const [keep, setKeep] = useState(!initial.fromLibrary);
+  const [updateLibrary, setUpdateLibrary] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -80,7 +85,8 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
   const checks = docChecks(doc, browser);
   const unwired = toCoros ? docUnwired(doc) : [];
   const numberOf = useMemo(() => new Map(listSteps(items).map((s, k) => [s.id, k + 1])), [items]);
-  const backHref = `/calendar?month=${monthOf(date)}`;
+  const calendarHref = `/calendar?month=${monthOf(date)}`;
+  const backHref = editing ? "/calendar/library" : calendarHref;
 
   const patchDoc = (p: Partial<BuilderDoc>) => { setProblem(null); setDoc((d) => ({ ...d, ...p })); };
   const edit = (fn: (list: BuilderItem[]) => BuilderItem[]) => { setProblem(null); setDoc((d) => ({ ...d, items: fn(d.items) })); };
@@ -134,7 +140,14 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
   };
   const save = () => {
     setBusy(true); setProblem(null);
-    scheduleWorkout({ doc, date, toCoros, coros, savedId, repeatWeeks: initial.repeatWeeks, saveToLibrary: !existing && keep, pacing: initial.pacing, library: initial.library, numbers: initial.numbers }).then((result) => {
+    if (editing) {
+      saveLibraryWorkout({ id: editing, doc, toCoros, numbers: initial.numbers }).then(() => router.push(`/calendar/library?saved=${encodeURIComponent(editing)}`), fail);
+      return;
+    }
+    scheduleWorkout({
+      doc, date, toCoros, coros, savedId, repeatWeeks: initial.repeatWeeks, saveToLibrary: !existing && !copyOf && keep,
+      updateLibrary: copyOf && updateLibrary ? copyOf : null, pacing: initial.pacing, library: initial.library, numbers: initial.numbers,
+    }).then((result) => {
       if (!result.libraryProblem) { router.push(backHref); return; }
       setDone(true); setBusy(false);
       setProblem(t("It is on your calendar for {day}, but COROS didn’t save the library copy: {problem}", { day: shortDay(date), problem: result.libraryProblem }));
@@ -143,7 +156,7 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
   const remove = () => {
     if (!confirmDelete) { setConfirmDelete(true); return; }
     setBusy(true);
-    removeWorkout({ coros, savedId }).then(() => router.push(backHref), fail);
+    (editing ? removeLibraryWorkout(editing, toCoros) : removeWorkout({ coros, savedId })).then(() => router.push(backHref), fail);
   };
 
   const rowProps = (step: BuilderStep) => ({
@@ -181,19 +194,21 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
             </nav>
           ) : (
           <nav aria-label={t("Breadcrumb")} className="muted" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 13 }}>
-            <Link href={backHref} style={{ textDecoration: "none", fontWeight: 600 }}>{t("Calendar")}</Link>
+            <Link href={calendarHref} style={{ textDecoration: "none", fontWeight: 600 }}>{t("Calendar")}</Link>
             <span aria-hidden="true">/</span>
-            <Link href={`/calendar/new?date=${date}`} style={{ textDecoration: "none", fontWeight: 600 }}>{shortDay(date)}</Link>
+            {editing
+              ? <Link href="/calendar/library" style={{ textDecoration: "none", fontWeight: 600 }}>{t("Workout Library")}</Link>
+              : <Link href={`/calendar/new?date=${date}`} style={{ textDecoration: "none", fontWeight: 600 }}>{shortDay(date)}</Link>}
             <span aria-hidden="true">/</span>
-            <span aria-current="page">{t("Structured")}</span>
+            <span aria-current="page">{editing ? t("Edit") : t("Structured")}</span>
             <OriginBadge origin={origin} />
           </nav>
           )}
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-            <h1 className="sr-only">{t("Structured workout")}</h1>
+            <h1 className="sr-only">{editing ? t("Edit saved workout") : t("Structured workout")}</h1>
             <input type="text" aria-label={t("Workout name")} placeholder={t(DEFAULT_NAME)} className="field" value={doc.name} maxLength={80} onChange={(e) => patchDoc({ name: e.target.value })}
               style={{ flex: "1 1 280px", minWidth: 0, maxWidth: 460, height: 44, padding: "0 12px", fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" }} />
-            <Select field aria-label={t("Sport")} value={sport} disabled={Boolean(coros)} style={{ height: 44 }}
+            <Select field aria-label={t("Sport")} value={sport} disabled={Boolean(coros) || Boolean(editing && toCoros)} style={{ height: 44 }}
               onChange={(e) => { setProblem(null); setDoc((d) => fitToSport(d, e.target.value as HubSport, newStepId)); }}>
               {SPORTS.map((s) => <option key={s.sport} value={s.sport}>{t(s.label)}</option>)}
             </Select>
@@ -219,9 +234,9 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
           </div>
         ) : (
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-          {existing ? <Button disabled={busy} onClick={remove} onBlur={() => setConfirmDelete(false)} style={confirmDelete ? { color: "var(--h-rose-ink)" } : undefined}>{confirmDelete ? (coros ? t("Remove from COROS") : t("Delete for good")) : t("Delete")}</Button> : null}
+          {existing || editing ? <Button disabled={busy} onClick={remove} onBlur={() => setConfirmDelete(false)} style={confirmDelete ? { color: "var(--h-rose-ink)" } : undefined}>{confirmDelete ? (coros || (editing && toCoros) ? t("Remove from COROS") : t("Delete for good")) : t("Delete")}</Button> : null}
           <LinkButton href={backHref}>{done ? t("Back to the calendar") : t("Cancel")}</LinkButton>
-          {done ? null : <Button variant="primary" disabled={busy || !docReady(doc, browser)} onClick={save}>{busy ? t("Saving…") : existing ? t("Save changes") : t("Schedule workout")}</Button>}
+          {done ? null : <Button variant="primary" disabled={busy || !docReady(doc, browser)} onClick={save}>{busy ? t("Saving…") : existing || editing ? t("Save changes") : t("Schedule workout")}</Button>}
         </div>
         )}
       </div>
@@ -266,7 +281,12 @@ export function WorkoutBuilder({ initial, origin, toPlan }: { initial: BuilderDa
               <textarea className="field" rows={3} maxLength={DESCRIPTION_MAX} placeholder={t("Add coaching notes or the goal of this workout")} value={doc.description}
                 onChange={(e) => patchDoc({ description: e.target.value })} style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", lineHeight: "20px" }} />
             </label>
-            {existing || toPlan ? null : (
+            {existing || editing || toPlan ? null : copyOf ? (
+              <label style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 500 }}>
+                <input type="checkbox" checked={updateLibrary} onChange={(e) => setUpdateLibrary(e.target.checked)} style={{ width: 16, height: 16, accentColor: "var(--h-mint)" }} />
+                {t("Update the library workout")}
+              </label>
+            ) : (
               <label style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 500 }}>
                 <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} style={{ width: 16, height: 16, accentColor: "var(--h-mint)" }} />
                 {t("Save to library")}

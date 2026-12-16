@@ -424,6 +424,14 @@ export async function hubSaveWorkout(workout: HubWorkout, units: HubUnits = {}, 
   return fromCoros((await call<{ workout: HubSavedWorkout }>("workouts", { method: "POST", body: { workout, ...(from ? { from } : {}), ...withUnits(units) } })).workout);
 }
 
+/**
+ * Replaces a saved workout's steps, name and description in the COROS workout library, keeping its ID. Steps and
+ * repeat groups that came from COROS must keep their `id`, so what this app can't show about them survives.
+ */
+export async function hubUpdateWorkout(id: string, workout: HubWorkout, units: HubUnits = {}): Promise<void> {
+  await call<{ ok: true }>("workouts", { method: "PUT", body: { id, workout, ...withUnits(units) } });
+}
+
 /** Takes a workout out of the COROS workout library. Calendar entries made from it stay. */
 export async function hubDeleteWorkout(id: string): Promise<void> {
   await call<{ ok: true }>(`workouts?${query({ id })}`, { method: "DELETE" });

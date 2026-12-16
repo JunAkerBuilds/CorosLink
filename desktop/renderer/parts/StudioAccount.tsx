@@ -22,19 +22,19 @@ export function AccountChip({ account, onOpen }: { account: AccountStatus | null
 }
 
 /** Sign in, or who is signed in and signing out. */
-export function AccountDialog({ account, onClose, onChange }: { account: AccountStatus; onClose: () => void; onChange: (a: AccountStatus) => void }) {
+export function AccountDialog({ account, onClose, onChange, initialProblem }: { account: AccountStatus; initialProblem?: string; onClose: () => void; onChange: (a: AccountStatus) => void }) {
   const [email, setEmail] = useState(account.savedEmail ?? "");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(Boolean(account.savedEmail) || account.canSave);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(initialProblem ?? null);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("input, button:not(.st-icon-btn)")?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
   }, [onClose]);
 
   const act = async (work: () => Promise<AccountStatus>, close = false) => {
