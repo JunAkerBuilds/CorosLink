@@ -4,8 +4,10 @@ import { climbOf, supportsElevation } from "@/lib/activityElevation";
 import type { HubCalendarDay, HubWorkout } from "@/data/hub";
 import { activeKcalByDay, usableProfile } from "@/data/sync/fuel";
 import { restingKcal } from "@/data/sync/fuelTargets";
-import type { NativeActivity, NativeFoodEntry, NativeGymPlanned, NativeGymWorkout, NativeNutrition } from "@/data/sync/native";
+import type { ActivityDetailBody, NativeActivity, NativeFoodEntry, NativeGymPlanned, NativeGymWorkout, NativeNutrition } from "@/data/sync/native";
 import { calendarDayKey } from "@/data/sync/native";
+import { swimFromBody } from "@/data/sync/activities";
+import { SWIM_REST_S, swimNumbers, swimSets, type SwimSet } from "@/lib/activityDetail";
 import type { SavedWorkout } from "@/data/workouts";
 import { clock as clockText } from "@/lib/format";
 import type { Sport } from "@/lib/workout";
@@ -187,8 +189,42 @@ export function readActivity(items: AthleteItems, clock: Clock, id: unknown): st
   }
   const zones = d.zones ?? [];
   if (zones.length) out.push(`Time in heart rate zones: ${zones.map((z) => `Z${z.zone} ${clockText(z.seconds)}`).join(", ")}`);
-  if (!laps.length && !zones.length) out.push("No laps or zones in what the phone sent.");
+  const swim = familyOf(a.sport) === "swim" ? poolLines(d, a.distanceMeters ?? null) : [];
+  out.push(...swim);
+  if (!laps.length && !zones.length && !swim.length) out.push("No laps or zones in what the phone sent.");
   return out.join("\n");
+}
+
+const per100 = (seconds: number) => `${clockText(seconds)} /100 m`;
+const strokeName = (stroke: string) => (stroke === "mixed" ? "mixed strokes" : stroke.toLowerCase());
+
+function swimSetLine(set: SwimSet): string {
+  const what = `${set.reps.length > 1 ? `${set.reps.length} × ` : ""}${Math.round(set.distanceM)} m ${strokeName(set.stroke)}${set.intervalS ? ` on ${clockText(set.intervalS)}` : ""}`;
+  const timing = set.reps.length > 1 ? `average ${clockText(set.avgRepS)}${set.avgRestS != null ? `, rest ${clockText(set.avgRestS)}` : ""}` : clockText(set.seconds);
+  return `  ${what} · ${timing} · ${per100(set.paceS)}`;
+}
+
+/**
+ * A pool swim's lengths, as its page reads them from the FIT file (`swimFromBody`): the swim's numbers, the strokes it
+ * was swum in, and the sets its rests make. Nothing when the watch gave no lengths (open water, or no file read).
+ */
+function poolLines(d: ActivityDetailBody, distanceM: number | null): string[] {
+  const data = swimFromBody(d, distanceM);
+  if (!data) return [];
+  const n = swimNumbers(data), parts = [`${data.poolM} m pool`, `${n.lengths} lengths`, `${Math.round(n.distanceM)} m`];
+  if (n.paceS != null) parts.push(`${per100(n.paceS)} while swimming`);
+  if (n.swolf != null) parts.push(`SWOLF ${n.swolf.toFixed(1)}`);
+  if (n.strokesPerLength != null) parts.push(`${n.strokesPerLength.toFixed(1)} strokes a length`);
+  if (n.strokeRate != null) parts.push(`${Math.round(n.strokeRate)} strokes a minute`);
+  if (n.perStrokeM != null) parts.push(`${n.perStrokeM.toFixed(2)} m a stroke`);
+  if (n.restS > 0) parts.push(`${clockText(n.restS)} resting, ${clockText(n.activeS)} swimming`);
+  const out = [`Pool lengths from the watch: ${parts.join(" · ")}`];
+  if (n.mix.length > 1) out.push(`Strokes: ${n.mix.map((m) => `${strokeName(m.stroke)} ${Math.round(m.distanceM)} m (${Math.round(m.share * 100)}%)`).join(", ")}`);
+  const sets = swimSets(data);
+  out.push(`Sets (a rest of ${SWIM_REST_S} s or more at the wall ends a repetition):`);
+  for (const set of sets.slice(0, 40)) out.push(swimSetLine(set));
+  if (sets.length > 40) out.push(`  … ${sets.length - 40} more sets.`);
+  return out;
 }
 
 export interface StreamsInput { from_km?: number; to_km?: number; from_minute?: number; to_minute?: number; points?: number }
