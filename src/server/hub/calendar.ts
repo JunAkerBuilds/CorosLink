@@ -2,10 +2,10 @@
 // (schedule read, add, edit, move, remove, exercise catalog) and CoachLibrary.swift (library list and detail).
 import type { HubDay, HubExercise, HubMoveProgress, HubPlannedWorkout, HubSavedWorkout, HubSport, HubWorkout } from "@/data/hub";
 import type { HubSession, TrainingHub } from "./client";
-import { HubMoveFailed, HubProblem } from "./errors";
+import { HubMoveFailed, HubProblem, HubRefused } from "./errors";
 import { at, int, isObject, list, num, text, word, type Json, type JsonObject } from "./json";
 import { hubTotals, isClimb, sportOfCode, usesExercises } from "./rules";
-import { attachSources, buildProgram, readCatalog, readProgram, toWeb, type SourcedWorkout, type Units } from "./workout";
+import { attachSources, buildProgram, readCatalog, readCatalogAnatomy, readProgram, toWeb, type Catalog, type SourcedWorkout, type Units } from "./workout";
 import { t } from "@/lib/i18n";
 
 /** A workout on the COROS calendar as Training Hub lists it: the entry (`entity`) and its program. */
@@ -107,6 +107,24 @@ export async function exercises(hub: TrainingHub, session: HubSession, sport: Hu
   return readCatalog(raw ?? []);
 }
 
+/**
+ * The program for a workout (`buildProgram`), with the catalog's body parts, muscles and equipment for the catalog
+ * exercises it has, which COROS draws a strength workout's muscle map from. The catalog is read only for a workout
+ * with such exercises. A catalog that can't be read costs the map, not the save: the exercises go as before.
+ */
+async function programFor(hub: TrainingHub, session: HubSession, workout: SourcedWorkout, source: JsonObject | null, units: Units): Promise<JsonObject> {
+  let catalog: Catalog = new Map();
+  if (usesExercises(workout.sport) && workout.blocks.some((block) => block.steps.some((step) => step.exercise !== undefined))) {
+    try {
+      catalog = readCatalogAnatomy(await hub.get("training/exercise/query", { sportType: "4", userId: session.userId, keyword: "" }, session) ?? []);
+    } catch (error) {
+      // A session that ended or was renewed is the save's to handle, as on its next request.
+      if (!(error instanceof HubRefused || error instanceof HubProblem)) throw error;
+    }
+  }
+  return buildProgram(workout, source, units, catalog);
+}
+
 /** COROS's distance, time and load for a program, folded into it (`/training/program/calculate`). */
 async function calculate(hub: TrainingHub, session: HubSession, program: JsonObject): Promise<JsonObject> {
   const calculation = await hub.post("training/program/calculate", program, session);
@@ -165,7 +183,7 @@ async function copyOf(hub: TrainingHub, session: HubSession, workout: HubWorkout
  * workout it is a copy of, when it is one.
  */
 export async function schedule(hub: TrainingHub, session: HubSession, workout: HubWorkout, day: HubDay, units: Units, from?: string): Promise<string> {
-  const program = await calculate(hub, session, resetForCreate(buildProgram(await copyOf(hub, session, workout, from), null, units)));
+  const program = await calculate(hub, session, resetForCreate(await programFor(hub, session, await copyOf(hub, session, workout, from), null, units)));
   return put(hub, session, program, day);
 }
 
@@ -201,7 +219,7 @@ async function put(hub: TrainingHub, session: HubSession, program: JsonObject, d
  */
 export async function update(hub: TrainingHub, session: HubSession, where: { day: HubDay; idInPlan: string; name: string }, workout: HubWorkout, units: Units): Promise<void> {
   const entry = await scheduledOne(hub, session, where.day, where.idInPlan, where.name);
-  const program = await calculate(hub, session, buildProgram(attachSources(workout, entry.program), entry.program, units));
+  const program = await calculate(hub, session, await programFor(hub, session, attachSources(workout, entry.program), entry.program, units));
   await hub.post("training/schedule/update", {
     entities: [entry.entity], programs: [program],
     versionObjects: [{ id: entry.idInPlan, status: 2, planProgramId: entry.planProgramId, planId: entry.planId }],
@@ -313,7 +331,7 @@ export async function libraryProgram(hub: TrainingHub, session: HubSession, id: 
  * nothing: then the newest saved workout of that name is the one.
  */
 export async function addToLibrary(hub: TrainingHub, session: HubSession, workout: HubWorkout, units: Units, from?: string): Promise<string> {
-  const program = await calculate(hub, session, resetForCreate(buildProgram(await copyOf(hub, session, workout, from), null, units)));
+  const program = await calculate(hub, session, resetForCreate(await programFor(hub, session, await copyOf(hub, session, workout, from), null, units)));
   const answer = await hub.post("training/program/add", program, session);
   const given = word(answer) ?? word(at(answer, "id"));
   if (given !== undefined && given !== "0" && given !== "") return given;
@@ -333,7 +351,7 @@ export async function updateInLibrary(hub: TrainingHub, session: HubSession, id:
   if (!isObject(read) || !Array.isArray(read.exercises)) throw new HubProblem(t("COROS gave no steps for that saved workout."));
   const source: JsonObject = { ...read, id: read.id ?? id };
   if (sportOfCode(int(source.sportType)) !== workout.sport) throw new HubProblem(t("A saved workout keeps its sport. Save this one as a new workout."));
-  const program = await calculate(hub, session, buildProgram(attachSources(workout, source), source, units));
+  const program = await calculate(hub, session, await programFor(hub, session, attachSources(workout, source), source, units));
   await hub.post("training/program/update", program, session);
 }
 

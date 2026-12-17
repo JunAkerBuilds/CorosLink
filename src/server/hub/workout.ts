@@ -101,7 +101,7 @@ export interface Units {
  * COROS has), its own fields stay (IDs, plan links, anything this editor doesn't know), and so does each
  * step's own exercise where it came from one.
  */
-export function buildProgram(workout: SourcedWorkout, source: JsonObject | null = null, units: Units = {}): JsonObject {
+export function buildProgram(workout: SourcedWorkout, source: JsonObject | null = null, units: Units = {}, catalog: Catalog = new Map()): JsonObject {
   const imperial = units.imperial ?? false;
   const pounds = units.pounds ?? imperial;
   const problem = hubWorkoutProblem(workout, (step) => (step as SourcedStep).source !== undefined);
@@ -131,7 +131,7 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
       const children: JsonObject[] = [];
       let groupDistance = 0, groupTime = 0;
       block.steps.forEach((step, childIndex) => {
-        const built = buildExercise(workout, step, wireID(allocate(step.source)), sortBase + CHILD_SPACING * (childIndex + 1), groupID.toString(), imperial, pounds);
+        const built = buildExercise(workout, step, wireID(allocate(step.source)), sortBase + CHILD_SPACING * (childIndex + 1), groupID.toString(), imperial, pounds, catalog);
         children.push(built.exercise);
         groupDistance += built.distance;
         groupTime += built.time;
@@ -154,7 +154,7 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
       totalTime += groupTime * block.repeats;
     } else if (block.steps.length > 0) {
       const step = block.steps[0];
-      const built = buildExercise(workout, step, wireID(allocate(step.source)), sortBase, "0", imperial, pounds);
+      const built = buildExercise(workout, step, wireID(allocate(step.source)), sortBase, "0", imperial, pounds, catalog);
       exercises.push(built.exercise);
       totalDistance += built.distance;
       totalTime += built.time;
@@ -240,7 +240,7 @@ function prefix(value: string, count: number): string {
   return Array.from(value).slice(0, count).join("");
 }
 
-function buildExercise(workout: SourcedWorkout, step: SourcedStep, id: number | string, sortNo: number, groupID: string, imperial: boolean, pounds: boolean):
+function buildExercise(workout: SourcedWorkout, step: SourcedStep, id: number | string, sortNo: number, groupID: string, imperial: boolean, pounds: boolean, catalog: Catalog):
   { exercise: JsonObject; distance: number; time: number } {
   const sport = workout.sport;
   let targetValue: number, targetUnit: number;
@@ -261,8 +261,9 @@ function buildExercise(workout: SourcedWorkout, step: SourcedStep, id: number | 
   // Strength steps all rest COROS's way (rest type 1, seconds), as `buildRunExercise` writes them.
   const strengthLike = sport === "strength" || functional;
   const own = definition(sport, step);
+  const plainEquipment = sport === "hyrox" && functional ? 16 : 1;
   const exercise: JsonObject = step.source ? { ...step.source } : {
-    access: 0, createTimestamp: 0, deleted: 0, equipment: [sport === "hyrox" && functional ? 16 : 1],
+    access: 0, createTimestamp: 0, deleted: 0, equipment: [plainEquipment],
     part: [0], sourceId: "0", sourceUrl: "", status: 1,
     userId: 0, videoUrl: "", originId: own?.originId ?? "0", sets: 1,
     restType: strengthLike ? 1 : 3, restValue: strengthLike ? 60 : 0,
@@ -294,6 +295,14 @@ function buildExercise(workout: SourcedWorkout, step: SourcedStep, id: number | 
     groupId: groupID, isGroup: false,
   });
   if (step.exercise && !sameExercise) exercise.originId = step.exercise.id;
+  // A catalog exercise new to this step carries the catalog's body parts, muscles and equipment, which COROS draws
+  // its muscle map from, as Training Hub's own builder copies them; one that left the step takes its away. A row
+  // saved without muscles (as C-LINK saved them before) takes the catalog's too, when the catalog knows it.
+  const known = step.exercise ? catalog.get(step.exercise.id) : undefined;
+  if ((step.exercise && !sameExercise) || droppedExercise || (sameExercise && known && exercise.muscle === undefined)) {
+    for (const key of ANATOMY) delete exercise[key];
+    Object.assign(exercise, { part: [0], equipment: [plainEquipment] }, known);
+  }
   if (usesExercises(sport)) {
     if (sport === "hyrox") {
       if (functional) {
@@ -636,8 +645,44 @@ export function exerciseName(row: Json): string | undefined {
   return humanized(word(at(row, "overview"))) ?? word(at(row, "name"));
 }
 
+/** What a catalog exercise says of the body (`part`, `muscle`, `muscleRelevance`), its equipment and its animation. */
+const ANATOMY = ["part", "muscle", "muscleRelevance", "equipment", "animationId"] as const;
+
+/** The catalog's `ANATOMY` fields for each exercise ID. */
+export type Catalog = ReadonlyMap<string, JsonObject>;
+
+/** Each exercise in a `/training/exercise/query` answer by its ID, with the `ANATOMY` fields it has. */
+export function readCatalogAnatomy(raw: Json | undefined): Catalog {
+  const out = new Map<string, JsonObject>();
+  for (const { id, row } of catalogRows(raw)) {
+    const fields: JsonObject = {};
+    for (const key of ANATOMY) if (row[key] !== undefined && row[key] !== null) fields[key] = row[key];
+    if (Object.keys(fields).length > 0 && !out.has(id)) out.set(id, fields);
+  }
+  return out;
+}
+
 /** The exercises in a `/training/exercise/query` answer, by readable name, one per ID. */
 export function readCatalog(raw: Json | undefined): HubExercise[] {
+  const seen = new Set<string>();
+  const result: HubExercise[] = [];
+  for (const { id, row } of catalogRows(raw)) {
+    const name = exerciseName(row);
+    if (name === undefined || seen.has(id)) continue;
+    seen.add(id);
+    const kind = int(row.exerciseKind);
+    const code = word(row.name), described = word(row.overview);
+    result.push({
+      id, name, ...(kind !== undefined && kind > 0 ? { kind } : {}),
+      ...(code !== undefined && isCatalogCode(code) ? { code } : {}),
+      ...(described !== undefined && described.startsWith("sid_") && described !== "sid_strength_training" ? { overview: described } : {}),
+    });
+  }
+  return result.sort((x, y) => x.name.localeCompare(y.name, "en", { sensitivity: "accent" }));
+}
+
+/** The exercise rows of a `/training/exercise/query` answer, wherever it nests them, with each one's ID. */
+function catalogRows(raw: Json | undefined): { id: string; row: JsonObject }[] {
   const rows: JsonObject[] = [];
   const walk = (value: Json | undefined, depth: number): void => {
     if (depth >= 6 || value === undefined) return;
@@ -649,22 +694,10 @@ export function readCatalog(raw: Json | undefined): HubExercise[] {
     for (const key of ["list", "rows", "data", "exercises", "records"]) walk(at(value, key), depth + 1);
   };
   walk(raw, 0);
-  const seen = new Set<string>();
-  const result: HubExercise[] = [];
-  for (const row of rows) {
+  return rows.flatMap((row) => {
     const id = [row.originId, row.exerciseId, row.id].map((value) => word(value)).find((value) => value !== undefined && value !== "0");
-    const name = exerciseName(row);
-    if (id === undefined || name === undefined || seen.has(id)) continue;
-    seen.add(id);
-    const kind = int(row.exerciseKind);
-    const code = word(row.name), described = word(row.overview);
-    result.push({
-      id, name, ...(kind !== undefined && kind > 0 ? { kind } : {}),
-      ...(code !== undefined && isCatalogCode(code) ? { code } : {}),
-      ...(described !== undefined && described.startsWith("sid_") && described !== "sid_strength_training" ? { overview: described } : {}),
-    });
-  }
-  return result.sort((x, y) => x.name.localeCompare(y.name, "en", { sensitivity: "accent" }));
+    return id === undefined ? [] : [{ id, row }];
+  });
 }
 
 // MARK: Between the browser's workout and COROS's rows
