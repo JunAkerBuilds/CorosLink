@@ -1,8 +1,8 @@
 // The calendar against a fake COROS in memory (ported from CorosKit's HubMoveTests.swift and the schedule
 // tests in TrainingHubWorkoutTests.swift). No request leaves the test.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HubWorkout } from "@/data/hub";
-import { copyScheduled, library, libraryProgram, moveDone, moveScheduled, moveStep, newMove, parseSchedule, resetForCreate, schedule, scheduled, scheduledOne, toPlanned, toSaved, update, updateInLibrary, remove, dayCode, dayOfCode } from "./calendar";
+import { CATALOG_KEPT_MS, copyScheduled, exercises, forgetExerciseCatalogs, library, libraryProgram, moveDone, moveScheduled, moveStep, newMove, parseSchedule, resetForCreate, schedule, scheduled, scheduledOne, toPlanned, toSaved, update, updateInLibrary, remove, dayCode, dayOfCode } from "./calendar";
 import { TrainingHub, type HubSession } from "./client";
 import { HubExpired, HubMoveFailed } from "./errors";
 import type { Json, JsonObject } from "./json";
@@ -97,6 +97,9 @@ function calendar(): FakeCalendar {
   fake.add(8, "Long run", "20261127");
   return fake;
 }
+
+// The exercise catalog is kept between requests: each test starts without one.
+beforeEach(() => forgetExerciseCatalogs());
 
 describe("reading the schedule", () => {
   it("parses entries and skips removed ones", () => {
@@ -387,5 +390,64 @@ describe("the saved-workout library", () => {
     await expect(updateInLibrary(hub, session, "502", tempo, {})).rejects.toThrow("COROS gave no steps for that saved workout.");
     await expect(updateInLibrary(hub, session, "501", { ...tempo, sport: "bike" }, {})).rejects.toThrow("A saved workout keeps its sport.");
     expect(fake.posts).toEqual([]);
+  });
+});
+
+// Must not regress (CorosLink replacement checklist): "exercise catalog cached 5 min".
+describe("the exercise catalog, kept five minutes", () => {
+  const SQUAT = "426109589008859999";
+  const legs: HubWorkout = { name: "Legs", sport: "strength", description: "", blocks: [{ repeats: null, steps: [
+    { kind: "training", target: "reps", count: 8, intensity: { kind: "weight", low: 60 }, exercise: { id: SQUAT, name: "Back Squat" }, sets: 3 }] }] };
+  const reads = (fake: FakeCalendar) => fake.gets.filter((path) => path === "/training/exercise/query").length;
+  const lastMuscles = (fake: FakeCalendar) => (((fake.posts[fake.posts.length - 1].body.programs as JsonObject[])[0].exercises as JsonObject[])[0]).muscle;
+  const withSquat = () => {
+    const fake = calendar();
+    fake.catalog = [{ id: SQUAT, name: "T1301", nameText: "Back Squat", part: [3], muscle: [7, 9], muscleRelevance: [1, 2], equipment: [2] }];
+    return fake;
+  };
+
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 17, 9) }));
+  afterEach(() => vi.useRealTimers());
+
+  it("is read once for a plan's saves and the exercise picker, and again after five minutes", async () => {
+    const fake = withSquat(), hub = fake.hub();
+    await schedule(hub, session, legs, friday, {});
+    await schedule(hub, session, legs, monday, {});
+    expect((await exercises(hub, session, "strength")).map((exercise) => exercise.id)).toEqual([SQUAT]);
+    expect(reads(fake)).toBe(1);
+    // Coach makes a hub of its own for each request: the catalog is kept for the account, not the hub.
+    const coach = withSquat();
+    await schedule(coach.hub(), session, legs, friday, {});
+    expect(reads(coach)).toBe(0);
+    expect(lastMuscles(coach)).toEqual([7, 9]);
+    vi.setSystemTime(Date.now() + CATALOG_KEPT_MS - 1);
+    await schedule(hub, session, legs, friday, {});
+    expect(reads(fake)).toBe(1);
+    vi.setSystemTime(Date.now() + 1);
+    await schedule(hub, session, legs, friday, {});
+    expect(reads(fake)).toBe(2);
+    expect(lastMuscles(fake)).toEqual([7, 9]);
+  });
+
+  it("doesn't keep a read that failed", async () => {
+    const fake = withSquat(), hub = fake.hub();
+    fake.catalog = "fail";
+    await schedule(hub, session, legs, friday, {});
+    expect(lastMuscles(fake)).toBeUndefined();
+    fake.catalog = [{ id: SQUAT, name: "T1301", nameText: "Back Squat", muscle: [7, 9] }];
+    await schedule(hub, session, legs, friday, {});
+    expect(lastMuscles(fake)).toEqual([7, 9]);
+    expect(reads(fake)).toBe(2);
+  });
+
+  it("keeps each account's apart, and forgets them at sign-out", async () => {
+    const fake = withSquat(), hub = fake.hub();
+    await exercises(hub, session, "strength");
+    await exercises(hub, { ...session, userId: "other" }, "strength");
+    await exercises(hub, session, "strength");
+    expect(reads(fake)).toBe(2);
+    forgetExerciseCatalogs();
+    await exercises(hub, session, "strength");
+    expect(reads(fake)).toBe(3);
   });
 });

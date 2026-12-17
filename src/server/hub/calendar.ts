@@ -100,11 +100,32 @@ export async function scheduledOne(hub: TrainingHub, session: HubSession, day: H
     : t("C-LINK couldn't tell which workout on that day this is. Refresh the calendar and try again."));
 }
 
-/** COROS's exercise catalog for strength and HYROX (HYROX stations are in Strength's), with the athlete's own exercises. */
+/** How long an account's exercise catalog is kept, as CorosLink kept it: a plan's saves and the picker read it once. */
+export const CATALOG_KEPT_MS = 5 * 60_000;
+
+const catalogs = new Map<string, { until: number; answer: Json }>();
+
+/**
+ * COROS's `/training/exercise/query` answer for strength and HYROX (HYROX stations are in Strength's), with the
+ * athlete's own exercises: kept `CATALOG_KEPT_MS` for each account. A read that fails or gives nothing isn't kept.
+ */
+async function catalogAnswer(hub: TrainingHub, session: HubSession): Promise<Json | undefined> {
+  const key = `${session.baseURL} ${session.userId}`, kept = catalogs.get(key);
+  if (kept && kept.until > Date.now()) return kept.answer;
+  const answer = await hub.get("training/exercise/query", { sportType: "4", userId: session.userId, keyword: "" }, session);
+  if (answer !== undefined && answer !== null) catalogs.set(key, { until: Date.now() + CATALOG_KEPT_MS, answer });
+  return answer;
+}
+
+/** Forgets every kept exercise catalog, the athlete's own exercises with it (signing out of Training Hub). */
+export function forgetExerciseCatalogs(): void {
+  catalogs.clear();
+}
+
+/** COROS's exercise catalog for strength and HYROX, with the athlete's own exercises. */
 export async function exercises(hub: TrainingHub, session: HubSession, sport: HubSport): Promise<HubExercise[]> {
   if (!usesExercises(sport)) return [];
-  const raw = await hub.get("training/exercise/query", { sportType: "4", userId: session.userId, keyword: "" }, session);
-  return readCatalog(raw ?? []);
+  return readCatalog(await catalogAnswer(hub, session) ?? []);
 }
 
 /**
@@ -116,7 +137,7 @@ async function programFor(hub: TrainingHub, session: HubSession, workout: Source
   let catalog: Catalog = new Map();
   if (usesExercises(workout.sport) && workout.blocks.some((block) => block.steps.some((step) => step.exercise !== undefined))) {
     try {
-      catalog = readCatalogAnatomy(await hub.get("training/exercise/query", { sportType: "4", userId: session.userId, keyword: "" }, session) ?? []);
+      catalog = readCatalogAnatomy(await catalogAnswer(hub, session) ?? []);
     } catch (error) {
       // A session that ended or was renewed is the save's to handle, as on its next request.
       if (!(error instanceof HubRefused || error instanceof HubProblem)) throw error;

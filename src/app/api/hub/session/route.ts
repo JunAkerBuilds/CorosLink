@@ -1,5 +1,6 @@
 // The COROS Training Hub sign-in for this browser.
 import { checkSession, clearSession, endedEmail, endSession, hub, hubRoute, readBody, readPending, readSession, sessionInfo, shareSession, writePending, writeSession } from "@/server/hub/http";
+import { forgetExerciseCatalogs } from "@/server/hub/calendar";
 import { hubLogin } from "@/server/hub/login";
 import { account, passwordHash } from "@/server/hub/validate";
 import type { HubSessionInfo } from "@/data/hub";
@@ -54,6 +55,7 @@ export const DELETE = hubRoute({ write: true }, async (): Promise<HubSessionInfo
   // login goes too, as in CorosLink.
   await endSession("signedOut");
   await hubLogin()?.forget();
+  forgetExerciseCatalogs();
   await shareSession(null);
   return { state: "signedOut" };
 });
