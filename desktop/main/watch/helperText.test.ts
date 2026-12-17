@@ -23,6 +23,20 @@ describe("clink-ble's connecting refusals (CorosLink #192)", () => {
     expect(helperSays("The watch disconnected. Keep it nearby and reconnect.")).toBe("The watch disconnected. Keep it nearby and reconnect.");
   });
 
+  it("include the pairing failure, which a busy refusal used to hide (CorosLink #200)", () => {
+    const linux = "Pairing with the watch failed. Check that Bluetooth is on, the watch is awake, and any pairing prompt is confirmed. BlueZ and a pairing agent must be running.";
+    const onWindows = "Pairing with the watch failed. Confirm any Windows pairing prompt. If pairing keeps failing, remove the watch under Settings → Bluetooth & devices and try again.";
+    setLanguageWords("fr", { [linux]: "L'association a échoué (Linux).", [onWindows.replace("any Windows pairing", "any pairing")]: "L'association a échoué (Windows)." });
+    expect(helperSays(linux)).toBe("L'association a échoué (Linux).");
+    expect(helperSays(onWindows)).toBe("L'association a échoué (Windows).");
+  });
+
+  it("keep the detail of the error that was thrown", async () => {
+    const thrown = new HelperProblem("Stopped.", { site: "worker.rs:950", pairingError: "org.bluez.Error.Failed" });
+    const driver: WatchDriver = { running: true, stop: () => {}, call: async () => { throw thrown; } };
+    expect(((await inTheirLanguage(driver).call("connect").catch((e: unknown) => e)) as HelperProblem).detail).toEqual(thrown.detail);
+  });
+
   it("keep the error that was thrown", async () => {
     setLanguageWords("de", { [key]: "Die Uhr hat sich nicht verbunden." });
     const thrown = new HelperProblem(windows);

@@ -5,7 +5,7 @@ import { CorosError } from "./bytes";
 import { displayName, FEATURES, firmwareLabel, supports, targetOf, type DeviceInfo } from "./models";
 import { WatchSession } from "./session";
 import { localeUses12HourClock, parseWatchKey } from "./systemBind";
-import { BleLink, type BleSpawner } from "./transport";
+import { BleLink, BleProblem, type BleSpawner } from "./transport";
 import { HelperProblem, type HelperEvent, type WatchDriver } from "../helper";
 import { signIn } from "./accountLogin";
 import { activityScreensCommand } from "./activityScreens";
@@ -60,7 +60,7 @@ export class WatchEngine implements WatchDriver {
     try {
       return (await run) as T;
     } catch (error) {
-      throw error instanceof HelperProblem ? error : new HelperProblem(error instanceof Error ? error.message : String(error));
+      throw error instanceof HelperProblem ? error : new HelperProblem(error instanceof Error ? error.message : String(error), error instanceof BleProblem ? error.detail : undefined);
     }
   }
 

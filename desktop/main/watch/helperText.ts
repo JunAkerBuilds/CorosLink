@@ -14,6 +14,10 @@ function known(message: string): string | null {
       return t("The watch could not connect. Keep it awake in Pair Phone mode and confirm any pairing prompt.");
     case "Bluetooth notifications could not be enabled. Keep the watch in Pair Phone mode and confirm any pairing prompt.":
       return t("Bluetooth notifications could not be enabled. Keep the watch in Pair Phone mode and confirm any pairing prompt.");
+    case "Pairing with the watch failed. Check that Bluetooth is on, the watch is awake, and any pairing prompt is confirmed. BlueZ and a pairing agent must be running.":
+      return t("Pairing with the watch failed. Check that Bluetooth is on, the watch is awake, and any pairing prompt is confirmed. BlueZ and a pairing agent must be running.");
+    case "Pairing with the watch failed. Confirm any pairing prompt. If pairing keeps failing, remove the watch under Settings → Bluetooth & devices and try again.":
+      return t("Pairing with the watch failed. Confirm any pairing prompt. If pairing keeps failing, remove the watch under Settings → Bluetooth & devices and try again.");
     case "The watch disconnected. Keep it nearby and reconnect.":
       return t("The watch disconnected. Keep it nearby and reconnect.");
     default:

@@ -1,6 +1,6 @@
 // Local mode on the Watch page: the switch in the device card, the "are you sure?" and pairing dialogs, and the
 // cards the page gains once the watch is paired to this computer (design: "Local mode" row on the C-LINK design canvas).
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, Card, Dropdown, Field, Select, Switch } from "@/components/ui";
 import { hubSignOut, useHubSession } from "@/data/hub";
@@ -197,13 +197,26 @@ export function PairDialog({ onClose }: { onClose: () => void }) {
   const [conflict, setConflict] = useState(false);
   const [paired, setPaired] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  // A request from here still under way: its buttons stay off until it answers, whatever the status says.
+  const [working, setWorking] = useState(false);
+  // Cancel on the Connect step: the connection it stops then fails with "Stopped.", which isn't a problem to show.
+  const cancelled = useRef(false);
   const keySaved = !!status?.keySaved;
   const busy = status?.busy ?? null;
   const step = !keySaved ? "key" : paired ? "done" : busy === "connecting" ? "connect" : "find";
 
-  const run = (work: () => Promise<unknown>) => { setProblem(null); return work().catch((e: unknown) => { setProblem(said(e)); throw e; }); };
-  // Each time the find step opens: look for watches.
-  useEffect(() => { if (step === "find") scanWatches().catch((e: unknown) => setProblem(said(e))); }, [step]);
+  const run = (work: () => Promise<unknown>) => {
+    setProblem(null); setWorking(true); cancelled.current = false;
+    return work().catch((e: unknown) => { if (!cancelled.current) setProblem(said(e)); throw e; }).finally(() => setWorking(false));
+  };
+  // The find step opening with no watch found yet: look for watches. After a failed connection the watch is still
+  // listed, and a search then would only hold the link for 8 s while the athlete tries again; Search again is there.
+  useEffect(() => {
+    if (step === "find" && !status?.found.length && !status?.busy) scanWatches().catch((e: unknown) => setProblem(said(e)));
+    // Only when the step changes: a search ending (found, busy) mustn't start another.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+  const cancel = () => { cancelled.current = true; setProblem(null); void cancelWatch().catch(() => undefined); };
 
   const signIn = () => void run(() => watchSignIn(email.trim(), password, region, conflict)).then(() => setPassword(""), (e: unknown) => {
     if (said(e).includes("signed in somewhere else")) setConflict(true);
@@ -241,20 +254,21 @@ export function PairDialog({ onClose }: { onClose: () => void }) {
               <span className="lm-near-face" aria-hidden="true" />
               <span className="lm-row-text"><strong>{w.display}</strong><span>{w.connected ? t("Connected to this computer") : signal(w.rssi)}</span></span>
               <Bars on={bars(w.rssi)} />
-              <Button variant={w === (yours ?? status?.found[0]) ? "primary" : "glass"} disabled={!!busy} onClick={() => pair(w.name)}>{t("Pair")}</Button>
+              <Button variant={w === (yours ?? status?.found[0]) ? "primary" : "glass"} disabled={!!busy || working} onClick={() => pair(w.name)}>{t("Pair")}</Button>
             </div>
           ))}
           {!busy && status && !status.found.length ? <p className="lm-quiet">{t("No watch found. Wake the watch, keep it close, and search again.")}</p> : null}
         </div>
         <div className="lm-search">
           <span className="lm-quiet">{busy === "scanning" ? <><span className="lm-dots" aria-hidden="true"><i /><i /><i /></span> {t("Looking for watches nearby")}</> : null}</span>
-          <span className="lm-actions"><button type="button" className="set-link" disabled={!!busy} onClick={() => void run(scanWatches).catch(() => undefined)}>{t("Search again")}</button><Button onClick={onClose}>{t("Later")}</Button></span>
+          <span className="lm-actions"><button type="button" className="set-link" disabled={!!busy || working} onClick={() => void run(scanWatches).catch(() => undefined)}>{t("Search again")}</button><Button onClick={onClose}>{t("Later")}</Button></span>
         </div>
       </>) : null}
       {step === "connect" ? (<>
         <h2>{t("Connecting to your watch")}</h2>
         <p>{t("Signing in to the watch with your watch key. Keep it close.")}</p>
         <div className="lm-progress" role="status"><div className="lm-progress-head"><span>{stepLabel(status?.step ?? null)}</span></div><span className="lm-step-bar" aria-hidden="true"><i className="lm-indeterminate" /></span></div>
+        <div className="lm-dialog-actions"><Button onClick={cancel}>{t("Cancel")}</Button></div>
       </>) : null}
       {step === "done" ? (<>
         <h2>{t("Paired")}</h2>

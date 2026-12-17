@@ -213,6 +213,15 @@ fn failed_error(message: impl Into<String>, site: &'static str, error: &btleplug
     debug(format_args!("{site}: {error}"));
     End::Failed { message: message.into(), extra: Map::new(), detail: Map::new(), site, timed_out: false, error: Some(error_kind(error)) }
 }
+/// The system's pairing refused (`what` is "pairing" or "unpairing"): its reason, a D-Bus error name or a WinRT
+/// status, goes in `detail.pairingError` so the app's error log names it.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn pairing_failed(message: impl Into<String>, site: &'static str, what: &str, reason: String) -> End {
+    debug(format_args!("{what} failed: {reason}"));
+    let mut detail = Map::new();
+    detail.insert("pairingError".into(), json!(reason));
+    End::Failed { message: message.into(), extra: Map::new(), detail, site, timed_out: false, error: None }
+}
 fn timed_out(message: impl Into<String>, site: &'static str) -> End {
     End::Failed { message: message.into(), extra: Map::new(), detail: Map::new(), site, timed_out: true, error: None }
 }
@@ -901,10 +910,7 @@ impl Worker {
                 let address = u64::from(p.address());
                 match tokio::time::timeout(Duration::from_secs(30), tokio::task::spawn_blocking(move || pairing::unpair(address))).await {
                     Ok(Ok(Ok(()))) => {}
-                    Ok(Ok(Err(reason))) => {
-                        debug(format_args!("unpairing failed: {reason}"));
-                        bail!(failed(text::UNPAIR_FAILED, site!()));
-                    }
+                    Ok(Ok(Err(reason))) => bail!(pairing_failed(text::UNPAIR_FAILED, site!(), "unpairing", reason)),
                     _ => bail!(timed_out(text::UNPAIR_FAILED, site!())),
                 }
                 self.stale_pairing_cleared = true;
@@ -940,11 +946,11 @@ impl Worker {
             let left = deadline.saturating_duration_since(Instant::now());
             match tokio::time::timeout(left, tokio::task::spawn_blocking(move || pairing::pair(&path, left))).await {
                 Ok(Ok(Ok(()))) => {}
-                Ok(Ok(Err(reason))) => {
-                    debug(format_args!("pairing failed: {reason}"));
-                    return Err(failed(text::PAIR_FAILED, site!()));
+                Ok(Ok(Err(reason))) => return Err(pairing_failed(text::PAIR_FAILED, site!(), "pairing", reason)),
+                _ => {
+                    debug("pairing timed out");
+                    return Err(timed_out(text::PAIR_FAILED, site!()));
                 }
-                _ => return Err(timed_out(text::PAIR_FAILED, site!())),
             }
             self.step = "connect";
         }
@@ -978,10 +984,7 @@ impl Worker {
             let address = u64::from(p.address());
             match tokio::time::timeout(Duration::from_secs(60), tokio::task::spawn_blocking(move || pairing::pair(address))).await {
                 Ok(Ok(Ok(()))) => {}
-                Ok(Ok(Err(reason))) => {
-                    debug(format_args!("pairing failed: {reason}"));
-                    return Err(failed(text::PAIR_FAILED, site!()));
-                }
+                Ok(Ok(Err(reason))) => return Err(pairing_failed(text::PAIR_FAILED, site!(), "pairing", reason)),
                 _ => return Err(timed_out(text::PAIR_FAILED, site!())),
             }
             return self.prepare(p, Instant::now() + Duration::from_secs(60), identity, false).await;

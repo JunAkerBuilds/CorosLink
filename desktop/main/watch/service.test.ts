@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalStore } from "../localStore";
 import type { Sealer } from "../secrets";
 import { LineDriver } from "./lineDriver";
-import type { HelperEvent } from "./helper";
+import { HelperProblem, type HelperEvent, type WatchDriver } from "./helper";
 import { LocalWatch, USB_ANSWER_QUIET_MS, USB_DECLINE_QUIET_MS, USB_WAIT_MS } from "./service";
 
 /** A stand-in for the CorosKit helper: answers each command from `answers`, and remembers what it was sent. */
@@ -73,6 +73,76 @@ describe("Local mode's watch", () => {
     // Nothing kept on disk holds the password.
     expect(readFileSync(path.join(dir, "watch", "pairing.json"), "utf8")).not.toContain("secret");
     expect(sent.find((r) => r.cmd === "signIn")).toMatchObject({ region: "eu", takeOver: false });
+    watch.stop();
+  });
+
+  /** A stand-in engine whose commands answer when the test says: what the pairing dialog meets on a slow Linux watch. */
+  const slow = () => {
+    const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+    const logs: string[] = [];
+    const driver: WatchDriver = {
+      running: true,
+      call: <T,>(cmd: string) => cmd === "hello" ? Promise.resolve({ bluetooth: "ready" } as T) : cmd === "signIn" ? Promise.resolve({ key: KEY, account: "a•••@example.com" } as T)
+        : new Promise<T>((resolve, reject) => pending.set(cmd, { resolve: resolve as (v: unknown) => void, reject })),
+      stop: () => { for (const [cmd, w] of pending) { pending.delete(cmd); w.reject(new HelperProblem("Stopped.")); } },
+    };
+    const watch = new LocalWatch(dir, { store: () => store, sealer, localMode: () => local, engine: () => driver, log: (line) => logs.push(line) });
+    return { watch, pending, logs };
+  };
+  const until = async (check: () => boolean) => { for (let i = 0; i < 100 && !check(); i++) await settle(); };
+
+  it("pairs once the dialog's search ends instead of calling the watch busy, and logs why the connection failed", async () => {
+    const { watch, pending, logs } = slow();
+    await ask(watch, "/signin", { email: "a@example.com", password: "x", region: "eu" });
+    const scanning = ask(watch, "/scan", {});
+    await until(() => pending.has("scan"));
+    const pairing = ask(watch, "/pair", { name: "COROS APEX 4 46mm 1A2B3C" });
+    await settle();
+    expect(pending.has("connect")).toBe(false);
+    pending.get("scan")!.resolve([{ name: "COROS APEX 4 46mm 1A2B3C" }]);
+    await scanning;
+    await until(() => pending.has("connect"));
+    const detail = { site: "worker.rs:950", operation: "connect", step: "pair", timedOut: false, pairingError: "org.bluez.Error.AuthenticationFailed" };
+    pending.get("connect")!.reject(new HelperProblem("Pairing with the watch failed. Check that Bluetooth is on, the watch is awake, and any pairing prompt is confirmed. BlueZ and a pairing agent must be running.", detail));
+    const answer = await pairing;
+    expect(((await answer.json()) as { error: { message: string } }).error.message).toMatch(/^Pairing with the watch failed/);
+    // The helper's diagnostics, most telling first, ahead of the message (the error log keeps 600 characters a line).
+    expect(logs).toContain("Watch connection failed [operation=connect step=pair pairingError=org.bluez.Error.AuthenticationFailed timedOut=false site=worker.rs:950]: Pairing with the watch failed. Check that Bluetooth is on, the watch is awake, and any pairing prompt is confirmed. BlueZ and a pairing agent must be running.");
+    expect(logs).toContain("Watch pairing started.");
+    watch.stop();
+  });
+
+  it("lets Cancel stop a connection that hangs, without logging it as a failure", async () => {
+    const { watch, pending, logs } = slow();
+    await ask(watch, "/signin", { email: "a@example.com", password: "x", region: "eu" });
+    const pairing = ask(watch, "/pair", { name: "COROS APEX 4 46mm 1A2B3C" });
+    await until(() => pending.has("connect"));
+    await ask(watch, "/cancel", {});
+    expect((await pairing).status).toBe(400);
+    const status = (await (await ask(watch, "")).json()) as { busy: string | null; paired: unknown };
+    expect(status).toMatchObject({ busy: null, paired: null });
+    expect(logs.filter((l) => l.startsWith("Watch connection"))).toEqual([]);
+    watch.stop();
+  });
+
+  it("notes a refused task, the watch that connected, a sync that failed, and a link that dropped", async () => {
+    const { watch, pending, logs } = slow();
+    await ask(watch, "/signin", { email: "a@example.com", password: "x", region: "eu" });
+    const pairing = ask(watch, "/pair", { name: "COROS APEX 4 46mm 1A2B3C" });
+    await until(() => pending.has("connect"));
+    expect((await ask(watch, "/scan", {})).status).toBe(400);
+    expect(logs).toContain("Watch search refused: connection under way.");
+    pending.get("connect")!.resolve({ name: "COROS APEX 4 46mm 1A2B3C", display: "APEX 4 1A2B3C", model: "APEX 4", firmware: "V3.2208.0" });
+    await pairing;
+    expect(logs.find((l) => l.startsWith("Watch connected:"))).toMatch(/^Watch connected: APEX 4, firmware V3\.2208\.0, in \d+ s \(\w+\)\.$/);
+    // Nothing that names the watch itself (its name ends in part of its serial number).
+    expect(logs.some((l) => l.includes("1A2B3C"))).toBe(false);
+
+    await ask(watch, "/sync", {});
+    await until(() => pending.has("sync"));
+    pending.get("sync")!.reject(new HelperProblem("The watch didn't answer.", { operation: "sync", elapsedMs: 30_400, timedOut: true, characteristics: 6, nested: { no: 1 } }));
+    await until(() => logs.some((l) => l.startsWith("Watch sync failed")));
+    expect(logs).toContain("Watch sync failed [operation=sync timedOut=true elapsed=30s characteristics=6]: The watch didn't answer.");
     watch.stop();
   });
 

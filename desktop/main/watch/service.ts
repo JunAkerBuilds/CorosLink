@@ -129,6 +129,27 @@ const REF = 978307200;
 /** Seconds since 2001-01-01, as the phone-native bodies carry times. */
 const refSeconds = (ms: number) => ms / 1000 - REF;
 
+/** The order clink-ble's diagnostics are written in: what says most first, as the error log keeps 600 characters. */
+const DETAIL_ORDER = ["operation", "step", "pairingError", "errorKind", "timedOut", "elapsedMs", "site", "bluetoothState", "peripheralState", "characteristics", "refusedCode"];
+
+/**
+ * clink-ble's diagnostics for a failure (engine/transport.ts `BleProblem.detail`) as ` [key=value …]` for the error
+ * log: plain values only, nothing personal. The time is in whole seconds, so the same failure again merges into one line.
+ */
+export function diagnostics(detail: Record<string, unknown> | undefined): string {
+  if (!detail) return "";
+  const rank = (k: string) => { const i = DETAIL_ORDER.indexOf(k); return i < 0 ? DETAIL_ORDER.length : i; };
+  const pairs = Object.entries(detail)
+    .filter(([, v]) => (typeof v === "string" && v !== "") || typeof v === "number" || typeof v === "boolean")
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([k, v]) => k === "elapsedMs" && typeof v === "number" ? `elapsed=${Math.round(v / 1000)}s` : `${k}=${String(v)}`);
+  return pairs.length ? ` [${pairs.join(" ")}]` : "";
+}
+
+/** What each task is called in the error log. Routes and maps say their own failures. */
+const LOGGED: Partial<Record<string, string>> = { scanning: "search", connecting: "connection", syncing: "sync", installing: "face install" };
+const oneLine = (text: string) => text.replace(/\s*\n+\s*/g, " ");
+
 export class LocalWatch {
   private readonly folder: string;
   private readonly file: string;
@@ -212,6 +233,7 @@ export class LocalWatch {
     } else if (e.event === "usbAccess") {
       this.usbAccessEvent(e.asking === true);
     } else if (e.event === "disconnected") {
+      if (this.connected && !this.letGo) this.host.log(`Watch link dropped: ${typeof e.reason === "string" ? oneLine(e.reason) : "no reason given"}`);
       this.usbQuestion?.abort();
       this.setConnected(null);
       this.stopWatchingChanges();
@@ -418,11 +440,21 @@ export class LocalWatch {
   }
 
   private async run<T>(busy: NonNullable<LocalWatch["busy"]>, work: () => Promise<T>): Promise<T> {
-    if (this.busy) throw new HelperProblem(t("The watch is busy. Try again when it's done."));
+    if (this.busy) {
+      // Noted, so a report shows which task got in the way (CorosLink #200: a search refused the retried Pair).
+      this.host.log(`Watch ${LOGGED[busy] ?? busy} refused: ${LOGGED[this.busy] ?? this.busy} under way.`);
+      throw new HelperProblem(t("The watch is busy. Try again when it's done."));
+    }
     this.busy = busy;
     this.lastProblem = null;
     try { return await work(); } catch (error) {
       this.lastProblem = error instanceof Error ? error.message : String(error);
+      // What failed goes in the error log with clink-ble's diagnostics: these are what an athlete reports, and
+      // nothing else records them. A Disconnect or Cancel (the link let go from here) isn't a failure.
+      const label = LOGGED[busy];
+      if (label && (busy === "scanning" || !this.letGo)) {
+        this.host.log(`Watch ${label} failed${diagnostics(error instanceof HelperProblem ? error.detail : undefined)}: ${oneLine(this.lastProblem)}`);
+      }
       throw error;
     } finally { this.busy = null; this.step = null; }
   }
@@ -446,6 +478,7 @@ export class LocalWatch {
   /** Connects to the paired watch (or `name`, when pairing), signed in with the saved key. */
   private async connect(name: string): Promise<WatchInfo> {
     this.letGo = false;
+    const started = Date.now();
     await this.hello();
     if (this.letGo) throw new HelperProblem("Stopped.");
     const key = await this.key();
@@ -456,6 +489,8 @@ export class LocalWatch {
       throw new HelperProblem("Stopped.");
     }
     this.setConnected(info);
+    // Which watch and firmware took the key, and how long it took: the context a later failure is read against.
+    this.host.log(`Watch connected: ${info.model ?? "unknown model"}, firmware ${info.firmware ?? "unknown"}, in ${Math.round((Date.now() - started) / 1000)} s (${process.platform}).`);
     // The watch took the key: what the Watch key card shows as "Last used".
     if (this.saved.keyInfo) { this.saved.keyInfo.lastUsed = { at: new Date().toISOString(), watch: info.name }; this.save(); }
     this.watchChanges();
@@ -463,6 +498,8 @@ export class LocalWatch {
   }
 
   private async pair(name: string): Promise<void> {
+    // The pairing dialog's own search may still be running: wait for it rather than refuse.
+    for (let waited = 0; this.busy === "scanning" && waited < 15_000; waited += 250) await new Promise((r) => setTimeout(r, 250));
     await this.run("connecting", async () => {
       const info = await this.connect(name);
       this.saved.paired = { name, display: info.display, model: info.model, pairedAt: new Date().toISOString() };
@@ -666,6 +703,7 @@ export class LocalWatch {
         newActivities: Math.max(0, store.count("activity") - before), applied: answer.applied.length, refused: answer.refused.length, problems: answer.problems,
       };
       this.saved.lastSync = last;
+      if (answer.problems.length) this.host.log(`Watch sync: ${answer.problems.length} part(s) not read: ${answer.problems.map(oneLine).join("; ")}`);
       if (answer.weatherSent) this.saved.weatherSentAt = last.at;
       if (answer.satelliteFiles) this.host.log(`Satellite data sent to the watch: ${answer.satelliteFiles} file(s)${answer.satelliteUntil ? `, good until ${new Date(answer.satelliteUntil).toISOString()}` : ""}.`);
       this.save();
@@ -708,8 +746,8 @@ export class LocalWatch {
     if (!minutes || !this.saved.paired || !this.host.localMode() || !this.helper) return;
     this.timer = setInterval(() => {
       if (this.busy || !this.host.localMode()) return;
-      // A watch that's away isn't an error worth keeping: the next turn tries again.
-      void this.sync().catch((error: unknown) => this.host.log(`Auto-sync: ${error instanceof Error ? error.message : String(error)}`));
+      // run() logs a failure ("Watch sync failed"); the same one again merges into its line.
+      void this.sync().catch(() => undefined);
     }, minutes * 60_000);
   }
 
@@ -742,6 +780,7 @@ export class LocalWatch {
           if (!this.host.localMode()) return problem(t("Turn on Local mode first."));
           const name = String(body.name ?? "");
           if (!name.startsWith("COROS")) return problem(t("Pick a COROS watch."));
+          this.host.log("Watch pairing started.");
           await this.pair(name);
           return json(await this.status());
         }

@@ -39,12 +39,19 @@ export class WatchLinkProblem extends Error {
 export const AUTO_SYNC = [0, 5, 10, 15, 30, 45, 60] as const;
 export const autoSyncLabel = (m: number) => (m === 0 ? t("Off") : m < 60 ? t("Every {n} min", { n: m }) : t("Every hour"));
 
+/** The work a request starts, shown at once rather than at the next status read (up to 5 s away). */
+const STARTS: Partial<Record<string, NonNullable<WatchStatus["busy"]>>> = { "/scan": "scanning", "/pair": "connecting" };
+
 async function call(path: string, body?: object): Promise<WatchStatus> {
+  const starts = STARTS[path];
+  if (starts && current && !current.busy) publish({ ...current, busy: starts, step: null, ...(starts === "scanning" ? { found: [] } : {}) });
   const answer = await fetch(`/api/desktop/watch${path}`, body
     ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
     : { cache: "no-store" });
   const parsed = (await answer.json().catch(() => ({}))) as WatchStatus & { error?: { message: string; code?: string; saved?: KeyFacts; backup?: KeyFacts } };
   if (!answer.ok || parsed.error) {
+    // A refusal doesn't carry the status: read it, so what was shown as started doesn't linger.
+    pollOnce();
     const e = parsed.error;
     throw new WatchLinkProblem(e?.message ?? t("That didn't work."), e?.code, e?.saved && e.backup ? { saved: e.saved, backup: e.backup } : undefined);
   }

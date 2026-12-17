@@ -6,7 +6,10 @@ export type HelperEvent = { event: string; [key: string]: unknown };
 /** Starts a process speaking the engine's JSON lines; tests give a fake one (lineDriver.ts). */
 export type Spawner = () => ChildProcessWithoutNullStreams;
 
-export class HelperProblem extends Error {}
+export class HelperProblem extends Error {
+  /** clink-ble's diagnostics for a failure (site, operation, step, timings, the system's pairing error); nothing personal. */
+  constructor(message?: string, readonly detail?: Record<string, unknown>) { super(message); }
+}
 
 /** What Local mode drives: the TypeScript engine, or a test's stand-in. */
 export interface WatchDriver {
