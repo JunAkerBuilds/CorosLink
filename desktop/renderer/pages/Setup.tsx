@@ -356,11 +356,12 @@ function SportsStep({ setup, hasData, onSaved, onBack, onNext }: { setup: SetupS
 /* ───────────── Coach ───────────── */
 
 /** Names and lines are English with {computer} for "Mac" / "PC" / "computer"; `say` gives them on screen. */
-type Choice = "chatgpt" | "claude-code" | "antigravity" | "key" | "local";
+type Choice = "chatgpt" | "claude-code" | "antigravity" | "opencode" | "key" | "local";
 const CHOICES: { id: Choice; mono: string; tone: string; name: string; line: string }[] = [
   { id: "chatgpt", mono: "C", tone: "mint", name: "ChatGPT", line: msg("Sign in with your ChatGPT plan") },
   { id: "claude-code", mono: "C", tone: "orange", name: "Claude Code", line: msg("Uses Claude Code on this {computer}") },
   { id: "antigravity", mono: "AG", tone: "cyan", name: "Antigravity", line: msg("Sign in with Google") },
+  { id: "opencode", mono: "OC", tone: "grey", name: "OpenCode", line: msg("OpenCode with the providers you set up in it") },
   { id: "key", mono: "", tone: "violet", name: msg("Your own API key"), line: "OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter" },
   { id: "local", mono: "PC", tone: "honey", name: msg("A model on this {computer}"), line: msg("Ollama or LM Studio. Nothing leaves the {computer}") },
 ];
@@ -385,6 +386,8 @@ function ChoiceHelp({ shown, p }: { shown: Choice; p: ProviderView | undefined }
       return p.program
         ? <p className="ob-help">{t("Antigravity CLI is installed. Signing in opens Google in your browser.")}</p>
         : <p className="ob-help">{t("Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.")}</p>;
+    case "opencode":
+      return <p className="ob-help">{p.problem ?? t("Install OpenCode first: opencode.ai")} {link("https://opencode.ai", t("Setup guide"))}</p>;
     case "key":
       return <p className="ob-help">{t("The key is kept encrypted on this computer and sent only to {provider}.", { provider: p.name })} {p.keyPage ? link(p.keyPage, t("Get a {provider} key", { provider: p.name })) : null}</p>;
     case "local":
@@ -408,10 +411,10 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
   const id = shown === "key" ? provider : shown;
   const p = ai?.providers.find((x) => x.id === id);
   const choiceName = CHOICES.find((c) => c.id === shown)?.name;
-  // Claude Code has to be installed first: until it's found, the button looks again.
-  const missing = shown === "claude-code" && !!p && !p.ready && !p.program;
+  // Claude Code and OpenCode have to be installed first: until they're found, the button looks again.
+  const missing = (shown === "claude-code" || shown === "opencode") && !!p && !p.ready && !p.program;
   const cta = missing ? t("Check again") : p?.ready ? t("Use {name}", { name: shown === "key" ? p.name : choiceName ? say(choiceName) : "" })
-    : { chatgpt: t("Sign in with ChatGPT"), "claude-code": t("Use Claude Code"), antigravity: t("Sign in with Google"), key: t("Save key"), local: t("Find models") }[shown];
+    : { chatgpt: t("Sign in with ChatGPT"), "claude-code": t("Use Claude Code"), antigravity: t("Sign in with Google"), opencode: t("Check again"), key: t("Save key"), local: t("Find models") }[shown];
 
   // The calls Coach settings makes: sign in, a key checked by asking the provider, or the local server found.
   const go = async () => {
@@ -422,7 +425,8 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
       // Installed since? C-LINK looks again; on Windows a new PATH can take a minute to be seen.
       const status = await readAI().catch(() => null);
       if (status) onChange(status);
-      if (!status?.providers.find((x) => x.id === p.id)?.program) setProblem(say("Claude Code isn't on this {computer} yet. If you've just installed it, give it a minute and check again."));
+      const found = status?.providers.find((x) => x.id === p.id);
+      if (!found?.program) setProblem(shown === "opencode" ? (found?.problem ?? say("Install OpenCode first: opencode.ai")) : say("Claude Code isn't on this {computer} yet. If you've just installed it, give it a minute and check again."));
       setBusy(false);
       return;
     }
@@ -455,7 +459,7 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
             <button key={c.id} type="button" role="radio" className="ob-ai" aria-checked={shown === c.id} disabled={busy} onClick={() => { setChoice(c.id); setProblem(null); }}>
               <span className="ob-tile" data-tone={c.tone} aria-hidden="true">{c.mono || <Glyph d={KEY} size={15} />}</span>
               <span className="lm-row-text"><strong>{say(c.name)}</strong><span>{ready ? (c.id === "key" ? t("{names} saved", { names: keyed.filter((k) => k.ready).map((k) => k.name).join(", ") }) : t("Ready on this {computer}", { computer: computerWord() }))
-                : c.id === "claude-code" && ai && !ai.providers.find((x) => x.id === c.id)?.program ? say("Not installed on this {computer}") : say(c.line)}</span></span>
+                : (c.id === "claude-code" || c.id === "opencode") && ai && !ai.providers.find((x) => x.id === c.id)?.program ? say("Not installed on this {computer}") : say(c.line)}</span></span>
             </button>
           );
         })}

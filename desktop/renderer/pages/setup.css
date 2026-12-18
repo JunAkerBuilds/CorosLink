@@ -107,6 +107,7 @@
 .ob-tile[data-tone="orange"] { background: color-mix(in srgb, var(--h-orange) 16%, transparent); color: var(--h-orange-ink); }
 .ob-tile[data-tone="cyan"] { background: color-mix(in srgb, var(--h-blue) 16%, transparent); color: var(--h-blue-ink); }
 .ob-tile[data-tone="violet"] { background: color-mix(in srgb, var(--h-violet) 16%, transparent); color: var(--h-violet-ink); }
+.ob-tile[data-tone="grey"] { background: color-mix(in srgb, var(--h-grey) 16%, transparent); color: var(--h-grey-ink); }
 .ob-tile[data-tone="honey"] { background: rgba(216, 155, 34, 0.16); color: var(--h-gold-ink); }
 .ob-keyrow { display: flex; gap: 10px; align-items: center; }
 /* What the picked AI needs and where to get it, under the choices. */
