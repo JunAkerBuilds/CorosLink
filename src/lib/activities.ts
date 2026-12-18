@@ -128,6 +128,14 @@ export function distanceBands(): readonly { value: DistanceBand; label: string }
 const SORT_KEYS: readonly SortKey[] = ["date", "name", "sport", "distance", "time", "pace", "hr", "elevation", "cadence", "load"];
 const SPORT_VALUES: readonly Sport[] = ["Run", "Walk", "Hike", "Ride", "Strength", "Swim", "Other"];
 
+/** Sports not every athlete does: their chip shows when the dates in view hold one, or when it's the chosen filter. */
+const OCCASIONAL: ReadonlySet<Sport> = new Set(["Walk", "Hike", "Other"]);
+
+/** The sport chips over the table, in order. `count` gives each sport's activities in view; null while the list loads. */
+export function sportChips(chosen: Sport | "all", count: ((sport: Sport) => number) | null): Sport[] {
+  return SPORT_VALUES.filter((sp) => !OCCASIONAL.has(sp) || chosen === sp || (count != null && count(sp) > 0));
+}
+
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** Every word typed must appear somewhere in the activity's name. */

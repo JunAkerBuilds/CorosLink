@@ -5,7 +5,7 @@ import {
   DEFAULT_FILTERS, axisTicks, filterActivities, filtersToQuery, formatDay, formatDayTime, formatDistance, formatLapPace, formatPace,
   formatTime, formatTotals, generateDetail, inDateRange, inDistanceBand, kmMarkers, lapBars, lapIndexAt, lapSpans, matchesSearch,
   dayStrip, groupByWeek, isPlaced, mergeLaps, nearestSample, nextSort, parseFilters, routeLngLatAt, routeLngLatSlice, routePositionAt, routeSlice, seededRandom, sortActivities, splitWhole, toCsv,
-  shareableUrl, totals, weekKey, weekTitle, zoneLabel, distanceBands, distanceMarkers, formatElevation, formatLapDistance, formatPosition, recordPace,
+  shareableUrl, sportChips, totals, weekKey, weekTitle, zoneLabel, distanceBands, distanceMarkers, formatElevation, formatLapDistance, formatPosition, recordPace,
 } from "./activities";
 import { useUnitsNow } from "./units";
 
@@ -81,6 +81,14 @@ describe("search and filters", () => {
     expect([formatPace(run), formatPace(walk), formatPace(hike)]).toEqual(["10:00 /km", "10:00 /km", "10:00 /km"]);
     expect(parseFilters(new URLSearchParams("sport=Walk")).sport).toBe("Walk");
     expect(parseFilters(new URLSearchParams("sport=Hike")).sport).toBe("Hike");
+  });
+
+  it("shows the walk, hike and other chips only when there's one in view or it's the chosen filter", () => {
+    const runner = (sport: string) => (sport === "Run" ? 4 : 0);
+    expect(sportChips("all", runner)).toEqual(["Run", "Ride", "Strength", "Swim"]);
+    expect(sportChips("all", (sport) => (sport === "Walk" || sport === "Other" ? 1 : 0))).toEqual(["Run", "Walk", "Ride", "Strength", "Swim", "Other"]);
+    expect(sportChips("Hike", runner)).toEqual(["Run", "Hike", "Ride", "Strength", "Swim"]);
+    expect(sportChips("all", null)).toEqual(["Run", "Ride", "Strength", "Swim"]);
   });
 
   it("round-trips filters through the URL and drops defaults", () => {

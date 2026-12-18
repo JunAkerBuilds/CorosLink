@@ -565,7 +565,8 @@ function summaryCard(m: Model, style?: React.CSSProperties) {
 function PaceLayout({ m }: { m: Model }) {
   const { detail, track } = m;
   const { activity: a, streams, thresholds: thr, extras } = detail;
-  const ride = a.sport === "Ride", run = a.sport === "Run";
+  // Grade-adjusted pace and stride length read for every sport on foot; the running analyses below for runs only.
+  const ride = a.sport === "Ride", run = a.sport === "Run", foot = paceUnit(a.sport) === "min/km";
   const laps = watchLaps(detail);
 
   const view = useMemo(() => {
@@ -586,7 +587,7 @@ function PaceLayout({ m }: { m: Model }) {
   const { base, lapRows, whole, climbs, power } = view;
 
   const pace = paceOver(a.sport, a.distanceM, a.durationS);
-  const gap = run && whole?.gapS != null && pace != null && Math.abs(whole.gapS - pace) >= 1 ? whole.gapS : null;
+  const gap = foot && whole?.gapS != null && pace != null && Math.abs(whole.gapS - pace) >= 1 ? whole.gapS : null;
   const climb = streams && track ? totalClimb(m, streams) : null;
 
   const details: Stat[] = [];
@@ -600,7 +601,7 @@ function PaceLayout({ m }: { m: Model }) {
   if (a.cadence != null) details.push({ icon: "cadence", label: t("Avg cadence"), value: `${a.cadence} ${ride ? "rpm" : "spm"}`, note: enough(streams?.cadence) ? t("Max {value}", { value: Math.round(Math.max(...streams.cadence)) }) : "" });
   const avgPower = a.avgPowerW ?? power?.avg ?? null;
   if (avgPower != null) details.push({ icon: "power", label: t("Avg power"), value: `${Math.round(avgPower)} W`, note: power ? t("Max {value}", { value: Math.round(power.max) }) : "" });
-  if (run && whole?.strideM != null) details.push({ icon: "stride", label: t("Avg stride length"), value: `${heightIn(whole.strideM).toFixed(2)} ${heightUnit()}` });
+  if (foot && whole?.strideM != null) details.push({ icon: "stride", label: t("Avg stride length"), value: `${heightIn(whole.strideM).toFixed(2)} ${heightUnit()}` });
   if (whole?.groundContactMs != null) details.push({ icon: "contact", label: t("Avg ground contact"), value: `${Math.round(whole.groundContactMs)} ms` });
 
   // The analysis, in the phone's order: the kind of workout as a chip, the rest as figures.

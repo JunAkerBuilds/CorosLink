@@ -3,12 +3,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Card, CountUp, LinkButton, OriginBadge, PageHead, Select } from "@/components/ui";
-import { hiddenColumnsStore, listActivities, SPORTS, type Activity, type Sport } from "@/data/activities";
+import { hiddenColumnsStore, listActivities, type Activity, type Sport } from "@/data/activities";
 import { SAMPLE_TODAY, useLoaded } from "@/data/core";
 import { useStore } from "@/data/local/store";
 import {
   DATE_RANGES, DEFAULT_FILTERS, dayStrip, distanceBands, filterActivities, filtersToQuery, formatDay, formatDistance, formatElevation, formatPace,
-  formatTime, formatTotals, groupByWeek, nextSort, parseFilters, sortActivities, toCsv, totals, weekTitle, type DateRange, type DistanceBand, type Filters, type SortKey,
+  formatTime, formatTotals, groupByWeek, nextSort, parseFilters, sortActivities, sportChips, toCsv, totals, weekTitle, type DateRange, type DistanceBand, type Filters, type SortKey,
 } from "@/lib/activities";
 import { compareHref, MAX_OTHERS } from "@/lib/compare";
 import { dayKey, thousands } from "@/lib/format";
@@ -188,7 +188,7 @@ export function ActivitiesScreen() {
 
       <div className="act-filters">
         <div role="group" aria-label={t("Sport")} className="act-chips">
-          {(["all", ...SPORTS] as const).filter((sp) => sp !== "Other" || filters.sport === "Other" || (state.status === "ready" && counts("Other") > 0)).map((sp) => (
+          {(["all", ...sportChips(filters.sport, state.status === "ready" ? counts : null)] as const).map((sp) => (
             <button key={sp} type="button" className="act-sport" aria-pressed={filters.sport === sp} onClick={() => update({ sport: sp })}>
               {sp === "all" ? null : <i aria-hidden="true" style={{ background: SPORT_HUE[sp] }} />}
               {sp === "all" ? t("All sports") : sportWord(sp)}
