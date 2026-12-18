@@ -47,6 +47,12 @@ export interface HubExercise {
   code?: string;
   /** COROS's description code for it (`sid_strength_…`). */
   overview?: string;
+  /** The muscles it mainly trains, by COROS's numbers (`muscle`; `catalogMuscles` names them): red on COROS's map. */
+  muscle?: number[];
+  /** Every muscle it involves (`muscleRelevance`): those not trained mainly by any exercise are yellow on the map. */
+  muscleRelevance?: number[];
+  /** What it is done with, by COROS's numbers (`catalogEquipment` names them). */
+  equipment?: number[];
 }
 
 /** The effort a step asks for. */
