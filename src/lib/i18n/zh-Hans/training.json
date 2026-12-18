@@ -570,6 +570,8 @@
   "{name}, {n} of {total}": "{name}，第 {n} 个，共 {total} 个",
   "Drag to move, or press Space, then the arrow keys. Delete hides it.": "拖动即可移动，或按空格键后用方向键移动。按 Delete 隐藏。",
   "Indoor climb": "室内攀岩",
+  "Outdoor climb": "户外攀岩",
+  "Multi-pitch": "多段攀岩",
   "Cross-country ski": "越野滑雪",
   "1 walk": "1 次步行",
   "{n} walks": "{n} 次步行",

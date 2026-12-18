@@ -23,6 +23,8 @@ export function sportOf(code: number): NativeSport {
     case 700: case 701: case 702: case 704: return "row";
     case 900: return "walk";
     case 10000: case 10001: return "multisport";
+    // Climbing (106, 800, 801, 802, 10003) stays "other" with its code; the Sports pages file it under Climbing
+    // by the code (CLIMBING_CODES, src/data/sync/sports.ts).
     default: return "other";
   }
 }

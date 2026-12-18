@@ -570,6 +570,8 @@
   "{name}, {n} of {total}": "{name}, {n} de {total}",
   "Drag to move, or press Space, then the arrow keys. Delete hides it.": "Arrastra para mover, o pulsa Espacio y luego las flechas. Suprimir lo oculta.",
   "Indoor climb": "Escalada en rocódromo",
+  "Outdoor climb": "Escalada en exterior",
+  "Multi-pitch": "Escalada de varios largos",
   "Cross-country ski": "Esquí de fondo",
   "1 walk": "1 caminata",
   "{n} walks": "{n} caminatas",

@@ -6,7 +6,7 @@ import { seedItems } from "@/data/sampleSeed";
 import type { SyncBodies } from "./native";
 import { sportTabs } from "@/lib/sports";
 import { dateToRef, type NativeActivity, type NativeSport } from "./native";
-import { actFromNative, familyOf, kindOf, plannedFromHub, recordingFrom, sportsFromItems, type SportsItems } from "./sports";
+import { actFromNative, CLIMBING_CODES, familyOf, kindName, kindOf, plannedFromHub, recordingFrom, sportsFromItems, type SportsItems } from "./sports";
 
 // Tuesday 24 November 2026, mid-afternoon.
 const NOW = new Date(2026, 10, 24, 15, 0);
@@ -266,14 +266,22 @@ describe("sport kinds", () => {
   });
 
   it("tells climbing and the snow sports apart by COROS's code", () => {
-    // Indoor climbing and bouldering come over from the phone as "other".
+    // Every climb comes over from the phone as "other": indoor, bouldering, outdoor and multi-pitch.
     expect([kindOf("other", 800), familyOf("other", 800)]).toEqual(["indoorClimb", "climb"]);
     expect([kindOf("other", 801), familyOf("other", 801)]).toEqual(["bouldering", "climb"]);
+    expect([kindOf("other", 802), familyOf("other", 802)]).toEqual(["outdoorClimb", "climb"]);
+    expect([kindOf("other", 106), familyOf("other", 106)]).toEqual(["multiPitch", "climb"]);
+    expect([kindOf("other", 10003), familyOf("other", 10003)]).toEqual(["multiPitch", "climb"]);
+    expect(Object.keys(CLIMBING_CODES).map(Number)).toEqual([106, 800, 801, 802, 10003]);
+    expect([kindName("outdoorClimb"), kindName("multiPitch"), kindName("bouldering")]).toEqual(["Outdoor climb", "Multi-pitch", "Bouldering"]);
+    // Mountain Climb is a hike, by the sport the phone sends.
+    expect(familyOf("hike", 105)).toBe("hike");
     expect([kindOf("ski", 500), kindOf("ski", 501), kindOf("ski", 502), kindOf("ski", 503), kindOf("ski")]).toEqual(["ski", "snowboard", "xcSki", "ski", "ski"]);
     expect(familyOf("ski", 501)).toBe("snow");
     // A code is only read for the sport it belongs to, and an unknown one leaves the phone's sport.
     expect([familyOf("run", 800), familyOf("other", 1200), familyOf("other")]).toEqual(["run", "other", "other"]);
     expect(actFromNative({ id: "c", name: "", sport: "other", sportCode: 801, start: dateToRef(NOW), durationSeconds: 3600 })).toMatchObject({ family: "climb", kind: "bouldering", name: "Workout" });
+    expect(actFromNative({ id: "o", name: "", sport: "other", sportCode: 802, start: dateToRef(NOW), durationSeconds: 7200 })).toMatchObject({ family: "climb", kind: "outdoorClimb" });
   });
 });
 

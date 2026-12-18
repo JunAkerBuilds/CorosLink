@@ -570,6 +570,8 @@
   "{name}, {n} of {total}": "{name}, {n} von {total}",
   "Drag to move, or press Space, then the arrow keys. Delete hides it.": "Zum Verschieben ziehen oder Leertaste und dann die Pfeiltasten drücken. Entf blendet es aus.",
   "Indoor climb": "Indoor-Klettern",
+  "Outdoor climb": "Klettern draußen",
+  "Multi-pitch": "Mehrseillängen",
   "Cross-country ski": "Langlauf",
   "1 walk": "1 Spaziergang",
   "{n} walks": "{n} Spaziergänge",

@@ -28,16 +28,27 @@ const FAMILY_OF: Record<NativeSport, Family> = {
 };
 
 /**
+ * COROS's climbing codes, as Training Hub's own sport table names them (its "Climb" group, read 2026-12-18):
+ * 106 Climb and 10003 Multi_Pitch (both multi-pitch), 800 IndoorClimb, 801 Bouldering, 802 Outdoor_Climb. The same
+ * table is CorosKit's `TrainingInsights.Sport.climbingCodes` and the Android port's `CLIMBING_CODES`. 105 Mountain
+ * Climb is a hike here, as on the phone.
+ */
+export const CLIMBING_CODES: Readonly<Record<number, string>> = { 106: "multiPitch", 800: "indoorClimb", 801: "bouldering", 802: "outdoorClimb", 10003: "multiPitch" };
+
+/**
  * COROS's sport codes that the phone's sport name is too coarse for: climbing comes over as "other", and every snow
  * sport as "ski". Codes from the watch's own sport list (desktop/main/watch/engine/sportRecord.ts).
  */
 const CODE_KIND: Partial<Record<NativeSport, Record<number, string>>> = {
-  other: { 800: "indoorClimb", 801: "bouldering" },
+  other: CLIMBING_CODES,
   ski: { 500: "ski", 501: "snowboard", 502: "xcSki" },
 };
-const CLIMB_KINDS = new Set(["indoorClimb", "bouldering"]);
+const CLIMB_KINDS = new Set(Object.values(CLIMBING_CODES));
 /** English names of the kinds the phone has no name for. */
-const KIND_TITLE: Record<string, string> = { indoorClimb: msg("Indoor climb"), bouldering: msg("Bouldering"), snowboard: msg("Snowboard"), xcSki: msg("Cross-country ski") };
+const KIND_TITLE: Record<string, string> = {
+  indoorClimb: msg("Indoor climb"), bouldering: msg("Bouldering"), outdoorClimb: msg("Outdoor climb"), multiPitch: msg("Multi-pitch"),
+  snowboard: msg("Snowboard"), xcSki: msg("Cross-country ski"),
+};
 
 /** The activity's kind: the phone's sport name, or COROS's finer one where the code gives it. */
 export const kindOf = (sport: NativeSport, code?: number): string => (code != null ? CODE_KIND[sport]?.[code] : undefined) ?? sport;
