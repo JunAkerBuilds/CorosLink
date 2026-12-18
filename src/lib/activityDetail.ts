@@ -658,7 +658,8 @@ export const effortFromAverage = (durationS: number, avgHr: number, maxHr: numbe
 
 /** Sports whose efforts are compared with each other. */
 export function effortFamily(a: Pick<Activity, "sport" | "sportName">): string {
-  if (a.sport === "Run") return a.sportName === "Walk" || a.sportName === "Hike" ? "walk" : "run";
+  if (a.sport === "Run") return "run";
+  if (a.sport === "Walk" || a.sport === "Hike") return "walk";
   return a.sport;
 }
 

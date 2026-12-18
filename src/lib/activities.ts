@@ -46,7 +46,7 @@ export function formatDayTime(start: string): string {
 export type PaceUnit = "min/km" | "km/h" | "min/100m";
 
 export function paceUnit(sport: Sport): PaceUnit | null {
-  return sport === "Run" ? "min/km" : sport === "Ride" ? "km/h" : sport === "Swim" ? "min/100m" : null;
+  return sport === "Run" || sport === "Walk" || sport === "Hike" ? "min/km" : sport === "Ride" ? "km/h" : sport === "Swim" ? "min/100m" : null;
 }
 
 /** Pace or speed over a distance and time, in the sport's own unit (see `PaceUnit`). */
@@ -126,7 +126,7 @@ export function distanceBands(): readonly { value: DistanceBand; label: string }
 }
 
 const SORT_KEYS: readonly SortKey[] = ["date", "name", "sport", "distance", "time", "pace", "hr", "elevation", "cadence", "load"];
-const SPORT_VALUES: readonly Sport[] = ["Run", "Ride", "Strength", "Swim", "Other"];
+const SPORT_VALUES: readonly Sport[] = ["Run", "Walk", "Hike", "Ride", "Strength", "Swim", "Other"];
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -596,7 +596,7 @@ export function splitWhole(total: number, weights: readonly number[]): number[] 
   return parts;
 }
 
-const LAP_LENGTH_M: Record<Sport, number | null> = { Run: 1000, Ride: 5000, Swim: 100, Strength: null, Other: null };
+const LAP_LENGTH_M: Record<Sport, number | null> = { Run: 1000, Walk: 1000, Hike: 1000, Ride: 5000, Swim: 100, Strength: null, Other: null };
 const TIME_LAP_S = 600;
 
 /**
@@ -677,7 +677,7 @@ export function generateDetail(row: Activity, zoneBounds: readonly number[]): Ac
   const zoneCs = splitWhole(totalCs, weights);
   const zones = zonesFromBounds(zoneBounds).map((z, i) => ({ ...z, seconds: zoneCs[i] / 100 }));
 
-  return { activity: row, laps, steps: null, streams, scales: scalesFor(streams), route: a.sport === "Run" || a.sport === "Ride" ? loopRoute(rnd, totalM) : null, zones };
+  return { activity: row, laps, steps: null, streams, scales: scalesFor(streams), route: a.sport === "Run" || a.sport === "Walk" || a.sport === "Hike" || a.sport === "Ride" ? loopRoute(rnd, totalM) : null, zones };
 }
 
 /** Chart ranges with a little air around the recorded values. */

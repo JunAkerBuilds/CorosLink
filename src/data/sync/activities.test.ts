@@ -58,7 +58,7 @@ describe("activities table from synced items", () => {
   it("puts every sport in a family and keeps its exact name", () => {
     const expected: Record<NativeSport, [family: string, shown: string]> = {
       run: ["Run", "Run"], indoorRun: ["Run", "Indoor run"], trailRun: ["Run", "Trail run"], track: ["Run", "Track run"],
-      walk: ["Run", "Walk"], hike: ["Run", "Hike"], bike: ["Ride", "Ride"], indoorBike: ["Ride", "Indoor ride"],
+      walk: ["Walk", "Walk"], hike: ["Hike", "Hike"], bike: ["Ride", "Ride"], indoorBike: ["Ride", "Indoor ride"],
       poolSwim: ["Swim", "Pool swim"], openWater: ["Swim", "Open water"], strength: ["Strength", "Strength"],
       cardio: ["Other", "Cardio"], ski: ["Other", "Ski"], row: ["Other", "Row"], multisport: ["Other", "Multisport"], other: ["Other", "Workout"],
     };

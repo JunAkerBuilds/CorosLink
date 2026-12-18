@@ -17,7 +17,7 @@ import type { Family } from "@/lib/sports";
 import { imperial } from "@/lib/units";
 
 /** The sample athlete's families: every sport on foot is a run there. */
-const SAMPLE_FAMILY: Record<Sport, Family> = { Run: "run", Ride: "ride", Swim: "swim", Strength: "strength", Other: "other" };
+const SAMPLE_FAMILY: Record<Sport, Family> = { Run: "run", Walk: "walk", Hike: "hike", Ride: "ride", Swim: "swim", Strength: "strength", Other: "other" };
 
 /** One activity on the compare page, with the family it is compared as. */
 export interface CompareSide { detail: ActivityDetail; family: Family }

@@ -63,6 +63,16 @@ export function advanceSimulationDateTime(value: string, seconds: number): strin
   return simulationDateTime(date);
 }
 
+/**
+ * One playback tick: `elapsedMs` at `speed` completes whole seconds and carries the rest to the next tick.
+ * Timestamps hold whole seconds, so real-time playback (0.1 s per 100 ms tick) keeps its milliseconds until a second is full.
+ */
+export function simulationClockTick(carryMs: number, speed: number, elapsedMs: number): { seconds: number; carryMs: number } {
+  const totalMs = Math.max(0, carryMs) + Math.max(0, elapsedMs) * speed;
+  const seconds = Math.floor(totalMs / 1000);
+  return { seconds, carryMs: totalMs - seconds * 1000 };
+}
+
 export function parseWatchfacePreviewScenario(value: unknown): WatchfacePreviewScenario {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("scenario must be an object.");
   const raw = value as Record<string, unknown>;
@@ -124,6 +134,14 @@ export function simulationStudioOptions(scenario?: WatchfacePreviewScenario): Pa
   };
 }
 
+/** Wednesday in September with the latest two-digit day: the longest English weekday and month labels. */
+function widestSimulationDate(year: number): string {
+  for (let day = 30; day >= 24; day -= 1) {
+    if (new Date(year, 8, day).getDay() === 3) return `${year}-09-${day}T20:58:58`;
+  }
+  return `${year}-09-30T20:58:58`;
+}
+
 export function simulationPreset(id: string, current: WatchfaceSimulation, now = new Date()): WatchfaceSimulation {
   const base = { ...current, enabled: true, playing: false };
   const year = now.getFullYear();
@@ -132,6 +150,6 @@ export function simulationPreset(id: string, current: WatchfaceSimulation, now =
   if (id === "leapDay") return { ...base, dateTime: "2028-02-28T23:59:58" };
   if (id === "lowBattery") return { ...base, values: { ...base.values, battery: "5" } };
   if (id === "fullBattery") return { ...base, values: { ...base.values, battery: "100" } };
-  if (id === "wide") return { ...base, dateTime: `${year}-08-28T20:58:58`, values: { ...base.values, battery: "100", steps: "88888", calories: "8888", kcal: "8888", elevation: "8888", heartRate: "188", exercise: "88:58", weather_temp: "-18", temperature: "-18", week_tl: "8888" } };
+  if (id === "wide") return { ...base, dateTime: widestSimulationDate(year), values: { ...base.values, battery: "100", steps: "88888", calories: "8888", kcal: "8888", elevation: "8888", heartRate: "188", exercise: "88:58", weather_temp: "-18", temperature: "-18", week_tl: "8888" } };
   return { ...createWatchfaceSimulation(now), enabled: true };
 }

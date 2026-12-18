@@ -13,6 +13,8 @@ import { speedIn, speedUnit, temp as deg } from "@/lib/units";
 export function sportWord(sport: Sport): string {
   switch (sport) {
     case "Run": return tx("sport", "Run");
+    case "Walk": return tx("sport", "Walk");
+    case "Hike": return tx("sport", "Hike");
     case "Ride": return tx("sport", "Ride");
     case "Swim": return tx("sport", "Swim");
     case "Strength": return tx("sport", "Strength");

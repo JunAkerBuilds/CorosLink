@@ -69,6 +69,20 @@ describe("search and filters", () => {
     expect(filterActivities(all, { ...DEFAULT_FILTERS, q: "tempo", sport: "Swim" }, TODAY)).toEqual([]);
   });
 
+  it("filters walks and hikes separately from runs, with their own pace", () => {
+    const base = { start: "2026-11-18T09:00", avgHr: null, maxHr: null, elevationGainM: null, cadence: null, load: null, durationS: 3000, distanceM: 5000 };
+    const run: Activity = { ...base, id: "r", name: "Easy run", sport: "Run" };
+    const walk: Activity = { ...base, id: "w", name: "Lunch walk", sport: "Walk" };
+    const hike: Activity = { ...base, id: "h", name: "Ridge hike", sport: "Hike" };
+    const list = [run, walk, hike];
+    expect(names(filterActivities(list, { ...DEFAULT_FILTERS, sport: "Run" }, TODAY))).toEqual(["Easy run"]);
+    expect(names(filterActivities(list, { ...DEFAULT_FILTERS, sport: "Walk" }, TODAY))).toEqual(["Lunch walk"]);
+    expect(names(filterActivities(list, { ...DEFAULT_FILTERS, sport: "Hike" }, TODAY))).toEqual(["Ridge hike"]);
+    expect([formatPace(run), formatPace(walk), formatPace(hike)]).toEqual(["10:00 /km", "10:00 /km", "10:00 /km"]);
+    expect(parseFilters(new URLSearchParams("sport=Walk")).sport).toBe("Walk");
+    expect(parseFilters(new URLSearchParams("sport=Hike")).sport).toBe("Hike");
+  });
+
   it("round-trips filters through the URL and drops defaults", () => {
     expect(filtersToQuery(DEFAULT_FILTERS)).toBe("");
     const f = { ...DEFAULT_FILTERS, q: "long run", sport: "Run" as const, dates: "year" as const, distance: "over10" as const, sort: "load" as const, dir: "asc" as const, page: 2 };

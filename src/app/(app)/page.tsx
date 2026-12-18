@@ -372,6 +372,8 @@ function Today({ t: tw }: { t: Dashboard["todayWorkout"] }) {
 const LATEST_SIDE = new Set(["Heart rate", "Load", "Calories"]);
 const FAMILY_ICON: Record<NonNullable<Dashboard["latest"]>["family"], string> = {
   Run: "M13.5 4.5a1.8 1.8 0 1 0 0 .1M7 21l3-6 3 2v5M5 12l3.5-4 5 1 2 4 3.5 1",
+  Walk: "M13 4.5a1.8 1.8 0 1 0 0 .1M8 21l2.5-6 2-2.5-.5-4-3 2-1 3.5M12.5 8.5l2.5 3 3 1M12.5 12.5l2 3.5.5 5",
+  Hike: "M3 20l6-11 4 6 2.5-4L21 20zM7.5 12.5l1.5 1 1.5-1",
   Ride: "M5.5 14a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7zM18.5 14a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7zM15 4.5a1 1 0 1 0 0 .1M12 17.5V14l-3-3 4-3 2 3h2",
   Swim: "M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M15 4.5a1.5 1.5 0 1 0 0 .1M7 10l4-3 3 3",
   Strength: "M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11",
