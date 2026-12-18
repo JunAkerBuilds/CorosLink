@@ -842,7 +842,7 @@
   "Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.": "Al iniciar sesión se descarga Antigravity de Google y luego se abre Google en tu navegador. El primer inicio puede tardar un minuto.",
   "Get a {provider} key": "Obtener una clave de {provider}",
   "Install Ollama or LM Studio, download a model in it and keep it open, then find its models.": "Instala Ollama o LM Studio, descarga un modelo en él y déjalo abierto; luego busca sus modelos.",
-  "Claude Code isn't on this {computer} yet. If you've just installed it, give it a minute and check again.": "Claude Code aún no está en este {computer}. Si acabas de instalarlo, espera un minuto y comprueba de nuevo.",
+  "{name} isn't on this {computer} yet. If you've just installed it, give it a minute and check again.": "{name} aún no está en este {computer}. Si acabas de instalarlo, espera un minuto y comprueba de nuevo.",
   "Not installed on this {computer}": "No instalado en este {computer}",
   "Leave sample view": "Salir de la vista de ejemplo",
   "For the COROS app on your phone. Your activities, and sleep and health through COROS MCP, come here from your COROS account.": "Para la app de COROS en tu teléfono. Tus actividades, y el sueño y la salud a través de COROS MCP, llegan aquí desde tu cuenta de COROS.",

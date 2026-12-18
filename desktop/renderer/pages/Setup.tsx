@@ -425,8 +425,7 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
       // Installed since? C-LINK looks again; on Windows a new PATH can take a minute to be seen.
       const status = await readAI().catch(() => null);
       if (status) onChange(status);
-      const found = status?.providers.find((x) => x.id === p.id);
-      if (!found?.program) setProblem(shown === "opencode" ? (found?.problem ?? say("Install OpenCode first: opencode.ai")) : say("Claude Code isn't on this {computer} yet. If you've just installed it, give it a minute and check again."));
+      if (!status?.providers.find((x) => x.id === p.id)?.program) setProblem(t("{name} isn't on this {computer} yet. If you've just installed it, give it a minute and check again.", { name: p.name, computer: computerWord() }));
       setBusy(false);
       return;
     }
@@ -480,7 +479,8 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
       <Foot onBack={onBack}>
         <button type="button" className="ob-link" onClick={onNext}>{t("Not now")}</button>
         <Button variant="primary" disabled={!p || busy || (shown === "key" && !p.ready && !key.trim())} onClick={() => void go()}>
-          {busy ? (p?.group === "account" ? t("Waiting for sign-in…") : t("Checking…")) : cta}
+          {/* OpenCode signs in in a terminal: here C-LINK only looks, as it does for a program not found yet. */}
+          {busy ? (p?.group === "account" && !missing && shown !== "opencode" ? t("Waiting for sign-in…") : t("Checking…")) : cta}
         </Button>
       </Foot>
     </>

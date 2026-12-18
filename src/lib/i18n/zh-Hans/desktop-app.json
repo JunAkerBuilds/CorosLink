@@ -842,7 +842,7 @@
   "Signing in downloads Antigravity from Google, then opens Google in your browser. Its first start can take a minute.": "登录时会从 Google 下载 Antigravity,然后在浏览器中打开 Google。首次启动可能需要一分钟。",
   "Get a {provider} key": "获取 {provider} 密钥",
   "Install Ollama or LM Studio, download a model in it and keep it open, then find its models.": "安装 Ollama 或 LM Studio,在其中下载一个模型并保持打开,然后查找它的模型。",
-  "Claude Code isn't on this {computer} yet. If you've just installed it, give it a minute and check again.": "这台{computer}上还没有 Claude Code。如果你刚刚安装,请稍等一分钟再检查。",
+  "{name} isn't on this {computer} yet. If you've just installed it, give it a minute and check again.": "这台{computer}上还没有 {name}。如果你刚刚安装,请稍等一分钟再检查。",
   "Not installed on this {computer}": "未安装在这台{computer}上",
   "Leave sample view": "退出示例视图",
   "For the COROS app on your phone. Your activities, and sleep and health through COROS MCP, come here from your COROS account.": "适用于手机上的 COROS App。你的活动，以及通过 COROS MCP 获取的睡眠和健康数据，会从你的 COROS 账户传到这里。",
