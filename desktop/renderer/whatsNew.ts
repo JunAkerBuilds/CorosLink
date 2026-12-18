@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.19";
+export const RELEASE = "0.2.0-clink.20";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -60,23 +60,12 @@ export const ICON = {
 };
 
 /** This release's feature pages, in order. A fixes-only release leaves this empty. */
-export const FEATURES: Feature[] = [
-  {
-    id: "library-edit", icon: ICON.pencil, tint: "amber", open: "/calendar/library",
-    title: msg("Edit saved workouts"),
-    detail: msg("Change a workout in your Workout Library itself. Days you've planned it on stay as they were."),
-    points: [
-      { icon: ICON.pencil, text: msg("Edit opens it in the builder, and Save changes keeps it in its place") },
-      { icon: ICON.calendar, text: msg("Planning it on a day can update the saved workout too") },
-      { icon: ICON.trash, text: msg("Remove workouts from your COROS library here too") },
-    ],
-  },
-];
+export const FEATURES: Feature[] = [];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Studio: Create link asks you to sign in again when your COROS session has run out"),
-  msg("Studio: Escape in the COROS sign-in closes only the sign-in"),
+  msg("Calendar: a week's totals and sport rows count only what your filters show"),
+  msg("Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";
