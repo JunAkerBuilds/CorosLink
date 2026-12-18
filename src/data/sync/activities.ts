@@ -21,7 +21,7 @@ import { correctedSets, type CorrectedSet } from "./strengthCorrections";
 
 /** The family each sport is filtered, coloured and paced under. Every sport on foot reads as pace per km. */
 export const SPORT_FAMILY: Record<NativeSport, Sport> = {
-  run: "Run", indoorRun: "Run", trailRun: "Run", track: "Run", walk: "Run", hike: "Run",
+  run: "Run", indoorRun: "Run", trailRun: "Run", track: "Run", walk: "Walk", hike: "Hike",
   bike: "Ride", indoorBike: "Ride",
   poolSwim: "Swim", openWater: "Swim",
   strength: "Strength",

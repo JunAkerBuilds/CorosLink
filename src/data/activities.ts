@@ -18,9 +18,9 @@ import { workoutDetail } from "@/data/sync/strength";
 import type { GymWorkoutDetail } from "@/data/strength";
 import { correctionFor, watchOrder } from "@/data/sync/strengthCorrections";
 
-/** The sport families the table filters by. "Run" holds every sport on foot, "Other" everything without a family. */
-export type Sport = "Run" | "Ride" | "Strength" | "Swim" | "Other";
-export const SPORTS: readonly Sport[] = ["Run", "Ride", "Strength", "Swim", "Other"];
+/** The sport families the table filters by. "Run" holds every run on foot; walks and hikes have their own; "Other" everything without a family. */
+export type Sport = "Run" | "Walk" | "Hike" | "Ride" | "Strength" | "Swim" | "Other";
+export const SPORTS: readonly Sport[] = ["Run", "Walk", "Hike", "Ride", "Strength", "Swim", "Other"];
 
 /** One row of the activities table. Durations are seconds with hundredths kept. */
 export interface Activity {
