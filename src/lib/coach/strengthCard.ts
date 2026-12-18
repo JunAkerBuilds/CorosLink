@@ -15,28 +15,41 @@ export type LiftHistory = ReadonlyMap<string, LastLift>;
 const plain = (text: string): string => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
+/** An exercise the watch logged by its category alone (`watch-28`, "Squat"), which can be any lift of that family. */
+const categoryOnly = (exerciseID: string) => exerciseID.startsWith("watch-");
+
 /**
  * The last logged working sets of every exercise in the gym log, newest workout first. An exercise is known by
  * its name from the phone and by its id written out ("romanian-deadlift-barbell" → "romanian deadlift barbell").
+ * An exercise the watch knew only by its category ("Squat") stands in for a lift only when no named exercise does:
+ * last week's goblet squats aren't last time's back squat.
  */
 export function liftHistory(workouts: readonly NativeGymWorkout[], names: Readonly<Record<string, string>> = {}): LiftHistory {
+  const named = lastLifts(workouts, names, (id) => !categoryOnly(id));
+  for (const [key, lift] of lastLifts(workouts, names, categoryOnly)) if (!named.has(key)) named.set(key, lift);
+  return named;
+}
+
+function lastLifts(workouts: readonly NativeGymWorkout[], names: Readonly<Record<string, string>>, counts: (exerciseID: string) => boolean): Map<string, LastLift> {
   const out = new Map<string, LastLift>();
   const newest = [...workouts].sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
   for (const w of newest) {
     for (const e of w.entries ?? []) {
+      if (!counts(e.exerciseID)) continue;
       const keys = [names[e.exerciseID], e.exerciseID].filter((k): k is string => !!k).map(plain).filter(Boolean);
       if (!keys.length || keys.every((k) => out.has(k))) continue;
       const working = (e.sets ?? []).filter((s) => s && s.kind !== "warmUp" && (finite(s.reps) || finite(s.seconds)));
       if (!working.length) continue;
       const kg = Math.max(0, ...working.map((s) => (finite(s.weightKg) ? s.weightKg : 0)));
       const atTop = working.filter((s) => Math.abs((finite(s.weightKg) ? s.weightKg : 0) - kg) < 0.01);
-      const last: LastLift = { kg, reps: Math.max(0, ...atTop.map((s) => (finite(s.reps) ? s.reps : 0))), seconds: Math.max(0, ...working.map((s) => (finite(s.seconds) ? s.seconds : 0))) };
+      const last: LastLift = { kg, reps: Math.max(0, ...atTop.map((s) => (finite(s.reps) ? s.reps : 0))), seconds: Math.max(0, ...working.map((s) => (finite(s.seconds) && !finite(s.reps) ? s.seconds : 0))) };
       for (const k of keys) if (!out.has(k)) out.set(k, last);
     }
   }
   // The heaviest working set ever logged, for "best 87.5 kg" beside the last time.
   for (const w of newest) {
     for (const e of w.entries ?? []) {
+      if (!counts(e.exerciseID)) continue;
       const top = Math.max(0, ...(e.sets ?? []).filter((s) => s && s.kind !== "warmUp" && finite(s.weightKg)).map((s) => s.weightKg as number));
       if (!(top > 0)) continue;
       for (const k of [names[e.exerciseID], e.exerciseID].filter((k): k is string => !!k).map(plain).filter(Boolean)) {

@@ -4,8 +4,8 @@ import { hevyForStrength } from "./hevy";
 import { mergeGymLogs } from "@/lib/hevy";
 import { sampleStrength } from "./sample/strength";
 import { syncView } from "./sync";
-import { exerciseNames, gymWorkoutFromWatch, gymMatcher } from "./sync/activities";
-import type { NativeGymSetKind, NativeGymWorkout } from "./sync/native";
+import { exerciseNames, gymMatcher, watchGymWorkouts, watchSetsOf } from "./sync/activities";
+import type { NativeGymSetKind } from "./sync/native";
 import { strengthFromItems, workoutDetail } from "./sync/strength";
 
 export type MuscleState = "ready" | "recovering" | "overdue";
@@ -133,11 +133,7 @@ export async function loadStrength(): Promise<Loaded<Strength>> {
   const names: Record<string, string> = { ...exerciseNames(view) };
   const match = gymMatcher(phone);
   const matchMerged = phone === merged.workouts ? match : gymMatcher(merged.workouts);
-  const watch = view.all("activity").flatMap((a): NativeGymWorkout[] => {
-    if (a.body.sport !== "strength" || matchMerged(a.body)) return [];
-    const workout = gymWorkoutFromWatch(a.id, a.body, view.get("activity.detail", a.id), names, view.get("strength.correction", a.id));
-    return workout ? [workout] : [];
-  });
+  const watch = watchGymWorkouts(view.all("activity"), matchMerged, watchSetsOf(view), names);
   const strength = strengthFromItems(merged.workouts, strengthView, new Date(), hevy ? { ids: merged.fromHevy, names: hevy.names } : undefined, { workouts: watch, names });
   // A phone's workout the watch recorded too opens as its activity, which is its page.
   const recorded = new Map<string, string>();

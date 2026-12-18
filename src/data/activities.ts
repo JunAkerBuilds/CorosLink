@@ -11,7 +11,7 @@ import { hubRenameActivity, hubSaveFeeling, hubSession } from "@/data/hub";
 import { put, remove } from "@/data/sync/engine";
 import { trainingOfAsync } from "@/data/sync/trainingLocal";
 import {
-  activitiesFromItems, activityFromNative, detailFromBody, exerciseNames, gymWorkoutFromWatch, gymMatcher, strengthFromGym, strengthFromWatch,
+  activitiesFromItems, activityFromNative, detailFromBody, exerciseNames, gymMatcher, strengthFromGym, strengthFromWatch, watchGymWorkouts, watchSetsOf,
 } from "@/data/sync/activities";
 import { setsEffort } from "@/lib/activityDetail";
 import { workoutDetail } from "@/data/sync/strength";
@@ -292,11 +292,7 @@ export async function syncedDetail(view: SyncView, id: string, page: boolean): P
   if (body.sport === "strength" && body.start != null) {
     // Compared with every earlier workout, the ones the watch logged alone among them, as the Strength screen does.
     const named = { ...names };
-    const watchOnly = view.all("activity").flatMap((x) => {
-      if (x.body.sport !== "strength" || match(x.body)) return [];
-      const w = gymWorkoutFromWatch(x.id, x.body, view.get("activity.detail", x.id), named, view.get("strength.correction", x.id));
-      return w?.entries?.length ? [w] : [];
-    });
+    const watchOnly = watchGymWorkouts(view.all("activity"), match, watchSetsOf(view), named).filter((w) => w.entries?.length);
     const own = gym ?? watchOnly.find((w) => w.id === id);
     if (own) detail.extras = { ...detail.extras, workout: workoutDetail(own, [...phone, ...watchOnly], named, undefined, body.start) };
   }
