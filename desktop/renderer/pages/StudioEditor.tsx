@@ -13,7 +13,7 @@ import { t, tx } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
 import { getWatchfaceTarget } from "../../watchface/watchfaceTargets";
 import {
-  activeSimulationScenario, advanceSimulationDateTime, createWatchfaceSimulation,
+  activeSimulationScenario, advanceSimulationDateTime, createWatchfaceSimulation, simulationClockTick,
   type WatchfaceSimulation,
 } from "../../watchface/engine/watchfaceSimulation";
 import {
@@ -250,8 +250,12 @@ export default function StudioEditor() {
   // The simulation's clock: one tick a tenth of a second, at the chosen speed.
   useEffect(() => {
     if (!sim.playing) return;
+    let carryMs = 0;
     const tm = setInterval(() => {
-      if (!document.hidden) setSim((s) => ({ ...s, dateTime: advanceSimulationDateTime(s.dateTime, SIM_SPEEDS[speed] / 10) }));
+      if (document.hidden) return;
+      const tick = simulationClockTick(carryMs, SIM_SPEEDS[speed], 100);
+      carryMs = tick.carryMs;
+      if (tick.seconds > 0) setSim((s) => ({ ...s, dateTime: advanceSimulationDateTime(s.dateTime, tick.seconds) }));
     }, 100);
     return () => clearInterval(tm);
   }, [sim.playing, speed]);

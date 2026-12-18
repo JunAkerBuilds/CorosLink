@@ -63,6 +63,16 @@ export function advanceSimulationDateTime(value: string, seconds: number): strin
   return simulationDateTime(date);
 }
 
+/**
+ * One playback tick: `elapsedMs` at `speed` completes whole seconds and carries the rest to the next tick.
+ * Timestamps hold whole seconds, so real-time playback (0.1 s per 100 ms tick) keeps its milliseconds until a second is full.
+ */
+export function simulationClockTick(carryMs: number, speed: number, elapsedMs: number): { seconds: number; carryMs: number } {
+  const totalMs = Math.max(0, carryMs) + Math.max(0, elapsedMs) * speed;
+  const seconds = Math.floor(totalMs / 1000);
+  return { seconds, carryMs: totalMs - seconds * 1000 };
+}
+
 export function parseWatchfacePreviewScenario(value: unknown): WatchfacePreviewScenario {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("scenario must be an object.");
   const raw = value as Record<string, unknown>;

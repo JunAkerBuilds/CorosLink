@@ -58,7 +58,23 @@ for (let year = 2020; year <= 2035; year++) {
     { battery: "100", steps: "88888", calories: "8888", kcal: "8888", elevation: "8888", heartRate: "188", exercise: "88:58", weather_temp: "-18", temperature: "-18", week_tl: "8888" },
   );
 }
-console.log("Simulation passed: calendar rollovers, leap years, month steps, widest date, boundaries, validation, state isolation and battery artwork selection.");
+
+// Real-time playback advances once per full second and carries the milliseconds between 100 ms ticks.
+for (const [speed, expected, remainder] of [[1, 0, 100], [60, 6, 0], [3600, 360, 0], [86400, 8640, 0]]) {
+  const tick = simulation.simulationClockTick(0, speed, 100);
+  assert.equal(tick.seconds, expected, `speed ${speed} over 100 ms`);
+  assert.equal(tick.carryMs, remainder);
+}
+let carryMs = 0, played = "2026-09-30T23:59:58";
+let advanced = 0;
+for (let tick = 1; tick <= 20; tick++) {
+  const step = simulation.simulationClockTick(carryMs, 1, 100);
+  carryMs = step.carryMs;
+  if (step.seconds > 0) { played = advance(played, step.seconds); advanced += step.seconds; }
+  assert.equal(advanced, Math.floor(tick / 10), `real time after ${tick} ticks`);
+}
+assert.equal(played, "2026-10-01T00:00:00", "real time crosses a month boundary after two seconds");
+console.log("Simulation passed: calendar rollovers, leap years, month steps, real time, widest date, boundaries, validation, state isolation and battery artwork selection.");
 
 assert.ok(!simulation.WATCHFACE_SIMULATION_CAPABILITIES.values.includes("date_year"), "the year is driven by dateTime, not a manual sample");
 assert.throws(() => parse({ values: { date_year: "1999" } }), /date_year/);
