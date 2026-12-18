@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useUnitsNow } from "./units";
 import {
-  applyDraft, canCopy, canDropOn, canMove, completion, kmText, liveOps, metresText, netChanges, pairEntries, passes, planState, tone, weekNumbers,
+  applyDraft, canCopy, canDropOn, canMove, completion, kmText, liveOps, metresText, netChanges, NO_FILTER, pairEntries, passes, planState, tone, weekNumbers,
   type DraftOp,
 } from "./calendarPlan";
 
@@ -130,6 +130,30 @@ describe("filters and weeks", () => {
       { sport: "run", load: 48, plannedLoad: 50, seconds: 1800, plannedSeconds: 2000, metres: 6100, plannedMetres: 6000 },
       { sport: "strength", load: 0, plannedLoad: 40, seconds: 0, plannedSeconds: 2700, metres: 0, plannedMetres: 0 },
     ]);
+  });
+  it("counts only what the filter shows, so a hidden sport leaves the totals and its row", () => {
+    const days = ["2026-11-16", "2026-11-17"];
+    const entries = [
+      plan("p", "2026-11-16", { load: 50, seconds: 2000, metres: 6000 }),
+      done("d", "2026-11-16", { load: 48, seconds: 1800, metres: 6100, elevation: 40 }),
+      plan("q", "2026-11-17", { sport: "strength", load: 40, seconds: 2700 }),
+      done("s", "2026-11-17", { sport: "strength", load: 30, seconds: 2400, elevation: 0 }),
+    ];
+    const pairing = pairEntries(entries);
+    const all = weekNumbers(entries, days, pairing, 70);
+    expect(all).toMatchObject({ planned: 2, done: 2, load: 78, seconds: 4200, plannedSeconds: 4700, elevation: 40 });
+    expect(weekNumbers(entries, days, pairing, 70, NO_FILTER)).toEqual(all);
+
+    const noStrength = weekNumbers(entries, days, pairing, 70, { show: "all", hidden: ["strength"] });
+    expect(noStrength.sports.map((s) => s.sport)).toEqual(["run"]);
+    expect(all.seconds - noStrength.seconds).toBe(2400);
+    expect(all.plannedSeconds - noStrength.plannedSeconds).toBe(2700);
+    // The account's week load covers every sport, so it can't stand in while one is hidden.
+    expect(noStrength).toMatchObject({ planned: 1, done: 1, load: 48, plannedLoad: 50, metres: 6100, elevation: 40 });
+
+    const plannedOnly = weekNumbers(entries, days, pairing, 200, { show: "planned", hidden: [] });
+    expect(plannedOnly).toMatchObject({ planned: 2, done: 2, load: 0, seconds: 0, plannedSeconds: 4700, elevation: 0 });
+    expect(weekNumbers(entries, days, pairing, 200, { show: "completed", hidden: [] })).toMatchObject({ planned: 0, load: 200, seconds: 4200 });
   });
 });
 

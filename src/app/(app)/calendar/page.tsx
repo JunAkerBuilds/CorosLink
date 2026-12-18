@@ -420,7 +420,7 @@ function CalendarScreen() {
       {saveError && !review ? <div className="notice" role="alert" style={{ color: "var(--h-rose-ink)" }}>{saveError}</div> : null}
 
       {view === "list" ? (
-        <ListView rows={rows} month={month} drafted={drafted} pairing={pairing} weekLoad={weekLoad} today={today} visible={visible} planOf={planOf}
+        <ListView rows={rows} month={month} drafted={drafted} pairing={pairing} weekLoad={weekLoad} filter={filter} today={today} visible={visible} planOf={planOf}
           selectable={selectable} picked={picked} toggle={toggle} hiddenCount={hiddenCount} onMenu={openMenu} />
       ) : (
         <div style={{ position: "relative" }}>
@@ -436,7 +436,7 @@ function CalendarScreen() {
           <div className="scroll-x" onScroll={(ev) => { if (headScroll.current) headScroll.current.scrollLeft = ev.currentTarget.scrollLeft; }}>
           <div role="rowgroup" style={{ minWidth: 1060 }}>
             {rows.map((days) => {
-              const n = weekNumbers(drafted, days, pairing, weekLoad.get(days[0]));
+              const n = weekNumbers(drafted, days, pairing, weekLoad.get(days[0]), filter);
               return (
                 <div role="row" key={days[0]} style={{ display: "grid", gridTemplateColumns: GRID, borderBottom: "1px solid rgba(var(--fg-rgb), 0.06)" }}>
                   {days.map((day) => {
@@ -517,14 +517,14 @@ function Legend() {
 
 const LIST_COLS = "34px 96px minmax(0, 2.2fr) minmax(0, 1.4fr) minmax(0, 1.6fr) 128px 24px";
 
-function ListView({ rows, month, drafted, pairing, weekLoad, today, visible, planOf, selectable, picked, toggle, hiddenCount, onMenu }: {
-  rows: string[][]; month: string; drafted: Entry[]; pairing: Pairing; weekLoad: ReadonlyMap<string, number | null>; today: string; visible: (e: Entry) => boolean; planOf: (e: Entry) => Entry | null;
+function ListView({ rows, month, drafted, pairing, weekLoad, filter, today, visible, planOf, selectable, picked, toggle, hiddenCount, onMenu }: {
+  rows: string[][]; month: string; drafted: Entry[]; pairing: Pairing; weekLoad: ReadonlyMap<string, number | null>; filter: Filter; today: string; visible: (e: Entry) => boolean; planOf: (e: Entry) => Entry | null;
   selectable: (e: Entry) => boolean; picked: ReadonlySet<string>; toggle: (id: string) => void; hiddenCount: number;
   onMenu: (day: string, id: string | null) => (ev: MouseEvent) => void;
 }) {
   const groups = rows.map((days) => {
     const list = drafted.filter((e) => days.includes(e.date) && monthOf(e.date) === month && visible(e)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-    return { days, list, n: weekNumbers(drafted, days, pairing, weekLoad.get(days[0])) };
+    return { days, list, n: weekNumbers(drafted, days, pairing, weekLoad.get(days[0]), filter) };
   }).filter((g) => g.list.length);
   return (
     <div className="card scroll-x">

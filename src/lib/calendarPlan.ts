@@ -269,11 +269,15 @@ function addTo(t: Totals, e: Pairable): void {
 }
 
 /**
- * One week's numbers. `recordedLoad` is the account's own load for the week, when it has one: it also counts a day's
- * reading when that day's activities carry no load, as the Dashboard does.
+ * One week's numbers, counting only what `filter` lets through, so the totals and sport rows match the cards on show.
+ * `recordedLoad` is the account's own load for the week, when it has one: it also counts a day's reading when that
+ * day's activities carry no load, as the Dashboard does. It covers every sport, so it is left out while the filter
+ * hides a sport or every done workout.
  */
-export function weekNumbers<E extends Pairable>(entries: readonly E[], days: readonly string[], pairing: Pairing, recordedLoad?: number | null): WeekNumbers {
-  const inWeek = entries.filter((e) => days.includes(e.date));
+export function weekNumbers<E extends Pairable>(
+  entries: readonly E[], days: readonly string[], pairing: Pairing, recordedLoad?: number | null, filter: Filter = NO_FILTER,
+): WeekNumbers {
+  const inWeek = entries.filter((e) => days.includes(e.date) && passes(e, filter));
   const plans = inWeek.filter((e) => e.status === "planned");
   const all = emptyTotals();
   const bySport = new Map<string, Totals>();
@@ -287,7 +291,8 @@ export function weekNumbers<E extends Pairable>(entries: readonly E[], days: rea
   }
   const round = (t: Totals): Totals => ({ ...t, load: Math.round(t.load), plannedLoad: Math.round(t.plannedLoad) });
   const totals = round(all);
-  if (recordedLoad != null && Number.isFinite(recordedLoad) && recordedLoad > totals.load) totals.load = Math.round(recordedLoad);
+  const countsAllDone = filter.hidden.length === 0 && filter.show !== "planned";
+  if (countsAllDone && recordedLoad != null && Number.isFinite(recordedLoad) && recordedLoad > totals.load) totals.load = Math.round(recordedLoad);
   return {
     ...totals,
     planned: plans.length,
