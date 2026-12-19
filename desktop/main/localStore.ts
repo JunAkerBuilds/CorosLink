@@ -221,7 +221,8 @@ export class LocalStore {
    * collection or id, a body over 256 KB) are left out, as a backup file is only as trustworthy as where it came from.
    */
   replaceWith(items: readonly Seed[], now = new Date()): void {
-    const fit = items.filter((i) => COLLECTION.test(i.collection) && ID.test(i.id) && JSON.stringify(i.body).length <= MAX_ITEM);
+    // Counted like a push: the stored body's UTF-8 bytes (not JS string length), and only plain object bodies.
+    const fit = items.filter((i) => COLLECTION.test(i.collection) && ID.test(i.id) && isBag(i.body) && Buffer.byteLength(canonical(i.body)) <= MAX_ITEM);
     this.inTransaction(() => {
       this.wipeRows();
       this.seedRows(fit, now);
