@@ -259,6 +259,11 @@
 .mp-share b { text-align: right; }
 .mp-makeup-foot { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: 13px; font-weight: 700; }
 .mp-makeup-foot small { color: var(--muted); font-weight: 500; }
+.mp-trim { left: 0; bottom: calc(100% + 10px); width: 360px; max-width: calc(100vw - 80px); padding: 14px; display: flex; flex-direction: column; gap: 9px; }
+.mp-trim-head { display: flex; align-items: center; font-size: 15px; }
+.mp-trim-preview { display: flex; align-items: baseline; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(var(--fg-rgb), 0.05); font-size: 13px; font-weight: 600; color: var(--muted); }
+.mp-trim-preview b { color: var(--fg); font-size: 15px; }
+.mp-trim-actions { padding-top: 2px; }
 .mp-stat-actions { display: flex; gap: 6px; }
 .mp-elev { display: flex; flex-direction: column; gap: 4px; }
 .mp-elev-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 700; }

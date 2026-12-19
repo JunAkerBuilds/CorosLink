@@ -17,7 +17,7 @@ import {
 import { BrandMark } from "@/components/shell/BrandMark";
 import { MapsIcon } from "./MapsIcon";
 import { BASE_MAPS, baseMapName, baseStyle, isCarto, lngLat, overlayColor, setOverlays, setTerrain3d, TERRAIN_PITCH, useMap, type BaseMap, type Overlay } from "./basemap";
-import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, SURFACE_LABEL, terrain, WAY_LABEL, withAnswers, withMovedLegs } from "./routeMath";
+import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, SURFACE_LABEL, terrain, trimRoute, WAY_LABEL, withAnswers, withMovedLegs } from "./routeMath";
 import { place, SHAPES, shapeName, shapeOutline, TEXT_CHARS, textOutline, type ShapeId, type Unit } from "./sketchShapes";
 
 type Mode = "generate" | "draw" | "sketch" | "explore";
@@ -53,6 +53,32 @@ const START_VIEW = { center: [-122.335, 47.608] as [number, number], zoom: 12 };
 
 /** The route on show and where it came from. */
 interface Current { route: RouteGeometry; source: SavedRoute["source"]; kind: RouteKind; sport: RouteSport; name: string; savedId?: string }
+
+/** An open trim of a route (`base` stays untouched): positions are thousandths of its length. */
+interface TrimState {
+  base: RouteGeometry;
+  origin: Current;
+  from: number;
+  to: number;
+  cut: boolean;
+  cutFrom: number;
+  cutTo: number;
+}
+
+/** Keeps the trim sliders ordered: a kept span of at least 1‰ and a cut inside it with both ends apart. */
+function constrainTrim(t: TrimState, from: number, to: number): TrimState {
+  const f = Math.max(0, Math.min(1000, Math.round(from)));
+  const e = Math.max(f, Math.min(1000, Math.round(to)));
+  let cutFrom = Math.max(f, Math.min(e, Math.round(t.cutFrom)));
+  let cutTo = Math.max(f, Math.min(e, Math.round(t.cutTo)));
+  if (e - f >= 2 && cutTo <= cutFrom) {
+    const span = e - f;
+    cutFrom = f + Math.floor(span / 3);
+    cutTo = f + Math.floor((span * 2) / 3);
+    if (cutTo <= cutFrom) { cutFrom = f; cutTo = f + 1; }
+  }
+  return { ...t, from: f, to: e, cutFrom, cutTo };
+}
 
 function Seg<T extends string>({ label, value, options, onChange, icons }: {
   label: string; value: T; options: { value: T; label: string; icon?: string }[]; onChange: (v: T) => void; icons?: boolean;
@@ -131,6 +157,8 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   type Step = { points: LatLon[]; legs: RouteGeometry[] };
   const [history, setHistory] = useState<{ undo: Step[]; redo: Step[] }>({ undo: [], redo: [] });
   const [pointMenu, setPointMenu] = useState<{ index: number; x: number; y: number } | null>(null);
+  /** Trimming the route on show: a preview until applied; the original stays until then. */
+  const [trim, setTrim] = useState<TrimState | null>(null);
 
   // Sketch
   const [sketchTool, setSketchTool] = useState<"free" | "shapes" | "text">("shapes");
@@ -199,10 +227,17 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     map.easeTo({ pitch: relief ? TERRAIN_PITCH : 0, bearing: relief ? map.getBearing() : 0, duration: 900 });
   }, [map, relief]);
 
+  const trimmed = useMemo(() => {
+    if (!trim) return null;
+    const from = trim.from / 1000, to = trim.to / 1000;
+    const cut = trim.cut && trim.cutTo > trim.cutFrom ? { from: trim.cutFrom / 1000, to: trim.cutTo / 1000 } : undefined;
+    return trimRoute(trim.base, { from, to, ...(cut ? { cut } : {}) });
+  }, [trim]);
   const shown: RouteGeometry | null = useMemo(() => {
+    if (trim) return trimmed;
     if (mode === "draw") return joinLegs(legs);
     return current?.route ?? null;
-  }, [mode, legs, current]);
+  }, [trim, trimmed, mode, legs, current]);
 
   useEffect(() => {
     if (!map || !ready) return;
@@ -362,7 +397,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     map.fitBounds(b, { padding: { top: 150, bottom: 210, left: 380, right: 90 }, duration: 600, maxZoom: 15 });
   }, [map, shown]);
 
-  const show = (c: Current | null, fitIt = true) => { setCurrent(c); if (c && fitIt) fit(c.route); };
+  const show = (c: Current | null, fitIt = true) => { setTrim(null); setCurrent(c); if (c && fitIt) fit(c.route); };
 
   const autoSaved = useRef<string | null>(null);
   // Bumped by every change to the drawn line, so a save that finishes after one doesn't mark the newer line saved.
@@ -528,7 +563,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   /** The drawn route still has a leg with the router: it isn't the route yet (the Save, Sync, Export and Share buttons wait). */
   const stillRouting = () => mode === "draw" && legsOut.current > 0;
   const startSync = (id?: string) => act("syncing", async () => {
-    if (!id && stillRouting()) return;
+    if (trim || (!id && stillRouting())) return;
     const routeId = id ?? (current ? await keep(current) : mode === "draw" && shown ? await keep({ route: shown, source: "draw", kind: "loop", sport, name: t("Drawn route") }) : null);
     if (!routeId || !mounted.current) return;
     setSync(await syncRoute(routeId));
@@ -544,7 +579,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   });
 
   const exportGpx = () => act("saving", async () => {
-    if (stillRouting()) return;
+    if (trim || stillRouting()) return;
     const source = current ?? (shown ? { route: shown, source: "draw" as const, kind: "loop" as const, sport, name: t("Drawn route") } : null);
     if (!source) return;
     const id = await keep(source);
@@ -553,7 +588,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   });
 
   const shareToPhone = (id?: string) => act("sharing", async () => {
-    if (!id && stillRouting()) return;
+    if (trim || (!id && stillRouting())) return;
     const source = current ?? (shown ? { route: shown, source: "draw" as const, kind: "loop" as const, sport, name: t("Drawn route") } : null);
     const routeId = id ?? (source ? await keep(source) : null);
     if (routeId) setPhoneShare(await shareRoute(routeId));
@@ -579,7 +614,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   };
 
   const saveDrawn = () => act("saving", async () => {
-    if (!shown || stillRouting()) return;
+    if (!shown || trim || stillRouting()) return;
     await keep({ route: shown, source: mode === "sketch" ? "sketch" : "draw", kind: points.length > 2 && points[0] === points.at(-1) ? "loop" : "ab", sport, name: mode === "sketch" ? current?.name ?? t("Sketch") : t("Drawn route") });
   });
 
@@ -591,6 +626,31 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const routeTag = `${sportName(current?.sport ?? sport)} · ${kindName(current?.kind ?? kind)}`;
   const syncing = sync && ["connecting", "sending", "checking"].includes(sync.state);
   const syncShown = sync && sync.state !== "idle";
+
+  // ---------- trimming the route on show ----------
+  const openTrim = () => {
+    if (!shown || drawnRouting) return;
+    const closed = points.length > 2 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1];
+    const origin: Current = current ?? { route: shown, source: "draw", kind: closed ? "loop" : "ab", sport, name: t("Drawn route") };
+    setMakeupOpen(false); setPointMenu(null); setBaseOpen(false);
+    setTrim({ base: origin.route, origin, from: 0, to: 1000, cut: false, cutFrom: 330, cutTo: 660 });
+  };
+  const applyTrim = () => {
+    if (!trim || !trimmed) return;
+    const next: Current = { ...trim.origin, route: trimmed, savedId: undefined };
+    if (mode === "draw") {
+      // Draw mode reads its line from the waypoints: keep the two trimmed ends and the finished line as one leg.
+      const first = trimmed.points[0], last = trimmed.points[trimmed.points.length - 1];
+      setPoints([[first[0], first[1]], [last[0], last[1]]]);
+      setLegs([trimmed]);
+      setHistory({ undo: [], redo: [] });
+    }
+    setCurrent(next);
+    fit(trimmed);
+    setTrim(null);
+  };
+  const resetTrim = () => setTrim((t) => (t ? { ...t, from: 0, to: 1000, cut: false, cutFrom: 330, cutTo: 660 } : t));
+  const trimmedPosition = (pos: number) => `${km((trim?.base.distanceM ?? 0) * (pos / 1000))} ${distanceUnit()}`;
 
   return (
     <section className="mp-studio" aria-label={t("Route Studio map")} data-route={shown ? "" : undefined}>
@@ -612,7 +672,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
           {MODES.map((m) => (
             <button key={m.value} type="button" role="tab" aria-selected={mode === m.value} aria-pressed={mode === m.value}
               onClick={() => {
-                setMode(m.value); setPointMenu(null); setPicking(null);
+                setMode(m.value); setPointMenu(null); setPicking(null); setTrim(null);
                 if (m.value === "sketch" && map && !sketchCenter) { const c = map.getCenter(); setSketchCenter([c.lat, c.lng]); }
               }}>
               <MapsIcon name={m.icon} size={15} />{t(m.label)}
@@ -928,12 +988,51 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
               )}
               <span className="mp-grow" />
               <div className="mp-stat-actions">
-                {(mode === "draw" || mode === "sketch") && !isSaved && <button type="button" className="btn btn-glass" onClick={() => void saveDrawn()} disabled={busy === "saving" || drawnRouting}><MapsIcon name="bookmark" size={16} />{t("Save route")}</button>}
-                <button type="button" className="btn btn-primary" onClick={() => void startSync()} disabled={Boolean(syncing) || busy === "syncing" || drawnRouting} title={watch?.linked ? undefined : t("Turn on Local mode on the Watch page to send routes over Bluetooth")}><MapsIcon name="watch" size={16} />{t("Sync to watch")}</button>
-                <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Export GPX")} title={t("Export GPX")} onClick={() => void exportGpx()} disabled={drawnRouting}><MapsIcon name="download" size={16} /></button>
-                <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Share to phone")} title={t("Share to phone")} onClick={() => void shareToPhone()} disabled={busy === "sharing" || drawnRouting}><MapsIcon name="phone" size={16} /></button>
+                {shown && !trim && <button type="button" className="btn btn-glass" onClick={openTrim} disabled={drawnRouting || busy !== null}><MapsIcon name="trim" size={16} />{t("Trim route")}</button>}
+                {(mode === "draw" || mode === "sketch") && !isSaved && <button type="button" className="btn btn-glass" onClick={() => void saveDrawn()} disabled={busy === "saving" || drawnRouting || Boolean(trim)}><MapsIcon name="bookmark" size={16} />{t("Save route")}</button>}
+                <button type="button" className="btn btn-primary" onClick={() => void startSync()} disabled={Boolean(syncing) || busy === "syncing" || drawnRouting || Boolean(trim)} title={watch?.linked ? undefined : t("Turn on Local mode on the Watch page to send routes over Bluetooth")}><MapsIcon name="watch" size={16} />{t("Sync to watch")}</button>
+                <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Export GPX")} title={t("Export GPX")} onClick={() => void exportGpx()} disabled={drawnRouting || busy === "saving" || Boolean(trim)}><MapsIcon name="download" size={16} /></button>
+                <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Share to phone")} title={t("Share to phone")} onClick={() => void shareToPhone()} disabled={busy === "sharing" || drawnRouting || Boolean(trim)}><MapsIcon name="phone" size={16} /></button>
               </div>
             </div>
+            {trim && (
+              <div className="mp-pop mp-trim" role="dialog" aria-label={t("Trim route")}>
+                <div className="mp-trim-head">
+                  <b>{t("Trim route")}</b><span className="mp-grow" />
+                  <button type="button" className="mp-ib" aria-label={t("Cancel")} onClick={() => setTrim(null)}><MapsIcon name="close" size={16} /></button>
+                </div>
+                <div className="mp-slider"><div><span>{t("Keep from")}</span><b>{trimmedPosition(trim.from)}</b></div>
+                  <input type="range" min={0} max={Math.max(0, trim.to - 1)} step={1} value={trim.from} aria-label={t("Keep from")}
+                    onChange={(e) => { const value = Number(e.target.value); setTrim((t) => (t ? constrainTrim(t, Math.min(value, t.to - 1), t.to) : t)); }} />
+                </div>
+                <div className="mp-slider"><div><span>{t("Keep to")}</span><b>{trimmedPosition(trim.to)}</b></div>
+                  <input type="range" min={Math.min(1000, trim.from + 1)} max={1000} step={1} value={trim.to} aria-label={t("Keep to")}
+                    onChange={(e) => { const value = Number(e.target.value); setTrim((t) => (t ? constrainTrim(t, t.from, Math.max(value, t.from + 1)) : t)); }} />
+                </div>
+                <label className="mp-check"><input type="checkbox" checked={trim.cut} disabled={trim.to - trim.from < 2}
+                  onChange={(e) => { const cut = e.target.checked; setTrim((t) => (t ? constrainTrim({ ...t, cut }, t.from, t.to) : t)); }} />{t("Cut out a middle section")}</label>
+                {trim.cut && trim.to - trim.from >= 2 && (
+                  <>
+                    <div className="mp-slider"><div><span>{t("Cut from")}</span><b>{trimmedPosition(trim.cutFrom)}</b></div>
+                      <input type="range" min={trim.from} max={Math.max(trim.from, trim.cutTo - 1)} step={1} value={trim.cutFrom} aria-label={t("Cut from")}
+                        onChange={(e) => { const value = Number(e.target.value); setTrim((t) => (t ? { ...t, cutFrom: Math.max(t.from, Math.min(t.cutTo - 1, value)) } : t)); }} />
+                    </div>
+                    <div className="mp-slider"><div><span>{t("Cut to")}</span><b>{trimmedPosition(trim.cutTo)}</b></div>
+                      <input type="range" min={Math.min(trim.to, trim.cutFrom + 1)} max={trim.to} step={1} value={trim.cutTo} aria-label={t("Cut to")}
+                        onChange={(e) => { const value = Number(e.target.value); setTrim((t) => (t ? { ...t, cutTo: Math.min(t.to, Math.max(t.cutFrom + 1, value)) } : t)); }} />
+                    </div>
+                  </>
+                )}
+                <div className="mp-trim-preview" aria-live="polite">
+                  {trimmed ? <><b>{km(trimmed.distanceM)} {distanceUnit()}</b><span>↑ {heightNumber(trimmed.ascentM)} {heightUnit()}</span></> : <span>{t("Keep at least two points")}</span>}
+                </div>
+                <div className="mp-row mp-trim-actions">
+                  <button type="button" className="btn btn-glass" onClick={resetTrim}>{t("Reset")}</button>
+                  <span className="mp-grow" />
+                  <button type="button" className="btn btn-primary" onClick={applyTrim} disabled={!trimmed}>{t("Apply trim")}</button>
+                </div>
+              </div>
+            )}
             <ElevationProfile route={shown} seconds={est!.seconds} onPoint={pointCursor} />
           </>
         ) : (

@@ -50,6 +50,9 @@ export const platformSlots: {
   watchCards?: ComponentType;
   /** Cards at the foot of Watch's board (the desktop's Watch tools). */
   watchTools?: ComponentType;
+  /** On an activity's page, beside export: the host app's trimming of the recording (the desktop's Trim activity).
+   *  `map` is the pill in the map controls beside "Show the whole route"; default is a header button for routes without a map. */
+  activityTrim?: ComponentType<{ id: string; variant?: "map" | "default" }>;
   /** On an activity's page, in place of Export FIT: the host app's export (the desktop's FIT, GPX, TCX, KML, CSV). */
   activityExport?: ComponentType<{ id: string }>;
   /** An activity's route on a real map when the site has no Mapbox token (the desktop's MapLibre over open tiles). */

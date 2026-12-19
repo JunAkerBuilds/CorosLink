@@ -13,16 +13,34 @@ export interface ProjectedPoint { x: number; y: number; /** Metres covered on re
 const EARTH_M = 6_371_000;
 const rad = (deg: number) => (deg * Math.PI) / 180;
 
+export interface RouteBounds { minLat: number; maxLat: number; minLon: number; maxLon: number }
+
+/** The latitude/longitude box a route covers, for projecting several lines into one frame. */
+export function routeBounds(route: readonly (readonly [number, number] | readonly number[])[]): RouteBounds | null {
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity, found = false;
+  for (const p of route) {
+    if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+    found = true;
+    if (p[0] < minLat) minLat = p[0];
+    if (p[0] > maxLat) maxLat = p[0];
+    if (p[1] < minLon) minLon = p[1];
+    if (p[1] > maxLon) maxLon = p[1];
+  }
+  return found ? { minLat, maxLat, minLon, maxLon } : null;
+}
+
 /**
  * `[latitude, longitude]` pairs drawn into a `width` × `height` box with `pad` kept clear on every side:
  * an equirectangular projection around the route's middle latitude, scaled to fit with its shape kept,
  * centred, north up. `d` is the distance along the route (haversine), scaled to end at `totalM` when given.
+ * `within` keeps several lines in one frame (a trimmed route over the original).
  */
-export function projectRoute(route: readonly (readonly [number, number])[], width: number, height: number, pad = 24, totalM?: number): ProjectedPoint[] {
+export function projectRoute(route: readonly (readonly [number, number])[], width: number, height: number, pad = 24, totalM?: number, within?: RouteBounds): ProjectedPoint[] {
   const points = route.filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
   if (points.length === 0) return [];
   const lats = points.map((p) => p[0]), lons = points.map((p) => p[1]);
-  const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLon = Math.min(...lons), maxLon = Math.max(...lons);
+  const minLat = within?.minLat ?? Math.min(...lats), maxLat = within?.maxLat ?? Math.max(...lats);
+  const minLon = within?.minLon ?? Math.min(...lons), maxLon = within?.maxLon ?? Math.max(...lons);
   const k = Math.cos(rad((minLat + maxLat) / 2));
   const spanX = Math.max((maxLon - minLon) * k, 1e-9), spanY = Math.max(maxLat - minLat, 1e-9);
   const scale = Math.min((width - 2 * pad) / spanX, (height - 2 * pad) / spanY);

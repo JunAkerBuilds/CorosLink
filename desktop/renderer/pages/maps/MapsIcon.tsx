@@ -29,6 +29,7 @@ const P: Record<string, string> = {
   outBack: "M4 9h14l-3-3M20 15H6l3 3",
   reverse: "M7 4v16M7 20l-3-3M7 4 4 7M17 20V4M17 4l3 3M17 20l3-3",
   bookmark: "M6 3h12v18l-6-4-6 4z",
+  trim: "M6 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8.2 8 20 20M20 4 8.2 16",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   share: "M8 12h8M12 8l4 4-4 4M4 4h16v16H4z",
   phone: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
