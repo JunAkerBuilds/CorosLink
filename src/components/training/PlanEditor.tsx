@@ -44,6 +44,8 @@ const entryType = (entry: TrainingPlanEntry): WorkoutType =>
 /** A phase's first or last week: typed, and taken when the box is left or Enter is pressed. */
 function WeekBox({ label, value, onCommit }: { label: string; value: number; onCommit: (week: number) => void }) {
   const [text, setText] = useState(String(value));
+  // Follow parent normalisation and undo/redo, so a field left open doesn't commit an old value later.
+  useEffect(() => { setText(String(value)); }, [value]);
   const commit = () => {
     const n = Number(text);
     if (text.trim() !== "" && Number.isInteger(n) && n !== value) onCommit(n);

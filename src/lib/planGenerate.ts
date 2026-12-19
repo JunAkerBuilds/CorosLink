@@ -228,7 +228,7 @@ export function inferPhases(plan: Pick<TrainingPlanDocument, "entries" | "weekCo
   kinds.forEach((kind, i) => {
     const last = phases[phases.length - 1];
     if (last && last.kind === kind) last.endWeek = i + 1;
-    else phases.push({ id: env.newId("phase"), name: t(PHASE_LABELS[kind]), kind, startWeek: i + 1, endWeek: i + 1 });
+    else phases.push({ id: env.newId("phase"), name: PHASE_LABELS[kind], kind, startWeek: i + 1, endWeek: i + 1 });
   });
   return phases;
 }

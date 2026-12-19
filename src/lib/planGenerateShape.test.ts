@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createTrainingPlan, planEntryFromWorkout, type PlanEnv } from "./plan";
+import { createTrainingPlan, planEntryFromWorkout, withPhaseKind, type PlanEnv } from "./plan";
 import { cleanPlanName, inferPhaseKinds, inferPhases, requestFromPlan, revisionPrompt } from "./planGenerate";
+import { setLanguageWords } from "./i18n";
 
 let n = 0;
 const env: PlanEnv = { newId: (prefix) => `${prefix}:${++n}`, now: () => "2026-11-25T00:00:00.000Z" } as PlanEnv;
@@ -32,6 +33,22 @@ describe("phases from the weekly load", () => {
     expect(inferPhases(plan, env).map((p) => [p.kind, p.startWeek, p.endWeek])).toEqual([
       ["base", 1, 2], ["build", 3, 3], ["recovery", 4, 4], ["build", 5, 5], ["peak", 6, 7], ["taper", 8, 8],
     ]);
+  });
+
+  it("stores default phase names as keys so changing their kind still works in any language", () => {
+    setLanguageWords("de", { Base: "Basis", Build: "Aufbau", Peak: "Höhepunkt", Taper: "Tapering", Recovery: "Erholung", Custom: "Eigen" });
+    try {
+      const plan = createTrainingPlan("p", "coach", env);
+      plan.weekCount = 8;
+      [384, 395, 428, 288, 426, 450, 479, 380].forEach((load, week) => {
+        plan.entries.push({ ...planEntryFromWorkout({ key: `k${week}`, name: "Run", sport: "run" }, week, 2, undefined, env), plannedTrainingLoad: load });
+      });
+      const phases = inferPhases(plan, env);
+      expect(phases.map((p) => p.name)).toEqual(["Base", "Build", "Recovery", "Build", "Peak", "Taper"]);
+      expect(withPhaseKind(phases[1], "taper")).toMatchObject({ name: "Taper", kind: "taper" });
+    } finally {
+      setLanguageWords("en", {});
+    }
   });
 });
 
