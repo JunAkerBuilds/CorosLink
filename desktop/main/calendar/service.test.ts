@@ -374,4 +374,44 @@ describe("CalendarSyncService", () => {
     service.stop();
     store.close();
   });
+
+  it("opens Google sign-in again after a finished attempt", async () => {
+    const dir = makeDir();
+    const store = new LocalStore(path.join(dir, "clink.db"));
+    let authorizations = 0;
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "https://oauth2.googleapis.com/token") {
+        authorizations++;
+        return Response.json({ access_token: `ya29.tok-${authorizations}`, refresh_token: "1//ref", expires_in: 3600 });
+      }
+      if (url.includes("/users/me/calendarList")) {
+        return Response.json({ items: [{ id: "cal-g", summary: "C-LINK", primary: true }] });
+      }
+      return new Response(null, { status: 204 });
+    });
+    const service = new CalendarSyncService(dir, {
+      store: () => store,
+      sealer: plainSealer,
+      openExternal: () => {},
+      openLoopback: async () => ({
+        redirectUri: "http://127.0.0.1:50000/callback",
+        waitForCode: async () => "code-1",
+        close: () => {},
+      }),
+      saveDialog: async () => null,
+      reveal: () => {},
+      fetch: fetcher as unknown as typeof fetch,
+      now: () => new Date("2026-06-10T12:00:00.000Z"),
+    });
+
+    await service.setGoogleCredentials("123.apps.googleusercontent.com", "GOCSPX-secret");
+    await service.connectGoogle();
+    await service.disconnectGoogle(false);
+    await service.connectGoogle();
+    expect(authorizations).toBe(2);
+
+    service.stop();
+    store.close();
+  });
 });
