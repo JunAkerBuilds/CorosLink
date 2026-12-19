@@ -777,11 +777,23 @@ export interface AskOptions {
 }
 
 /** A message as sent back to Coach: a whole plan Coach built goes back as one line, not every workout. */
-function lightForHistory(m: CoachMessage): CoachMessage {
-  if (m.from !== "coach" || !m.blocks.some((b) => b.kind === "planDraft")) return m;
-  return { ...m, blocks: m.blocks.map((b) => (b.kind === "planDraft"
-    ? { kind: "note" as const, id: b.id, note: "read" as const, text: `Built a new plan “${b.draft.name}”: ${b.draft.weeks} weeks, ${b.draft.workouts.length} workouts from ${b.draft.start}; ${b.saved ? `the athlete saved it to their Library (${b.saved.planId})` : "not saved yet"}` }
-    : b)) };
+export function lightForHistory(m: CoachMessage): CoachMessage {
+  if (m.from !== "coach" || !Array.isArray(m.blocks)) return m;
+  const read = readableMessage(m);
+  if (read.from !== "coach" || !read.blocks.some((b) => b.kind === "planDraft")) return read;
+  return {
+    ...read,
+    blocks: read.blocks.map((b) => {
+      if (b.kind !== "planDraft") return b;
+      const draft = b.draft as Partial<PlanDraft> | undefined;
+      // A damaged row from another version may carry a planDraft without its draft: don't take the question down.
+      if (!draft || typeof draft !== "object" || typeof draft.name !== "string" || typeof draft.weeks !== "number"
+        || !Array.isArray(draft.workouts) || typeof draft.start !== "string") {
+        return { kind: "note" as const, id: b.id, note: "read" as const, text: "Built a new plan." };
+      }
+      return { kind: "note" as const, id: b.id, note: "read" as const, text: `Built a new plan “${draft.name}”: ${draft.weeks} weeks, ${draft.workouts.length} workouts from ${draft.start}; ${b.saved ? `the athlete saved it to their Library (${b.saved.planId})` : "not saved yet"}` };
+    }),
+  };
 }
 
 /** The athlete's saved plans in short form for Coach, the open one as it stands. */

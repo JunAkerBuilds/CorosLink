@@ -69,10 +69,14 @@ export interface NightFacts {
 export function nightFacts(n: SleepRecord): NightFacts {
   const tot = nightTotals(n);
   const bed = n.startMinute != null ? eveningMinute(n.startMinute) : null;
+  // A DST change makes the wall-clock wake time differ from bedtime plus elapsed minutes; use the clock if known.
+  const wake = n.wakeMinute != null
+    ? n.wakeMinute + (n.wakeMinute < 12 * 60 || (bed != null && n.wakeMinute < bed) ? 1440 : 0)
+    : bed != null && tot.inBed != null ? bed + tot.inBed : null;
   const awakes = n.segments.filter((s) => s.stage === "awake").map((s) => s.minutes);
   return {
     asleep: tot.asleep, inBed: tot.inBed, awake: tot.awake, deep: tot.deep, light: tot.light, rem: tot.rem,
-    bed, wake: bed != null && tot.inBed != null ? bed + tot.inBed : null,
+    bed, wake,
     efficiency: tot.asleep != null && tot.inBed ? (tot.asleep / tot.inBed) * 100 : null,
     wakings: n.segments.length ? awakes.filter((m) => m >= 3).length : null,
     longestAwake: awakes.length ? Math.max(...awakes) : n.segments.length ? 0 : null,

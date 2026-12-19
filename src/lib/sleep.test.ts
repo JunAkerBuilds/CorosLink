@@ -37,6 +37,14 @@ describe("sleep maths", () => {
     expect(f.wake).toBe(23 * 60 + 138);
   });
 
+  it("reads the wake time from the wall clock across a DST change", () => {
+    // Spring forward: 7 h asleep from 22:30, but the watch reads 06:30 on the wall clock, not 05:30.
+    const f = nightFacts(base({ startMinute: 22 * 60 + 30, wakeMinute: 6 * 60 + 30, segments: [{ stage: "light", minutes: 420 }] }));
+    expect(f.bed).toBe(22 * 60 + 30);
+    expect(f.inBed).toBe(420);
+    expect(f.wake).toBe(6 * 60 + 30 + 1440);
+  });
+
   it("leaves awake readings and missing readings out of sleep stress", () => {
     const s = stressStats(base({
       segments: [{ stage: "deep", minutes: 10 }, { stage: "awake", minutes: 10 }, { stage: "rem", minutes: 10 }],
