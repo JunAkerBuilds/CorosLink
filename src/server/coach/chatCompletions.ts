@@ -88,7 +88,7 @@ export function chatCompletionsModel(at: ChatEndpoint, fetchImpl: Fetch = (...ar
           method: "POST",
           headers: { ...(at.key ? { Authorization: `Bearer ${at.key}` } : {}), "Content-Type": "application/json", Accept: "text/event-stream", ...at.headers },
           body: JSON.stringify({
-            model: at.model, stream: true, [at.tokensField ?? "max_tokens"]: MAX_TOKENS, ...at.extra,
+            model: at.model, stream: true, [at.tokensField ?? "max_tokens"]: request.maxTokens ?? MAX_TOKENS, ...at.extra,
             messages: toOpenAI(request),
             // No tools at all when none are offered: some local servers refuse the field.
             ...(request.tools.length ? {

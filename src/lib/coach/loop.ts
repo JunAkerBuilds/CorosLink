@@ -33,6 +33,8 @@ export interface ModelRequest {
   /** The model is reasoning before it writes (agents that say so: Antigravity, Gemini CLI, OpenCode). */
   onThinking?: () => void;
   signal?: AbortSignal;
+  /** Most output tokens this answer may spend; the adapter's usual limit when unset. */
+  maxTokens?: number;
 }
 
 export interface CoachModel { turn(request: ModelRequest): Promise<ModelTurn> }

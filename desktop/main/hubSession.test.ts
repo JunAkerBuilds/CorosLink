@@ -219,4 +219,33 @@ describe("the COROS sign-in", () => {
     await state();
     expect(asked.length).toBe(count);
   });
+
+  it("clears the empty-account backoff after a forced check succeeds", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+      const { store, inRequest, state } = await setup();
+      store.write([{ collection: "hub.session", id: "me", body: SESSION }]);
+      savedLogin(store);
+      let asked = 0, accepts = false;
+      vi.stubGlobal("fetch", async () => {
+        asked++;
+        return Response.json(accepts ? { result: "0000", data: { userId: "42" } } : { result: "0000", data: null });
+      });
+      const verify = () => inRequest(async () => (await (await sessionGET(new NextRequest("clink://app/api/hub/session?verify=1"))).json()) as { state: string });
+      // An empty account with a saved login renews once, reads empty again and backs off for an hour.
+      expect(await state()).toMatchObject({ state: "signedIn" });
+      expect(asked).toBe(2);
+      accepts = true;
+      vi.setSystemTime(new Date("2026-11-20T12:02:00.000Z"));
+      expect(await verify()).toMatchObject({ state: "signedIn" });
+      expect(asked).toBe(3);
+      // The forced success cleared resumesAt too, so after a minute a normal read may ask again.
+      vi.setSystemTime(new Date("2026-11-20T12:04:00.000Z"));
+      await state();
+      expect(asked).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

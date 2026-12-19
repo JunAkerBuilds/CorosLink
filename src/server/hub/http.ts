@@ -196,6 +196,7 @@ export async function checkSession(stored: StoredSession, where: string, force =
   try {
     await hub.check(stored.session, emptyIsEnded);
     checks.backoff = 0;
+    checks.resumesAt = Number.NEGATIVE_INFINITY;
     return stored;
   } catch (error) {
     if (!(error instanceof HubExpired)) {
@@ -203,7 +204,12 @@ export async function checkSession(stored: StoredSession, where: string, force =
       return stored;
     }
     const renewed = await renewOrEnd(error, where, stored.session.accessToken);
-    if (!renewed || error.corosCode !== "empty") return renewed;
+    if (!renewed) return null;
+    if (error.corosCode !== "empty") {
+      checks.backoff = 0;
+      checks.resumesAt = Number.NEGATIVE_INFINITY;
+      return renewed;
+    }
     try {
       await hub.check(renewed.session, true);
     } catch (again) {
