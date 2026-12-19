@@ -448,7 +448,9 @@ function applySemantic(command: JsonObject, design: CorosWatchfaceDesignState, c
   }
   if (op === "reorder_layer") {
     assertExactKeys(command, ["op", "id", "targetId", "placement"], index); const id = requireString(command.id, "id", index); const targetId = requireString(command.targetId, "targetId", index); if (command.placement !== "before" && command.placement !== "after") fail("command.field", "placement must be before or after.", undefined, index); requireUnlocked(design, [id, targetId], index);
-    const order = resolveWatchfaceArtworkLayerOrder(design); if (!order.includes(id) || !order.includes(targetId)) fail("order.reference", "Only authored sprite and background-element layers can be reordered.", undefined, index); const next = order.filter((item) => item !== id); const at = next.indexOf(targetId); next.splice(command.placement === "before" ? at + 1 : at, 0, id); changed.add(id); return { ...design, artworkLayerOrder: next };
+    const order = resolveWatchfaceArtworkLayerOrder(design); if (!order.includes(id) || !order.includes(targetId)) fail("order.reference", "Only authored sprite and background-element layers can be reordered.", undefined, index);
+    if (id === targetId) return design;
+    const next = order.filter((item) => item !== id); const at = next.indexOf(targetId); next.splice(command.placement === "before" ? at + 1 : at, 0, id); changed.add(id); return { ...design, artworkLayerOrder: next };
   }
   if (op === "add_guide") {
     assertExactKeys(command, ["op", "guide"], index); const guide = requireObject(command.guide, "guide", index); const id = requireString(guide.id, "guide.id", index); if ((design.editorGuides ?? []).some((item) => item.id === id)) fail("id.duplicate", `Guide ${id} already exists.`, undefined, index); return { ...design, editorGuides: [...(design.editorGuides ?? []), structuredClone(guide) as never] };
@@ -498,7 +500,7 @@ export function applyWatchfaceAutomationCommands(
 ): WatchfaceAutomationApplyResult {
   if (!Array.isArray(commands) || commands.length === 0 || commands.length > WATCHFACE_AUTOMATION_LIMITS.maximumCommands) fail("commands.count", `Provide between 1 and ${WATCHFACE_AUTOMATION_LIMITS.maximumCommands} commands.`);
   const mode = context.mode ?? "current";
-  const root = structuredClone(value.design);
+  let root = structuredClone(value.design);
   let active = resolveWatchfaceModeDesign(root, mode);
   // Baselines in both frames: the whole document, and the active mode's
   // resolved design that staged and placement validation see.
@@ -519,6 +521,12 @@ export function applyWatchfaceAutomationCommands(
       if (raw.overrides !== null && !isObject(raw.overrides)) fail("command.field", "overrides must be an object or null.", undefined, index);
       if (raw.copyFrom !== undefined && raw.copyFrom !== "current") fail("command.field", "copyFrom must be current.", undefined, index);
       if (isObject(raw.overrides) && own(raw.overrides, "lockedLayerIds")) fail("lock.explicit", "set_mode_overrides cannot change locks; use set_locked in the AOD view.", undefined, index);
+      // Earlier commands in this batch changed `active`; fold them into the document before rebuilding
+      // the mode design from `root`, or they would be silently dropped.
+      if (activeDirty) {
+        root = writeWatchfaceModeDesign(root, mode, document.design as CorosWatchfaceDesignState);
+        activeDirty = false;
+      }
       requireUnlocked(resolveWatchfaceModeDesign(root, "aod"), resolveWatchfaceModeDesign(root, "aod").lockedLayerIds ?? [], index);
       if (raw.overrides === null) {
         const modes = { ...(root.modeDesigns ?? {}) }; delete modes.aod;

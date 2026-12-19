@@ -171,6 +171,13 @@ assert.equal(metrics.actualBoundingBoxAscent, 7);
   assert.deepEqual(next.nativeData.weather_rainfall.parts.unit, { fontWeight: 900 }, "600 on the old family is past the scale: 900");
   assert.deepEqual(next.nativeData.chart.parts.value, { fontFamily: "Roboto", fontWeight: 900 }, "A part on the old font under another family pins its weight");
   assert.deepEqual(next.modeDesigns.aod.metricStyles.steps, { scale: 1, fontFamily: "Roboto", fontWeight: 900 }, "Always-on too");
+
+  const aodOnly = renameWatchfaceFontFamily(
+    { ...baseDesign, fontFamily: "RobotoBold", fontWeight: 400, modeDesigns: { aod: { fontFamily: "RobotoBold" } } },
+    { from: "RobotoBold", to: "Roboto", weight: 700 }
+  );
+  assert.equal(aodOnly.fontWeight, 700);
+  assert.deepEqual(aodOnly.modeDesigns.aod, { fontFamily: "Roboto", fontWeight: 700 }, "AOD's own family keeps the shifted weight");
 }
 
 console.log("Watchface font snapshot tests passed");

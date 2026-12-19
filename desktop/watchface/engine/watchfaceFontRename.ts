@@ -53,6 +53,9 @@ function renameInMode<T extends CorosWatchfaceModeDesignState>(mode: T, base: Co
     const own = fix({ fontFamily: mode.fontFamily, fontWeight: mode.fontWeight, fontStyle: mode.fontStyle }, base?.fontFamily, base?.fontWeight ?? 400, Boolean(base));
     out = { ...out, ...(own.fontFamily !== undefined ? { fontFamily: own.fontFamily } : {}), ...(own.fontWeight !== undefined ? { fontWeight: own.fontWeight } : {}),
       ...(own.fontStyle !== undefined ? { fontStyle: own.fontStyle } : {}) };
+    // AOD resolves its own defaults (weight 400), not Current's weight: an AOD that names the old family without a
+    // weight drew at 400, so pin the shifted weight instead of letting it inherit nothing.
+    if (base && mode.fontFamily !== undefined && mode.fontWeight === undefined && matches(mode.fontFamily) && own.fontWeight === undefined) out.fontWeight = shift(modeWeight);
   }
   const styles = <R extends Record<string, Typed | undefined> | undefined>(record: R): R => record
     ? Object.fromEntries(Object.entries(record).map(([id, item]) => [id, item ? fix(item, modeFamily, modeWeight) : item])) as R

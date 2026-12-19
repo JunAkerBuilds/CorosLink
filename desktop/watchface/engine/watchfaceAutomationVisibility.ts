@@ -97,7 +97,7 @@ function applyLayerVisibility(
     return {
       ...design,
       configAssetOverrides,
-      ...(staticSeparatorId && (!visible || staticSeparatorId === "colon")
+      ...(staticSeparatorId
         ? {
             staticSeparators: {
               ...design.staticSeparators,
