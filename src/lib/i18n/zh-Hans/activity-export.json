@@ -30,5 +30,16 @@
   "Export activities to a folder": "将活动导出到文件夹",
   "Export here": "导出到这里",
   "COROS CSV comes from your COROS account. Sign in to COROS on Connections, in Connected mode.": "COROS CSV 来自你的 COROS 账户。请在“连接”中登录 COROS，并使用联网模式。",
-  "COROS didn't give a CSV for this activity.": "COROS 没有提供此活动的 CSV。"
+  "COROS didn't give a CSV for this activity.": "COROS 没有提供此活动的 CSV。",
+  "Trim saved.": "裁剪已保存。",
+  "Original restored.": "已恢复原始记录。",
+  "Move a handle to trim the start or end, or cut out a middle section.": "拖动滑块裁剪开头或结尾，或剪掉中间一段。",
+  "That trim leaves nothing of the recording. Keep a little more.": "此裁剪没有留下任何记录内容。请多保留一些。",
+  "Trimmed": "已裁剪",
+  "Trim activity": "裁剪活动",
+  "Trim the recording's start, end or a middle section. The original stays on this computer until you restore it.": "裁剪记录的开头、结尾或中间一段。原始记录会保留在这台电脑上，直到你恢复它。",
+  "Route preview": "路线预览",
+  "This activity has no recording to trim.": "此活动没有可裁剪的记录。",
+  "The trim couldn't be saved. Try again.": "无法保存裁剪。请重试。",
+  "The original couldn't be restored. Try again.": "无法恢复原始记录。请重试。"
 }

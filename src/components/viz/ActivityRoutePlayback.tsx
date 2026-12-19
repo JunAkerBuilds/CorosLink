@@ -22,7 +22,7 @@ const TICK_MS = 60;
  * time-of-day lighting. With no map token the host app's own map draws it (`platformSlots.activityMap`); one without
  * coordinates (the sample athlete), or with neither, gets the sketch in a 760 × 420 box.
  */
-export function ActivityRoutePlayback({ route, distanceM, startedAt, at, span, label, hue, n, index, onIndex, readout, sample }: {
+export function ActivityRoutePlayback({ route, distanceM, startedAt, at, span, label, hue, n, index, onIndex, readout, sample, extraControl }: {
   route: readonly RoutePoint[];
   distanceM: number;
   /** When the activity started, for the light on the map. */
@@ -39,6 +39,8 @@ export function ActivityRoutePlayback({ route, distanceM, startedAt, at, span, l
   readout: { label: string; value: ReactNode; color?: string }[];
   /** The sample athlete's sketch has a river and a park drawn in; a real route has only the grid. */
   sample?: boolean;
+  /** Extra map control shown beside "Show the whole route" (the desktop's Trim activity). */
+  extraControl?: ReactNode;
 }) {
   const [zoom, setZoom] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -148,8 +150,11 @@ export function ActivityRoutePlayback({ route, distanceM, startedAt, at, span, l
             <div className="ad-map-bottom">
               <button type="button" className="ad-map-pill" aria-pressed={follow} onClick={() => setFollow((v) => !v)}>{t("Follow the marker")}</button>
               <button type="button" className="ad-map-pill" onClick={() => { setFollow(false); setFit((v) => v + 1); }}>{t("Show the whole route")}</button>
+              {extraControl}
             </div>
           </>
+        ) : waiting ? null : extraControl ? (
+          <div className="ad-map-bottom">{extraControl}</div>
         ) : null}
       </div>
       <div className="ad-play">
