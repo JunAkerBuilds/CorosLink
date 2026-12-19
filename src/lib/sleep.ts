@@ -261,7 +261,7 @@ export function summarise(nights: readonly SleepRecord[]): PeriodSummary {
     bedSpread: spread,
     regularity: spread == null ? null : spread < 20 ? msg("Steady") : spread < 40 ? msg("Fairly steady") : msg("Irregular"),
     napMinutes: facts.reduce((p, f) => p + f.napMinutes, 0),
-    debt: facts.reduce((p, f) => p + (f.asleep != null ? Math.max(0, 420 - f.asleep) : 0), 0),
+    debt: facts.reduce((p, f) => p + (f.asleep != null ? Math.max(0, SLEEP_NEED - f.asleep - f.napMinutes) : 0), 0),
     shortNights: facts.filter((f) => f.asleep != null && f.asleep < 360).length,
     efficiency: avgOf(facts, (f) => f.efficiency),
     best: scored.length ? scored.reduce((p, n) => (n.score! > p.score! ? n : p), scored[0]) : null,

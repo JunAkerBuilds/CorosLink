@@ -94,7 +94,7 @@ export function weatherFrom(answer: unknown, start: string, finish: string): Wea
   set("gustKmh", at("wind_gusts_10m", start));
   const dir = series("wind_direction_10m")?.[Math.floor(minutesFrom(day, start) / 60)];
   if (dir != null && Number.isFinite(dir)) w.windFrom = compass(dir);
-  if (finish.slice(0, 13) !== start.slice(0, 13)) set("finishTempC", at("temperature_2m", finish));
+  if (finish !== start) set("finishTempC", at("temperature_2m", finish));
   const code = series("weather_code")?.[Math.floor(minutesFrom(day, start) / 60)];
   if (code != null && Number.isFinite(code) && sky(code)) { w.sky = sky(code); const kind = skyKind(code); if (kind) w.skyKind = kind; }
   w.source = t("Open-Meteo · where the route starts");

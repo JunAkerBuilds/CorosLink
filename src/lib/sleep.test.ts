@@ -68,6 +68,10 @@ describe("sleep maths", () => {
     expect(s.debt).toBe(20 + 120);
     expect(s.shortNights).toBe(1);
     expect(s.best?.score).toBe(80);
+    // Naps count towards the night, as in tonightPlan.
+    const napped = summarise([base({ score: 80, segments: [{ stage: "light", minutes: 360 }], naps: [{ startMinute: 13 * 60, minutes: 30, points: null }] })]);
+    expect(napped.napMinutes).toBe(30);
+    expect(napped.debt).toBe(30);
   });
 
   it("splits nights after training from nights after rest, skipping unknown days", () => {
