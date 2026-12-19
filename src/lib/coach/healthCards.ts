@@ -52,14 +52,16 @@ export function readinessCard(items: AthleteItems, clock: Clock, id: string, inp
   // Use calendar keys, including across DST changes. The local calculator reads the Date's calendar day.
   const now = today(clock);
   const on = (day: string) => readinessDetailOf(items.days, items.nights, items.feelByDay?.[day], new Date(day + "T12:00:00"));
-  const detail = on(now);
-  if (!detail) return { error: "there isn't enough HRV and sleep from the phone yet to work out readiness (it needs two weeks of nights). Say so." };
+  // Today; else the latest day the phone sent within the recent window, drawn under that day's date.
+  const day = daysUpTo(items, now).map((d) => d.day).filter((d) => d >= shiftDay(now, -RECENT)).reverse().find((d) => on(d) != null);
+  const detail = day ? on(day) : undefined;
+  if (!day || !detail) return { error: "there isn't enough HRV and sleep from the phone yet to work out readiness (it needs two weeks of nights). Say so." };
   // As on the dashboard, a synced training view takes precedence over a local estimate.
   const score = items.training?.readiness?.score ?? detail.score;
   const cap = score === detail.score ? detail.cap : undefined;
   const week = Array.from({ length: 7 }, (_, k) => {
-    const day = shiftDay(now, k - 6);
-    return { day, score: k === 6 ? score : on(day)?.score ?? null };
+    const at = shiftDay(day, k - 6);
+    return { day: at, score: k === 6 ? score : on(at)?.score ?? null };
   });
   const yesterday = week[5].score;
   const parts = [...detail.parts].sort((a, b) => a.score - b.score).slice(0, 3)
@@ -213,12 +215,13 @@ function body(items: AthleteItems, clock: Clock, base: Pick<MetricCard, "id" | "
   const weighed = weighIns(items, clock, now);
   const last = weighed[weighed.length - 1];
   if (!last) return { error: "no weigh-ins have reached this computer. Say so." };
-  // The 90 days up to the latest weigh-in.
+  // The 90 days up to the latest weigh-in, and how long the weigh-ins shown actually span.
   const span = weighed.filter((m) => m.day > shiftDay(last.day, -90));
   const first = span[0];
+  const spanDays = Math.max(1, daysApart(first.day, last.day));
   const change = r1(weightIn(last.weightKg) - weightIn(first.weightKg));
   // Slow and steady: no more than half a percent of body weight a week, the pace that keeps muscle.
-  const weeks = Math.max(1, daysApart(first.day, last.day) / 7);
+  const weeks = Math.max(1, spanDays / 7);
   const steady = change !== 0 && Math.abs(last.weightKg - first.weightKg) / weeks <= 0.005 * last.weightKg;
   // The trend: a straight line through the 90 days' weigh-ins.
   const xs = span.map((_, i) => i), ys = span.map((m) => weightIn(m.weightKg));
@@ -236,9 +239,9 @@ function body(items: AthleteItems, clock: Clock, base: Pick<MetricCard, "id" | "
       kind: "metric", metric: "body", ...base, eyebrow: t("Body"), when: last.day === now ? t("This morning") : shownDay(last.day),
       value: String(r1(weightIn(last.weightKg))), unit: weightUnit(),
       status: span.length > 1
-        ? (change === 0 ? t("Steady over {n} days", { n: 90 })
-          : steady ? t("{change} {unit} in {n} days, slow and steady", { change: signed1(change), unit: weightUnit(), n: 90 })
-          : t("{change} {unit} in {n} days", { change: signed1(change), unit: weightUnit(), n: 90 }))
+        ? (change === 0 ? t("Steady over {n} days", { n: spanDays })
+          : steady ? t("{change} {unit} in {n} days, slow and steady", { change: signed1(change), unit: weightUnit(), n: spanDays })
+          : t("{change} {unit} in {n} days", { change: signed1(change), unit: weightUnit(), n: spanDays }))
         : undefined,
       statusHue: "mint",
       tiles: [
@@ -248,7 +251,7 @@ function body(items: AthleteItems, clock: Clock, base: Pick<MetricCard, "id" | "
         ] : []),
         ...ageTile,
       ],
-      ...(span.length > 1 ? { line: { values: ys.map(r1), trend: [r1(my - slope * mx), r1(my + slope * (xs.length - 1 - mx))] as [number, number], dots: true, hue: "mint" as const, ticks: [shownDayMonth(first.day), t("Last {n} days", { n: 90 }), endTick(last.day, now)] as [string, string, string] } } : {}),
+      ...(span.length > 1 ? { line: { values: ys.map(r1), trend: [r1(my - slope * mx), r1(my + slope * (xs.length - 1 - mx))] as [number, number], dots: true, hue: "mint" as const, ticks: [shownDayMonth(first.day), t("Last {n} days", { n: spanDays }), endTick(last.day, now)] as [string, string, string] } } : {}),
       href: "/body", hrefLabel: t("Open body"),
     },
   };

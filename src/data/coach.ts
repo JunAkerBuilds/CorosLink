@@ -1471,7 +1471,7 @@ async function applyOp(op: PlanOp): Promise<PlanUndo> {
     put("gym.planned", op.plannedId, plannedBody(op.plannedId, op.routineId, op.day));
     return { undo: "gym_remove", plannedId: op.plannedId };
   }
-  if (op.op === "add_workout") return (await placeWorkout(op.day, { workout: op.workout, hub: op.hub, detail: op.detail, load: op.load })).undo;
+  if (op.op === "add_workout") return (await placeWorkout(op.day, { workout: op.workout, hub: op.hub, detail: op.detail, metres: op.metres, load: op.load })).undo;
   const e = op.entry;
   if (e.source === "coros" && e.coros) {
     if (!(await hubConnected())) throw new Error(t("Connect COROS Training Hub on the Connections page to change the COROS calendar."));
