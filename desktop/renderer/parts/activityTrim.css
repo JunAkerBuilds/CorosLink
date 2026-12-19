@@ -29,7 +29,8 @@
 }
 .at-stat span { font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .at-stat b { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.at-hint { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.at-hint { margin: 0; min-height: 18px; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.at-hint[data-bad] { color: var(--h-rose-ink); font-weight: 600; }
 .at-error { margin: 0; font-size: 13px; font-weight: 600; color: var(--h-rose-ink); }
 .at-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 2px; }
 .at-grow { flex: 1 1 auto; }

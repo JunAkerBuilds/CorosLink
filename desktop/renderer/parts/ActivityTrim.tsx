@@ -218,7 +218,7 @@ export function ActivityTrimMenu({ id, variant = "default" }: { id: string; vari
     }
   };
 
-  const row = preview?.row ?? null;
+  const row = preview?.row ?? base?.row ?? null;
   const stats: { label: string; value: string }[] = [];
   if (row) {
     stats.push({ label: t("Distance"), value: row.distanceM != null ? formatDistance(row) : "—" });
@@ -230,9 +230,11 @@ export function ActivityTrimMenu({ id, variant = "default" }: { id: string; vari
     if (row.elevationGainM != null) stats.push({ label: t("Elevation gain"), value: `${Math.round(heightIn(row.elevationGainM))} ${heightUnit()}` });
   }
   const canApply = !!preview?.ok && !preview.noop && !busy;
-  const hint = preview?.noop
-    ? t("Move a handle to trim the start or end, or cut out a middle section.")
-    : preview && !preview.ok ? t("That trim leaves nothing of the recording. Keep a little more.") : null;
+  const invalidTrim = !!preview && !preview.ok;
+  // Kept on screen whether or not the trim has changed: hiding it made the dialog jump in height.
+  const hint = invalidTrim
+    ? t("That trim leaves nothing of the recording. Keep a little more.")
+    : t("Move a handle to trim the start or end, or cut out a middle section.");
 
   const trigger = variant === "map" ? (
     <button type="button" className="ad-map-pill at-trim-pill" data-trimmed={status.trimmed || undefined}
@@ -295,9 +297,8 @@ export function ActivityTrimMenu({ id, variant = "default" }: { id: string; vari
               ) : null}
               <div className="at-stats" aria-live="polite">
                 {stats.map((s) => <div key={s.label} className="at-stat"><span>{s.label}</span><b>{s.value}</b></div>)}
-                {!stats.length ? <span className="at-hint">{hint}</span> : null}
               </div>
-              {stats.length && hint ? <p className="at-hint">{hint}</p> : null}
+              <p className="at-hint" data-bad={invalidTrim || undefined}>{hint}</p>
               {error ? <p className="at-error" role="alert">{error}</p> : null}
               <div className="at-foot">
                 {data.hasOriginal && data.trimmed ? (
