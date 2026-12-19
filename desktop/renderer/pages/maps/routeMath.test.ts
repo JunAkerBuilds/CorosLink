@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useUnitsNow } from "@/lib/units";
-import { quadkey, mapAreasRefusal, mapAreasTested, tileAt, tileBounds } from "../../../maps/types";
-import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, terrain, withAnswers, withMovedLegs } from "./routeMath";
+import { quadkey, mapAreasRefusal, mapAreasTested, tileAt, tileBounds, type TrackPoint } from "../../../maps/types";
+import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, terrain, trimRoute, withAnswers, withMovedLegs } from "./routeMath";
 import { haversine, lengthM, place, shapeOutline, textOutline } from "./sketchShapes";
 
 afterEach(() => useUnitsNow("metric"));
@@ -78,6 +78,54 @@ describe("route sums", () => {
     // A line without heights shares the saved climb by length, as before.
     const flat = splitLegs({ ...route, points: points.map(([a, b]) => [a, b] as [number, number]) }, [[47, -122], [47.004, -122], [47.008, -122]]);
     expect(flat.map((l) => Math.round(l.ascentM))).toEqual([100, 100]);
+  });
+
+  it("trims the start and end independently, interpolating ends and keeping heights", () => {
+    const points: [number, number, number][] = Array.from({ length: 11 }, (_, i) => [47 + i * 0.001, -122, i * 10]);
+    const total = haversine([47, -122], [47.01, -122]);
+    const route = { points, distanceM: total, ascentM: 100, descentM: 0,
+      makeup: { ways: [{ kind: "path" as const, meters: total }], surfaces: [{ kind: "paved" as const, meters: total }], busyMeters: 0, retracedMeters: 0 } };
+    // Keep the middle half: the new ends are on the line, with heights interpolated.
+    const middle = trimRoute(route, { from: 0.25, to: 0.75 })!;
+    expect(middle.points).toHaveLength(7);
+    expect(middle.points[0][0]).toBeCloseTo(47.0025, 6);
+    expect(middle.points[0][2]).toBeCloseTo(25, 5);
+    expect(middle.points.at(-1)![0]).toBeCloseTo(47.0075, 6);
+    expect(middle.points.at(-1)![2]).toBeCloseTo(75, 5);
+    expect(middle.points[3][0]).toBeCloseTo(47.005, 6);
+    expect(middle.distanceM).toBeCloseTo(haversine([47.0025, -122], [47.0075, -122]), 0);
+    expect(middle.ascentM).toBeCloseTo(50, 5);
+    expect(middle.descentM).toBe(0);
+    expect(middle.makeup).toBeUndefined();
+    // A route without heights keeps its share of the original climb.
+    const flat = { points: points.map(([lat, lon]) => [lat, lon] as [number, number]), distanceM: total, ascentM: 100, descentM: 40 };
+    const cutFlat = trimRoute(flat, { from: 0.25, to: 0.75 })!;
+    expect(cutFlat.distanceM).toBeCloseTo(total / 2, 0);
+    expect(cutFlat.ascentM).toBeCloseTo(50, 5);
+    expect(cutFlat.descentM).toBeCloseTo(20, 5);
+  });
+
+  it("cuts a middle section out and bridges the two kept sides", () => {
+    const zig: TrackPoint[] = [[0, 0, 0], [0, 0.002, 10], [0.002, 0.002, 20], [0.002, 0, 30], [0, 0, 40]];
+    const route = { points: zig, distanceM: 900, ascentM: 40, descentM: 0 };
+    const full = trimRoute(route, { from: 0.05, to: 0.95 })!;
+    const cut = trimRoute(route, { from: 0.05, to: 0.95, cut: { from: 0.2, to: 0.8 } })!;
+    expect(cut.points.length).toBeLessThan(full.points.length);
+    expect(cut.distanceM).toBeLessThan(full.distanceM - 200);
+    expect(cut.points[0]).toEqual(full.points[0]);
+    expect(cut.points.at(-1)).toEqual(full.points.at(-1));
+    // The detour corner around distance 2/4 is gone; the bridge joins the two kept ends directly.
+    expect(cut.points.some((p) => Math.abs(p[0] - 0.002) < 1e-9 && Math.abs(p[1] - 0.002) < 1e-9)).toBe(false);
+    expect(cut.points.some((p) => Math.abs(p[0] - 0.002) < 1e-9)).toBe(false);
+    expect(cut.makeup).toBeUndefined();
+  });
+
+  it("refuses a trim with no length", () => {
+    const route = { points: [[47, -122], [47.001, -122]] as [number, number][], distanceM: 111, ascentM: 0, descentM: 0 };
+    expect(trimRoute(route, { from: 0.5, to: 0.5 })).toBeNull();
+    expect(trimRoute(route, { from: 0.7, to: 0.2 })).toBeNull();
+    expect(trimRoute({ ...route, points: [[47, -122]] }, { from: 0, to: 1 })).toBeNull();
+    expect(trimRoute({ ...route, points: [[47, -122], [47, -122]] }, { from: 0, to: 1 })).toBeNull();
   });
 
   it("profiles heights along the line and finds the point at a distance", () => {

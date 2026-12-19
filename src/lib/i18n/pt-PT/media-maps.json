@@ -724,5 +724,13 @@
   "Pick your watch to see the size": "Escolha o seu relógio para ver o tamanho",
   "Downloading {name}": "A transferir {name}",
   "Download to this computer": "Transferir para este computador",
-  "No watch needed. Plug it in later to copy them over.": "Não é preciso o relógio. Ligue-o mais tarde para os copiar."
+  "No watch needed. Plug it in later to copy them over.": "Não é preciso o relógio. Ligue-o mais tarde para os copiar.",
+  "Trim route": "Cortar percurso",
+  "Keep from": "Manter de",
+  "Keep to": "Manter até",
+  "Cut out a middle section": "Cortar um troço do meio",
+  "Cut from": "Cortar de",
+  "Cut to": "Cortar até",
+  "Keep at least two points": "Mantenha pelo menos dois pontos",
+  "Apply trim": "Aplicar corte"
 }
