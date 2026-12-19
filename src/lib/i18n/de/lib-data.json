@@ -653,6 +653,7 @@
   "Pace /100 m": "Pace /100 m",
   "Pace for each of {n} kilometres as bars, with heart rate from {low} to {high} bpm over them": "Pace für jeden der {n} Kilometer als Balken, darüber die Herzfrequenz von {low} bis {high} bpm",
   "Pace per kilometre for both, the first {n} kilometres": "Pace pro Kilometer für beide, die ersten {n} Kilometer",
+  "Pace {range}": "Pace {range}",
   "Paces go from 1:00 to 60:00 per km, fast to slow.": "Pace reicht von 1:00 bis 60:00 pro km, schnell bis langsam.",
   "Pairing with C-LINK Desktop": "Kopplung mit C-LINK Desktop",
   "Partly cloudy": "Teilweise bewölkt",

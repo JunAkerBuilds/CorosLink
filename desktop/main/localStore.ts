@@ -222,7 +222,12 @@ export class LocalStore {
    */
   replaceWith(items: readonly Seed[], now = new Date()): void {
     // Counted like a push: the stored body's UTF-8 bytes (not JS string length), and only plain object bodies.
-    const fit = items.filter((i) => COLLECTION.test(i.collection) && ID.test(i.id) && isBag(i.body) && Buffer.byteLength(canonical(i.body)) <= MAX_ITEM);
+    const fit = items.filter((i) => {
+      if (!COLLECTION.test(i.collection) || !ID.test(i.id) || !isBag(i.body)) return false;
+      // A body JSON can't write (a broken toJSON, a cycle, a BigInt) fails the restore before anything is wiped.
+      JSON.stringify(i.body);
+      return Buffer.byteLength(canonical(i.body)) <= MAX_ITEM;
+    });
     this.inTransaction(() => {
       this.wipeRows();
       this.seedRows(fit, now);

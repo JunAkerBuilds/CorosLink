@@ -80,7 +80,7 @@ describe("Coach conversations from the account", () => {
     const malformed = { id: "m", from: "coach", blocks: [null, { kind: "planDraft", id: "p", draft: null }] } as unknown as CoachMessage;
     expect(lightForHistory(malformed)).toMatchObject({ id: "m", blocks: [{ kind: "note", text: "Built a new plan." }] });
     const good = { id: "g", from: "coach", blocks: [{ kind: "planDraft", id: "p", draft: { name: "5K", weeks: 4, workouts: [{ day: "2026-11-20" }], start: "2026-11-20" } }] } as unknown as CoachMessage;
-    expect(lightForHistory(good).blocks[0]).toMatchObject({ kind: "note", text: "Built a new plan “5K”: 4 weeks, 1 workouts from 2026-11-20; not saved yet" });
+    expect(lightForHistory(good)).toMatchObject({ blocks: [{ kind: "note", text: "Built a new plan “5K”: 4 weeks, 1 workouts from 2026-11-20; not saved yet" }] });
   });
   it("groups by how many days ago and writes item ids that sort", () => {
     expect(groupOf(new Date(2026, 10, 17, 23).getTime(), NOW)).toBe("This week");
