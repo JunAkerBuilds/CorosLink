@@ -20,7 +20,7 @@ const shown = (kind: HubIntensity["kind"], v: number): number => {
 };
 const NAMES: Partial<Record<HubIntensity["kind"], string>> = {
   heartRate: msg("Heart rate"), power: msg("Power"), speed: msg("Speed"), cadence: msg("Cadence"), weight: msg("Weight"),
-  rpe: "RPE", stroke: msg("Stroke"), grade: msg("Grade"), bodyweight: msg("Bodyweight"),
+  pace: msg("Pace"), effortPace: msg("Effort Pace"), rpe: "RPE", stroke: msg("Stroke"), grade: msg("Grade"), bodyweight: msg("Bodyweight"),
 };
 const HR_BASIS_LABEL: Record<HubHeartBasis, string> = {
   maxHr: msg("% Max Heart Rate"), reserve: msg("% Heart Rate Reserve"), lthr: msg("% Lactate Threshold HR"),
@@ -40,11 +40,11 @@ export function intensityLabel(i: HubIntensity): string {
     return name;
   }
   if (i.low == null) return name;
-  if (i.kind === "effortPace") {
+  if (i.kind === "pace" || i.kind === "effortPace") {
     const low = Math.min(i.low, i.high ?? i.low), high = Math.max(i.low, i.high ?? i.low);
     const fmt = (v: number) => clockText(paceIn(v), v % 1 ? 2 : 0);
     const range = high !== low ? `${fmt(low)}–${fmt(high)} ${paceUnitLabel()}` : `${fmt(low)} ${paceUnitLabel()}`;
-    return t("Effort Pace {range}", { range });
+    return i.kind === "effortPace" ? t("Effort Pace {range}", { range }) : t("Pace {range}", { range });
   }
   const range = i.high != null && i.high !== i.low ? `${shown(i.kind, i.low)}–${shown(i.kind, i.high)}` : `${shown(i.kind, i.low)}`;
   if (i.kind === "heartRatePercent") return `${range} ${t(HR_BASIS_LABEL[i.basis ?? "maxHr"])}`;
