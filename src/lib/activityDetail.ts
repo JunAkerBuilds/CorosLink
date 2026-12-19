@@ -565,15 +565,29 @@ export function pacingFinding(split: number): Finding {
 
 // -------------------------------------------------------------------- ride
 
+/** Seconds a recording covers after collapsing stops: a gap far over the usual sample step counts as one step, as trackOf does. */
+function movingAxis(time: readonly number[]): { moving: number[]; span: number } {
+  const n = time.length;
+  if (n < 2) return { moving: [0], span: 0 };
+  const gaps = time.slice(1).map((tm, i) => tm - time[i]);
+  const positive = gaps.filter((g) => g > 0).sort((a, b) => a - b);
+  const step = positive.length ? positive[Math.floor(positive.length / 2)] : 0;
+  const moving = [0];
+  for (let i = 1; i < n; i++) {
+    const gap = Math.max(0, gaps[i - 1]);
+    moving.push(moving[i - 1] + (step > 0 && gap > 3 * step ? step : gap));
+  }
+  return { moving, span: moving[n - 1] };
+}
+
 /** Normalized power: the fourth root of the mean fourth power of a 30-second rolling average. Null under 30 s. */
 export function normalizedPower(time: readonly number[], power: readonly number[]): number | null {
-  const n = time.length;
-  if (n < 2) return null;
-  const span = Math.floor(time[n - 1] - time[0]);
-  if (span < 30) return null;
-  // Once a second, so the 30-second window means the same whatever the recording interval.
+  const { moving, span } = movingAxis(time);
+  if (moving.length < 2 || span < 30) return null;
+  const whole = Math.floor(span);
+  // Once a second of moving time, so the 30-second window means the same whatever the recording interval and stops count as no effort.
   const each: number[] = [];
-  for (let s = 0; s <= span; s++) each.push(Math.max(0, valueAt(time, power, time[0] + s)));
+  for (let s = 0; s <= whole; s++) each.push(Math.max(0, valueAt(moving, power, s)));
   let window = 0, total = 0, count = 0;
   for (let i = 0; i < each.length; i++) {
     window += each[i];
@@ -590,10 +604,9 @@ export function powerNumbers(track: Track, power: readonly number[], ftp: number
   const avg = sum(power.map((p, i) => Math.max(0, p) * track.dt[i])) / tm;
   const np = normalizedPower(track.time, power);
   const intensity = np != null && ftp ? np / ftp : null;
-  const seconds = track.time[track.n - 1] - track.time[0];
   return {
     np, avg, max: Math.max(...power), intensity,
-    stress: np != null && ftp && intensity != null ? ((seconds * np * intensity) / (ftp * 3600)) * 100 : null,
+    stress: np != null && ftp && intensity != null ? ((tm * np * intensity) / (ftp * 3600)) * 100 : null,
     variability: np != null && avg > 0 ? np / avg : null,
   };
 }

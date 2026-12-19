@@ -264,6 +264,18 @@ describe("ride power and climbs", () => {
     expect(powerNumbers(track, surging, null).intensity).toBeNull();
   });
 
+  it("leaves pause gaps out of normalized power and training stress", () => {
+    const time = [0, 1, 2, 3, 400, 401, 402], power = time.map(() => 200);
+    const streams: Streams = { axis: "time", x: time, pace: null, hr: null, elevation: null, cadence: null, power };
+    const track = trackOf(streams, "Ride", 402);
+    expect(track.dt.reduce((a, b) => a + b, 0)).toBe(6);
+    expect(normalizedPower(time, power)).toBeNull();
+    const numbers = powerNumbers(track, power, 200);
+    expect(numbers.avg).toBeCloseTo(200, 6);
+    expect(numbers.np).toBeNull();
+    expect(numbers.stress).toBeNull();
+  });
+
   it("finds the three hills of the sample ride and nothing on the flat", () => {
     const ride = sampleActivityDetail("2026-11-10-hill-ride")!;
     const climbs = findClimbs(trackOf(ride.streams!, "Ride", ride.activity.durationS), ride.streams!);

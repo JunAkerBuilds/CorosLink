@@ -22,7 +22,7 @@ const recording = (d: number, seconds: number, at: (t: number) => { hr?: number;
 };
 
 describe("which sports", () => {
-  it("counts a family with 15% of the time or four sessions, most time first", () => {
+  it("sums a family with 15% of the time or four sessions, most time first", () => {
     const acts = [
       ...[1, 8, 15, 22].map((d) => act("run", d, 10, 60)),
       act("ride", 3, 60, 150), act("ride", 10, 60, 150),
@@ -32,6 +32,11 @@ describe("which sports", () => {
     // Riding 300 min, running 240, strength 60 (four sessions), swimming 20 of 620 (3%, one session).
     expect(detectSports(acts, NOW)).toEqual(["ride", "run", "strength"]);
     expect(includesSport(["ride", "run"], "swim")).toBe(false);
+  });
+
+  it("leaves out under-a-minute blips when choosing the sports", () => {
+    const blips = [1, 2, 3, 4].map((d) => act("strength", d, 0, 0.5));
+    expect(detectSports(blips, NOW)).toEqual([]);
   });
 
   it("shows everything while nothing is known, and ignores what is older than 90 days", () => {
@@ -330,12 +335,25 @@ describe("climbs in a ride's recording", () => {
     expect(climbCategory(climb)).toBe("2");
   });
 
+  it("splits a day into whole percents that sum to 100 and never go negative", () => {
+    expect(sharePercents({ low: 3600, moderate: 2400, high: 1200 })).toEqual([50, 33, 17]);
+    expect(sharePercents({ low: 0, moderate: 1818, high: 1782 })).toEqual([0, 51, 49]);
+  });
+
   it("leaves out rollers, false flats and recordings with no height", () => {
     // 20 m rollers; a 2% drag gaining 200 m; a gap-ridden stream.
     expect(findClimbs(ride(3, 20_000, (m) => 100 + 10 * Math.sin(m / 300)))).toEqual([]);
     expect(findClimbs(ride(3, 10_000, (m) => 100 + m * 0.02))).toEqual([]);
     expect(findClimbs(ride(3, 10_000, () => null))).toEqual([]);
     expect(findClimbs({ id: "x", at: NOW, t: [0, 10, 20] })).toEqual([]);
+  });
+
+  it("starts a climb again when the road dips below a shallow start", () => {
+    // 1 m bump, a 9 m dip below the start (under the 10 m close threshold), then a 33 m, 550 m climb at 6%.
+    const values = [100, 101, 92, 95, 98, 101, 104, 107, 110, 113, 116, 119, 122, 125];
+    const rec: Recording = { id: "dip", at: NOW, t: values.map((_, i) => i * 10), dist: values.map((_, i) => i * 50), elev: values };
+    // The 3 m run-in trim starts the climb at 95 m, leaving 30 m over 500 m (6%).
+    expect(findClimbs(rec)).toMatchObject([{ gainM: 30, meters: 500 }]);
   });
 
   it("keeps two climbs apart when the road drops between them, and reads through a gap", () => {

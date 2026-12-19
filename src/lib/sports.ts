@@ -72,7 +72,7 @@ export function detectSports(acts: readonly SportAct[], now: Date, days = DETECT
   const seconds = new Map<Family, number>(), sessions = new Map<Family, number>();
   for (const a of acts) {
     const at = a.at.getTime();
-    if (at < from || at > now.getTime()) continue;
+    if (isBlip(a) || at < from || at > now.getTime()) continue;
     seconds.set(a.family, (seconds.get(a.family) ?? 0) + Math.max(0, a.seconds));
     sessions.set(a.family, (sessions.get(a.family) ?? 0) + 1);
   }
@@ -284,12 +284,16 @@ export function intensityBalance(acts: readonly SportAct[], recordings: Readonly
   return { ...seconds, measured, estimated, pattern };
 }
 
-/** The three shares as whole percents that add up to 100. */
+/** The three shares as whole percents that add up to 100, using the largest remainder so none can go negative. */
 export function sharePercents(s: IntensitySeconds): [number, number, number] {
   const total = s.low + s.moderate + s.high;
   if (!(total > 0)) return [0, 0, 0];
-  const moderate = Math.round((s.moderate / total) * 100), high = Math.round((s.high / total) * 100);
-  return [100 - moderate - high, moderate, high];
+  const exact = [s.low / total * 100, s.moderate / total * 100, s.high / total * 100];
+  const out = exact.map(Math.floor);
+  let left = 100 - sum(out);
+  const order = [0, 1, 2].sort((a, b) => (exact[b] - out[b]) - (exact[a] - out[a]) || a - b);
+  for (let i = 0; left > 0; i++, left--) out[order[i % 3]]++;
+  return out as [number, number, number];
 }
 
 /* ───────────── What each run was ───────────── */
@@ -477,7 +481,7 @@ export function findClimbs(rec: Pick<Recording, "id" | "at" | "t" | "dist" | "el
     const here = e(at[k]), high = e(at[top]);
     if (here > high) top = k;
     else if (high - here > Math.max(10, 0.2 * (high - e(at[start])))) { close(); start = k; top = k; }
-    else if (top === start && here < e(at[start])) { start = k; top = k; }
+    else if (here < e(at[start])) { start = k; top = k; }
   }
   close();
   return out;
