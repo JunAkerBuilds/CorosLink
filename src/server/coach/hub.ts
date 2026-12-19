@@ -38,6 +38,14 @@ export async function calendarDays(session: HubSession, from: string, to: string
 }
 
 /**
+ * The Training Hub client for one Coach answer: every request stops when the athlete stops the answer or after
+ * `timeoutMs` (the initial optional reads had their own 2 s budget; Coach's tools get the same per request).
+ */
+export function coachHub(signal: AbortSignal, timeoutMs = 2000): TrainingHub {
+  return new TrainingHub((url, init) => fetch(url, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) }));
+}
+
+/**
  * The reads Coach's tools may ask for while answering, each made at most once per answer. A failure is
  * returned as words, so the tool can tell the model what it couldn't read.
  */

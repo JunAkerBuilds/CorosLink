@@ -120,7 +120,13 @@ export function patchWatchfaceSimulation(current: WatchfaceSimulation, value: un
 
 export function activeSimulationScenario(state: WatchfaceSimulation): WatchfacePreviewScenario | undefined {
   if (!state.enabled) return undefined;
-  return { dateTime: state.dateTime, values: state.values, weather: state.weather, chartHistory: state.chartHistory };
+  return {
+    dateTime: state.dateTime,
+    values: state.values,
+    weather: state.weather,
+    chartHistory: state.chartHistory,
+    ...(state.chartProgress !== undefined ? { chartProgress: state.chartProgress } : {})
+  };
 }
 
 export function simulationStudioOptions(scenario?: WatchfacePreviewScenario): Partial<WatchfaceStudioOptions> {

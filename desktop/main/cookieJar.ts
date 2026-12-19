@@ -38,10 +38,17 @@ export class CookieJar {
     return cookie;
   }
 
-  /** A cookie the request at `path` would carry: its own path has to be a prefix, as in a browser. */
+  /** `/api/hub` matches itself and `/api/hub/...`, not a sibling `/api/hubness` (RFC 6265 path-match). */
+  private static pathMatches(cookiePath: string, requestPath: string): boolean {
+    if (requestPath === cookiePath) return true;
+    if (!requestPath.startsWith(cookiePath) || cookiePath.endsWith("/")) return requestPath.startsWith(cookiePath);
+    return requestPath[cookiePath.length] === "/";
+  }
+
+  /** A cookie the request at `path` would carry: its own path has to match on a segment boundary, as in a browser. */
   get(name: string, path: string): string | undefined {
     const cookie = this.live(name);
-    return cookie && path.startsWith(cookie.path) ? cookie.value : undefined;
+    return cookie && CookieJar.pathMatches(cookie.path, path) ? cookie.value : undefined;
   }
 
   all(path: string): { name: string; value: string }[] {

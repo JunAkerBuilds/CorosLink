@@ -91,4 +91,14 @@ describe("best efforts card", () => {
     expect(await runTool("show_best_efforts", {}, ctx)).toMatchObject({ block: { kind: "bests" } });
     expect(await runTool("show_best_efforts", { sport: "swim" }, ctx)).toMatchObject({ isError: true });
   });
+
+  it("shows swim personal bests the phone sent under the sport name swim", () => {
+    const swim = athleteItems([
+      ...activity("swim-1", 10, pieces([[100, 2, 140]]), "poolSwim"),
+      { collection: "view.training", id: "t", body: { bests: [{ name: "400 m", meters: 400, seconds: 400, at: NOW_REF - 20 * 86400, sport: "swim", activityId: "swim-1" }] } },
+    ], NOW);
+    const made = bestsCard(swim, clock, "s", { sport: "swim" });
+    if ("error" in made) throw new Error(made.error);
+    expect(made.card.rows.find((r) => r.label === "400 m")?.allTime).toBe("6:40.00");
+  });
 });

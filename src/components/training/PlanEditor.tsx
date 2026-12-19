@@ -519,9 +519,10 @@ function PhaseRow({ phase, onChange, onRemove }: { phase: TrainingPlanPhase; onC
         {PHASE_KINDS.map((option) => <option key={option} value={option}>{t(PHASE_LABELS[option])}</option>)}
       </Select>
       <span className="sr-only">{t("Weeks")}</span>
-      <WeekBox label={t("{phase} first week", { phase: label })} value={phase.startWeek} onCommit={(startWeek) => onChange((p) => ({ ...p, startWeek, endWeek: Math.max(startWeek, p.endWeek) }))} />
+      {/* Keyed by the week too, so parent normalisation and undo/redo reset an open field to the current value. */}
+      <WeekBox key={`start:${phase.id}:${phase.startWeek}`} label={t("{phase} first week", { phase: label })} value={phase.startWeek} onCommit={(startWeek) => onChange((p) => ({ ...p, startWeek, endWeek: Math.max(startWeek, p.endWeek) }))} />
       <span aria-label={t("to")}>–</span>
-      <WeekBox label={t("{phase} last week", { phase: label })} value={phase.endWeek} onCommit={(endWeek) => onChange((p) => ({ ...p, endWeek, startWeek: Math.min(p.startWeek, Math.max(1, endWeek)) }))} />
+      <WeekBox key={`end:${phase.id}:${phase.endWeek}`} label={t("{phase} last week", { phase: label })} value={phase.endWeek} onCommit={(endWeek) => onChange((p) => ({ ...p, endWeek, startWeek: Math.min(p.startWeek, Math.max(1, endWeek)) }))} />
       <button type="button" className="pl-icon" aria-label={t("Remove {phase} phase", { phase: label })} onClick={onRemove}><Icon d={ICONS.close} size={16} width={2} /></button>
     </div>
   );

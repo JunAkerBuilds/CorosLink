@@ -6,7 +6,7 @@
 import type { BriefCard, CoachBlock, CoachSource, DebriefCard, NoteLine, QuestionCard } from "@/data/coach";
 import type { HubExercise, HubSavedWorkout, HubSport } from "@/data/hub";
 import type { SavedWorkout } from "@/data/workouts";
-import type { Sport } from "@/lib/workout";
+import { expand, type Sport } from "@/lib/workout";
 import { compareCard, fuelCard, fuelTargetsOn, planCheckCard, recapCard, todayCard, trendCard } from "./cards";
 import { msg, t, tx } from "@/lib/i18n";
 import { finite, isDay, quoted, shiftDay, shownDay, today, type AthleteItems, type Clock } from "./items";
@@ -294,7 +294,8 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
     }
     case "list_saved_workouts": {
       const query = (str(input.query) ?? "").trim().toLowerCase();
-      const out = [readStrength(items, clock, { topic: "routines" })];
+      const routines = items.routines.filter((routine) => !query || (routine.name ?? "").toLowerCase().includes(query));
+      const out = [readStrength({ ...items, routines }, clock, { topic: "routines" })];
       if (!ctx.hub) out.push("COROS Training Hub isn't connected, so the COROS workout library isn't listed.");
       else {
         const saved = await ctx.hub.library();
@@ -460,7 +461,9 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
         if ("error" in made) return fail(`Workout ${i + 1} (day ${dayNo}): ${made.error}`);
         if (!made.hub && !made.workout) return fail("Connect Training Hub to match HYROX stations before scheduling the plan.");
         const card = workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id: "x", date: day, units: ctx.units });
-        ops.push({ op: "add_workout", day, name: made.name, sport: HUB_SPORT_AS[made.sport], workout: made.workout, hub: made.hub, detail: detailOf(made, card), ...(card.totals ? { load: card.totals.load } : {}) });
+        // Distances don't need paces: sum the distance steps when the card couldn't work out its totals.
+        const metres = card.totals?.metres ?? (made.workout ? Math.round(expand(made.workout.items).reduce((sum, step) => sum + (step.length.type === "distance" ? step.length.metres : 0), 0)) : 0);
+        ops.push({ op: "add_workout", day, name: made.name, sport: HUB_SPORT_AS[made.sport], workout: made.workout, hub: made.hub, detail: detailOf(made, card), ...(metres ? { metres } : {}), ...(card.totals ? { load: card.totals.load } : {}) });
       }
       const title = quoted(input.name, 60) || t("Training plan");
       return { text: `${AWAITING}${ctx.hub ? "" : "\nTraining Hub isn't connected, so the workouts will be saved on this computer's calendar, not on COROS; say so in a few words."}`, block: planCard(items, clock, ctx.entries, ops, ctx.newId(), { title, note: quoted(input.overview, 240) || input.note }) };

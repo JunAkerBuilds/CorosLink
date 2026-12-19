@@ -63,6 +63,8 @@ describe("scaleWatchfaceConfig", () => {
     expect(scaleWatchfaceConfig("[kcal_progress_arc]={400,400,300,300,-135,135,20,1}", 0.3)).toMatch(/\{120,120,90,90,-135,135,6,1\}/);
     expect(scaleWatchfaceConfig("[watchface_id]=800\n[chart_bar_width]=8\n[watchface_time_format]=1", 0.3))
       .toBe("[watchface_id]=800\n[chart_bar_width]=2\n[watchface_time_format]=1");
+    expect(scaleWatchfaceConfig("[chart_bar_width]=8\n[chart_bar_interval]=4", 0.5))
+      .toBe("[chart_bar_width]=4\n[chart_bar_interval]=2");
   });
 });
 

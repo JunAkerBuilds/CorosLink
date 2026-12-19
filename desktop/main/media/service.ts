@@ -326,7 +326,13 @@ export class MediaService {
           this.reveal(this.library.pathOf(track));
           return json({ revealed: true });
         }
-        case "POST /library/delete": await this.library.remove(ids(body.ids)); return json(await this.state());
+        case "POST /library/delete": {
+          const gone = new Set(ids(body.ids));
+          const origins = this.library.list().filter((t) => gone.has(t.id) && t.origin).map((t) => t.origin!);
+          await this.library.remove([...gone]);
+          this.services.downloads.forget(origins);
+          return json(await this.state());
+        }
         case "POST /send": await this.send(ids(body.ids)); return json(await this.state());
         case "POST /send/cancel": if (this.job?.running) this.job.cancelled = true; return json(await this.state());
         case "POST /send/dismiss": if (!this.job?.running) this.job = null; return json(await this.state());

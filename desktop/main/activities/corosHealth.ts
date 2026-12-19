@@ -107,8 +107,8 @@ export function healthChanges(parsed: ParsedHealth, store: HealthStore, mine: Re
     const k = `${collection}/${id}`;
     const existing = store.get(collection, id);
     if (!existing) {
-      // Deleted here: not brought back.
-      if (store.known?.(collection, id) && !mine[k]) return;
+      // Deleted here: not brought back, even if this service wrote the item before.
+      if (store.known?.(collection, id)) { delete nextMine[k]; return; }
       changes.push({ collection, id, body: ours });
       nextMine[k] = hash(ours);
       return;

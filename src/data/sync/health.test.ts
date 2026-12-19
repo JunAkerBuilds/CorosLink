@@ -29,6 +29,7 @@ describe("nightFromItem", () => {
     expect(night.startMinute).toBe(22 * 60 + 58);
     expect(stageTotals(night.segments).inBed).toBe(452); // 22:58 → 06:30
     expect(clockOfDay(night.startMinute! + nightTotals(night).inBed!)).toBe("06:30");
+    expect(night.wakeMinute).toBe(6 * 60 + 30);
     expect(nightTotals(night).asleep).toBe(440);
     expect(night.score).toBe(84);
     expect(night.heartRateAsleep).toBe(51);
@@ -109,5 +110,11 @@ describe("healthFromItems", () => {
     const stale = healthFromItems([], [], [{ id: "2026-11-19", body: { now: { minute: 900, level: 57 }, woke: { minute: 400, level: 80 } } }], NOW);
     expect(stale.energyNow).toBeNull();
     expect(stale.trends.map((t) => [t.id, t.values])).toEqual([["energy", [80]]]);
+  });
+
+  it("skips an empty night item newer than the last real night", () => {
+    const original = healthFromItems(days, nights, energy, NOW);
+    const empty = { id: "2026-11-21", body: { day: { year: 2026, month: 11, day: 21 } } };
+    expect(healthFromItems(days, [...nights, empty], energy, NOW)).toEqual(original);
   });
 });

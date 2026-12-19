@@ -653,6 +653,7 @@
   "Pace /100 m": "Allure /100 m",
   "Pace for each of {n} kilometres as bars, with heart rate from {low} to {high} bpm over them": "Allure de chacun des {n} kilomètres en barres, avec la fréquence cardiaque de {low} à {high} bpm au-dessus",
   "Pace per kilometre for both, the first {n} kilometres": "Allure par kilomètre pour les deux, sur les {n} premiers kilomètres",
+  "Pace {range}": "Allure {range}",
   "Paces go from 1:00 to 60:00 per km, fast to slow.": "Les allures vont de 1:00 à 60:00 par km, de la plus rapide à la plus lente.",
   "Pairing with C-LINK Desktop": "Jumelage avec C-LINK Desktop",
   "Partly cloudy": "Partiellement nuageux",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversationsFrom, groupOf, holdReplySlot, messageItemId, questionSlot, stampOf } from "./coach";
+import { conversationsFrom, groupOf, holdReplySlot, lightForHistory, messageItemId, questionSlot, stampOf, type CoachMessage } from "./coach";
 import { dateToRef } from "./sync/native";
 
 const NOW = new Date(2026, 10, 20, 14, 10);
@@ -75,6 +75,12 @@ describe("Coach conversations from the account", () => {
     expect(list[0].messages.map((m) => m.from)).toEqual(["you", "coach"]);
     const answer = list[0].messages[1];
     expect(answer.from === "coach" && answer.blocks.map((b) => b.kind)).toEqual(["note", "text", "question"]);
+  });
+  it("turns plan drafts into notes without tripping over malformed blocks", () => {
+    const malformed = { id: "m", from: "coach", blocks: [null, { kind: "planDraft", id: "p", draft: null }] } as unknown as CoachMessage;
+    expect(lightForHistory(malformed)).toMatchObject({ id: "m", blocks: [{ kind: "note", text: "Built a new plan." }] });
+    const good = { id: "g", from: "coach", blocks: [{ kind: "planDraft", id: "p", draft: { name: "5K", weeks: 4, workouts: [{ day: "2026-11-20" }], start: "2026-11-20" } }] } as unknown as CoachMessage;
+    expect(lightForHistory(good)).toMatchObject({ blocks: [{ kind: "note", text: "Built a new plan “5K”: 4 weeks, 1 workouts from 2026-11-20; not saved yet" }] });
   });
   it("groups by how many days ago and writes item ids that sort", () => {
     expect(groupOf(new Date(2026, 10, 17, 23).getTime(), NOW)).toBe("This week");

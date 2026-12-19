@@ -18,14 +18,14 @@ describe("ChatGPT", () => {
       ]);
     });
     const seen: string[] = [];
-    const turn = await model.turn({ rules: "R", context: "C", messages: [{ role: "user", content: "hi" }], tools: [tool], allowTools: true, onText: (d) => seen.push(d) });
+    const turn = await model.turn({ rules: "R", context: "C", messages: [{ role: "user", content: "hi" }], tools: [tool], allowTools: true, onText: (d) => seen.push(d), maxTokens: 40 });
     expect(seen.join("")).toBe("Let me look.");
     expect(turn.calls).toEqual([{ id: "c1", name: "read_profile", input: {} }]);
     expect(turn.stop).toBe("tools");
     expect(turn.inputTokens + turn.outputTokens).toBe(100);
     expect(headers!.get("chatgpt-account-id")).toBe("acct");
     expect(headers!.get("originator")).toBe("codex_cli_rs");
-    expect(sent).toMatchObject({ model: "gpt-5.5", instructions: "R\n\nC", stream: true, store: false, tool_choice: "auto" });
+    expect(sent).toMatchObject({ model: "gpt-5.5", instructions: "R\n\nC", stream: true, store: false, tool_choice: "auto", max_output_tokens: 40 });
 
     // The next round carries the call and its output.
     const input = toResponses([{ role: "user", content: "hi" }, { role: "assistant", content: turn.content }, { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "profile" }] }]);

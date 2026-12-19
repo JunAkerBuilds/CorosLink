@@ -96,6 +96,22 @@ it("invalidates only changed collections for local edits, mixed pulls and tombst
   await sync.syncNow();
 });
 
+it("keeps pulling pages while the server says more, even past the status cursor", async () => {
+  const sync = await start(async () => Response.json({ results: [] }));
+  const first = { collection: "coach.message", id: "a", version: 1, body: { n: 1 } };
+  const second = { collection: "coach.message", id: "b", version: 2, body: { n: 2 } };
+  const pages: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    pages.push(url);
+    if (url.endsWith("status")) return Response.json({ cursor: 1, items: 2 });
+    if (url.includes("since=0")) return Response.json({ cursor: 1, items: [first], more: true });
+    return Response.json({ cursor: 2, items: [second], more: false });
+  });
+  await sync.syncNow();
+  expect(sync.peekItems("coach.message").map((i) => i.id)).toEqual(["a", "b"]);
+  expect(pages.filter((u) => u.includes("/api/sync?since="))).toEqual(["/api/sync?since=0&limit=500", "/api/sync?since=1&limit=500"]);
+});
+
 it("doesn't reload or send when a save puts back exactly what is already here, in any key order", async () => {
   const posts: unknown[] = [];
   const sync = await start(async (changes) => { posts.push(...changes); return Response.json({ results: [] }); });

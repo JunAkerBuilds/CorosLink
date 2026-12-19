@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleLibrary } from "@/data/sample/workoutLibrary";
 import { sampleProfile } from "@/data/sample/workouts";
+import type { BuilderDoc } from "./builder";
 import {
   createTrainingPlan, measureBars, measureText, peakBy, planEntryFromWorkout, renameEntry, scheduledWeeks, trainingPlanEntryMetrics, weekMeasures, weekVolumeText, withEntryDoc,
   type PlanEnv, type PlanWorkout, type TrainingPlanDocument, type TrainingPlanEntry,
@@ -68,6 +69,18 @@ describe("one plan workout", () => {
     expect(text).toContain("85 min, load 100");
     expect(text).toContain("Its steps:");
     expect(workoutStepsText({ ...ride, workout: { ...ride.workout!, doc: undefined } })).toEqual([]);
+  });
+  it("doesn't put a second 'rest' before a swim rest folded into its step", () => {
+    const doc: BuilderDoc = { name: "Pool", sport: "swim", description: "", poolLength: 25, items: [
+      { type: "repeat", id: "r", count: 4, steps: [
+        { type: "step", id: "s", kind: "training", target: "distance", meters: 100, intensity: { kind: "none" } },
+        { type: "step", id: "t", kind: "rest", target: "time", seconds: 60, intensity: { kind: "none" } },
+      ] },
+    ] };
+    const entry = planEntryFromWorkout({ key: "pool", name: "Pool", sport: "swim", doc }, 0, 0, undefined, env());
+    const steps = workoutStepsText(entry);
+    expect(steps).toContain("  Swim · 100 m · 1:00 rest");
+    expect(steps.join("\n")).not.toContain("rest 1:00 rest");
   });
   it("renames the card, the workout and its steps document together", () => {
     const ride = plan().entries[0];

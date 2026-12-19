@@ -43,6 +43,11 @@ describe("downloading an episode", () => {
     expect(await secsOf(readFileSync(library.pathOf(tracks[0])))).toBe(120);
     // Downloaded once: asking again queues nothing.
     expect(downloads.add({ source: "Podcast", title: job.title, artist: job.artist, origin: job.origin }, job.work)).toBe(false);
+    // Removing the file from the library forgets the finished job, so the episode can be downloaded again.
+    await library.remove([tracks[0].id]);
+    downloads.forget([job.origin]);
+    expect(downloads.list()).toEqual([]);
+    expect(downloads.add({ source: "Podcast", title: job.title, artist: job.artist, origin: job.origin }, job.work)).toBe(true);
   });
 });
 
@@ -164,6 +169,22 @@ describe("Spotify", () => {
     await new ServiceVault(data, sealer).setSecret("spotify", { access: "token-123" });
     expect(readFileSync(path.join(data, "media", "services.bin"), "utf8")).not.toContain("token-123");
     expect(await new ServiceVault(data, sealer).secret("spotify")).toEqual({ access: "token-123" });
+  });
+
+  it("writes again after a failed save instead of keeping the rejection queued", async () => {
+    const data = folder();
+    let fail = true;
+    const flaky = {
+      encrypt: async (text: string) => {
+        if (fail) { fail = false; throw new Error("keychain locked"); }
+        return Buffer.from(text);
+      },
+      decrypt: async (data: Buffer) => ({ text: data.toString(), stale: false }),
+    };
+    const vault = new ServiceVault(data, flaky);
+    await expect(vault.setSecret("spotify", { access: "token-123" })).rejects.toThrow("keychain locked");
+    await vault.setSecret("spotify", { access: "token-123" });
+    expect(await new ServiceVault(data, plain).secret("spotify")).toEqual({ access: "token-123" });
   });
 });
 

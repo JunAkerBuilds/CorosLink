@@ -47,6 +47,16 @@ describe("Coach on Gemini", () => {
     expect(blocks.at(-1)).toEqual({ kind: "text", text: "You look ready." });
   });
 
+  it("sends the caller's token limit for short answers", async () => {
+    let sent: Record<string, unknown> | null = null;
+    const model = geminiModel("k", "m", async (_url, init) => {
+      sent = JSON.parse(String(init?.body));
+      return sse([{ candidates: [{ content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }] }]);
+    });
+    await model.turn({ rules: "", context: "", messages: [{ role: "user", content: "hi" }], tools: [], allowTools: false, onText: () => {}, maxTokens: 40 });
+    expect(sent!.generationConfig).toEqual({ maxOutputTokens: 40 });
+  });
+
   it("says a refused key is the key", async () => {
     const model = geminiModel("bad", "m", async () => new Response(JSON.stringify({ error: { message: "API key not valid." } }), { status: 400 }));
     await expect(model.turn({ rules: "", context: "", messages: [{ role: "user", content: "hi" }], tools: [], allowTools: false, onText: () => {} })).rejects.toMatchObject({ code: "bad_key" });

@@ -25,9 +25,10 @@ export interface HostAI {
 export const hostAI: { current: HostAI | null } = { current: null };
 
 /** One answer in words from a Coach model: no tools, nothing streamed. Photos go with the prompt when given. */
-export async function answerOnce(model: CoachModel, input: { instructions: string; prompt: string; files?: readonly CoachFile[]; signal?: AbortSignal }): Promise<{ text: string; tokens: number }> {
+export async function answerOnce(model: CoachModel, input: { instructions: string; prompt: string; files?: readonly CoachFile[]; signal?: AbortSignal; maxTokens?: number }): Promise<{ text: string; tokens: number }> {
   const turn = await model.turn({
     rules: input.instructions, context: "", tools: [], allowTools: false, onText: () => {}, signal: input.signal,
+    ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     messages: [{ role: "user", content: withFiles(input.prompt, input.files ?? []) }],
   });
   return { text: turn.text, tokens: turn.inputTokens + turn.outputTokens };

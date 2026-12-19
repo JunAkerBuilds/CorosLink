@@ -471,6 +471,8 @@ export function readProgram(program: Json | undefined): SourcedWorkout | null {
   if (!sport) return null;
   const exercises = (list(at(program, "exercises")) ?? []).filter(isObject)
     .sort((x, y) => (num(x.sortNo) ?? 0) - (num(y.sortNo) ?? 0));
+  // A program COROS listed without its steps is a summary, not an empty workout to edit or copy.
+  if (exercises.length === 0) return null;
   const groups: SourcedBlock[] = [];
   const groupIndex = new Map<string, number>();
   for (const exercise of exercises) {
@@ -502,6 +504,7 @@ export function readProgram(program: Json | undefined): SourcedWorkout | null {
     ordered.push({ sort: (row ? num(row.sortNo) : undefined) ?? 0, block: groups[index] });
   }
   ordered.sort((x, y) => x.sort - y.sort);
+  if (ordered.length === 0) return null;
   const pool = sport === "swim" ? num(at(program, "poolLength")) : undefined;
   return {
     name: word(at(program, "name")) ?? "", sport, description: word(at(program, "overview")) ?? "",
@@ -584,8 +587,8 @@ export function decodeIntensity(exercise: JsonObject, system: HubClimbSystem = "
     case 0: return { kind: "none" };
     case 1: {
       if (custom === 1) return { kind: "bodyweight" };
-      // Grams. A value too small to be grams is plain kilograms from a save made before this was known.
-      const smallest = int(exercise.intensityDisplayUnit) === 7 ? 226 : 500;
+      // Grams. A gram weight is at least 100 g (0.1 kg); a smaller whole number is plain kilograms from an old save.
+      const smallest = 100;
       return { kind: "weight", low: low > 0 && low < smallest ? low : round(low / 10) / 100 };
     }
     case 2:

@@ -226,6 +226,17 @@ describe("analysis tools", () => {
     expect(readTrend(items, clock, { metric: "cadence" })).toMatch(/· \d+(\.\d)? spm · /);
     expect(readTrend(items, clock, { metric: "long_run" })).toMatch(/· [\d.]+% of [\d.]+ km/);
   });
+  it("keeps stream times finite through a stop", () => {
+    const items = {
+      details: {
+        a: { streams: { axis: "distance" as const, x: [0, 500, 1000, 1000, 1000, 1500], speedMps: [2, 2, 2, 0, 0, 2] } },
+      },
+    };
+    const track = trackOf(items as never, { id: "a", sport: "run" } as never)!;
+    expect(track.time).toEqual([0, 250, 500, 500, 500, 750]);
+    expect(track.time.every(Number.isFinite)).toBe(true);
+  });
+
   it("measures heart rate drift: less speed per beat in the second half", () => {
     const drift = synth([{ id: "d", daysAgo: 3, dist: 8000, dur: 2400, hr: 147, detail: pieces([[1200, 10 / 3, 140], [1200, 10 / 3, 154]]) }]);
     const d = decoupling(trackOf(drift, drift.activities[0])!, false, 1)!;

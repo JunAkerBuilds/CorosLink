@@ -109,7 +109,7 @@ describe("map areas over USB", () => {
     expect(path.basename(await watchMapFolder(path.join(dir, "new")))).toBe("Map");
   });
 
-  it("counts only bytes still needed", async () => {
+  it("counts the bytes still needed, including the full size of a file being replaced", async () => {
     const map = path.join(dir, "Map");
     const s = file("VSM", 1000), c = file("VCM", 500);
     expect(await bytesStillNeeded([s, c], map)).toBe(1500);
@@ -118,7 +118,7 @@ describe("map areas over USB", () => {
     expect(await bytesStillNeeded([s, c], map)).toBe(500);
     mkdirSync(path.dirname(await areaFileIn(map, c)), { recursive: true });
     writeFileSync(await areaFileIn(map, c), Buffer.alloc(200));
-    expect(await bytesStillNeeded([s, c], map)).toBe(300);
+    expect(await bytesStillNeeded([s, c], map)).toBe(500);
   });
 
   it("downloads to the cache, copies only what the watch lacks, and refuses what doesn't fit", async () => {

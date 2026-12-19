@@ -42,7 +42,7 @@ export function scaleWatchfaceConfig(text: string, scale: number): string {
         return coordinate && /^-?\d+(?:\.\d+)?$/.test(part.trim())
           ? String(Math.round(Number(part) * scale)) : part;
       }).join(",")}}`);
-    } else if (key === "autoalign_time_digit_one_real_xsize" || /_(?:radius|width|height)$/.test(key)) {
+    } else if (key === "autoalign_time_digit_one_real_xsize" || key === "chart_bar_interval" || /_(?:radius|width|height)$/.test(key)) {
       if (/^\s*\d+(?:\.\d+)?\s*$/.test(value)) value = String(Number(value) === 0 ? 0 : Math.max(1, Math.round(Number(value) * scale)));
     } else if (/\{/.test(value)) {
       // Unknown raw geometry must not be guessed or silently corrupted.

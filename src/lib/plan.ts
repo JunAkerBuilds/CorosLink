@@ -265,7 +265,7 @@ export function insertRecoveryWeek(plan: TrainingPlanDocument, afterWeekIndex: n
     entries: plan.entries.map((entry) => (entry.weekIndex > afterWeekIndex ? { ...entry, weekIndex: entry.weekIndex + 1 } : entry)),
     phases: [
       ...expandPhasesAfterWeek(plan.phases, afterWeekIndex),
-      { id: env.newId("phase"), name: t("Recovery"), kind: "recovery", startWeek: afterWeekIndex + 2, endWeek: afterWeekIndex + 2 },
+      { id: env.newId("phase"), name: PHASE_LABELS.recovery, kind: "recovery", startWeek: afterWeekIndex + 2, endWeek: afterWeekIndex + 2 },
     ],
     ...touched(plan, env),
   };
@@ -488,7 +488,8 @@ export function summarizeTrainingPlan(plan: TrainingPlanDocument, pacing: PlanPa
     distanceMeters += metrics.distanceMeters;
     trainingLoad += metrics.trainingLoad;
     strengthSets += metrics.strengthSets;
-    const week = weekly[entry.weekIndex];
+    // The holding area has no week: its workouts stay in the plan totals but not in week 1.
+    const week = entry.dayIndex === undefined ? undefined : weekly[entry.weekIndex];
     if (week) {
       week.workouts += 1;
       week.durationSeconds += metrics.durationSeconds;

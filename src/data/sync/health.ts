@@ -13,6 +13,11 @@ const MAX_DAYS = 365;
 
 const minuteOfDay = (d: Date) => d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
 
+/** Whether a synced night carries a figure to show; a placeholder item with only its day is left out. */
+export function hasNightData(n: NativeSleepNight): boolean {
+  return n.totalMinutes != null || n.score != null || (n.stages?.length ?? 0) > 0;
+}
+
 /**
  * A night as the Health page draws it. Stages, when the phone sent them, become the segments (whole seconds kept);
  * a night with totals only has no segments and carries the totals instead.
@@ -21,6 +26,7 @@ export function nightFromItem(n: NativeSleepNight): SleepNight {
   const spans = [...(n.stages ?? [])].filter((s) => s.end > s.start).sort((a, b) => a.start - b.start);
   const segments: SleepSegment[] = spans.map((s) => ({ stage: s.stage, minutes: Math.round(s.end - s.start) / 60 }));
   const begin = spans[0]?.start ?? n.bedtime;
+  const end = spans[spans.length - 1]?.end ?? n.wakeTime;
   const totals: NonNullable<SleepNight["totals"]> = {};
   if (n.awakeMinutes != null) totals.awake = n.awakeMinutes;
   if (n.remMinutes != null) totals.rem = n.remMinutes;
@@ -31,6 +37,7 @@ export function nightFromItem(n: NativeSleepNight): SleepNight {
   return {
     score: n.score ?? null,
     startMinute: begin != null ? minuteOfDay(refToDate(begin)) : null,
+    wakeMinute: end != null ? minuteOfDay(refToDate(end)) : null,
     segments, totals,
     heartRateAsleep: n.averageHR ?? null,
   };
@@ -79,7 +86,7 @@ export function healthFromItems(
   const current = energyBy.get(todayKey)?.now?.level;
   const energyNow = current != null ? Math.round(current) : null;
 
-  const nightKeys = [...nightBy.keys()].sort();
+  const nightKeys = [...nightBy.entries()].filter(([, body]) => hasNightData(body)).map(([key]) => key).sort();
   const latestNight = nightKeys.length ? nightBy.get(nightKeys[nightKeys.length - 1])! : null;
   const night = latestNight ? nightFromItem(latestNight) : null;
 

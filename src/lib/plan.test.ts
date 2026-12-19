@@ -189,6 +189,15 @@ describe("figures", () => {
     expect(s).toMatchObject({ weekCount: 4, workouts: 4, durationSeconds: 10200, distanceMeters: 19200, trainingLoad: 380, restDays: 25, peakWeek: 2, taperDetected: true, conflictCount: 0, sportDistribution: { bike: 2, run: 2 } });
     expect(s.weekly.map((w) => w.trainingLoad)).toEqual([160, 220, 0, 0]);
   });
+  it("keeps holding-area workouts out of the weekly totals and the peak week", () => {
+    const p = plan();
+    const held = { ...p.entries[3], plannedTrainingLoad: 500 };
+    const s = summarizeTrainingPlan({ ...p, entries: [...p.entries.slice(0, 3), held] });
+    expect(s.weekly[0]).toMatchObject({ workouts: 2, distanceMeters: 9600, trainingLoad: 160 });
+    expect(s.weekly[1].trainingLoad).toBe(220);
+    expect(s.peakWeek).toBe(2);
+    expect(s.workouts).toBe(4);
+  });
   it("counts scheduled workouts only for the week rows and finds the peak", () => {
     const weeks = scheduledWeeks(plan());
     expect(weeks.map((w) => [w.workouts, w.trainingLoad])).toEqual([[2, 160], [1, 220], [0, 0], [0, 0]]);

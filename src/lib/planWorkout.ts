@@ -20,7 +20,7 @@ export function workoutStepsText(entry: TrainingPlanEntry, pacing: PlanPacing = 
   if (!doc || !doc.items.length) return [];
   const body = workoutBody(docToHub(doc), { pacing: pacingFor(doc.sport, pacing) });
   return body.list.flatMap((group) => {
-    const lines = group.rows.map((row) => [row.name, row.amount, row.target, row.rest ? `rest ${row.rest}` : ""].filter(Boolean).join(" · "));
+    const lines = group.rows.map((row) => [row.name, row.amount, row.target, row.rest].filter(Boolean).join(" · "));
     if (group.repeats <= 1) return lines;
     return [`${group.repeats} ×`, ...lines.map((line) => `  ${line}`)];
   });

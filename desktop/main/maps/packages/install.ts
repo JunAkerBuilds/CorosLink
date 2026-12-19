@@ -145,7 +145,8 @@ export async function plan(zips: string[], mapFolder: string, signal?: AbortSign
         }
         totals.files++;
         totals.bytes += entry.size;
-        totals.neededBytes += Math.max(0, entry.size - (existing ?? 0));
+        // The new file is written as a temp beside the old one before replacing it, so the whole file must fit.
+        totals.neededBytes += entry.size;
       }
     } finally {
       await zip.close();
@@ -167,6 +168,7 @@ export async function plan(zips: string[], mapFolder: string, signal?: AbortSign
     totals.replace.add(f.key);
     totals.files++;
     totals.bytes += f.size;
+    totals.neededBytes += f.size;
   }
   return totals;
 }

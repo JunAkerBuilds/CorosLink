@@ -53,6 +53,8 @@ export const hub = new TrainingHub();
 const cookieOptions = (maxAge: number) => ({
   httpOnly: true, sameSite: "strict" as const, secure: process.env.NODE_ENV === "production", path: "/api/hub", maxAge,
 });
+/** The ended marker is read by `/api/sync` too (a sync pull can bring the shared session back), so it stays site-wide. */
+const endedCookieOptions = (maxAge: number) => ({ ...cookieOptions(maxAge), path: "/" });
 
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -123,7 +125,7 @@ export async function writeSession(stored: StoredSession): Promise<void> {
   const sealed: SealedSession = { session: stored.session, email: stored.email, owner };
   jar.set(SESSION_COOKIE, seal(SESSION_COOKIE, sealed, SESSION_SECONDS), cookieOptions(SESSION_SECONDS));
   jar.set(PENDING_COOKIE, "", cookieOptions(0));
-  jar.set(ENDED_COOKIE, "", cookieOptions(0));
+  jar.set(ENDED_COOKIE, "", endedCookieOptions(0));
 }
 
 /**
@@ -136,7 +138,7 @@ export async function endSession(why: SealedEnded["why"], detail?: { corosCode?:
   await clearSession();
   if (owner && used) {
     const ended: SealedEnded = { owner, email: used.email, token: tokenMark(used.session.accessToken), why };
-    (await cookies()).set(ENDED_COOKIE, seal(ENDED_COOKIE, ended, ENDED_SECONDS), cookieOptions(ENDED_SECONDS));
+    (await cookies()).set(ENDED_COOKIE, seal(ENDED_COOKIE, ended, ENDED_SECONDS), endedCookieOptions(ENDED_SECONDS));
   }
   if (why === "ended") {
     const code = detail?.corosCode ? ` (COROS ${detail.corosCode})` : "";
@@ -156,13 +158,16 @@ async function sessionInUse(owner: string): Promise<SharedSession | null> {
  * COROS refused the session: renewed with the saved login when there is one (the main process says how it went in
  * Error logs), or ended. The new session, put in the cookie, or null when it ended.
  */
-async function renewOrEnd(expired: HubExpired, where: string): Promise<StoredSession | null> {
+async function renewOrEnd(expired: HubExpired, where: string, failedToken?: string): Promise<StoredSession | null> {
   const owner = (await readAccount())?.viewer.id;
   const used = owner ? await sessionInUse(owner) : null;
   const login = hubLogin();
-  if (used && login) {
+  // Renew the token the failed request actually used. Reading a newer cookie (already renewed by another request)
+  // would make the saved login sign in a second time and replace the fresh session.
+  const deadToken = failedToken ?? expired.token ?? used?.session.accessToken;
+  if (deadToken && login) {
     try {
-      const renewed = await login.renew(used.session.accessToken);
+      const renewed = await login.renew(deadToken);
       await writeSession(renewed);
       return renewed;
     } catch { /* ended below */ }
@@ -191,14 +196,20 @@ export async function checkSession(stored: StoredSession, where: string, force =
   try {
     await hub.check(stored.session, emptyIsEnded);
     checks.backoff = 0;
+    checks.resumesAt = Number.NEGATIVE_INFINITY;
     return stored;
   } catch (error) {
     if (!(error instanceof HubExpired)) {
       if (force) throw error;
       return stored;
     }
-    const renewed = await renewOrEnd(error, where);
-    if (!renewed || error.corosCode !== "empty") return renewed;
+    const renewed = await renewOrEnd(error, where, stored.session.accessToken);
+    if (!renewed) return null;
+    if (error.corosCode !== "empty") {
+      checks.backoff = 0;
+      checks.resumesAt = Number.NEGATIVE_INFINITY;
+      return renewed;
+    }
     try {
       await hub.check(renewed.session, true);
     } catch (again) {
@@ -269,7 +280,14 @@ export async function withSession<T>(work: (session: HubSession, stored: StoredS
     if ((await endedEmail()) !== null) throw new HubExpired("", true);
     throw new HubSignedOut();
   }
-  return work(stored.session, stored);
+  try {
+    return await work(stored.session, stored);
+  } catch (error) {
+    // Remember which session COROS refused: another request may renew the cookie before this error is handled.
+    const expired = error instanceof HubExpired ? error : error instanceof HubMoveFailed && error.cause instanceof HubExpired ? error.cause : null;
+    if (expired && expired.token === undefined) expired.token = stored.session.accessToken;
+    throw error;
+  }
 }
 
 function reply(body: unknown, status = 200): Response {
@@ -308,7 +326,7 @@ async function renewing(request: NextRequest, options: { write?: boolean }, work
     if (!expired || expired.known) throw error;
     const where = request.nextUrl.pathname;
     if (!(await renewOrEnd(expired, where))) throw error;
-    if (options.write) throw new HubRenewed();
+    if (options.write) throw new HubRenewed(error instanceof HubMoveFailed ? error.move : undefined);
     try {
       return await work(request);
     } catch (again) {

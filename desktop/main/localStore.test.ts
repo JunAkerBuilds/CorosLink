@@ -47,6 +47,18 @@ describe("local store, speaking the sync API", () => {
     expect((await call(store, "GET", "/api/v1/me/sync?since=5")).body).toMatchObject({ items: [], cursor: 0 });
   });
 
+  it("leaves out a restored item over 256 KB by its stored bytes", () => {
+    const store = open();
+    // 70k emoji: under 256k UTF-16 code units, but over 256 KB in UTF-8.
+    const big = "😀".repeat(70_000);
+    store.replaceWith([
+      { collection: "feel.check", id: "small", body: { text: "ok" } },
+      { collection: "feel.check", id: "big", body: { text: big } },
+      { collection: "feel.check", id: "bad", body: [] as unknown as object },
+    ]);
+    expect(store.items().map((i) => i.id)).toEqual(["small"]);
+  });
+
   it("writes a big import in batches the push takes, leaving out only an item too large for it", () => {
     const store = open();
     // 150 activity details of ~20 KB: 3 MB in all, more than one push takes, as a big first import writes.

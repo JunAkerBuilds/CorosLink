@@ -43,6 +43,11 @@ async function place(): Promise<{ lat: number; lon: number } | null> {
   return kept && kept.lat != null && kept.lon != null ? { lat: kept.lat, lon: kept.lon } : null;
 }
 
+/** The cached weather still stands on a failed refresh only for the place it was fetched for. */
+export function cachedWeatherFor(cached: { lat: number; lon: number; weather: WeatherNow } | null, where: { lat: number; lon: number }): WeatherNow | null {
+  return cached && cached.lat === where.lat && cached.lon === where.lon ? cached.weather : null;
+}
+
 /** Weather now, or null when there is no known place or Open-Meteo can't be reached. */
 export async function loadWeatherNow(): Promise<WeatherNow | null> {
   if (typeof fetch === "undefined") return null;
@@ -50,16 +55,17 @@ export async function loadWeatherNow(): Promise<WeatherNow | null> {
   if (!where) return null;
   const cached = nowStore.get();
   if (cached && cached.lat === where.lat && cached.lon === where.lon && Date.now() - cached.at < FRESH_MS) return cached.weather;
+  const fallback = cachedWeatherFor(cached, where);
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 8000);
   try {
     const response = await fetch(currentWeatherUrl(where.lat, where.lon), { signal: stop.signal });
-    if (!response.ok) return cached?.weather ?? null;
+    if (!response.ok) return fallback;
     const weather = weatherNowFrom(await response.json());
     if (weather) nowStore.set({ at: Date.now(), lat: where.lat, lon: where.lon, weather });
-    return weather ?? cached?.weather ?? null;
+    return weather ?? fallback;
   } catch {
-    return cached?.weather ?? null;
+    return fallback;
   } finally {
     clearTimeout(timer);
   }

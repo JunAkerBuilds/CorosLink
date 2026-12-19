@@ -65,10 +65,10 @@ export async function areaFileIn(mapFolder: string, file: AreaFile): Promise<str
 
 const sizeOf = (file: string) => stat(file).then((s) => (s.isFile() ? s.size : undefined), () => undefined);
 
-/** What the watch still takes on: a file it holds at the same size counts nothing; at another size, the difference. */
+/** What the watch still takes on: a file it holds at the same size counts nothing; another size needs its full size to write the temp file beside the old one. */
 export async function bytesStillNeeded(files: AreaFile[], mapFolder: string): Promise<number> {
   let needed = 0;
-  for (const file of files) needed += Math.max(0, file.sizeBytes - ((await sizeOf(await areaFileIn(mapFolder, file))) ?? 0));
+  for (const file of files) if ((await sizeOf(await areaFileIn(mapFolder, file))) !== file.sizeBytes) needed += file.sizeBytes;
   return needed;
 }
 
