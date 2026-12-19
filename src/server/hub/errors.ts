@@ -7,6 +7,8 @@ import { t } from "@/lib/i18n";
  * `corosCode` is what COROS answered, for Error logs; `known` means it was dropped before and this is only said again.
  */
 export class HubExpired extends Error {
+  /** The session token the failed request used, attached by `withSession` so concurrent renewals retry the same dead token. */
+  token?: string;
   constructor(readonly corosCode = "", readonly known = false) {
     super(t("COROS signed you out. Sign in again."));
     this.name = "HubExpired";
@@ -15,7 +17,7 @@ export class HubExpired extends Error {
 
 /** COROS ended the session and it was renewed with the saved login, but a change isn't sent twice: try it again. */
 export class HubRenewed extends Error {
-  constructor() {
+  constructor(readonly move?: HubMoveProgress) {
     super(t("COROS signed you in again. Try that again."));
     this.name = "HubRenewed";
   }
@@ -102,7 +104,7 @@ export function errorResponse(error: unknown, signingIn = false): { status: numb
   }
   if (error instanceof HubExpired) return { status: 401, body: { error: { code: "expired", message: error.message } } };
   if (error instanceof HubSignedOut) return { status: 401, body: { error: { code: "signed_out", message: error.message } } };
-  if (error instanceof HubRenewed) return { status: 409, body: { error: { code: "coros", message: error.message } } };
+  if (error instanceof HubRenewed) return { status: 409, body: { error: { code: "coros", message: error.message, ...(error.move ? { move: error.move } : {}) } } };
   if (error instanceof HubForbidden) return { status: 403, body: { error: { code: "forbidden", message: error.message } } };
   if (error instanceof HubInvalid) return { status: 400, body: { error: { code: "invalid", message: error.message } } };
   if (error instanceof HubNotWired) return { status: 501, body: { error: { code: "not_wired", message: error.message } } };

@@ -6,8 +6,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET as sessionGET } from "@/app/api/hub/session/route";
-import { HubExpired } from "@/server/hub/errors";
-import { checkSoon, endSession, hubRoute, readSession, withSession } from "@/server/hub/http";
+import { HubExpired, HubMoveFailed } from "@/server/hub/errors";
+import { checkSoon, endSession, hubRoute, readSession, withSession, writeSession } from "@/server/hub/http";
 import { setHubLogin, type HubLogin } from "@/server/hub/login";
 import { clearAccount, setLocalAccountServer, signInLocally } from "@/server/local/http";
 import { CookieJar } from "./cookieJar";
@@ -106,6 +106,51 @@ describe("the COROS sign-in", () => {
     // Sharing the sign-out with the store failed: its copy is still there.
     await inRequest(() => endSession("signedOut"));
     expect(await state()).toEqual({ state: "signedOut" });
+  });
+
+  it("keeps an ended session ended when a sync pull writes the shared session back", async () => {
+    const { store, inRequest, state } = await setup();
+    store.write([{ collection: "hub.session", id: "me", body: SESSION }]);
+    await inRequest(readSession);
+    await inRequest(() => endSession("ended"));
+    // /api/sync sees the ended marker, so the shared copy from the store isn't taken up again.
+    await inRequest(() => writeSession({ session: SESSION, email: SESSION.email }), "/api/sync");
+    expect(await state()).toMatchObject({ state: "ended", email: "runner@example.com" });
+    expect(await inRequest(readSession)).toBeNull();
+  });
+
+  it("renews with the token each failed request used when two requests expire at once", async () => {
+    const { store, inRequest } = await setup();
+    store.write([{ collection: "hub.session", id: "me", body: SESSION }]);
+    await inRequest(readSession);
+    const renewed = savedLogin(store);
+    let entered = 0, release!: () => void, firstIn!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const firstAt = new Promise<void>((resolve) => { firstIn = resolve; });
+    const route = hubRoute({}, () => withSession(async (session) => {
+      if (session.accessToken !== "token-1") return { ok: true };
+      if (++entered === 1) { firstIn(); await gate; }
+      throw new HubExpired("1019");
+    }));
+    const first = inRequest(() => route(new NextRequest("clink://app/api/hub/one")), "/api/hub/one");
+    await firstAt;
+    const second = await inRequest(() => route(new NextRequest("clink://app/api/hub/two")), "/api/hub/two");
+    expect(second.status).toBe(200);
+    release();
+    expect((await first).status).toBe(200);
+    expect(renewed).toEqual(["token-1", "token-1"]);
+  });
+
+  it("keeps a move's progress when a renewal asks to try the change again", async () => {
+    const { store, inRequest } = await setup();
+    store.write([{ collection: "hub.session", id: "me", body: SESSION }]);
+    await inRequest(readSession);
+    savedLogin(store);
+    const move = { from: "2026-11-23", to: "2026-11-27", name: "Tempo", idInPlan: "7", targetBefore: ["8"], newIdInPlan: "9", removed: false };
+    const route = hubRoute({ write: true }, () => withSession(async () => { throw new HubMoveFailed(new HubExpired("1019"), move); }));
+    const answer = await inRequest(() => route(fromPage("clink://app/api/hub/schedule/move")), "/api/hub/schedule/move");
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toMatchObject({ error: { code: "coros", move } });
   });
 
   it("signs in again with the saved login when COROS ends the session, and a read goes once more", async () => {
