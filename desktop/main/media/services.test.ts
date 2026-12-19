@@ -43,6 +43,11 @@ describe("downloading an episode", () => {
     expect(await secsOf(readFileSync(library.pathOf(tracks[0])))).toBe(120);
     // Downloaded once: asking again queues nothing.
     expect(downloads.add({ source: "Podcast", title: job.title, artist: job.artist, origin: job.origin }, job.work)).toBe(false);
+    // Removing the file from the library forgets the finished job, so the episode can be downloaded again.
+    await library.remove([tracks[0].id]);
+    downloads.forget([job.origin]);
+    expect(downloads.list()).toEqual([]);
+    expect(downloads.add({ source: "Podcast", title: job.title, artist: job.artist, origin: job.origin }, job.work)).toBe(true);
   });
 });
 
