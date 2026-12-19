@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { useUnitsNow } from "@/lib/units";
+import { setLanguageWords } from "@/lib/i18n";
 import { isMissing } from "@/data/sports";
 import { sampleSports } from "@/data/sample/sports";
 import { seedItems } from "@/data/sampleSeed";
 import type { SyncBodies } from "./native";
 import { sportTabs } from "@/lib/sports";
 import { dateToRef, type NativeActivity, type NativeSport } from "./native";
-import { actFromNative, CLIMBING_CODES, familyOf, kindName, kindOf, plannedFromHub, recordingFrom, sportsFromItems, type SportsItems } from "./sports";
+import { actFromNative, CLIMBING_CODES, familyName, familyOf, kindName, kindOf, plannedFromHub, recordingFrom, sportsFromItems, type SportsItems } from "./sports";
 
 // Tuesday 24 November 2026, mid-afternoon.
 const NOW = new Date(2026, 10, 24, 15, 0);
@@ -282,6 +283,15 @@ describe("sport kinds", () => {
     expect([familyOf("run", 800), familyOf("other", 1200), familyOf("other")]).toEqual(["run", "other", "other"]);
     expect(actFromNative({ id: "c", name: "", sport: "other", sportCode: 801, start: dateToRef(NOW), durationSeconds: 3600 })).toMatchObject({ family: "climb", kind: "bouldering", name: "Workout" });
     expect(actFromNative({ id: "o", name: "", sport: "other", sportCode: 802, start: dateToRef(NOW), durationSeconds: 7200 })).toMatchObject({ family: "climb", kind: "outdoorClimb" });
+  });
+
+  it("names Climbing as the sport, not a ride's metres up", () => {
+    setLanguageWords("es", { "sport|Climbing": "Escalada", Climbing: "Desnivel", Running: "Carrera" });
+    try {
+      expect([familyName("climb"), familyName("run")]).toEqual(["Escalada", "Carrera"]);
+    } finally {
+      setLanguageWords("en", {});
+    }
   });
 });
 

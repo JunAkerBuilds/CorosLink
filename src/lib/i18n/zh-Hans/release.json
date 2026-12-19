@@ -326,5 +326,6 @@
   "Studio: Create link asks you to sign in again when your COROS session has run out": "Studio：COROS 登录已过期时，“生成链接”会请你重新登录",
   "Studio: Escape in the COROS sign-in closes only the sign-in": "Studio：在 COROS 登录中按 Esc 只关闭登录",
   "Calendar: a week's totals and sport rows count only what your filters show": "日历：每周合计和各运动行只计入筛选显示的内容",
-  "Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering": "运动：户外攀岩和多段攀岩现在归入攀岩，与室内攀岩和抱石一起显示"
+  "Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering": "运动：户外攀岩和多段攀岩现在归入攀岩，与室内攀岩和抱石一起显示",
+  "Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up": "运动：攀岩现在显示为运动名称，而不是骑行的爬升"
 }

@@ -242,7 +242,8 @@ function Palette({ onClose }: { onClose: () => void }) {
   }, []);
   const sportOrder = useSportOrder();
   const extra = useMemo(() => extraPages(families, sportOrder), [families, sportOrder]);
-  const grid = useMemo(() => paletteGrid(navItems(), extra).map((e) => ({ ...e, english: e.label, label: t(e.label), where: e.where && t(e.where) })), [extra]);
+  // A sport page is named in the sport sense ("Climbing" the sport, not a ride's metres up).
+  const grid = useMemo(() => paletteGrid(navItems(), extra).map((e) => ({ ...e, english: e.label, label: e.where === "Sports" ? tx("sport", e.label) : t(e.label), where: e.where && t(e.where) })), [extra]);
   const items: PaletteEntry[] = useMemo(() => {
     if (!needle) return grid;
     const starts = (i: typeof grid[number]) => i.label.toLowerCase().startsWith(needle) || i.english.toLowerCase().startsWith(needle);

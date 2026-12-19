@@ -5,7 +5,7 @@ import { useState } from "react";
 import { HeroText, Icon, Ring, SPORT_HUE, SPORT_ICON, SportHead, Spark, Stats, ToneChip } from "@/components/sports/parts";
 import { useLoaded, type Origin } from "@/data/core";
 import { loadSports, type HoursWeek, type Sports, type SportsHub } from "@/data/sports";
-import { FAMILY_NAME } from "@/data/sync/sports";
+import { familyName } from "@/data/sync/sports";
 import { useSportOrder } from "@/data/local/sportOrder";
 import { locale, t } from "@/lib/i18n";
 import { shownSports, type Family } from "@/lib/sports";
@@ -59,7 +59,7 @@ function HubScreen({ data, origin }: { data: Sports; origin: Origin }) {
           <div className="sp-card-head" style={{ flexWrap: "wrap", justifyContent: "space-between" }}><h2>{t("Hours a week")}</h2><span className="sp-note">{hub.hours.total}</span></div>
           <HoursChart hours={hub.hours} />
           <div className="sp-legend">
-            {hub.hours.families.map((f) => <span key={f} data-hue={SPORT_HUE[f]}><i aria-hidden="true" />{t(FAMILY_NAME[f])}</span>)}
+            {hub.hours.families.map((f) => <span key={f} data-hue={SPORT_HUE[f]}><i aria-hidden="true" />{familyName(f)}</span>)}
             {hub.hours.planned ? <span><i aria-hidden="true" className="sp-swatch-plan" style={{ background: "none" }} />{t("Planned")}</span> : null}
           </div>
         </section>
@@ -160,7 +160,7 @@ function HoursChart({ hours }: { hours: SportsHub["hours"] }) {
           <span className="sp-tip-head">{tip.now ? t("This week") : weekRange(tip.start)}</span>
           <b className="num">{tip.total > 0 ? hoursText(tip.total) : t("No training")}</b>
           {tip.parts.filter((p) => p.hours > 0).map((p) => (
-            <span key={p.family} className="sp-tip-row" data-hue={SPORT_HUE[p.family]}><i />{t(FAMILY_NAME[p.family])}<em className="num">{hoursText(p.hours)}</em></span>
+            <span key={p.family} className="sp-tip-row" data-hue={SPORT_HUE[p.family]}><i />{familyName(p.family)}<em className="num">{hoursText(p.hours)}</em></span>
           ))}
           {tip.planned > 0 ? <span className="sp-tip-row"><i className="sp-swatch-plan" />{t("Planned")}<em className="num">{hoursText(tip.planned)}</em></span> : null}
           <span className="sp-tip-foot">{t("Click to open in Calendar")}</span>

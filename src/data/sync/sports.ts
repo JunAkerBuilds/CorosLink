@@ -55,10 +55,17 @@ export const kindOf = (sport: NativeSport, code?: number): string => (code != nu
 /** Which sport family an activity belongs to. */
 export const familyOf = (sport: NativeSport, code?: number): Family => (CLIMB_KINDS.has(kindOf(sport, code)) ? "climb" : FAMILY_OF[sport] ?? "other");
 
-/** English, translated where shown: `t(FAMILY_NAME[f])`. */
+/** English, translated where shown with `familyName(f)`. */
 export const FAMILY_NAME: Record<Family, string> = {
   run: msg("Running"), ride: msg("Riding"), swim: msg("Swimming"), strength: msg("Strength"), walk: msg("Walking"), hike: msg("Hiking"), snow: msg("Skiing"), climb: msg("Climbing"), other: msg("Other"),
 };
+/**
+ * A family's name as shown, in the sport sense: plain "Climbing" is a ride's metres up in the catalogs, so the sport
+ * reads `sport|Climbing` ("Escalada", not "Desnivel"). Other reads as the dashboard's sport mix has it ("Otro"); the
+ * rest read the same either way.
+ */
+export const familyName = (f: Family): string => tx("sport", FAMILY_NAME[f]);
+
 export const FAMILY_HREF: Record<Family, string> = {
   run: "/sports/running", ride: "/sports/riding", swim: "/sports/swimming", strength: "/strength", walk: "/sports/walking", hike: "/sports/hiking", snow: "/sports/skiing", climb: "/sports/climbing", other: "/activities",
 };
@@ -982,7 +989,7 @@ function buildHub(c: Context, items: SportsItems, run: RunPage | null, ride: Rid
       value = f === "climb" ? (w.sessions === 1 ? t("1 session") : t("{n} sessions", { n: w.sessions })) : w.sessions === 1 ? t("1 workout") : t("{n} workouts", { n: w.sessions });
       of = usual > 0 ? String(usual) : null; percent = usual > 0 ? (w.sessions / usual) * 100 : null;
     }
-    const name = t(FAMILY_NAME[f]);
+    const name = familyName(f);
     return {
       family: f, name, percent: percent == null ? null : Math.round(percent), value, of: of ? t("of {usual}", { usual: of }) : null, href: FAMILY_HREF[f],
       label: of ? t("{sport}: {value} of {usual} this week", { sport: name, value, usual: of }) : t("{sport}: {value} this week", { sport: name, value }),
@@ -1028,14 +1035,14 @@ function buildHub(c: Context, items: SportsItems, run: RunPage | null, ride: Rid
     if (f === "run" && run) {
       const planned = sum(c.planned("run").map((p) => p.meters));
       return {
-        family: f, name: t(FAMILY_NAME[f]), href: FAMILY_HREF[f], spark: v.weeks.slice(-8).map((x) => x.meters),
+        family: f, name: familyName(f), href: FAMILY_HREF[f], spark: v.weeks.slice(-8).map((x) => x.meters),
         headline: planned > 0 ? t("On plan for {distance}", { distance: kmText(w.meters + planned) }) : t("{total} so far this week", { total: kmText(w.meters) }),
         figures: [{ value: String(w.sessions), label: t("Runs") }, ...run.tiles.filter((x) => x.href === "#engine" && x.value !== "–").map((x) => ({ value: x.value, label: x.unit })), ...run.hero.figures.filter((x) => x.label === "VO₂ max")].slice(0, 3),
       };
     }
     if (f === "ride" && ride) {
       return {
-        family: f, name: t(FAMILY_NAME[f]), href: FAMILY_HREF[f], spark: v.weeks.slice(-8).map((x) => x.seconds),
+        family: f, name: familyName(f), href: FAMILY_HREF[f], spark: v.weeks.slice(-8).map((x) => x.seconds),
         headline: ride.much.chip ? t("{state}, {total} so far", { state: ride.much.chip.text, total: hoursText(w.seconds) }) : t("{total} so far this week", { total: hoursText(w.seconds) }),
         figures: ride.hero.figures.filter((x) => x.label !== t("This week")).slice(0, 3).map((x) => (x.label === t("Cycling VO₂ max") ? { ...x, label: "VO₂ max" } : x)),
       };
@@ -1043,20 +1050,20 @@ function buildHub(c: Context, items: SportsItems, run: RunPage | null, ride: Rid
     const mine = isOwn(f) ? own[f] : undefined;
     if (mine) {
       return {
-        family: f, name: t(FAMILY_NAME[f]), href: FAMILY_HREF[f], spark: v.weeks.slice(-8).map((x) => x.seconds), headline: mine.hero.headline,
+        family: f, name: familyName(f), href: FAMILY_HREF[f], spark: v.weeks.slice(-8).map((x) => x.seconds), headline: mine.hero.headline,
         figures: [{ value: String(w.sessions), label: t("Sessions") }, ...mine.month.figures.slice(0, 2).map((x) => ({ value: x.value, label: t("{figure}, 4 weeks", { figure: x.label }) }))],
       };
     }
     if (isOwn(f)) {
-      return { family: f, name: t(FAMILY_NAME[f]), href: FAMILY_HREF[f], spark: null, headline: noneThisWeek(f), figures: [{ value: String(w.sessions), label: t("Sessions") }] };
+      return { family: f, name: familyName(f), href: FAMILY_HREF[f], spark: null, headline: noneThisWeek(f), figures: [{ value: String(w.sessions), label: t("Sessions") }] };
     }
     if (f === "swim" && swim) {
-      return { family: f, name: t(FAMILY_NAME[f]), href: FAMILY_HREF[f], spark: v.weeks.slice(-8).map((x) => x.meters), headline: swim.hero.headline.replace(/[.。]$/, ""), figures: [{ value: String(w.sessions), label: t("Swims") }, ...swim.hero.figures.filter((x) => x.label !== t("Swims") && x.label !== t("Last 4 weeks"))].slice(0, 3) };
+      return { family: f, name: familyName(f), href: FAMILY_HREF[f], spark: v.weeks.slice(-8).map((x) => x.meters), headline: swim.hero.headline.replace(/[.。]$/, ""), figures: [{ value: String(w.sessions), label: t("Swims") }, ...swim.hero.figures.filter((x) => x.label !== t("Swims") && x.label !== t("Last 4 weeks"))].slice(0, 3) };
     }
     const ready = muscles.filter((m) => m.state === "ready").length;
     const volumeByWeek = v.weeks.slice(-8).map((x) => sum(items.gym.filter((g) => finite(g.start) && refToDate(g.start).getTime() >= x.start.getTime() && refToDate(g.start).getTime() < addDays(x.start, 7).getTime()).map(volumeKg)));
     return {
-      family: f, name: t(FAMILY_NAME[f]), href: FAMILY_HREF[f], spark: volumeByWeek.some((x) => x > 0) ? volumeByWeek : v.weeks.slice(-8).map((x) => x.seconds),
+      family: f, name: familyName(f), href: FAMILY_HREF[f], spark: volumeByWeek.some((x) => x > 0) ? volumeByWeek : v.weeks.slice(-8).map((x) => x.seconds),
       headline: muscles.length ? t("{ready} of {total} muscles ready", { ready, total: muscles.length }) : w.sessions === 1 ? t("1 workout this week") : t("{n} workouts this week", { n: w.sessions }),
       figures: [{ value: String(Math.max(w.sessions, gymWeek.length)), label: t("Workouts") }, ...(gymWeek.length ? [{ value: String(sum(gymWeek.map(doneSetCount))), label: t("Sets") }, { value: weightTotal(sum(gymWeek.map(volumeKg))), label: t("Volume") }] : [])],
     };
@@ -1077,7 +1084,7 @@ function buildHub(c: Context, items: SportsItems, run: RunPage | null, ride: Rid
   const active = shown.map((f) => ({ f, seconds: (volumes.get(f) as SportVolume).weeks[11]?.seconds ?? 0 })).sort((a, b) => b.seconds - a.seconds);
   const waiting = shown.find((f) => ((volumes.get(f) as SportVolume).weeks[11]?.sessions ?? 0) === 0 && c.planned(f).length > 0);
   const headline = !(thisWeek.seconds > 0) ? t("A fresh week.")
-    : `${t("{sport} is carrying the week.", { sport: t(FAMILY_NAME[active[0].f]) })}${waiting ? ` ${t("{sport} is still to come.", { sport: t(FAMILY_NAME[waiting]) })}` : ""}`;
+    : `${t("{sport} is carrying the week.", { sport: familyName(active[0].f) })}${waiting ? ` ${t("{sport} is still to come.", { sport: familyName(waiting) })}` : ""}`;
   const sportsDone = active.filter((a) => a.seconds > 0).length;
   const usualAll = all.usualSeconds;
   const figures: Figure[] = [{ value: hoursText(thisWeek.seconds), label: t("So far this week") }];

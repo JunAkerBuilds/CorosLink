@@ -5,7 +5,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Poin
 import { CountUp, OriginBadge } from "@/components/ui";
 import type { Origin } from "@/data/core";
 import { coachHref, isMissing, type BarChart, type Chip, type Figure, type Hue, type LineChart, type Missing, type Reading, type SplitShare, type Tile } from "@/data/sports";
-import { msg, t } from "@/lib/i18n";
+import { msg, t, tx } from "@/lib/i18n";
 import { sportOrderStore, useSportOrder } from "@/data/local/sportOrder";
 import { moveKey } from "@/lib/dashboard";
 import { savedSportOrder, shownSports, sportTabs, type Family } from "@/lib/sports";
@@ -204,7 +204,7 @@ function SportSwitch({ families, current }: { families: readonly Family[]; curre
               aria-describedby={movable ? hint : undefined}
               onPointerDown={movable ? (e) => down(f, e) : undefined} onPointerMove={movable ? move : undefined}
               onPointerUp={movable ? (e) => end(e, true) : undefined} onPointerCancel={movable ? (e) => end(e, false) : undefined}
-              onKeyDown={movable ? (e) => key(f, e) : undefined}>{t(s.label)}</Link>
+              onKeyDown={movable ? (e) => key(f, e) : undefined}>{tx("sport", s.label)}</Link>
           );
         })}
       </nav>

@@ -66,6 +66,7 @@ export const FEATURES: Feature[] = [];
 export const FIXES: string[] = [
   msg("Calendar: a week's totals and sport rows count only what your filters show"),
   msg("Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering"),
+  msg("Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

@@ -326,5 +326,6 @@
   "Studio: Create link asks you to sign in again when your COROS session has run out": "Studio : Créer un lien vous demande de vous reconnecter quand votre session COROS a expiré",
   "Studio: Escape in the COROS sign-in closes only the sign-in": "Studio : Échap dans la connexion COROS ne ferme que la connexion",
   "Calendar: a week's totals and sport rows count only what your filters show": "Calendrier : les totaux de la semaine et les lignes par sport ne comptent que ce que vos filtres affichent",
-  "Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering": "Sports : l’escalade en extérieur et la grande voie apparaissent désormais avec l’escalade, à côté de l’escalade en salle et du bloc"
+  "Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering": "Sports : l’escalade en extérieur et la grande voie apparaissent désormais avec l’escalade, à côté de l’escalade en salle et du bloc",
+  "Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up": "Sports : en espagnol, allemand, portugais et chinois, l’escalade porte le nom du sport, et non celui du dénivelé d’une sortie vélo"
 }
