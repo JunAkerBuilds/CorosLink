@@ -26,6 +26,7 @@ const LANGUAGE_NAMES: Record<Language, string> = {
   es: "Spanish",
   fr: "French",
   pt: "European Portuguese",
+  vi: "Vietnamese, addressing the reader as bạn",
   "zh-CN": "Simplified Chinese"
 };
 

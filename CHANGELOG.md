@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Vietnamese.** Choose Tiếng Việt in Settings → App language. A Vietnamese system picks it on first launch; menus, file dialogs and macOS permission prompts are translated too. Dates and numbers use the vi-VN format.
+
 ## [0.1.86] - 2026-12-15
 
 ### Changed

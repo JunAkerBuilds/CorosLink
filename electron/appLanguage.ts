@@ -1,5 +1,5 @@
 /** Canonical UI languages, shared by the renderer and native process. */
-export type Language = "en" | "de" | "es" | "fr" | "pt" | "zh-CN";
+export type Language = "en" | "de" | "es" | "fr" | "pt" | "vi" | "zh-CN";
 
 export function supportedLanguage(value: unknown): Language | undefined {
   if (typeof value !== "string") return undefined;
@@ -12,6 +12,7 @@ export function supportedLanguage(value: unknown): Language | undefined {
   if (/^fr(?:-|$)/i.test(locale)) return "fr";
   // One Portuguese catalog, in European Portuguese, serves every Portuguese locale, Brazilian included.
   if (/^pt(?:-|$)/i.test(locale)) return "pt";
+  if (/^vi(?:-|$)/i.test(locale)) return "vi";
   // Do not silently present Simplified Chinese to Traditional Chinese locales.
   if (/^zh(?:-Hans(?:-|$)|-(?:CN|SG)(?:-|$)|$)/i.test(locale)) return "zh-CN";
   return undefined;

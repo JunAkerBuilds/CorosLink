@@ -8,6 +8,7 @@ export const LANGUAGES = [
   { value: "es", label: "Español" },
   { value: "fr", label: "Français" },
   { value: "pt", label: "Português" },
+  { value: "vi", label: "Tiếng Việt" },
   { value: "zh-CN", label: "简体中文" },
 ] as const;
 
@@ -22,6 +23,7 @@ const catalogLoaders: Record<TranslatedLanguage, () => Promise<{ default: Langua
   es: () => import("./es/catalogs"),
   fr: () => import("./fr/catalogs"),
   pt: () => import("./pt/catalogs"),
+  vi: () => import("./vi/catalogs"),
   "zh-CN": () => import("./zh-CN/catalogs"),
 };
 const loadedCatalogs: Partial<Record<TranslatedLanguage, LoadedCatalogs>> = {};
@@ -57,7 +59,7 @@ const listeners = new Set<() => void>();
 export function getLanguage(): Language { return language; }
 // pt-PT even for Brazilian systems, so dates and numbers match the European Portuguese catalog;
 // de-DE for every German region, so Swiss systems get the decimal comma the catalog text uses.
-export function getLocale(): string { return { en: "en-US", de: "de-DE", es: "es-ES", fr: "fr-FR", pt: "pt-PT", "zh-CN": "zh-CN" }[language]; }
+export function getLocale(): string { return { en: "en-US", de: "de-DE", es: "es-ES", fr: "fr-FR", pt: "pt-PT", vi: "vi-VN", "zh-CN": "zh-CN" }[language]; }
 export function subscribeLanguage(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

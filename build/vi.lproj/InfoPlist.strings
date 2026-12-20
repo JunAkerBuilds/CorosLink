@@ -1,0 +1,5 @@
+/* macOS permission prompts follow the system language, independently of the app preference. */
+"NSBluetoothAlwaysUsageDescription" = "CorosLink dùng Bluetooth để kết nối với đồng hồ COROS của bạn, đọc thông tin thiết bị và xác thực phiên kết nối đồng hồ.";
+"NSBluetoothPeripheralUsageDescription" = "CorosLink dùng Bluetooth để kết nối với đồng hồ COROS của bạn.";
+"NSLocalNetworkUsageDescription" = "CorosLink gửi các tệp MP3 bạn chọn đến đồng hồ COROS, và gửi mặt đồng hồ đến C-LINK trên iPhone của bạn, qua cùng một mạng Wi-Fi.";
+"NSLocationUsageDescription" = "CorosLink chỉ dùng vị trí của bạn khi bạn chọn “Dùng vị trí của tôi” để đặt điểm bắt đầu của lộ trình.";

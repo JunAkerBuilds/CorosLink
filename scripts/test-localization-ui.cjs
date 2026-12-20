@@ -47,6 +47,11 @@ async function main() {
   assert.equal(native.localizeDialogOptions({ buttons: ['Cancel', 'Delete from watch'], message: 'Delete “Élodie” from the watch?' }).message, '„Élodie“ von der Uhr löschen?');
   assert.equal(native.nativeText('Delete 3 tracks from the watch?'), '3 Titel von der Uhr löschen?');
   assert.equal(native.nativeText('FIT file'), 'FIT-Datei');
+  native.setNativeLanguage('vi');
+  assert.ok(Menu.getApplicationMenu().items.some(item => item.label === 'Sửa'));
+  assert.equal(native.localizeDialogOptions({ buttons: ['Cancel', 'Delete from watch'], message: 'Delete “Élodie” from the watch?' }).message, 'Xoá “Élodie” khỏi đồng hồ?');
+  assert.equal(native.nativeText('Delete 3 tracks from the watch?'), 'Xoá 3 bài khỏi đồng hồ?');
+  assert.equal(native.nativeText('FIT file'), 'Tệp FIT');
   native.setNativeLanguage('zh-CN');
   assert.throws(() => native.setNativeLanguage('it'), /Unsupported/);
   native.setNativeLanguage('en');
@@ -175,12 +180,17 @@ async function main() {
     const germanScreenshot = path.join(app.getPath('userData'), 'german-desktop.png');
     await fs.writeFile(germanScreenshot, (await win.webContents.capturePage()).toPNG());
     console.log(`German desktop screenshot: ${germanScreenshot}`);
+    await click('.settings-language-panel button[lang="vi"]');
+    await until(`document.querySelector('.settings-language-panel h2').textContent === 'Ngôn ngữ ứng dụng'`);
+    assert.equal(await js('document.documentElement.lang'), 'vi');
+    assert.equal(await js('document.querySelector("#fixture-values span").textContent'), '1.234,5');
+    assert.equal(database.getSetting('app.language'), 'vi');
     await click('.settings-language-panel button[lang=en]');
     await until(`document.querySelector('.settings-language-panel h2').textContent === 'App language'`);
     assert.equal(await js('document.querySelector(".app-select-value-label").textContent'), 'Overview');
     assert.equal(database.getSetting('app.language'), 'en');
     assert.equal(errors.length, 0, errors.join('\n'));
-    console.log('Desktop localization UI passed: native Chinese/French/Spanish/German menu/dialog persistence, live Chinese/French/Portuguese/Spanish/German/English switching, sidebar, training tabs, translated and literal dropdown labels/typeahead, locale formatting, reload and unchanged form payloads.');
+    console.log('Desktop localization UI passed: native Chinese/French/Spanish/German/Vietnamese menu/dialog persistence, live Chinese/French/Portuguese/Spanish/German/Vietnamese/English switching, sidebar, training tabs, translated and literal dropdown labels/typeahead, locale formatting, reload and unchanged form payloads.');
   } finally {
     clearTimeout(watchdog);
     win?.destroy();
