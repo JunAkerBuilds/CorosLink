@@ -39,6 +39,7 @@ export const STUDIO_ICONS: Record<string, string> = {
   globe: "<circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18\"></path>",
   grid: "<path d=\"M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16\"></path>",
   guides: "<path d=\"M12 3v18M3 12h18\"></path><circle cx=\"12\" cy=\"12\" r=\"8\"></circle>",
+  group: "<path d=\"M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8h5v5H8zM11 11h5v5h-5z\"></path>",
   hand: "<path d=\"M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.8-2.4L3 15.5a1.6 1.6 0 0 1 2.4-2.1L8 16\"></path>",
   heart: "<path d=\"M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5a4 4 0 0 1 7 2.5c0 5.5-7 10-7 10z\"></path>",
   info: "<circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M12 11v5\"></path><path d=\"M12 7.5h.01\" style=\"stroke-width: 2.6\"></path>",

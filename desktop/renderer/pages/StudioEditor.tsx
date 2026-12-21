@@ -27,6 +27,8 @@ import {
   nativeIconBox, nativeValueBox, nudge, readFrames, readPicture, resizeAxis, resizeBy, rotationOf, type ChartDragPart, type Ink,
 } from "../studioEdits";
 import { measureInk } from "../studioInk";
+import { groupLayers, groupName, groupOfLayer, groupSelected, groupsOf, leaveGroups, moversOf, nudgeAll, renameGroup, ungroup, unitOf, unitsOf, type LayerGroupRow } from "../studioGroups";
+import { FIT, panBy, wheelZoom, ZOOM, zoomAt, zoomStep, type CanvasView } from "../studioView";
 import { CHART_GRAPH_ICON, CHART_GRAPH_SHORT, canPreviewPage, chartPageChange, chartPageRows, chartReadoutName, chartReadoutToEdit, chartStartOptions, nextChartPage, showTemplateChartPage, type ChartPageRow, type ChartStartOption } from "../studioCharts";
 import { chartReadoutBounds, chartSourceOf } from "../../watchface/engine/chartReadouts";
 import { nativeDataBounds } from "../../watchface/engine/nativeData";
@@ -69,6 +71,11 @@ import "./studio.css";
 const Watchmaker = lazy(() => import("../parts/StudioWatchmaker"));
 
 const FACE_PX = 460;
+/** Where the canvas's middle is on the screen: between its tool bars, where the face sits. */
+function canvasMiddle(el: HTMLElement) {
+  const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+  return { x: r.left + r.width / 2, y: r.top + (r.height + parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)) / 2 };
+}
 const LAYER_TYPE = "application/x-clink-face-layer";
 const ICON: Partial<Record<EditorLayer["kind"], string>> = {
   background: "image", time: "clock", seconds: "clock", date: "cal", weekday: "cal", separators: "line", battery: "battery",
@@ -125,7 +132,26 @@ export default function StudioEditor() {
   const [mode, setMode] = useState<Mode>("current");
   // The layout tree the preview draws: "" is the 800 master (where edits are made), or a watch's own size.
   const [tree, setTree] = useState("");
-  const [zoom, setZoom] = useState(1);
+  const [view, setView] = useState<CanvasView>(FIT);
+  const { zoom } = view;
+  // Pinch and Cmd/Ctrl + scroll zoom at the pointer; a plain scroll moves a zoomed face. React's wheel listener can't
+  // stop the page's own zoom, so it's added by hand, with the canvas.
+  const attachCanvas = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if ((e.target as Element).closest("[role=toolbar]")) return;
+      e.preventDefault();
+      if (e.buttons) return; // a drag measures at the zoom it started with
+      const line = e.deltaMode === 1 ? 16 : 1, middle = canvasMiddle(el);
+      if (e.ctrlKey || e.metaKey) setView((v) => zoomAt(v, wheelZoom(v.zoom, e.deltaY * line), { x: e.clientX - middle.x, y: e.clientY - middle.y }, FACE_PX));
+      else setView((v) => panBy(v, -(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * line, e.shiftKey && !e.deltaX ? 0 : -e.deltaY * line, FACE_PX));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => { el.removeEventListener("wheel", wheel); };
+  }, []);
+  const stepZoom = (direction: 1 | -1) => setView((v) => zoomAt(v, zoomStep(v.zoom, direction), { x: 0, y: 0 }, FACE_PX));
+  const [folded, setFolded] = useState<string[]>([]); // groups whose layers are folded away in the panel
+  const [panning, setPanning] = useState(false);
   const [snap, setSnap] = useState(true);
   const [guides, setGuides] = useState(true);
   // While dragging: the lines the selection lines up with, the gaps to its neighbours, and the outlines of the layers
@@ -329,12 +355,16 @@ export default function StudioEditor() {
   const slotNow = useMemo(() => (library && active && slotOnFace(library.ctx.layers) ? slotTypes(library.ctx.details, active, mode, library.ctx.layers).filter((tm) => tm.on) : []), [library, active, mode]);
   const layer = rowOf(layers, sel) ?? null;
   const selected = useMemo(() => (layer ? [...new Set([layer, ...extra.map((i) => rowOf(layers, i)).filter((l): l is EditorLayer => !!l)])] : []), [layer, extra, layers]);
-  const pick = (id: string, add: boolean) => {
-    if (!add || !layer) { setSel(id); return; }
-    setChartPart(null);
-    if (id === layer.id) { setSelOne(extra[0] ?? null); setExtra(extra.slice(1)); return; }
-    const same = (i: string) => rowOf(layers, i)?.id === id;
-    setExtra((x) => (x.some(same) ? x.filter((i) => !same(i)) : [...x, id]));
+  const groups = useMemo<LayerGroupRow[]>(() => (active ? groupsOf(active, layers) : []), [active, layers]);
+  const group = groupSelected(groups, selected);
+  /** What the context bar's buttons act on: the group, or the one layer it names. */
+  const acting = group ? selected : layer ? [layer] : [];
+  const pickAll = (rows: EditorLayer[]) => { setSelOne(rows[0]?.id ?? null); setExtra(rows.slice(1).map((l) => l.id)); setChartPart(null); };
+  /** Selects a layer, or with Shift adds or removes it; a grouped layer brings its whole group along. */
+  const pick = (l: EditorLayer, add: boolean) => {
+    if (!add || !layer) { setSel(l.id); return; }
+    const unit = groupOfLayer(groups, l.id)?.layers ?? [l], picked = (m: EditorLayer) => selected.some((s) => s.id === m.id);
+    pickAll(unit.every(picked) ? selected.filter((s) => !unit.some((m) => m.id === s.id)) : [...selected, ...unit.filter((m) => !picked(m))]);
   };
   const resolution = useMemo(() => (source && design ? resolutionOf(source, design, mode) : null), [source, design, mode]);
   const master = source ? masterSize(source, mode) : 800;
@@ -373,9 +403,10 @@ export default function StudioEditor() {
   const dragSet = useMemo(() => {
     if (drag) return layers.filter((l) => drag.ids.includes(l.id));
     const under = hover ? layers.find((l) => l.id === hover) : undefined;
-    if (under && !selected.some((s) => s.id === under.id)) return movable(under) ? [under] : [];
-    return selected.filter(movable);
-  }, [drag, hover, layers, selected, movable]);
+    if (!active) return [];
+    if (under && !selected.some((s) => s.id === under.id)) return moversOf(active, groups, unitOf(groups, under, selected)).filter(movable);
+    return moversOf(active, groups, selected).filter(movable);
+  }, [drag, hover, layers, selected, movable, active, groups]);
   const dragChartPart: ChartDragPart | null = drag
     ? (drag.chartPart ?? null)
     : dragSet.length === 1 && dragSet[0]!.id === "native:chart"
@@ -383,7 +414,7 @@ export default function StudioEditor() {
       : null;
   const dragSetKey = dragSet.length ? dragKey(dragSet.map((l) => l.id), mode, pixels, choice, dragChartPart) : "";
   // The frames would be for a layer the pointer is only over, not one picked.
-  const hoverOnly = !drag && dragSet.length === 1 && dragSet[0]!.id === hover && !selected.some((l) => l.id === hover);
+  const hoverOnly = !drag && dragSet.some((l) => l.id === hover) && !selected.some((l) => l.id === hover);
   const scenarioNow = useRef(scenario);
   const choiceNow = useRef(choice);
   const framesNow = useRef(frames);
@@ -480,6 +511,19 @@ export default function StudioEditor() {
     return () => { live = false; clearTimeout(tm); };
   }, [source, design, mode, pixels, iconKey, waiting, master]);
 
+  // Groups: ⌘G puts the selection in one, ⇧⌘G takes it apart again.
+  const groupable = selected.filter(canMove);
+  const makeGroup = groupable.length > 1 && !group ? () => {
+    const name = groupName(groupable, groups);
+    edit((x) => groupLayers(x, groupable, name)); pickAll(groupable); say(t("Grouped {n} layers.", { n: groupable.length }));
+  } : null;
+  const breakGroup = () => { if (group) { edit((x) => ungroup(x, group.id)); say(t("Ungrouped.")); } };
+  const hideAll = (ls: EditorLayer[]) => {
+    if (ls.length === 1) { hide(ls[0]!); return; }
+    edit((x) => ls.filter((l) => l.canHide).reduce((d, l) => setVisible(d, l, false, source ?? undefined, mode), x));
+    setSel(null); say(t("Hid {n} layers. Bring them back from Layers, or undo with ⌘Z.", { n: ls.length }));
+  };
+
   const hide = (l: EditorLayer) => { edit((x) => setVisible(x, l, false, source ?? undefined, mode)); if (layer?.id === l.id) setSel(null); say(t("Hid {name}. Bring it back from Add, or undo with ⌘Z.", { name: t(l.label) })); };
 
   // Delete: the row's trash, the context bar, the inspector and the Delete key. A locked layer, or several, ask first.
@@ -491,7 +535,7 @@ export default function StudioEditor() {
     const locked = gone.filter((l) => isLocked(active, l));
     if (gone.length > 1 && !confirm(!locked.length ? t("Delete {n} layers?", { n: gone.length }) : locked.length === 1 ? t("Delete {n} layers? 1 of them is locked.", { n: gone.length }) : t("Delete {n} layers? {locked} of them are locked.", { n: gone.length, locked: locked.length }))) return;
     if (gone.length === 1 && locked.length && !confirm(t("{name} is locked. Unlock and delete it?", { name: t(gone[0]!.label) }))) return;
-    edit((x) => gone.reduce((acc, l) => deleteLayer(acc, l, ctx), x));
+    edit((x) => gone.reduce((acc, l) => leaveGroups(deleteLayer(acc, l, ctx), l), x));
     if (layer && gone.some((l) => l.id === layer.id)) setSel(null);
     say(gone.length === 1 ? t("Deleted {name}. Undo with ⌘Z.", { name: t(gone[0]!.label) }) : t("Deleted {n} layers. Undo with ⌘Z.", { n: gone.length }));
   };
@@ -519,6 +563,7 @@ export default function StudioEditor() {
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); if (doc.now) { dirty.current = false; void saveNow(doc.now); } return; }
       if ((mod && e.key.toLowerCase() === "z") || (e.ctrlKey && e.key.toLowerCase() === "y")) { e.preventDefault(); if (e.shiftKey || e.key.toLowerCase() === "y") redo(); else undo(); return; }
       if (e.key === "Escape") { setSel(null); return; }
+      if (mod && e.key.toLowerCase() === "g") { e.preventDefault(); if (e.shiftKey) breakGroup(); else makeGroup?.(); return; }
       if (!layer || !active) return;
       if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); copyArtwork(layer); return; }
       if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && isArtwork(layer.id)) {
@@ -526,13 +571,13 @@ export default function StudioEditor() {
       }
       // Delete takes artwork and Studio's own seconds and date off the face; a template part it hides (Add brings it back).
       if ((e.key === "Delete" || e.key === "Backspace") && library && selected.some((l) => canRemove(active, l, library.ctx))) { e.preventDefault(); remove(selected); return; }
-      if ((e.key === "Delete" || e.key === "Backspace") && layer.canHide) { e.preventDefault(); hide(layer); return; }
+      if ((e.key === "Delete" || e.key === "Backspace") && acting.some((l) => l.canHide)) { e.preventDefault(); hideAll(acting); return; }
       const step = e.shiftKey ? 10 : 1;
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-      if (d && canMove(layer)) {
+      if (d && selected.some(canMove)) {
         e.preventDefault();
         if (activeChartPart && !isLocked(active, layer)) edit((x) => moveChartPart(x, activeChartPart, d[0], d[1]));
-        else edit((x) => selected.filter((l) => canMove(l) && !isLocked(x, l)).reduce((acc, l) => nudge(acc, l, d[0], d[1]), x));
+        else edit((x) => nudgeAll(x, moversOf(x, groups, selected), d[0], d[1]));
       }
     };
     addEventListener("keydown", onKey);
@@ -710,14 +755,16 @@ export default function StudioEditor() {
     if (e.button !== 0) return;
     // No text selection and no native drag picture while dragging on the watch.
     e.preventDefault();
-    if (e.shiftKey) { pick(l.id, true); setChartPart(null); setInsp("layer"); return; }
+    if (e.shiftKey) { pick(l, true); setInsp("layer"); return; }
     const multi = selected.length > 1 && selected.some((s) => s.id === l.id);
-    if (!multi) setSel(l.id, part);
+    const unit = multi ? selected : unitOf(groups, l, selected);
+    if (!multi) { if (unit.length > 1) pickAll(unit); else setSel(l.id, part); }
     setInsp("layer");
-    if (!movable(l)) return;
+    const movers = moversOf(active, groups, unit);
+    if (!movable(l) || !movers.some((m) => m.id === l.id)) return;
     // Dragging one of the selected layers moves the selection's movable layers together; a lone chart part moves alone.
-    const moving = multi ? selected.filter(movable) : [l];
-    const dragPart = !multi && l.id === "native:chart" ? part : null;
+    const moving = movers.filter(movable);
+    const dragPart = unit.length === 1 && l.id === "native:chart" ? part : null;
     const ids = moving.map((m) => m.id), key = dragKey(ids, mode, pixels, choice, dragPart), from = design;
     const partBox = dragPart ? chartPartBounds(active, dragPart) : null;
     const b = partBox ?? moving.reduce<{ x0: number; y0: number; x1: number; y1: number }>((u, m) => ({ x0: Math.min(u.x0, m.bounds!.x0), y0: Math.min(u.y0, m.bounds!.y0), x1: Math.max(u.x1, m.bounds!.x1), y1: Math.max(u.y1, m.bounds!.y1) }), { ...l.bounds! });
@@ -782,7 +829,7 @@ export default function StudioEditor() {
       const f = framesNow.current;
       if (f && f.key === key && f.design === from) setHeld({ ...last, from, frames: f });
       if (dragPart) edit((x) => moveChartPart(x, dragPart, last.dx, last.dy));
-      else edit((x) => moving.filter((m) => !isLocked(x, m)).reduce((acc, m) => nudge(acc, m, last.dx, last.dy), x));
+      else edit((x) => nudgeAll(x, movers, last.dx, last.dy));
     };
     // On the window rather than captured by the box: selecting re-orders the boxes, which drops a pointer capture.
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
@@ -1072,6 +1119,34 @@ export default function StudioEditor() {
     ...(dragged ? { transform: DRAGGED } : {}),
   });
   const box = (l: EditorLayer) => boxStyle(l.bounds!, !!drag?.ids.includes(l.id));
+  // A group has one frame around everything it shows.
+  const groupBoxes = group ? selected.filter((l) => l.visible && l.bounds).map((l) => l.bounds!) : [];
+  const groupBounds = groupBoxes.length ? {
+    x0: Math.min(...groupBoxes.map((b) => b.x0)), y0: Math.min(...groupBoxes.map((b) => b.y0)), x1: Math.max(...groupBoxes.map((b) => b.x1)), y1: Math.max(...groupBoxes.map((b) => b.y1)),
+  } : null;
+  const groupMoves = !!group && moversOf(active, groups, selected).some(movable);
+  /** Pressing the canvas away from the layers: a drag moves a zoomed face around, a click outside the face clears. */
+  const startPan = (e: ReactPointerEvent<HTMLElement>) => {
+    const on = e.target as Element;
+    if ((e.button !== 0 && e.button !== 1) || on.closest("button, input, [role=toolbar], [role=button], .st-sel [title], .st-sel [data-drag]")) return;
+    e.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const from = { x: e.clientX, y: e.clientY }, was = view;
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - from.x, dy = ev.clientY - from.y;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      if (!moved) setPanning(true);
+      moved = true;
+      setView(panBy(was, dx, dy, FACE_PX));
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      setPanning(false);
+      if (!moved && !on.closest(".st-face-box")) setSel(null);
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  };
   // On a chart page that draws both a readout and a graph, split the hit area so each can be picked and dragged alone.
   type HitTarget = { key: string; layer: EditorLayer; part: ChartDragPart | null; bounds: { x0: number; y0: number; x1: number; y1: number }; label: string };
   const hitTargets: HitTarget[] = hits.flatMap((l): HitTarget[] => {
@@ -1118,7 +1193,37 @@ export default function StudioEditor() {
       style={{ left: sprite.x * k, top: sprite.y * k, width: sprite.w * k, height: sprite.h * k, transform: live ? DRAGGED : `translate(${lifted.dx * scale}px, ${lifted.dy * scale}px)` }} /> : null}
   </> : null;
   const savedText = saving === "saving" ? t("Saving…") : saving === "failed" ? t("Not saved") : t("Saved");
-  const canColour = !!layer?.capabilities.color;
+  const tinted = acting.filter((l) => l.capabilities.color);
+  const heldStill = acting.some((l) => isLocked(active, l));
+
+  /** One layer in the panel; `part` sets it under its group. */
+  const layerRow = (l: EditorLayer, part = false) => (
+    <div key={l.spot?.id ?? l.id} className="st-layer-row" data-part={part || undefined} data-on={(!group && l.id === layer?.id) || undefined} data-hidden={!l.visible || undefined}>
+      <button type="button" className="st-layer-pick" data-picked={(!group && l.id !== layer?.id && selected.includes(l)) || undefined} onClick={(e) => { pick(l, e.shiftKey); setInsp("layer"); }}>
+        <Icon name={l.spot ? SPOT_ICON[l.spot.id] ?? "image" : ICON[l.kind] ?? "rect"} size={16} /><span>{t(l.label)}</span>
+        {l.spot ? <span className="st-layer-state">{t(spotActive(l.spot, choice).label)}</span> : null}
+      </button>
+      {library && canRemove(active, l, library.ctx) ? (
+        <button type="button" className="st-icon-btn st-row-act" aria-label={t("Delete {name}", { name: t(l.label) })} title={isLocked(active, l) ? t("Unlock and delete") : t("Delete")} onClick={() => remove([l])}>
+          <Icon name="trash" size={15} />
+        </button>
+      ) : null}
+      {canMove(l) && l.bounds ? (
+        <button type="button" className="st-icon-btn st-row-act st-lock" data-locked={isLocked(active, l) || undefined} aria-pressed={isLocked(active, l)}
+          aria-label={isLocked(active, l) ? t("Unlock {name} position", { name: t(l.label) }) : t("Lock {name} position", { name: t(l.label) })} title={isLocked(active, l) ? t("Unlock position") : t("Lock position")}
+          onClick={() => edit((x) => setLocked(x, l, !isLocked(x, l)))}>
+          <Icon name={isLocked(active, l) ? "lock" : "unlock"} size={15} />
+        </button>
+      ) : null}
+      {l.canHide ? (
+        <button type="button" className="st-icon-btn st-eye" aria-label={l.visible ? t("Hide {name}", { name: t(l.label) }) : t("Show {name}", { name: t(l.label) })} onClick={() => edit((x) => setVisible(x, l, !l.visible, source, mode))}>
+          <Icon name={l.visible ? "eye" : "eyeOff"} size={16} />
+        </button>
+      ) : null}
+    </div>
+  );
+  const listed = grouped(layers.filter((l) => !groupOfLayer(groups, l.id)));
+  const togglePart = (gid: string) => setFolded((f) => (f.includes(gid) ? f.filter((i) => i !== gid) : [...f, gid]));
 
   return (
     <main className="st-editor">
@@ -1175,34 +1280,32 @@ export default function StudioEditor() {
             options={[{ value: "layers", label: <><Icon name="layers" size={15} />{t("Layers")}</> }, { value: "add", label: <><Icon name="plus" size={15} width={2.2} />{t("Add")}</> }]} />
           {left === "layers" ? (
             <div className="st-layers">
-              {grouped(layers).map((g) => (
+              {groups.length ? (
+                <section className="st-layer-group" aria-label={t("Groups")}>
+                  <h3>{t("Groups")}</h3>
+                  {groups.map((g) => {
+                    const closed = folded.includes(g.id), locked = g.layers.some((l) => isLocked(active, l)), seen = g.layers.some((l) => l.visible);
+                    return (
+                      <div key={g.id} role="group" aria-label={g.name}>
+                        <div className="st-layer-row" data-on={g.id === group?.id || undefined} data-hidden={!seen || undefined}>
+                          <button type="button" className="st-icon-btn st-fold-btn" aria-expanded={!closed} aria-label={closed ? t("Show the layers in {name}", { name: g.name }) : t("Fold {name}", { name: g.name })} onClick={() => togglePart(g.id)}><Icon name={closed ? "chevR" : "chevD"} size={16} width={2.2} /></button>
+                          <button type="button" className="st-layer-pick" onClick={(e) => { if (e.shiftKey) pick(g.layers[0]!, true); else pickAll(g.layers); setInsp("layer"); }}><span>{g.name}</span></button>
+                          <button type="button" className="st-icon-btn st-row-act st-lock" data-locked={locked || undefined} aria-pressed={locked}
+                            aria-label={locked ? t("Unlock {name} position", { name: g.name }) : t("Lock {name} position", { name: g.name })} title={locked ? t("Unlock position") : t("Lock position")}
+                            onClick={() => edit((x) => g.layers.reduce((d, l) => setLocked(d, l, !locked), x))}><Icon name={locked ? "lock" : "unlock"} size={15} /></button>
+                          <button type="button" className="st-icon-btn st-eye" aria-label={seen ? t("Hide {name}", { name: g.name }) : t("Show {name}", { name: g.name })}
+                            onClick={() => edit((x) => g.layers.filter((l) => l.canHide).reduce((d, l) => setVisible(d, l, !seen, source, mode), x))}><Icon name={seen ? "eye" : "eyeOff"} size={16} /></button>
+                        </div>
+                        {closed ? null : g.layers.map((l) => layerRow(l, true))}
+                      </div>
+                    );
+                  })}
+                </section>
+              ) : null}
+              {listed.map((g) => (
                 <section key={g.id} className="st-layer-group" aria-label={t(g.label)}>
                   <h3>{t(g.label)}</h3>
-                  {g.layers.map((l) => (
-                    <div key={l.spot?.id ?? l.id} className="st-layer-row" data-on={l.id === layer?.id || undefined} data-hidden={!l.visible || undefined}>
-                      <button type="button" className="st-layer-pick" data-picked={(l.id !== layer?.id && selected.includes(l)) || undefined} onClick={(e) => { pick(l.id, e.shiftKey); setInsp("layer"); }}>
-                        <Icon name={l.spot ? SPOT_ICON[l.spot.id] ?? "image" : ICON[l.kind] ?? "rect"} size={16} /><span>{t(l.label)}</span>
-                        {l.spot ? <span className="st-layer-state">{t(spotActive(l.spot, choice).label)}</span> : null}
-                      </button>
-                      {library && canRemove(active, l, library.ctx) ? (
-                        <button type="button" className="st-icon-btn st-row-act" aria-label={t("Delete {name}", { name: t(l.label) })} title={isLocked(active, l) ? t("Unlock and delete") : t("Delete")} onClick={() => remove([l])}>
-                          <Icon name="trash" size={15} />
-                        </button>
-                      ) : null}
-                      {canMove(l) && l.bounds ? (
-                        <button type="button" className="st-icon-btn st-row-act st-lock" data-locked={isLocked(active, l) || undefined} aria-pressed={isLocked(active, l)}
-                          aria-label={isLocked(active, l) ? t("Unlock {name} position", { name: t(l.label) }) : t("Lock {name} position", { name: t(l.label) })} title={isLocked(active, l) ? t("Unlock position") : t("Lock position")}
-                          onClick={() => edit((x) => setLocked(x, l, !isLocked(x, l)))}>
-                          <Icon name={isLocked(active, l) ? "lock" : "unlock"} size={15} />
-                        </button>
-                      ) : null}
-                      {l.canHide ? (
-                        <button type="button" className="st-icon-btn st-eye" aria-label={l.visible ? t("Hide {name}", { name: t(l.label) }) : t("Show {name}", { name: t(l.label) })} onClick={() => edit((x) => setVisible(x, l, !l.visible, source, mode))}>
-                          <Icon name={l.visible ? "eye" : "eyeOff"} size={16} />
-                        </button>
-                      ) : null}
-                    </div>
-                  ))}
+                  {g.layers.map((l) => layerRow(l))}
                 </section>
               ))}
               <div className="st-grow" />
@@ -1300,28 +1403,28 @@ export default function StudioEditor() {
 
         {/* ───── The watch ───── */}
         <section className="st-canvas" aria-label={t("Watch")} data-pages={pageStrip.length ? true : undefined} onDragOver={(e) => { if (e.dataTransfer.types.includes(LAYER_TYPE) || e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={onDrop}
-          onPointerDown={(e) => { if (e.target === e.currentTarget) setSel(null); }}>
+          onPointerDown={startPan} data-zoomed={zoom > 1 || undefined} data-panning={panning || undefined}>
           <div className="st-canvas-top">
             {layer ? (
-              <div className="st-context" role="toolbar" aria-label={t("{name} tools", { name: t(layer.label) })}>
-                {canColour ? <Dots value={colourOf(active, layer)} onPick={(c) => edit((x) => colour(x, layer, c))} /> : <span className="st-context-name">{t(layer.label)}</span>}
+              <div className="st-context" role="toolbar" aria-label={t("{name} tools", { name: group?.name ?? t(layer.label) })}>
+                {tinted[0] ? <Dots value={colourOf(active, tinted[0])} onPick={(c) => edit((x) => tinted.reduce((d, l) => colour(d, l, c), x))} /> : <span className="st-context-name">{group?.name ?? t(layer.label)}</span>}
                 {layer.id === "autoTime" ? <><span className="st-sep" aria-hidden="true" /><Button onClick={splitTime}>{t("Separate hours and minutes")}</Button></> : null}
-                {layer.capabilities.position ? <>
+                {acting.some((l) => l.capabilities.position) ? <>
                   <span className="st-sep" aria-hidden="true" />
-                  <button type="button" className="st-icon-btn" aria-label={t("Back to the template's place")} title={t("Back to the template's place")} onClick={() => edit((x) => moveTo(x, layer, 0, 0))}><Icon name="refresh" /></button>
+                  <button type="button" className="st-icon-btn" aria-label={t("Back to the template's place")} title={t("Back to the template's place")} onClick={() => edit((x) => acting.filter((l) => l.capabilities.position).reduce((d, l) => moveTo(d, l, 0, 0), x))}><Icon name="refresh" /></button>
                 </> : null}
-                {layer.canHide ? <button type="button" className="st-icon-btn" aria-label={t("Hide")} title={library && canRemove(active, layer, library.ctx) ? t("Hide") : t("Hide (⌫)")} onClick={() => hide(layer)}><Icon name="eyeOff" /></button> : null}
-                {canMove(layer) && layer.bounds ? (
-                  <button type="button" className="st-icon-btn" aria-pressed={isLocked(active, layer)} aria-label={isLocked(active, layer) ? t("Unlock position") : t("Lock position")} title={isLocked(active, layer) ? t("Unlock position") : t("Lock position")}
-                    onClick={() => edit((x) => setLocked(x, layer, !isLocked(x, layer)))}><Icon name={isLocked(active, layer) ? "lock" : "unlock"} /></button>
+                {acting.some((l) => l.canHide) ? <button type="button" className="st-icon-btn" aria-label={t("Hide")} title={library && canRemove(active, layer, library.ctx) ? t("Hide") : t("Hide (⌫)")} onClick={() => hideAll(acting)}><Icon name="eyeOff" /></button> : null}
+                {acting.some((l) => canMove(l) && l.bounds) ? (
+                  <button type="button" className="st-icon-btn" aria-pressed={heldStill} aria-label={heldStill ? t("Unlock position") : t("Lock position")} title={heldStill ? t("Unlock position") : t("Lock position")}
+                    onClick={() => edit((x) => acting.filter(canMove).reduce((d, l) => setLocked(d, l, !heldStill), x))}><Icon name={heldStill ? "lock" : "unlock"} /></button>
                 ) : null}
                 {library && canRemove(active, layer, library.ctx) ? <button type="button" className="st-icon-btn" aria-label={t("Delete")} title={t("Delete (⌫)")} onClick={() => remove(selected)}><Icon name="trash" /></button> : null}
               </div>
             ) : null}
           </div>
 
-          <div className="st-canvas-face" onPointerDown={(e) => { if (e.target === e.currentTarget) setSel(null); }}>
-            <div className="st-bezel" style={{ width: FACE_PX * zoom, height: FACE_PX * zoom }}>
+          <div ref={attachCanvas} className="st-canvas-face">
+            <div className="st-bezel" style={{ width: FACE_PX * zoom, height: FACE_PX * zoom, "--st-zoom": Math.max(1, zoom), ...(view.x || view.y ? { translate: `${view.x}px ${view.y}px` } : {}) } as CSSProperties}>
               <div ref={faceBox} className="st-face-box" onDragStart={(e) => e.preventDefault()} onPointerLeave={() => { if (!drag) { setHover(null); setHoverChartPart(null); } }}>
                 <FaceView src={frame} size={FACE_PX * zoom} label={t("{name} on {watch}", { name, watch: watch.label })} over={over}>
                   {guides ? <div className="st-safe" aria-hidden="true" /> : null}
@@ -1333,13 +1436,14 @@ export default function StudioEditor() {
                   )) : hitTargets.map((h) => (
                     <button key={h.key} type="button" className="st-hit" data-fixed={!canMove(h.layer) || isLocked(active, h.layer) || undefined} aria-label={t("Select {name}", { name: h.label })}
                       style={boxStyle(h.bounds, !!drag?.ids.includes(h.layer.id) && (!drag.chartPart || drag.chartPart === h.part))}
-                      draggable={false} onPointerEnter={(e) => { if (!e.buttons) { setHover(h.layer.id); setHoverChartPart(h.part); } }} onPointerDown={(e) => startDrag(h.layer, h.part, e)} />
+                      draggable={false} onPointerEnter={(e) => { if (!e.buttons) { setHover(h.layer.id); setHoverChartPart(h.part); } }} onPointerDown={(e) => startDrag(h.layer, h.part, e)}
+                      onDoubleClick={() => { if (groupOfLayer(groups, h.layer.id)) { setSel(h.layer.id, h.part); setInsp("layer"); } }} />
                   ))}
                   {left === "layers" && !drag && mode === "current" && library ? (
                     <ChartMates design={active} row={chartRows.find((r) => r.shown) ?? null} details={library.ctx.details} loadAssets={source.loadAssets} spot={spot}
                       onPick={(readout) => { edit((x) => showTemplateChartPage(x, readout)); setSel("native:chart", "readout"); setInsp("layer"); }} />
                   ) : null}
-                  {left === "layers" ? selected.slice(1).filter((l) => l.bounds && l.visible).map((l) => <div key={l.id} className="st-sel st-sel-extra" style={box(l)} aria-hidden="true" />) : null}
+                  {left === "layers" && !group ? selected.slice(1).filter((l) => l.bounds && l.visible).map((l) => <div key={l.id} className="st-sel st-sel-extra" style={box(l)} aria-hidden="true" />) : null}
                   {partGrips.length && layer?.visible && left === "layers" && !drag ? partGrips.map((g) => {
                     const liveGrip = iconLive && partDrag?.id === g.id ? iconLive : null;
                     return (
@@ -1350,7 +1454,13 @@ export default function StudioEditor() {
                         onPointerDown={(e) => startPartDrag(g, e)} />
                     );
                   }) : null}
-                  {layer && selBounds && layer.visible && left === "layers" ? (
+                  {group && groupBounds && layer && left === "layers" ? (
+                    <div className="st-sel" style={boxStyle(groupBounds, !!drag)} aria-hidden="true">
+                      <i /><i /><i /><i />
+                      <span data-drag={groupMoves ? "" : undefined} onPointerDown={groupMoves ? (e) => startDrag(selected.find((l) => movable(l))!, null, e) : undefined}>{group.name}</span>
+                    </div>
+                  ) : null}
+                  {layer && selBounds && layer.visible && left === "layers" && !group ? (
                     <div className="st-sel" style={boxStyle(selBounds, !!drag?.ids.includes(layer.id))} aria-hidden="true">
                       {([0, 1, 2, 3] as const).map((c) => (
                         resizable ? <i key={c} data-resize={c} title={t("Drag to resize (Alt: from the middle)")} onPointerDown={startResize(layer, c)} /> : <i key={c} />
@@ -1400,9 +1510,10 @@ export default function StudioEditor() {
               <Segmented small label={t("Display")} value={mode} onChange={(v) => { setMode(v); setSel(null); }} options={[{ value: "current", label: t("Current") }, { value: "aod", label: t("Always-on") }]} />
               <span className="st-sep" aria-hidden="true" />
             </> : null}
-            <button type="button" className="st-icon-btn" aria-label={t("Zoom out")} onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.1).toFixed(1)))}><Icon name="minus" /></button>
+            <button type="button" className="st-icon-btn" aria-label={t("Zoom out")} disabled={zoom <= ZOOM.min} onClick={() => stepZoom(-1)}><Icon name="minus" /></button>
             <span className="st-zoom">{Math.round(zoom * 100)}%</span>
-            <button type="button" className="st-icon-btn" aria-label={t("Zoom in")} onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(1)))}><Icon name="plus" /></button>
+            <button type="button" className="st-icon-btn" aria-label={t("Zoom in")} title={t("Zoom in (pinch, or ⌘ and scroll)")} disabled={zoom >= ZOOM.max} onClick={() => stepZoom(1)}><Icon name="plus" /></button>
+            {zoom > 1 ? <button type="button" className="chip" title={t("Show the whole face again")} onClick={() => setView(FIT)}>{tx("zoom", "Fit")}</button> : null}
             <span className="st-sep" aria-hidden="true" />
             <button type="button" className="st-icon-btn" aria-label={t("Snap")} title={t("Snap to layers and the centre (hold Alt to skip)")} aria-pressed={snap} onClick={() => setSnap((s) => !s)}><Icon name="snap" /></button>
             <button type="button" className="st-icon-btn" aria-label={t("Safe-area guide")} title={t("Safe-area guide")} aria-pressed={guides} onClick={() => setGuides((g) => !g)}><Icon name="safe" /></button>
@@ -1437,7 +1548,7 @@ export default function StudioEditor() {
             <Suspense fallback={null}><Watchmaker projectId={id} /></Suspense>
           ) : insp === "layer" ? (
             selected.length > 1 ? (
-              <MultiInspector layers={selected} design={active} edit={edit} inkEdit={inkEdit} aligning={aligning} master={master} onClear={() => setSel(null)} />
+              <MultiInspector units={unitsOf(groups, selected)} group={group} onGroup={makeGroup} onUngroup={breakGroup} onRename={(to) => { if (group) edit((x) => renameGroup(x, group.id, to)); }} layers={selected} design={active} edit={edit} inkEdit={inkEdit} aligning={aligning} master={master} onClear={() => setSel(null)} />
             ) : layer ? (
               <LayerInspector key={`${mode}:${layer.spot?.id ?? layer.id}`} allLayers={library?.ctx.layers} choice={choice} onState={(spot, key) => setChoice((c) => ({ ...c, [spot]: key }))} onAddState={(key) => void addState(key)}
                 onStateVisible={(l, v) => edit((x) => setVisible(x, l, v, source, mode))} layer={layer} design={active} edit={edit} inkEdit={inkEdit} aligning={aligning} details={library?.ctx.details ?? detailsOf(source, design, mode)} resolution={resolution}

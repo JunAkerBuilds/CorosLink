@@ -502,39 +502,42 @@ export type Ink = ReadonlyMap<string, { x0: number; y0: number; x1: number; y1: 
 
 const boxOf = (l: EditorLayer, ink?: Ink) => ink?.get(l.id) ?? l.bounds!;
 
-/** Lines layers up on one edge or centre of the selection, or of the face for one layer. */
-export function align(design: Design, layers: EditorLayer[], edge: "left" | "centerX" | "right" | "top" | "centerY" | "bottom", master: number, ink?: Ink): Design {
-  const boxes = layers.filter((l) => l.bounds && canMove(l));
+type Extent = { x0: number; y0: number; x1: number; y1: number };
+const around = (boxes: Extent[]): Extent => ({
+  x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)), x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)),
+});
+/** The units (a layer, or a group's layers) that can be lined up, each with the box around it. */
+const placed = (units: EditorLayer[][], ink?: Ink) => units.map((u) => u.filter((l) => l.bounds && canMove(l))).filter((u) => u.length)
+  .map((u) => ({ layers: u, box: around(u.map((l) => boxOf(l, ink))) }));
+
+/** Lines layers up on one edge or centre of the selection, or of the face for one layer. `units` keeps groups whole. */
+export function align(design: Design, layers: EditorLayer[], edge: "left" | "centerX" | "right" | "top" | "centerY" | "bottom", master: number, ink?: Ink, units = layers.map((l) => [l])): Design {
+  const boxes = placed(units, ink);
   if (!boxes.length) return design;
-  const all = boxes.length === 1 ? { x0: 0, y0: 0, x1: master, y1: master } : {
-    x0: Math.min(...boxes.map((l) => boxOf(l, ink).x0)), y0: Math.min(...boxes.map((l) => boxOf(l, ink).y0)),
-    x1: Math.max(...boxes.map((l) => boxOf(l, ink).x1)), y1: Math.max(...boxes.map((l) => boxOf(l, ink).y1)),
-  };
+  const all = boxes.length === 1 ? { x0: 0, y0: 0, x1: master, y1: master } : around(boxes.map((u) => u.box));
   let next = design;
-  for (const l of boxes) {
-    const b = boxOf(l, ink);
+  for (const { layers: unit, box: b } of boxes) {
     const dx = edge === "left" ? all.x0 - b.x0 : edge === "right" ? all.x1 - b.x1 : edge === "centerX" ? (all.x0 + all.x1) / 2 - (b.x0 + b.x1) / 2 : 0;
     const dy = edge === "top" ? all.y0 - b.y0 : edge === "bottom" ? all.y1 - b.y1 : edge === "centerY" ? (all.y0 + all.y1) / 2 - (b.y0 + b.y1) / 2 : 0;
-    next = nudge(next, l, dx, dy);
+    next = unit.reduce((d, l) => nudge(d, l, dx, dy), next);
   }
   return next;
 }
 
 /** Even gaps between three or more layers, across or down, in the order of their centres. */
-export function distribute(design: Design, layers: EditorLayer[], axis: "x" | "y", ink?: Ink): Design {
-  const boxes = layers.filter((l) => l.bounds && canMove(l));
+export function distribute(design: Design, layers: EditorLayer[], axis: "x" | "y", ink?: Ink, units = layers.map((l) => [l])): Design {
+  const boxes = placed(units, ink);
   if (boxes.length < 3) return design;
   const lo = axis === "x" ? "x0" : "y0", hi = axis === "x" ? "x1" : "y1";
-  const mid = (l: EditorLayer) => (boxOf(l, ink)[lo] + boxOf(l, ink)[hi]) / 2;
+  const mid = (u: { box: Extent }) => (u.box[lo] + u.box[hi]) / 2;
   const sorted = [...boxes].sort((a, b) => mid(a) - mid(b));
-  const span = boxOf(sorted[sorted.length - 1], ink)[hi] - boxOf(sorted[0], ink)[lo];
-  const sizes = sorted.reduce((sum, l) => sum + (boxOf(l, ink)[hi] - boxOf(l, ink)[lo]), 0);
+  const span = sorted[sorted.length - 1]!.box[hi] - sorted[0]!.box[lo];
+  const sizes = sorted.reduce((sum, u) => sum + (u.box[hi] - u.box[lo]), 0);
   const gap = (span - sizes) / (sorted.length - 1);
-  let at = boxOf(sorted[0], ink)[lo], next = design;
-  for (const l of sorted) {
-    const b = boxOf(l, ink);
+  let at = sorted[0]!.box[lo], next = design;
+  for (const { layers: unit, box: b } of sorted) {
     const move = at - b[lo];
-    next = nudge(next, l, axis === "x" ? move : 0, axis === "y" ? move : 0);
+    next = unit.reduce((d, l) => nudge(d, l, axis === "x" ? move : 0, axis === "y" ? move : 0), next);
     at += b[hi] - b[lo] + gap;
   }
   return next;
@@ -598,7 +601,7 @@ export const addShadow = (design: Design, layer: EditorLayer) => setShadows(desi
 // ───── Lock ─────
 
 /** The ids a lock covers: the layer's, or every image of the spot it stands for. */
-const lockIds = (layer: EditorLayer) => (layer.spot ? layer.spot.states.map((s) => s.layer.id) : [layer.id]);
+export const lockIds = (layer: EditorLayer) => (layer.spot ? layer.spot.states.map((s) => s.layer.id) : [layer.id]);
 export const isLocked = (design: Design, layer: EditorLayer) => lockIds(layer).some((id) => design.lockedLayerIds?.includes(id));
 export function setLocked(design: Design, layer: EditorLayer, locked: boolean): Design {
   const mine = lockIds(layer);

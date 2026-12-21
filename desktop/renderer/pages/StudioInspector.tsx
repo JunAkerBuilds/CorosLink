@@ -3,7 +3,7 @@
 // folded by hand. Every control writes the design field CorosLink's editor writes for it (studioEdits.ts).
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { beginGesture, endGesture } from "../studioGesture";
-import { Segmented, Select, Switch } from "@/components/ui";
+import { Button, Segmented, Select, Switch } from "@/components/ui";
 import { language, locale, msg, t, tx } from "@/lib/i18n";
 import { tr } from "@/lib/i18n/react";
 import type { CorosWatchfaceArtwork, CorosWatchfaceNativePart, CorosWatchfaceResolutionDetails } from "../../watchface/types";
@@ -1103,27 +1103,41 @@ function ChartGraphExtrasFold({ design, edit, layer, details, fail, watch }: Lay
 
 /* ───────────── Several layers ───────────── */
 
-export function MultiInspector({ layers, design, edit, inkEdit, aligning, master, onClear }: { layers: EditorLayer[]; design: Design; edit: Edit; inkEdit: InkEdit; aligning: boolean; master: number; onClear: () => void }) {
+/** A group's name, typed over in place. Left empty, it keeps the one it had. */
+function GroupName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+  return <input className="st-group-name" aria-label={t("Group name")} title={t("Rename the group")} defaultValue={name} maxLength={40}
+    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); else if (e.key === "Escape") { e.currentTarget.value = name; e.currentTarget.blur(); } }}
+    onBlur={(e) => { if (e.target.value.trim()) onRename(e.target.value); else e.target.value = name; }} />;
+}
+
+export function MultiInspector({ layers, units, group, onGroup, onUngroup, onRename, design, edit, inkEdit, aligning, master, onClear }: {
+  /** The selection as things to line up, a group beside other layers being one. */
+  units: EditorLayer[][];
+  /** The group this selection is, if it is one. */
+  group: { id: string; name: string } | null; onGroup: (() => void) | null; onUngroup: () => void; onRename: (name: string) => void; layers: EditorLayer[]; design: Design; edit: Edit; inkEdit: InkEdit; aligning: boolean; master: number; onClear: () => void }) {
   const colourable = layers.filter((l) => l.capabilities.color);
   const shared = colourable.length && colourable.every((l) => colourOf(design, l) === colourOf(design, colourable[0])) ? colourOf(design, colourable[0]) : "mixed";
   return (
     <div className="st-insp">
       <div className="st-insp-head">
         <span className="st-insp-icon"><Icon name="layers" size={19} /></span>
-        <span><b>{t("{n} layers", { n: layers.length })}</b><small>{t("Selection")}</small></span>
+        {group ? <span><GroupName key={`${group.id}:${group.name}`} name={group.name} onRename={onRename} /><small>{t("Group · {n} layers", { n: layers.length })}</small></span>
+          : <span><b>{t("{n} layers", { n: layers.length })}</b><small>{t("Selection")}</small></span>}
         <button type="button" className="st-icon-btn" aria-label={t("Clear the selection")} title={t("Clear the selection")} onClick={onClear}><Icon name="close" /></button>
       </div>
       <section className="st-insp-body">
-        <div className="st-row-col"><span className="st-label">{t("Align")}</span><AlignRow disabled={aligning} onAlign={(e) => inkEdit(layers, true, (x, ink) => align(x, layers, e, master, ink))} />
+        {group ? <Button className="st-wide" onClick={onUngroup}>{t("Ungroup")}<span className="st-key">⇧⌘G</span></Button>
+          : onGroup ? <Button variant="primary" className="st-wide" onClick={onGroup}><Icon name="group" size={16} />{tx("layers", "Group")}<span className="st-key">⌘G</span></Button> : null}
+        <div className="st-row-col"><span className="st-label">{t("Align")}</span><AlignRow disabled={aligning} onAlign={(e) => inkEdit(layers, true, (x, ink) => align(x, layers, e, master, ink, units))} />
           <button type="button" className="chip st-chip-btn" disabled={aligning} title={t("Sit the glyphs on one line; colons centre beside them")}
             onClick={() => inkEdit(layers, false, (x, ink) => baseline(x, layers, ink))}>{t("Baseline")}</button></div>
         <div className="st-row-col"><span className="st-label">{t("Distribute")}</span>
           <div className="st-nums">
-            <button type="button" className="chip st-chip-btn" disabled={aligning || layers.length < 3} onClick={() => inkEdit(layers, true, (x, ink) => distribute(x, layers, "x", ink))}><Icon name="alignV" size={15} />{t("Across")}</button>
-            <button type="button" className="chip st-chip-btn" disabled={aligning || layers.length < 3} onClick={() => inkEdit(layers, true, (x, ink) => distribute(x, layers, "y", ink))}><Icon name="alignH" size={15} />{t("Down")}</button>
+            <button type="button" className="chip st-chip-btn" disabled={aligning || units.length < 3} onClick={() => inkEdit(layers, true, (x, ink) => distribute(x, layers, "x", ink, units))}><Icon name="alignV" size={15} />{t("Across")}</button>
+            <button type="button" className="chip st-chip-btn" disabled={aligning || units.length < 3} onClick={() => inkEdit(layers, true, (x, ink) => distribute(x, layers, "y", ink, units))}><Icon name="alignH" size={15} />{t("Down")}</button>
           </div></div>
         {colourable.length ? <ColourRow label={t("Color")} value={shared} onPick={(c) => edit((x) => colourable.reduce((d, l) => colour(d, l, c), x))} /> : null}
-        <span className="st-note">{t("Shift-click layers to add or remove them.")}</span>
+        <span className="st-note">{group ? t("Double-click a part on the watch to change it on its own.") : t("Shift-click layers to add or remove them.")}</span>
       </section>
     </div>
   );

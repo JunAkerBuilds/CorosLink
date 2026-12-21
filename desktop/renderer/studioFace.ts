@@ -668,7 +668,11 @@ export function separateTime(design: Design): Design {
   const autoVisible = layerVisibility.autoTime;
   delete layerVisibility.autoTime;
   if (autoVisible !== undefined) { layerVisibility.hours = autoVisible; layerVisibility.minutes = autoVisible; }
-  return { ...design, separateAutoTime: true, timeStyles, layoutOffsets, layerVisibility };
+  // A group that held the time holds both halves.
+  const halves = (ids: string[]) => ids.flatMap((id) => (id === "autoTime" ? ["hours", "minutes"] : [id]));
+  return { ...design, separateAutoTime: true, timeStyles, layoutOffsets, layerVisibility,
+    ...(design.editorGroups ? { editorGroups: design.editorGroups.map((g) => ({ ...g, layerIds: halves(g.layerIds) })) } : {}),
+    ...(design.linkedLayerGroups ? { linkedLayerGroups: design.linkedLayerGroups.map(halves) } : {}) };
 }
 
 /** Where a movable layer sits relative to the template, in master pixels. */

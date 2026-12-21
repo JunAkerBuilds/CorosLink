@@ -231,6 +231,9 @@
 .st-layer-group { display: flex; flex-direction: column; gap: 1px; }
 .st-layer-group h3 { margin: 0 0 3px; padding: 0 8px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--dim, var(--muted)); }
 .st-layer-row { display: flex; align-items: center; gap: 2px; height: 36px; padding-right: 2px; border-radius: 10px; }
+.st-layer-row[data-part] { padding-left: 22px; }
+.st-fold-btn { flex: none; width: 24px; height: 30px; margin-left: 4px; color: inherit; }
+.st-fold-btn + .st-layer-pick { padding-left: 4px; }
 .st-layer-row:hover { background: var(--hover); }
 .st-layer-row[data-on] { background: rgba(83, 203, 161, 0.16); color: var(--h-mint-ink); }
 .st-layer-row[data-hidden] .st-layer-pick { opacity: 0.45; }
@@ -284,7 +287,7 @@
 
 /* The watch */
 .st-canvas {
-  position: relative; flex: 1 1 auto; min-width: 0; overflow: hidden; border-radius: 22px; border: 1px solid var(--line);
+  position: relative; flex: 1 1 auto; min-width: 0; overflow: clip; border-radius: 22px; border: 1px solid var(--line);
   background-color: var(--well-bg); background-image: radial-gradient(rgba(var(--fg-rgb), 0.11) 1px, transparent 1.2px); background-size: 18px 18px;
   display: flex; flex-direction: column;
 }
@@ -297,7 +300,7 @@
 .st-canvas-face { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 64px 10px 72px; min-height: 0; }
 .st-bezel { position: relative; flex: none; border-radius: 50%; }
 /* A thin dark bezel with the minutes marked: fine ticks every minute, a brighter block every five. */
-.st-bezel::before, .st-bezel::after { content: ""; position: absolute; inset: -14px; border-radius: 50%; pointer-events: none; }
+.st-bezel::before, .st-bezel::after { content: ""; position: absolute; inset: calc(-14px * var(--st-zoom, 1)); border-radius: 50%; pointer-events: none; }
 .st-bezel::before {
   background: conic-gradient(from 210deg, #2b2f34, #3d4248 14%, #262a2e 30%, #363b41 46%, #23272b 60%, #3b4046 74%, #282c31 88%, #2b2f34);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28), 0 30px 70px rgba(0, 0, 0, 0.28), 0 8px 18px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -307,10 +310,13 @@
   background:
     repeating-conic-gradient(from -0.9deg, rgba(246, 248, 250, 0.95) 0 1.8deg, transparent 1.8deg 30deg),
     repeating-conic-gradient(from -0.25deg, rgba(220, 226, 230, 0.45) 0 0.5deg, transparent 0.5deg 6deg);
-  -webkit-mask: radial-gradient(circle closest-side, transparent calc(100% - 10px), #000 calc(100% - 9.5px), #000 calc(100% - 4px), transparent calc(100% - 3.5px));
-  mask: radial-gradient(circle closest-side, transparent calc(100% - 10px), #000 calc(100% - 9.5px), #000 calc(100% - 4px), transparent calc(100% - 3.5px));
+  -webkit-mask: radial-gradient(circle closest-side, transparent calc(100% - 10px * var(--st-zoom, 1)), #000 calc(100% - 9.5px * var(--st-zoom, 1)), #000 calc(100% - 4px * var(--st-zoom, 1)), transparent calc(100% - 3.5px * var(--st-zoom, 1)));
+  mask: radial-gradient(circle closest-side, transparent calc(100% - 10px * var(--st-zoom, 1)), #000 calc(100% - 9.5px * var(--st-zoom, 1)), #000 calc(100% - 4px * var(--st-zoom, 1)), transparent calc(100% - 3.5px * var(--st-zoom, 1)));
 }
 .st-face-box { position: relative; }
+/* Zoomed in, the canvas can be dragged around. */
+.st-canvas[data-zoomed] { cursor: grab; }
+.st-canvas[data-panning], .st-canvas[data-panning] .st-hit { cursor: grabbing; }
 .st-hit { position: absolute; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: grab; touch-action: none; transition: box-shadow 120ms ease; }
 .st-hit:hover { box-shadow: 0 0 0 1.5px rgba(83, 203, 161, 0.75); }
 .st-hit:active { cursor: grabbing; }
@@ -351,7 +357,7 @@
 .st-sel span { position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); padding: 3px 8px; border-radius: 6px; background: #12b886; color: #fff; font: 700 11px Inter, sans-serif; white-space: nowrap; }
 .st-sel span[data-drag] { pointer-events: auto; cursor: grab; touch-action: none; }
 .st-sel span[data-drag]:active { cursor: grabbing; }
-.st-safe { position: absolute; inset: 22px; border-radius: 50%; border: 1px dashed rgba(83, 203, 161, 0.5); pointer-events: none; }
+.st-safe { position: absolute; inset: calc(22px * var(--st-zoom, 1)); border-radius: 50%; border: 1px dashed rgba(83, 203, 161, 0.5); pointer-events: none; }
 .st-snap { position: absolute; background: #ff5c8c; pointer-events: none; }
 .st-snap-to { position: absolute; box-sizing: border-box; border: 1px solid rgba(255, 92, 140, 0.85); border-radius: 3px; pointer-events: none; }
 .st-gap { position: absolute; box-sizing: border-box; pointer-events: none; }
@@ -371,6 +377,7 @@
 .st-spot:hover, .st-spot[aria-pressed="true"] { background: rgba(83, 203, 161, 0.16); border: 1.5px solid #53cba1; color: #bff3df; }
 .st-tools {
   position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: 16px; white-space: nowrap;
+  width: max-content; max-width: calc(100% - 20px); box-sizing: border-box; flex-wrap: wrap; justify-content: center;
   background: var(--card-bg); border: 1px solid var(--line); box-shadow: var(--card-shadow);
 }
 .st-tools .chip { height: 32px; margin-left: 2px; }
@@ -450,6 +457,13 @@
 .st-insp-head { display: flex; align-items: center; gap: 12px; padding: 4px 16px 14px; }
 .st-insp-head > span:nth-child(2) { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
 .st-insp-head b { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-group-name {
+  width: 100%; box-sizing: border-box; margin: 0 -6px; padding: 1px 6px; border: 0; border-radius: 7px; background: none; color: var(--fg);
+  font: 700 16px Inter, sans-serif; text-overflow: ellipsis; outline: none;
+}
+.st-group-name:hover { background: var(--hover); }
+.st-group-name:focus { background: var(--field-bg); box-shadow: 0 0 0 2px var(--focus); }
+.st-key { opacity: 0.65; font-weight: 600; }
 .st-insp-head small { font-size: 12px; color: var(--muted); }
 .st-insp-head .st-icon-btn { width: 30px; height: 30px; }
 .st-insp-icon { display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: rgba(83, 203, 161, 0.16); color: var(--h-mint-ink); flex: none; }
