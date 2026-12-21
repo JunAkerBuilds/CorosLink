@@ -72,6 +72,7 @@ import { CorosLinkMove } from "./coroslink/move";
 import { CorosLogin } from "./corosLogin";
 import { CorosImport, detailInWorker } from "./activities/corosImport";
 import { CorosHealth, corosMcpAccess, parseInWorker } from "./activities/corosHealth";
+import { hubCorosRegion } from "./ai/corosMcp";
 import { ActivityRules } from "./activities/duplicates";
 import { ActivityExport } from "./activities/exporter";
 import { formatInfo } from "./activities/exportFormats";
@@ -730,7 +731,8 @@ void app.whenReady().then(async () => {
   const corosHealth = new CorosHealth({
     store: () => store,
     localMode: () => settings.guard.localOnly(),
-    mcp: corosMcpAccess(mcpStore, mcp),
+    // The account's region from its Training Hub session, so the COROS server that holds it is the one read.
+    mcp: corosMcpAccess(mcpStore, mcp, () => hubCorosRegion(readShared(store.get(SHARED_COLLECTION, SHARED_ID))?.session.baseURL)),
     stateFile: path.join(data, "coros-health.json"),
     parse: parseInWorker(path.join(__dirname, "corosHealth.cjs")),
     log: (line) => errors.add("app", line),
