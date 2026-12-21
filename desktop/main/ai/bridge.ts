@@ -48,7 +48,11 @@ export function admitted(headers: IncomingMessage["headers"], token: string, por
   return 0;
 }
 
-export async function openBridge(tools: readonly ToolDef[], call: (name: string, input: unknown) => Promise<BridgeResult>, serverName = "C-LINK Coach"): Promise<ToolBridge> {
+/**
+ * `readOnly`: the tools that only read (Coach's look-ups), listed with MCP's `readOnlyHint`. An agent runs such calls
+ * together instead of one after another (Claude Code does), so a batch of look-ups reaches Coach as one round.
+ */
+export async function openBridge(tools: readonly ToolDef[], call: (name: string, input: unknown) => Promise<BridgeResult>, serverName = "C-LINK Coach", readOnly: ReadonlySet<string> = new Set()): Promise<ToolBridge> {
   const token = randomBytes(32).toString("base64url");
   const offered = new Set(tools.map((t) => t.name));
 
@@ -59,7 +63,7 @@ export async function openBridge(tools: readonly ToolDef[], call: (name: string,
       case "ping":
         return {};
       case "tools/list":
-        return { tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema })) };
+        return { tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema, ...(readOnly.has(t.name) ? { annotations: { readOnlyHint: true } } : {}) })) };
       case "tools/call": {
         const name = String(rpc.params?.name ?? "");
         if (!offered.has(name)) return { content: [{ type: "text", text: `Error: there is no tool called ${name}.` }], isError: true };

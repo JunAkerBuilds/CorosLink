@@ -29,6 +29,8 @@ export interface ModelRequest {
   tools: readonly ToolDef[];
   /** False on the last round: the model must answer in words. */
   allowTools: boolean;
+  /** The tools that only look things up (no card): an agent's bridge lists them as read-only, so it runs them together. */
+  lookUps?: ReadonlySet<string>;
   onText: (delta: string) => void;
   /** The model is reasoning before it writes (agents that say so: Antigravity, Gemini CLI, OpenCode). */
   onThinking?: () => void;
@@ -38,8 +40,8 @@ export interface ModelRequest {
 export interface CoachModel {
   turn(request: ModelRequest): Promise<ModelTurn>;
   /**
-   * Rounds this model gets for one answer when the run sets none (12). A model that hands Coach its calls one at a
-   * time (an agent: agent.ts) needs a round for each look-up, so it asks for more.
+   * Rounds this model gets for one answer when the run sets none (12). A round is what the model asks for at once;
+   * an agent (agent.ts) asks for more, in case it runs look-ups one after another even when they're marked read-only.
    */
   rounds?: number;
 }
@@ -95,6 +97,7 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
   const offered = extraNames.size ? [...TOOLS, ...run.extra!.defs.filter((d) => !TOOLS.some((t) => t.name === d.name))] : TOOLS;
   const shows = (name: string) => !extraNames.has(name) && SHOWS(name);
   const words = (name: string) => { const w = TOOL_WORDS[name] ?? run.extra?.words?.[name]; return w === undefined ? undefined : t(w); };
+  const lookUps: ReadonlySet<string> = new Set(offered.filter((d) => !shows(d.name)).map((d) => d.name));
   const messages: ModelMessage[] = run.history.map((h) => ({ role: h.role, content: h.content }));
   const newest = messages[messages.length - 1];
   if (run.files?.length && newest?.role === "user" && typeof newest.content === "string") newest.content = withFiles(newest.content, run.files);
@@ -112,7 +115,7 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
     let streamed = false;
     reasoning = false;
     const turn = await run.model.turn({
-      rules: run.rules, context: run.context, messages, tools: offered, allowTools: !last, signal: run.signal,
+      rules: run.rules, context: run.context, messages, tools: offered, allowTools: !last, lookUps, signal: run.signal,
       onText: (delta) => { if (delta) { streamed = true; run.emit({ t: "text", delta }); } },
       onThinking: () => { if (!reasoning) { reasoning = true; working(true); } },
     });

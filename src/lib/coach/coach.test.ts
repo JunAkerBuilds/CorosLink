@@ -597,6 +597,18 @@ describe("one answer, end to end with a scripted model", () => {
     expect(outcome.tokens).toBe(180);
     expect(events.filter((e) => e.t === "text")).toHaveLength(0);
   });
+  it("tells the model which tools only look things up: Coach's reads and lists and the host's own, not its cards", async () => {
+    let lookUps: ReadonlySet<string> | undefined;
+    const once: CoachModel = { async turn(request): Promise<ModelTurn> { lookUps = request.lookUps; return { content: [], text: "Fine.", calls: [], stop: "end", inputTokens: 0, outputTokens: 0 }; } };
+    const extra = { defs: [{ name: "queryPersonalRecords", description: "COROS", input_schema: { type: "object" as const, properties: {} } }], run: async () => ({ text: "" }) };
+    await runCoach({ model: once, rules: RULES, context: "", tools: ctx(), extra, emit: () => {}, history: historyTurns([{ id: "q", from: "you", text: "Hi" }]) });
+    expect(lookUps?.has("read_profile")).toBe(true);
+    expect(lookUps?.has("show_workout_recap")).toBe(false);
+    expect(lookUps?.has("queryPersonalRecords")).toBe(true);
+    expect(TOOLS.filter((d) => lookUps?.has(d.name)).every((d) => /^(read|list)_/.test(d.name))).toBe(true);
+    expect(TOOLS.filter((d) => /^(read|list)_/.test(d.name)).every((d) => lookUps?.has(d.name))).toBe(true);
+  });
+
   it("gives a model the rounds it asks for, and says before its last turn with tools that it is the last", async () => {
     // An agent hands Coach one look-up at a time: each is a round, so it asks for more than the usual 12.
     let turns = 0;
