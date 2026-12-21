@@ -1,5 +1,5 @@
 // Route Studio's sums: joining drawn legs, the elevation profile, estimated time and the makeup line. Pure.
-import type { RouteGeometry, RouteMakeup, RouteSport, TrackPoint } from "../../../maps/types";
+import type { LatLon, RouteGeometry, RouteMakeup, RouteSport, TrackPoint } from "../../../maps/types";
 import { msg, t, tx } from "@/lib/i18n";
 import { paceIn, paceUnitLabel, speedIn, speedUnit } from "@/lib/units";
 import { haversine } from "./sketchShapes";
@@ -203,11 +203,43 @@ function sharesOf(amounts: readonly number[], fallback: readonly number[]): numb
 }
 
 /**
- * A point moved: its two legs (`before` ends at it, `after` starts at it) become this move's own placeholders at
- * once, so an answer still coming for the legs they replace (an earlier drag, the point's first leg) is dropped.
+ * The legs a changed list of points keeps: each pair of points that already had a leg keeps that very leg (so its line
+ * doesn't change and nothing is asked again), and null marks a pair that needs one. Each leg is used once.
  */
-export function withMovedLegs(legs: readonly RouteGeometry[], index: number, before: RouteGeometry | null, after: RouteGeometry | null): RouteGeometry[] {
-  return legs.map((x, j) => (before && j === index - 1 ? before : after && j === index ? after : x));
+export function keptLegs(points: readonly LatLon[], legs: readonly RouteGeometry[], next: readonly LatLon[]): (RouteGeometry | null)[] {
+  const same = (a: LatLon | undefined, b: LatLon) => a !== undefined && a[0] === b[0] && a[1] === b[1];
+  const used = new Set<number>();
+  return next.slice(1).map((to, k) => {
+    const j = legs.findIndex((_, i) => !used.has(i) && same(points[i], next[k]) && same(points[i + 1], to));
+    if (j < 0) return null;
+    used.add(j);
+    return legs[j];
+  });
+}
+
+/** The same leg the other way: its line reversed, climb and descent swapped. */
+export function flippedLeg(leg: RouteGeometry): RouteGeometry {
+  return { ...leg, points: leg.points.slice().reverse(), ascentM: leg.descentM, descentM: leg.ascentM };
+}
+
+/** Most points OpenRouteService takes in one request. */
+export const MAX_ROUTED_POINTS = 50;
+
+/**
+ * Which legs to ask the router for, as [first, end) runs of missing legs. One or two are asked for on their own; a
+ * longer run goes as one request through its points, since the routing services allow only 30 to 40 requests a minute.
+ */
+export function missingRuns(kept: readonly (RouteGeometry | null)[]): [number, number][] {
+  const runs: [number, number][] = [];
+  for (let i = 0; i < kept.length; i++) {
+    if (kept[i]) continue;
+    let end = i;
+    while (end < kept.length && !kept[end]) end++;
+    if (end - i <= 2) for (let k = i; k < end; k++) runs.push([k, k + 1]);
+    else for (let k = i; k < end; k += MAX_ROUTED_POINTS - 1) runs.push([k, Math.min(end, k + MAX_ROUTED_POINTS - 1)]);
+    i = end;
+  }
+  return runs;
 }
 
 /** The router's answers, each replacing only its own placeholder: one moved, undone or replaced meanwhile keeps the newer line. */

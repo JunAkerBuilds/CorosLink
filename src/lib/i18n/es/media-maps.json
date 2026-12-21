@@ -1,4 +1,6 @@
 {
+  "Show the panels": "Mostrar los paneles",
+  "Hide the panels and see only the map": "Ocultar los paneles y ver solo el mapa",
   "That didn't work.": "No funcionó.",
   "{name}: {problem}": "{name}: {problem}",
   "Added {added}. 1 wasn't an MP3, so it was left out.": "Añadidos: {added}. 1 no era un MP3, así que se ha omitido.",

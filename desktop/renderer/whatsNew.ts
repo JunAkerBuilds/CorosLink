@@ -64,6 +64,11 @@ export const FEATURES: Feature[] = [];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
+  msg("Route Studio: Hide clears the panels and buttons off the map, and Show brings them back"),
+  msg("Studio: zoom in on the face up to 500%, with a pinch or a scroll at the pointer, and drag to look around"),
+  msg("Studio: group layers, such as hours, minutes and seconds, to pick and move them as one"),
+  msg("Route Studio: removing a point keeps the rest of the route as it was, and a busy routing service no longer turns it into straight lines"),
+  msg("Route Studio: a saved ride you open again adds new points as a ride, not as a run"),
   msg("Calendar: a week's totals and sport rows count only what your filters show"),
   msg("Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering"),
   msg("Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up"),

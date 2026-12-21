@@ -1,4 +1,9 @@
 {
+  "Route Studio: Hide clears the panels and buttons off the map, and Show brings them back": "Estudio de rutas: Ocultar quita los paneles y botones del mapa, y Mostrar los devuelve",
+  "Studio: zoom in on the face up to 500%, with a pinch or a scroll at the pointer, and drag to look around": "Studio: acerca la esfera hasta el 500 %, pellizcando o desplazándote donde está el puntero, y arrastra para moverte",
+  "Studio: group layers, such as hours, minutes and seconds, to pick and move them as one": "Studio: agrupa capas, como horas, minutos y segundos, para seleccionarlas y moverlas juntas",
+  "Route Studio: removing a point keeps the rest of the route as it was, and a busy routing service no longer turns it into straight lines": "Estudio de rutas: al quitar un punto, el resto de la ruta queda como estaba, y un servicio de rutas saturado ya no la convierte en líneas rectas",
+  "Route Studio: a saved ride you open again adds new points as a ride, not as a run": "Estudio de rutas: los puntos que añades a una ruta en bici guardada se calculan en bici, no como carrera a pie",
   "1 MCP server": "1 servidor MCP",
   "1 plan": "1 plan",
   "1 plan too large to keep": "1 plan demasiado grande para guardarlo",

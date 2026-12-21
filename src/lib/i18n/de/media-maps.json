@@ -1,4 +1,6 @@
 {
+  "Show the panels": "Bedienfelder einblenden",
+  "Hide the panels and see only the map": "Bedienfelder ausblenden und nur die Karte sehen",
   "That didn't work.": "Das hat nicht geklappt.",
   "{name}: {problem}": "{name}: {problem}",
   "Added {added}. 1 wasn't an MP3, so it was left out.": "{added} hinzugefügt. 1 Datei war keine MP3 und wurde ausgelassen.",

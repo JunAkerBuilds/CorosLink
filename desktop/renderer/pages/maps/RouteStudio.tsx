@@ -17,7 +17,7 @@ import {
 import { BrandMark } from "@/components/shell/BrandMark";
 import { MapsIcon } from "./MapsIcon";
 import { BASE_MAPS, baseMapName, baseStyle, isCarto, lngLat, overlayColor, setOverlays, setTerrain3d, TERRAIN_PITCH, useMap, type BaseMap, type Overlay } from "./basemap";
-import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, SURFACE_LABEL, terrain, trimLegs, trimRoute, WAY_LABEL, withAnswers, withMovedLegs, type RouteTrim } from "./routeMath";
+import { clock, estimate, flippedLeg, joinLegs, keptLegs, missingRuns, pointAt, profile, type RouteTrim, shares, splitLegs, straightLeg, SURFACE_LABEL, terrain, trimLegs, trimRoute, WAY_LABEL, withAnswers } from "./routeMath";
 import { place, SHAPES, shapeName, shapeOutline, TEXT_CHARS, textOutline, type ShapeId, type Unit } from "./sketchShapes";
 
 type Mode = "generate" | "draw" | "sketch" | "explore";
@@ -178,6 +178,8 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   // What's on show, saved routes, the watch
   const [current, setCurrent] = useState<Current | null>(null);
   const [savedOpen, setSavedOpen] = useState(false);
+  // Only the map: the panels stay as they were (hidden by maps.css), so Show brings them back unchanged.
+  const [bare, setBare] = useState(false);
   const [saved, setSaved] = useState<{ routes: SavedRouteSummary[]; total: number }>({ routes: [], total: 0 });
   const [savedPage, setSavedPage] = useState(0);
   const [savedQuery, setSavedQuery] = useState("");
@@ -398,8 +400,8 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     if (!map || !lib.current || !route?.points.length) return;
     const b = new lib.current.LngLatBounds();
     route.points.forEach((p) => b.extend(lngLat(p)));
-    map.fitBounds(b, { padding: { top: 150, bottom: 210, left: 380, right: 90 }, duration: 600, maxZoom: 15 });
-  }, [map, shown]);
+    map.fitBounds(b, { padding: bare ? { top: 150, bottom: 60, left: 60, right: 60 } : { top: 150, bottom: 210, left: 380, right: 90 }, duration: 600, maxZoom: 15 });
+  }, [map, shown, bare]);
 
   const show = (c: Current | null, fitIt = true) => { setTrim(null); setCurrent(c); if (c && fitIt) fit(c.route); };
 
@@ -456,60 +458,62 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const remember = () => setHistory((h) => ({ undo: [...h.undo.slice(-49), { points, legs }], redo: [] }));
   const leg = (from: LatLon, to: LatLon): Promise<RouteGeometry> =>
     snap ? routeLeg({ sport, surface, from, to, snap: true }) : heights([from, to]).catch(() => straightLeg(from, to));
-  // Every pair of points always has its leg (a straight one until the router answers), so moving a point never
-  // finds a gap. A late answer replaces only its own placeholder: if that leg was moved or undone meanwhile, it is dropped.
-  async function addPoint(ll: LatLon) {
-    remember();
-    const from = points.at(-1);
-    setPoints([...points, ll]);
-    setCurrent(null);
-    if (!from) return;
-    const holder = straightLeg(from, ll);
-    setLegs((ls) => [...ls, holder]);
-    try { const l = await routed(leg(from, ll)); setLegs((ls) => withAnswers(ls, [[holder, l]])); }
-    catch (e) { fail(e); }
+  // Every pair of points always has its leg: a stand-in until the router answers, so the next change never finds a gap.
+  // A late answer replaces only its own stand-in: if that leg was moved or undone meanwhile, it is dropped.
+  const drawn = useRef({ points, legs });
+  useEffect(() => { drawn.current = { points, legs }; });
+  /**
+   * The points changed. Pairs that had a leg keep it, line and all; only the new pairs go to the router. If it can't
+   * answer, the route goes back to how it was and the reason shows: a refused leg is never left as a straight line.
+   */
+  async function redraw(next: LatLon[], kept = keptLegs(points, legs, next), standIns: readonly RouteGeometry[] = []) {
+    const before = { points, legs, current };
+    const placed = kept.map((l, i) => l ?? standIns[i] ?? straightLeg(next[i], next[i + 1]));
+    remember(); setPoints(next); setLegs(placed); setCurrent(null);
+    const runs = missingRuns(kept);
+    if (!runs.length) return;
+    setProblem(null);
+    const answers: [RouteGeometry, RouteGeometry][] = [];
+    try {
+      await routed((async () => {
+        for (const [from, end] of runs) {
+          const through = next.slice(from, end + 1);
+          if (!snap || through.length === 2) for (let k = from; k < end; k++) answers.push([placed[k], await leg(next[k], next[k + 1])]);
+          else {
+            const line = await routeLeg({ sport, surface, from: through[0], to: through.at(-1)!, via: through.slice(1, -1), snap: true });
+            splitLegs(line, through).forEach((l, k) => answers.push([placed[from + k], l]));
+          }
+        }
+      })());
+    } catch (e) {
+      fail(e);
+      if (drawn.current.legs === placed) {
+        setPoints(before.points); setLegs(before.legs); setCurrent(before.current);
+        setHistory((h) => ({ ...h, undo: h.undo.slice(0, -1) }));
+        return;
+      }
+    }
+    setLegs((ls) => withAnswers(ls, answers));
   }
-  async function rebuild(next: LatLon[]) {
-    setPoints(next);
-    setCurrent(null);
-    const out = await routed((async () => {
-      const made: RouteGeometry[] = [];
-      for (let i = 1; i < next.length; i++) made.push(await leg(next[i - 1], next[i]).catch(() => straightLeg(next[i - 1], next[i])));
-      return made;
-    })());
-    setLegs(out);
-    setCurrent(null);
-  }
-  async function movePoint(i: number, ll: LatLon) {
-    if (legs.length !== points.length - 1) { remember(); await rebuild(points.map((p, j) => (j === i ? ll : p))); return; }
-    remember();
-    const next = points.slice(); next[i] = ll;
-    setPoints(next); setCurrent(null);
-    // This move's own straight placeholders go in at once: an earlier answer for these legs (a drag before this one,
-    // the point's first leg) then finds nothing of its own to replace and is dropped, and only this move's answer
-    // replaces them, unless a later move or an undo has taken them away meanwhile.
-    const before = i > 0 ? straightLeg(next[i - 1], ll) : null, after = i < next.length - 1 ? straightLeg(ll, next[i + 1]) : null;
-    setLegs((ls) => withMovedLegs(ls, i, before, after));
-    const [a, b] = await routed(Promise.all([
-      before && leg(next[i - 1], ll).catch(() => straightLeg(next[i - 1], ll)),
-      after && leg(ll, next[i + 1]).catch(() => straightLeg(ll, next[i + 1])),
-    ]));
-    setLegs((ls) => withAnswers(ls, [[before, a], [after, b]]));
-  }
+  function addPoint(ll: LatLon) { return redraw([...points, ll]); }
+  const movePoint = (i: number, ll: LatLon) => redraw(points.map((p, j) => (j === i ? ll : p)));
   useEffect(() => { moveRef.current = movePoint; });
   const undo = () => { const s = history.undo.at(-1); if (!s) return; setHistory((h) => ({ undo: h.undo.slice(0, -1), redo: [...h.redo, { points, legs }] })); setPoints(s.points); setLegs(s.legs); };
   const redo = () => { const s = history.redo.at(-1); if (!s) return; setHistory((h) => ({ undo: [...h.undo, { points, legs }], redo: h.redo.slice(0, -1) })); setPoints(s.points); setLegs(s.legs); };
-  const closeLoop = () => { if (points.length > 2) void act("routing", async () => addPoint(points[0])); };
-  const outAndBack = () => { if (points.length > 1) { remember(); void act("routing", () => rebuild([...points, ...points.slice(0, -1).reverse()])); } };
-  const reverse = () => { if (points.length > 1) { remember(); void act("routing", () => rebuild(points.slice().reverse())); } };
+  const closeLoop = () => { if (points.length > 2) void addPoint(points[0]); };
+  // The way back is the same line reversed. Rides ask the router for it instead: a street may be one-way.
+  const wayBack = () => legs.map(flippedLeg).reverse();
+  const oneWays = snap && (sport === "road" || sport === "mtb");
+  const outAndBack = () => { if (points.length > 1) { const back = wayBack(); void redraw([...points, ...points.slice(0, -1).reverse()], [...legs, ...back.map((l) => (oneWays ? null : l))], [...legs, ...back]); } };
+  const reverse = () => { if (points.length > 1) { const back = wayBack(); void redraw(points.slice().reverse(), back.map((l) => (oneWays ? null : l)), back); } };
   const clearDraw = () => { remember(); setPoints([]); setLegs([]); setCurrent(null); };
-  const removePoint = (i: number) => { remember(); setPointMenu(null); void act("routing", () => rebuild(points.filter((_, j) => j !== i))); };
+  const removePoint = (i: number) => { setPointMenu(null); void redraw(points.filter((_, j) => j !== i)); };
   const startHere = (i: number) => {
-    remember(); setPointMenu(null);
+    setPointMenu(null);
     const loop = points.length > 2 && points[0][0] === points.at(-1)![0] && points[0][1] === points.at(-1)![1];
     const ring = loop ? points.slice(0, -1) : points;
     const turned = [...ring.slice(i), ...ring.slice(0, i)];
-    void act("routing", () => rebuild(loop ? [...turned, turned[0]] : turned));
+    void redraw(loop ? [...turned, turned[0]] : turned);
   };
 
   // Sketch
@@ -540,8 +544,9 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     const r = await loadRoute(id);
     setSavedOpen(false);
     if (r.source === "draw" && r.waypoints?.length) {
-      setMode("draw"); setPoints(r.waypoints);
-      // The saved line, cut at its points: moving one asks the router for its two legs only.
+      // Its own sport too: a ride's next point is routed as a ride, not along the pavements of the last run.
+      setMode("draw"); setPoints(r.waypoints); setSport(r.sport);
+      // The saved line, cut at its points: changing one asks the router for its own legs only.
       setLegs(splitLegs({ points: r.points, distanceM: r.distanceM, ascentM: r.ascentM, descentM: r.descentM, makeup: r.makeup }, r.waypoints));
       setHistory({ undo: [], redo: [] });
     }
@@ -656,7 +661,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const trimmedPosition = (pos: number) => `${km((trim?.base.distanceM ?? 0) * (pos / 1000))} ${distanceUnit()}`;
 
   return (
-    <section className="mp-studio" aria-label={t("Route Studio map")} data-route={shown ? "" : undefined}>
+    <section className="mp-studio" aria-label={t("Route Studio map")} data-route={shown ? "" : undefined} data-bare={bare ? "" : undefined}>
       <div ref={box} className="mp-studio-map" data-picking={picking ?? undefined} data-free={mode === "sketch" && sketchTool === "free" ? "" : undefined} />
       {mapProblem && <div className="mp-map-problem card"><MapsIcon name="map" size={22} /><span>{mapProblem}</span></div>}
 
@@ -687,8 +692,14 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
           <button type="button" className="mp-tool" title={t("Import one or more GPX files as routes")} onClick={() => fileInput.current?.click()}><MapsIcon name="upload" size={15} />{t("Import GPX")}</button>
           <input ref={fileInput} type="file" accept=".gpx,application/gpx+xml" multiple hidden onChange={(e) => { void onImport(e.target.files); e.target.value = ""; }} />
           <button type="button" className="mp-tool mp-tgl" aria-pressed={savedOpen} onClick={() => setSavedOpen((o) => !o)}><MapsIcon name="bookmark" size={15} />{t("Saved")}<span className="mp-badge">{saved.total}</span></button>
+          <button type="button" className="mp-tool mp-hide" title={bare ? t("Show the panels") : t("Hide the panels and see only the map")} onClick={() => { setBare((b) => !b); setBaseOpen(false); setMakeupOpen(false); }}>
+            <MapsIcon name={bare ? "eye" : "eyeOff"} size={15} />{bare ? t("Show") : t("Hide")}
+          </button>
         </div>
       </div>
+
+      {/* Its usual place is in the tools, which are hidden. */}
+      {bare && problem && <p className="mp-problem mp-float-problem" role="alert">{problem}</p>}
 
       <aside className="mp-glass mp-tools" aria-label={t("Route tools")}>
         <h2>{mode === "generate" ? t("Generate a route") : mode === "draw" ? t("Draw a route") : mode === "sketch" ? t("Sketch GPS art") : t("Explore trails")}</h2>
@@ -758,11 +769,11 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
               <ToolButton icon="undo" onClick={undo} disabled={trimming || !history.undo.length}>{t("Undo")}</ToolButton>
               <ToolButton icon="redo" onClick={redo} disabled={trimming || !history.redo.length}>{t("Redo")}</ToolButton>
               <ToolButton icon="loop" onClick={closeLoop} disabled={trimming || points.length < 3}>{t("Close loop")}</ToolButton>
-              <ToolButton icon="outBack" onClick={outAndBack} disabled={trimming || points.length < 2}>{t("Out and back")}</ToolButton>
-              <ToolButton icon="reverse" onClick={reverse} disabled={trimming || points.length < 2}>{t("Reverse")}</ToolButton>
+              <ToolButton icon="outBack" onClick={outAndBack} disabled={trimming || points.length < 2 || drawnRouting}>{t("Out and back")}</ToolButton>
+              <ToolButton icon="reverse" onClick={reverse} disabled={trimming || points.length < 2 || drawnRouting}>{t("Reverse")}</ToolButton>
               <ToolButton icon="trash" onClick={clearDraw} disabled={trimming || !points.length}>{t("Clear")}</ToolButton>
             </div>
-            <div className="mp-draw-state"><span><b>{points.length === 1 ? t("1 point") : t("{n} points", { n: points.length })}</b>{busy === "routing" || routingLegs > 0 ? ` · ${t("routing…")}` : points.length > 1 ? ` · ${t("last change routed")}` : ""}</span><span className="mp-tag">{snap ? t("Snapped") : t("Freehand")}</span></div>
+            <div className="mp-draw-state"><span><b>{points.length === 1 ? t("1 point") : t("{n} points", { n: points.length })}</b>{routingLegs > 0 ? ` · ${t("routing…")}` : points.length > 1 ? ` · ${t("last change routed")}` : ""}</span><span className="mp-tag">{snap ? t("Snapped") : t("Freehand")}</span></div>
           </div>
         )}
 

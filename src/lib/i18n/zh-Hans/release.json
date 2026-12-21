@@ -1,4 +1,9 @@
 {
+  "Route Studio: Hide clears the panels and buttons off the map, and Show brings them back": "路线工作室：“隐藏”可收起地图上的面板和按钮，“显示”可恢复",
+  "Studio: zoom in on the face up to 500%, with a pinch or a scroll at the pointer, and drag to look around": "Studio：在指针处双指张开或滚动，可将表盘放大到 500%，拖动即可查看各处",
+  "Studio: group layers, such as hours, minutes and seconds, to pick and move them as one": "Studio：可将小时、分钟、秒等图层编组，一起选中和移动",
+  "Route Studio: removing a point keeps the rest of the route as it was, and a busy routing service no longer turns it into straight lines": "路线工作室：删除一个点后，路线其余部分保持不变；路线规划服务繁忙时，路线也不会再变成直线",
+  "Route Studio: a saved ride you open again adds new points as a ride, not as a run": "路线工作室：重新打开已保存的骑行路线后，新加的点按骑行规划，而不是按跑步规划",
   "1 MCP server": "1 个 MCP 服务器",
   "1 plan": "1 个计划",
   "1 plan too large to keep": "1 个计划太大，无法保留",

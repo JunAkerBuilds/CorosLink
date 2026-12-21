@@ -58,8 +58,8 @@ export interface RouteCandidate extends RouteGeometry {
   paved: number;
 }
 
-/** Draw mode: one leg between two clicked points, along paths, or straight when snap is off. */
-export interface LegRequest { sport: RouteSport; surface: Surface; from: LatLon; to: LatLon; snap: boolean }
+/** Draw mode: one leg between two clicked points, along paths, or straight when snap is off. `via`: the points to pass on the way. */
+export interface LegRequest { sport: RouteSport; surface: Surface; from: LatLon; to: LatLon; via?: LatLon[]; snap: boolean }
 
 /** Sketch: the outline (already placed on the map) snapped to streets. */
 export interface SketchRequest { sport: RouteSport; outline: LatLon[]; fidelity: "loose" | "balanced" | "strict" }

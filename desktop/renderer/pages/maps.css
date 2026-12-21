@@ -399,6 +399,13 @@
 .mp-studio .maplibregl-ctrl-bottom-right, .mp-studio .maplibregl-ctrl-bottom-left { bottom: 84px; }
 .mp-studio[data-route] .maplibregl-ctrl-bottom-right, .mp-studio[data-route] .maplibregl-ctrl-bottom-left { bottom: 198px; }
 
+/* Hide: only the map, the route and the Show button. */
+.mp-studio[data-bare] :is(.mp-modes, .mp-tools, .mp-saved, .mp-map-controls, .mp-stats, .mp-top-tools > :not(.mp-hide)) { display: none; }
+.mp-studio[data-bare] :is(.maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left) { bottom: 8px; }
+/* Beside the Coach button, which would cover the end of the credits. */
+.mp-studio[data-bare] .maplibregl-ctrl-bottom-right { right: 76px; }
+.mp-float-problem { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 5; margin: 0; max-width: min(520px, calc(100% - 32px)); box-shadow: var(--shadow-popover); background: color-mix(in srgb, var(--h-coral) 14%, var(--panel)); }
+
 /* Route Studio, immersive: the map takes the whole window beside the sidebar, with the same 14px gutter the sidebar
    keeps, and the Maps title, tabs and watch pill float over it as glass, a row above the studio's own. */
 main.page.mp-page-immersive { position: relative; height: 100vh; box-sizing: border-box; padding: 14px 14px 14px 12px; gap: 0; }

@@ -1,4 +1,6 @@
 {
+  "Show the panels": "显示面板",
+  "Hide the panels and see only the map": "隐藏面板，只看地图",
   "That didn't work.": "操作失败。",
   "{name}: {problem}": "{name}：{problem}",
   "Added {added}. 1 wasn't an MP3, so it was left out.": "已添加 {added} 个。有 1 个不是 MP3，已跳过。",

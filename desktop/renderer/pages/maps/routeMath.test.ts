@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useUnitsNow } from "@/lib/units";
-import { quadkey, mapAreasRefusal, mapAreasTested, tileAt, tileBounds, type TrackPoint } from "../../../maps/types";
-import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, terrain, trimLegs, trimRoute, withAnswers, withMovedLegs } from "./routeMath";
+import { mapAreasRefusal, mapAreasTested, quadkey, tileAt, tileBounds, type TrackPoint } from "../../../maps/types";
+import { clock, estimate, flippedLeg, joinLegs, keptLegs, MAX_ROUTED_POINTS, missingRuns, pointAt, profile, shares, splitLegs, straightLeg, terrain, trimLegs, trimRoute, withAnswers } from "./routeMath";
 import { haversine, lengthM, place, shapeOutline, textOutline } from "./sketchShapes";
 
 afterEach(() => useUnitsNow("metric"));
@@ -48,12 +48,13 @@ describe("route sums", () => {
   it("keeps the last drag's line when two drags of a point overlap, whichever router answer comes first", () => {
     const A: [number, number] = [47, -122], C: [number, number] = [47.01, -122];
     const first: [number, number] = [47.005, -121.99], second: [number, number] = [47.005, -122.01];
-    let legs = [straightLeg(A, [47.005, -122]), straightLeg([47.005, -122], C)];
+    const B: [number, number] = [47.005, -122];
+    let legs = [straightLeg(A, B), straightLeg(B, C)];
     // Drag one, then drag two before the router has answered drag one.
     const one = [straightLeg(A, first), straightLeg(first, C)] as const;
-    legs = withMovedLegs(legs, 1, one[0], one[1]);
+    legs = keptLegs([A, B, C], legs, [A, first, C]).map((l, i) => l ?? one[i]);
     const two = [straightLeg(A, second), straightLeg(second, C)] as const;
-    legs = withMovedLegs(legs, 1, two[0], two[1]);
+    legs = keptLegs([A, first, C], legs, [A, second, C]).map((l, i) => l ?? two[i]);
     const routed = (from: [number, number], to: [number, number]) => ({ ...straightLeg(from, to), distanceM: 1 });
     // Drag one's answer first: it finds none of its placeholders and is dropped…
     legs = withAnswers(legs, [[one[0], routed(A, first)], [one[1], routed(first, C)]]);
@@ -63,6 +64,35 @@ describe("route sums", () => {
     legs = withAnswers(legs, [[two[0], answer[0]], [two[1], answer[1]]]);
     expect(legs).toEqual(answer);
     expect(legs.map((l) => l.points)).toEqual([[A, second], [second, C]]);
+  });
+
+  it("asks the router only for the pairs of points a change made new", () => {
+    const pts = Array.from({ length: 31 }, (_, i): [number, number] => [43 + i * 0.01, -1.5]);
+    const legs = pts.slice(1).map((p, i) => straightLeg(pts[i], p));
+    // The last point removed: every other leg stays the very same, nothing to ask.
+    const end = keptLegs(pts, legs, pts.slice(0, -1));
+    end.forEach((l, i) => expect(l).toBe(legs[i]));
+    expect(missingRuns(end)).toEqual([]);
+    // One in the middle: its neighbours need one leg between them.
+    expect(missingRuns(keptLegs(pts, legs, pts.filter((_, i) => i !== 10)))).toEqual([[9, 10]]);
+    // One added, one moved.
+    expect(missingRuns(keptLegs(pts, legs, [...pts, [44, -1.4]]))).toEqual([[30, 31]]);
+    expect(missingRuns(keptLegs(pts, legs, pts.map((p, i) => (i === 5 ? [43.05, -1.6] : p))))).toEqual([[4, 5], [5, 6]]);
+    // Two laps of the same pair use its two legs, each once.
+    const [a, b] = pts, laps = [straightLeg(a, b), straightLeg(b, a), straightLeg(a, b)];
+    keptLegs([a, b, a, b], laps, [a, b, a, b]).forEach((l, i) => expect(l).toBe(laps[i]));
+  });
+
+  it("asks for a long run of new legs in as few requests as the services take", () => {
+    expect(missingRuns(Array(30).fill(null))).toEqual([[0, 30]]);
+    const long = missingRuns(Array(100).fill(null));
+    expect(long).toEqual([[0, 49], [49, 98], [98, 100]]);
+    for (const [from, to] of long) expect(to - from + 1).toBeLessThanOrEqual(MAX_ROUTED_POINTS);
+  });
+
+  it("turns a leg round with its climb", () => {
+    const leg = { points: [[47, -122, 0], [47.01, -122, 50]] as [number, number, number][], distanceM: 1112, ascentM: 50, descentM: 0 };
+    expect(flippedLeg(leg)).toEqual({ points: [[47.01, -122, 50], [47, -122, 0]], distanceM: 1112, ascentM: 0, descentM: 50 });
   });
 
   it("gives each leg the climb on its own points, so moving the flat half keeps the climb", () => {
@@ -235,5 +265,20 @@ describe("trimming a drawn route", () => {
     expect(trimLegs(legs, headless)!.points[0][0]).toBeCloseTo(47.015, 5);
     expect(trimRoute(joinLegs(legs)!, headless)!.points[0][0]).toBeCloseTo(47.015, 5);
     expect(trimLegs([], { from: 0, to: 1 })).toBeNull();
+  });
+});
+
+describe("editing a drawn route after trimming it", () => {
+  it("keeps every trimmed leg but the moved point's own, so only those go to the router", () => {
+    const corners: [number, number][] = [[45, 0], [45, 0.01], [45, 0.02], [45, 0.03], [45, 0.04]];
+    const legs = corners.slice(1).map((p, i) => straightLeg(corners[i], p));
+    const cut = trimLegs(legs, { from: 0.1, to: 0.9, cut: { from: 0.4, to: 0.6 } })!;
+    expect(cut.points).toHaveLength(cut.legs.length + 1);
+    const same = keptLegs(cut.points, cut.legs, cut.points);
+    expect(same).toEqual(cut.legs);
+    const moved = cut.points.map((p, i): [number, number] => (i === 1 ? [45.001, p[1]] : p));
+    const kept = keptLegs(cut.points, cut.legs, moved);
+    expect(missingRuns(kept)).toEqual([[0, 1], [1, 2]]);
+    expect(kept.slice(2)).toEqual(cut.legs.slice(2));
   });
 });

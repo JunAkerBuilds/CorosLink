@@ -125,6 +125,18 @@ describe("Route Studio API", () => {
     expect(snapped.tally).toBeUndefined();
   });
 
+  it("routes a leg through the points on its way in one request", async () => {
+    const { ask, seen } = service(async (url) => (url.endsWith("/profile") ? Response.json({ profileid: "custom_9" }) : brouterAnswer(lonlatsOf(url))));
+    const at = (i: number) => [49.2 + i * 0.002, -123.12];
+    const via = Array.from({ length: 28 }, (_, i) => at(i + 1));
+    const res = (await ask("POST", "/leg", { sport: "road", surface: "road", from: at(0), via, to: at(29), snap: true }))!;
+    expect(res.status).toBe(200);
+    const calls = seen.filter((u) => u.includes("lonlats"));
+    expect(calls).toHaveLength(1);
+    expect(lonlatsOf(calls[0])).toHaveLength(30);
+    expect((await ask("POST", "/leg", { sport: "road", surface: "road", from: at(0), via: Array(49).fill(at(1)), to: at(29), snap: true }))!.status).toBe(400);
+  });
+
   it("snaps a sketch and says how well it matches", async () => {
     const { ask, seen } = service(async (url, init) => (url.endsWith("/profile") ? Response.json({ profileid: "custom_9" }) : (void init, brouterAnswer(lonlatsOf(url)))));
     const outline = [[49.28, -123.12], [49.29, -123.12], [49.29, -123.1], [49.28, -123.1], [49.28, -123.12]];

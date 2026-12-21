@@ -1,4 +1,9 @@
 {
+  "Route Studio: Hide clears the panels and buttons off the map, and Show brings them back": "Routen-Studio: „Ausblenden“ nimmt Bedienfelder und Tasten von der Karte, „Anzeigen“ holt sie zurück",
+  "Studio: zoom in on the face up to 500%, with a pinch or a scroll at the pointer, and drag to look around": "Studio: Zoome bis 500 % ins Zifferblatt, mit zwei Fingern oder per Scrollen am Mauszeiger, und ziehe, um dich umzusehen",
+  "Studio: group layers, such as hours, minutes and seconds, to pick and move them as one": "Studio: Gruppiere Ebenen wie Stunden, Minuten und Sekunden, um sie zusammen auszuwählen und zu verschieben",
+  "Route Studio: removing a point keeps the rest of the route as it was, and a busy routing service no longer turns it into straight lines": "Routen-Studio: Wird ein Punkt entfernt, bleibt der Rest der Route, wie er war, und ein ausgelasteter Routing-Dienst macht keine geraden Linien mehr daraus",
+  "Route Studio: a saved ride you open again adds new points as a ride, not as a run": "Routen-Studio: Neue Punkte in einer wieder geöffneten Radroute werden als Radfahrt geplant, nicht als Lauf",
   "1 MCP server": "1 MCP-Server",
   "1 plan": "1 Plan",
   "1 plan too large to keep": "1 Plan zu groß zum Aufbewahren",

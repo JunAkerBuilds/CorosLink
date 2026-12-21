@@ -13,7 +13,7 @@ import type { Sealer } from "../secrets";
 import { checkPoints, gpxFileName, isRouteId, RouteStore, toGpx } from "./routes";
 import { BRouter } from "./routing/brouter";
 import { Elevations } from "./routing/elevation";
-import { isLatLon, lengthOf, lineGeometry, meters, trackPoint } from "./routing/geo";
+import { isLatLon, lengthOf, lineGeometry, trackPoint } from "./routing/geo";
 import { generateCandidates, type Engine } from "./routing/loop";
 import { publicGeometry, type Routed } from "./routing/makeup";
 import { Nominatim } from "./routing/nominatim";
@@ -42,6 +42,8 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 const problem = (message: string, code = "problem", status = 400) => json({ error: { code, message } }, status);
 const MAX_GPX_BYTES = 64 * 1024 * 1024;
 const MAX_OUTLINE = 5_000;
+/** Points between a leg's two ends: OpenRouteService takes 50 in one request. */
+const MAX_VIA = 48;
 
 export class RoutesService {
   private readonly net: Net;
@@ -304,10 +306,12 @@ export class RoutesService {
     const req = b as unknown as LegRequest;
     const prefs = checkPrefs({ ...b, elevation: "any" });
     if (!isLatLon(req.from) || !isLatLon(req.to)) throw new RoutingProblem(t("Pick two points on the map."), "points");
-    const from: LatLon = [req.from[0], req.from[1]], to: LatLon = [req.to[0], req.to[1]];
-    checkDistance(prefs.sport, Math.max(0.001, meters(from, to) / 1000));
-    if (req.snap === false) return lineGeometry([trackPoint(from[0], from[1]), trackPoint(to[0], to[1])]);
-    return publicGeometry(await (await this.pickEngine()).route([from, to], prefs, false));
+    const via = req.via ?? [];
+    if (!Array.isArray(via) || via.length > MAX_VIA || !via.every(isLatLon)) throw new RoutingProblem(t("Pick two points on the map."), "points");
+    const points = [req.from, ...via, req.to].map((p): LatLon => [p[0], p[1]]);
+    checkDistance(prefs.sport, Math.max(0.001, lengthOf(points) / 1000));
+    if (req.snap === false) return lineGeometry(points.map((p) => trackPoint(p[0], p[1])));
+    return publicGeometry(await (await this.pickEngine()).route(points, prefs, false));
   }
 
   private async sketch(b: Record<string, unknown>): Promise<SketchAnswer> {
