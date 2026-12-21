@@ -35,7 +35,17 @@ export interface ModelRequest {
   signal?: AbortSignal;
 }
 
-export interface CoachModel { turn(request: ModelRequest): Promise<ModelTurn> }
+export interface CoachModel {
+  turn(request: ModelRequest): Promise<ModelTurn>;
+  /**
+   * Rounds this model gets for one answer when the run sets none (12). A model that hands Coach its calls one at a
+   * time (an agent: agent.ts) needs a round for each look-up, so it asks for more.
+   */
+  rounds?: number;
+}
+
+/** Added to the look-ups' results before the model's last turn that can call tools, so a card isn't left unmade. */
+export const LAST_TOOLS_NOTE = "(Coach: your next turn is the last one in this answer that can use tools; after it, every tool is refused. If you're making a card, make it in that turn.)";
 
 /** Tools a host app adds next to Coach's own (the desktop's MCP servers). Look-ups only: they make no cards. */
 export interface ExtraTools {
@@ -80,7 +90,7 @@ const paragraphs = (text: string): CoachBlock[] => text.split(/\n\s*\n/).map((p)
 const SHOWS = (name: string) => !name.startsWith("read_") && !name.startsWith("list_");
 
 export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
-  const maxRounds = run.maxRounds ?? 12, cap = run.tokenCap ?? 400_000;
+  const maxRounds = run.maxRounds ?? run.model.rounds ?? 12, cap = run.tokenCap ?? 400_000;
   const extraNames = new Set(run.extra?.defs.map((d) => d.name) ?? []);
   const offered = extraNames.size ? [...TOOLS, ...run.extra!.defs.filter((d) => !TOOLS.some((t) => t.name === d.name))] : TOOLS;
   const shows = (name: string) => !extraNames.has(name) && SHOWS(name);
@@ -152,6 +162,11 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
       if ("source" in result && result.source && !sources.some((s) => s.title === result.source!.title && s.detail === result.source!.detail)) sources.push(result.source);
     }
     if (run.signal?.aborted) break;
+    // The next round is the last that can call tools: say so with these results.
+    if (round + 2 === maxRounds - 1 && results.length) {
+      const final = results[results.length - 1];
+      final.content = `${final.content}\n\n${LAST_TOOLS_NOTE}`;
+    }
     messages.push({ role: "user", content: results });
     working(true);
   }

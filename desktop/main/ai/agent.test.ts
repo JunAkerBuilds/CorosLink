@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelMessage, ModelRequest } from "@/lib/coach/loop";
-import { agentModel, promptFrom, type AgentDriver } from "./agent";
+import { AGENT_ROUNDS, agentModel, promptFrom, type AgentDriver } from "./agent";
 import { claudeArgs, claudeInput, claudeMcpConfig, parseAuthStatus } from "./claudeCode";
 
 /** Calls a tool on the bridge the way an MCP client does. */
@@ -35,6 +35,11 @@ describe("An agent as a Coach model", () => {
     const second = await model.turn(ask([{ role: "user", content: "How do I look?" }, { role: "assistant", content: first.content }, { role: "user", content: [{ type: "tool_result", tool_use_id: first.calls[0].id, content: "VO2max 58" }] }]));
     expect(seen).toEqual({ content: [{ type: "text", text: "VO2max 58" }], isError: false });
     expect(second).toMatchObject({ stop: "end", text: "You look ready.", inputTokens: 10, outputTokens: 2 });
+  });
+
+  it("asks Coach for a round for each look-up, as an agent makes them one at a time", () => {
+    expect(agentModel(async () => ({ text: "", inputTokens: 0, outputTokens: 0 })).rounds).toBe(AGENT_ROUNDS);
+    expect(AGENT_ROUNDS).toBeGreaterThan(12);
   });
 
   it("turns away look-ups on Coach's last round", async () => {

@@ -28,6 +28,13 @@ export type AgentDriver = (ask: AgentAsk) => Promise<AgentDone>;
 /** Calls that arrive this close together are handed to Coach as one round. */
 const SETTLE_MS = 120;
 
+/**
+ * Rounds an agent gets for one answer. An agent waits for each call's answer before its next, so every look-up is a
+ * round of its own: Coach's usual 12 would leave too few to read and then put a card up. As many as an ACP agent may
+ * call tools before it is stopped (acp.ts MAX_TOOL_CALLS).
+ */
+export const AGENT_ROUNDS = 24;
+
 /** The conversation so far as one prompt: an agent starts fresh for every question. */
 export function promptFrom(messages: readonly ModelMessage[]): { prompt: string; files: CoachFile[] } {
   const last = messages[messages.length - 1];
@@ -95,6 +102,7 @@ export function agentModel(driver: AgentDriver): CoachModel {
   }
 
   return {
+    rounds: AGENT_ROUNDS,
     async turn(request: ModelRequest): Promise<ModelTurn> {
       if (request.signal?.aborted) { run?.cancel(); run = null; throw new CoachModelError("unreachable", t("Stopped.")); }
       const last = request.messages[request.messages.length - 1];
