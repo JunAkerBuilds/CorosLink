@@ -6,7 +6,7 @@ import type {
 } from "@/data/activities";
 import { formatDistance, paceUnit, recordPace, scalesFor } from "@/lib/activities";
 import { hrZonesFromWatch, maxHrFor, muscleWork, relativeEffort, weekShare } from "@/lib/activityDetail";
-import { bestEfforts, timesFromDistance } from "@/lib/bestEfforts";
+import { bestEfforts, clockAlong } from "@/lib/bestEfforts";
 import { clock } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
 import { bestFamily } from "./bests";
@@ -216,7 +216,7 @@ export function effortsFor(activity: Activity, body: ActivityDetailBody | undefi
   if (activity.sport !== "Run" || !raw || !Array.isArray(raw.x) || raw.x.length < 2) return [];
   let tm: number[] | null, d: number[] | null;
   if (raw.axis === "time") { tm = raw.x; d = streams?.distance ?? null; }
-  else { d = raw.x; tm = Array.isArray(raw.speedMps) ? timesFromDistance(raw.x, raw.speedMps) : null; }
+  else { d = raw.x; tm = clockAlong(raw.x, raw.elapsedS, raw.speedMps); }
   if (!tm || !d) return [];
   const bests = (view?.bests ?? []).filter((b) => b != null && bestFamily(b.sport) === "run" && finite(b.seconds) && finite(b.meters) && b.meters > 0);
   return bestEfforts(tm, d).map((e) => {
