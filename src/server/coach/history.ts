@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 // Each turn works on its own map so a failed or cancelled pull cannot publish a partial snapshot.
 const USED = new Set(["activity", "activity.detail", "health.day", "health.night", "energy.day", "view.training",
   "view.strength", "view.body", "watch.state", "fuel.entry", "fuel.profile", "gym.workout", "gym.routine",
-  "gym.planned", "body.goals", "body.measurement", "coach.memory", "coach.brief", "feel.check", "hub.session"]);
+  "gym.planned", "gym.meta", "strength.correction", "body.goals", "body.measurement", "coach.memory", "coach.brief", "feel.check", "hub.session"]);
 let snapshot: { token: string; cursor: number; rows: Map<string, Row> } | null = null;
 
 export async function coachHistory(token: string, signal?: AbortSignal): Promise<Row[] | Response> {

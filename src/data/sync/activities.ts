@@ -482,6 +482,32 @@ export function gymWorkoutFromWatch(
   };
 }
 
+/** Where a recording's sets and the athlete's correction of them are read from. */
+export interface WatchSetsReader { detail(id: string): ActivityDetailBody | undefined; correction(id: string): NativeStrengthCorrection | undefined }
+
+/** A store's recordings and corrections, as `watchGymWorkouts` reads them. */
+export const watchSetsOf = (view: {
+  get(collection: "activity.detail", id: string): ActivityDetailBody | undefined; get(collection: "strength.correction", id: string): NativeStrengthCorrection | undefined;
+}): WatchSetsReader => ({ detail: (id) => view.get("activity.detail", id), correction: (id) => view.get("strength.correction", id) });
+
+/**
+ * The strength activities the gym log has no workout for (`logged` finds the one it has), as workouts of the sets the
+ * watch logged (`gymWorkoutFromWatch`): one for each, with no entries when the watch logged none. The Strength screen,
+ * the activity page, the workout editor and Coach all count them so. `names` gets their exercises' names.
+ */
+export function watchGymWorkouts(
+  activities: Iterable<{ id: string; body: NativeActivity }>, logged: (activity: NativeActivity) => NativeGymWorkout | null,
+  read: WatchSetsReader, names: Record<string, string>,
+): NativeGymWorkout[] {
+  const out: NativeGymWorkout[] = [];
+  for (const a of activities) {
+    if (a.body.sport !== "strength" || logged(a.body)) continue;
+    const workout = gymWorkoutFromWatch(a.id, a.body, read.detail(a.id), names, read.correction(a.id));
+    if (workout) out.push(workout);
+  }
+  return out;
+}
+
 /**
  * The activity page for a row and its `activity.detail` body. Without a body (the phone has not read the
  * recording yet) there are no laps, charts, route or zones: only the row and what the other items say about it.

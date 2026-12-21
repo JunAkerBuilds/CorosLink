@@ -3,9 +3,10 @@
 import type {
   ActivityDetailBody, BodyGoalsBody, BodyMeasurementBody, CoachBriefBody, EnergyDayBody, NativeActivity, NativeDayVitals,
   NativeFoodEntry, NativeFuelProfile, NativeGymPlanned, NativeGymRoutine, NativeGymWorkout, NativeSleepNight, NativeSport,
-  ViewBodyBody, ViewStrengthBody, ViewTrainingBody, WatchStateBody,
+  NativeStrengthCorrection, SyncBodies, ViewBodyBody, ViewStrengthBody, ViewTrainingBody, WatchStateBody,
 } from "@/data/sync/native";
 import { calendarDayKey, REF_EPOCH_UNIX, type FeelCheckBody } from "@/data/sync/native";
+import { exerciseNames, gymMatcher, watchGymWorkouts } from "@/data/sync/activities";
 import { bestsFromVersioned, computeBests, mergeBests } from "@/data/sync/bests";
 import { localTraining } from "@/data/sync/trainingLocal";
 import { dayKey } from "@/lib/format";
@@ -26,7 +27,15 @@ export interface AthleteItems {
   watch?: WatchStateBody;
   fuelEntries: NativeFoodEntry[];
   fuelProfile?: NativeFuelProfile;
+  /**
+   * The gym log, newest first: the phone's workouts, and the strength activities it has none for as workouts of the
+   * sets the watch logged, as the athlete corrected them (as the Strength screen and the activity page count them).
+   */
   gymWorkouts: NativeGymWorkout[];
+  /** Ids in `gymWorkouts` that are watch recordings (the activity's id): their exercises are the watch's categories. */
+  watchWorkouts: ReadonlySet<string>;
+  /** Every exercise id in the gym log and routines by name: the phone's, the athlete's own, then the watch's. */
+  exerciseNames: Record<string, string>;
   routines: NativeGymRoutine[];
   planned: NativeGymPlanned[];
   bodyGoals?: BodyGoalsBody;
@@ -44,9 +53,11 @@ const isBag = (v: unknown): v is Record<string, unknown> => typeof v === "object
  */
 export function athleteItems(rows: readonly Row[], now = new Date(), options?: { viewerId?: string }): AthleteItems {
   const out: AthleteItems = {
-    activities: [], details: {}, days: [], nights: [], energy: {}, fuelEntries: [], gymWorkouts: [], routines: [], planned: [],
-    measurements: [], memory: [], briefs: [],
+    activities: [], details: {}, days: [], nights: [], energy: {}, fuelEntries: [], gymWorkouts: [], watchWorkouts: new Set(),
+    exerciseNames: {}, routines: [], planned: [], measurements: [], memory: [], briefs: [],
   };
+  const corrections = new Map<string, NativeStrengthCorrection>();
+  let gymMeta: SyncBodies["gym.meta"] | undefined;
   const versionedActivities: { id: string; version: number; body: NativeActivity }[] = [];
   const versionedDetails = new Map<string, { version: number; body: ActivityDetailBody }>();
   let allVersioned = Boolean(options?.viewerId);
@@ -79,6 +90,8 @@ export function athleteItems(rows: readonly Row[], now = new Date(), options?: {
       case "fuel.entry": out.fuelEntries.push(b as unknown as NativeFoodEntry); break;
       case "fuel.profile": out.fuelProfile = b as unknown as NativeFuelProfile; break;
       case "gym.workout": out.gymWorkouts.push(b as unknown as NativeGymWorkout); break;
+      case "gym.meta": gymMeta = b as SyncBodies["gym.meta"]; break;
+      case "strength.correction": corrections.set(row.id, b as unknown as NativeStrengthCorrection); break;
       case "gym.routine": out.routines.push(b as unknown as NativeGymRoutine); break;
       case "gym.planned": out.planned.push(b as unknown as NativeGymPlanned); break;
       case "body.goals": out.bodyGoals = b as unknown as BodyGoalsBody; break;
@@ -91,6 +104,12 @@ export function athleteItems(rows: readonly Row[], now = new Date(), options?: {
   out.days = out.days.filter((d) => dayOf(d)).sort((a, b) => (dayOf(a) < dayOf(b) ? -1 : 1));
   out.nights = out.nights.filter((d) => dayOf(d)).sort((a, b) => (dayOf(a) < dayOf(b) ? -1 : 1));
   out.activities = out.activities.filter((a) => typeof a.start === "number").sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
+  const strength = out.strength;
+  out.exerciseNames = exerciseNames({ get: (collection: string) => (collection === "gym.meta" ? gymMeta : strength) } as Parameters<typeof exerciseNames>[0]);
+  const watch = watchGymWorkouts(out.activities.map((a) => ({ id: a.id, body: a })), gymMatcher(out.gymWorkouts),
+    { detail: (id) => out.details[id], correction: (id) => corrections.get(id) }, out.exerciseNames).filter((w) => w.entries?.length);
+  out.gymWorkouts.push(...watch);
+  out.watchWorkouts = new Set(watch.map((w) => w.id));
   out.gymWorkouts.sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
   const computedBests = allVersioned && options?.viewerId
     ? bestsFromVersioned(options.viewerId, versionedActivities, versionedDetails, now)
