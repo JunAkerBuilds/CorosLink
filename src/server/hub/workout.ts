@@ -7,6 +7,7 @@
 import type {
   HubClimbSystem, HubExercise, HubHeartBasis, HubIntensity, HubSport, HubStepKind, HubStepTarget, HubStroke, HubWorkout, HubWorkoutBlock, HubWorkoutStep,
 } from "@/data/hub";
+import COROS_EXERCISES from "@/lib/corosExercises.json";
 import { HubProblem } from "./errors";
 import { at, int, isObject, list, num, round, word, type Json, type JsonObject } from "./json";
 import {
@@ -627,7 +628,15 @@ export function isCatalogCode(name: string): boolean {
   return /^[TS]\d+$/i.test(name);
 }
 
-/** A catalog row's readable name: a display name, else its `sid_strength_…` overview made into words. */
+/** The English name of a COROS library code ("T1016" → "Seated Dumbbell Shoulder Press"), as COROS's apps show it. */
+export function catalogCodeName(code: string | undefined): string | undefined {
+  return code !== undefined && isCatalogCode(code) ? (COROS_EXERCISES as Record<string, string | undefined>)[code.toUpperCase()] : undefined;
+}
+
+/**
+ * A catalog row's readable name: a display name, else its `sid_strength_…` overview made into words, else its code's
+ * English name (an overview COROS wrote in Chinese, as T1016's is).
+ */
 export function exerciseName(row: Json): string | undefined {
   const humanized = (value: string | undefined): string | undefined => {
     const found = value === undefined ? null : /^sid_[a-z]+_/i.exec(value);
@@ -642,7 +651,7 @@ export function exerciseName(row: Json): string | undefined {
     if (words) return words;
     if (!isCatalogCode(value)) return value;
   }
-  return humanized(word(at(row, "overview"))) ?? word(at(row, "name"));
+  return humanized(word(at(row, "overview"))) ?? catalogCodeName(word(at(row, "name"))?.trim()) ?? word(at(row, "name"));
 }
 
 /** What a catalog exercise says of the body (`part`, `muscle`, `muscleRelevance`), its equipment and its animation. */
