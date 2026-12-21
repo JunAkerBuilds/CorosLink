@@ -587,8 +587,8 @@ export function decodeIntensity(exercise: JsonObject, system: HubClimbSystem = "
     case 0: return { kind: "none" };
     case 1: {
       if (custom === 1) return { kind: "bodyweight" };
-      // Grams. A gram weight is at least 100 g (0.1 kg); a smaller whole number is plain kilograms from an old save.
-      const smallest = 100;
+      // Grams. A value too small to be grams is plain kilograms from a save made before this was known.
+      const smallest = int(exercise.intensityDisplayUnit) === 7 ? 226 : 500;
       return { kind: "weight", low: low > 0 && low < smallest ? low : round(low / 10) / 100 };
     }
     case 2:

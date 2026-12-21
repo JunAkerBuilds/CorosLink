@@ -276,6 +276,16 @@ describe("ride power and climbs", () => {
     expect(numbers.stress).toBeNull();
   });
 
+  it("counts a slow climb in full on a recording drawn over distance", () => {
+    // 20 km: 36 km/h at 150 W, with 4 km of climbing at 9 km/h and 300 W in the middle.
+    const x = Array.from({ length: 201 }, (_, i) => i * 100), climb = x.map((m) => m >= 8000 && m < 12000);
+    const power = climb.map((c) => (c ? 300 : 150));
+    const streams: Streams = { axis: "distance", x, pace: climb.map((c) => (c ? 9 : 36)), hr: null, elevation: null, cadence: null, power };
+    const numbers = powerNumbers(trackOf(streams, "Ride", 3200), power, 250);
+    expect(numbers.np).toBeGreaterThan(250);
+    expect(numbers.np).toBeGreaterThan(numbers.avg);
+  });
+
   it("finds the three hills of the sample ride and nothing on the flat", () => {
     const ride = sampleActivityDetail("2026-11-10-hill-ride")!;
     const climbs = findClimbs(trackOf(ride.streams!, "Ride", ride.activity.durationS), ride.streams!);

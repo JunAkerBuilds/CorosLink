@@ -379,7 +379,7 @@ export function PodcastsPanel() {
   const showId = show?.id, loaded = show?.page.length ?? 0;
   useEffect(() => {
     if (!showId || !active) return;
-    const timer = setInterval(() => void loadedEpisodePages(showId, loaded).then((fresh) => setShow((old) => withFreshEpisodes(old, showId, fresh))), 1500);
+    const timer = setInterval(() => void loadedEpisodePages(showId, loaded).then((fresh) => setShow((old) => withFreshEpisodes(old, showId, fresh)), () => {}), 1500);
     return () => clearInterval(timer);
   }, [showId, active, loaded]);
   // A click anywhere else closes the parts menu.

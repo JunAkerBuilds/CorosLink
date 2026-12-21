@@ -51,7 +51,7 @@ export function anthropicModel(apiKey: string, model: string = DEFAULT_MODEL): C
   async function once(request: ModelRequest): Promise<Anthropic.Message> {
     const params: Anthropic.MessageStreamParams = {
       model,
-      max_tokens: request.maxTokens ?? MAX_TOKENS,
+      max_tokens: MAX_TOKENS,
       // The rules are the same for every athlete and every answer: cached. The athlete's context follows, uncached.
       system: [{ type: "text", text: request.rules, cache_control: { type: "ephemeral" } }, ...(request.context ? [{ type: "text" as const, text: request.context }] : [])],
       ...(request.tools.length ? { tools: request.tools.map((tool) => ({ ...tool, eager_input_streaming: true })), tool_choice: request.allowTools ? { type: "auto" as const } : { type: "none" as const } } : {}),

@@ -227,7 +227,7 @@ export function planEdit(plan: PlanBrief, changes: readonly EditInput[], made: r
           if (!kind || s === null || e === null || s > e) return { error: `change ${n}: each phase needs kind (${PHASE_KINDS.join(", ")}) and start_week ≤ end_week within 1–${weeks}.` };
           phases.push({ kind, startWeek: s, endWeek: e });
         }
-        const show = (ps: { kind: string; name?: string; startWeek: number; endWeek: number }[]) => ps.length ? ps.map((p) => ({ name: t("{phase} W{from}–{to}", { phase: p.name || t(PHASE_LABELS[p.kind as PhaseKind] ?? p.kind), from: p.startWeek, to: p.endWeek }), hue: "none" as const })) : [NONE(t("No phases"))];
+        const show = (ps: { kind: string; name?: string; startWeek: number; endWeek: number }[]) => ps.length ? ps.map((p) => ({ name: t("{phase} W{from}–{to}", { phase: t(p.name || (PHASE_LABELS[p.kind as PhaseKind] ?? p.kind)), from: p.startWeek, to: p.endWeek }), hue: "none" as const })) : [NONE(t("No phases"))];
         rows.push({ label: t("Phases"), now: show(plan.phases), proposed: show(phases).map((p) => ({ ...p, changed: true })), loadNow: 0, loadNext: 0 });
         ops.push({ op: "phases", phases });
         break;

@@ -65,11 +65,19 @@ export async function areaFileIn(mapFolder: string, file: AreaFile): Promise<str
 
 const sizeOf = (file: string) => stat(file).then((s) => (s.isFile() ? s.size : undefined), () => undefined);
 
-/** What the watch still takes on: a file it holds at the same size counts nothing; another size needs its full size to write the temp file beside the old one. */
+/**
+ * The free space the copy needs: a file the watch holds at the same size counts nothing, another size its growth. Files are
+ * replaced one at a time, each written beside its old one first, so the largest old one is also counted once.
+ */
 export async function bytesStillNeeded(files: AreaFile[], mapFolder: string): Promise<number> {
-  let needed = 0;
-  for (const file of files) if ((await sizeOf(await areaFileIn(mapFolder, file))) !== file.sizeBytes) needed += file.sizeBytes;
-  return needed;
+  let growth = 0, beside = 0;
+  for (const file of files) {
+    const held = (await sizeOf(await areaFileIn(mapFolder, file))) ?? 0;
+    if (held === file.sizeBytes) continue;
+    growth += Math.max(0, file.sizeBytes - held);
+    beside = Math.max(beside, Math.min(held, file.sizeBytes));
+  }
+  return growth + beside;
 }
 
 export class CopyCancelled extends Error { constructor() { super("Copy cancelled."); } }

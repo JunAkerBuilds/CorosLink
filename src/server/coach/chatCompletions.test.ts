@@ -38,16 +38,6 @@ describe("Coach through a chat-completions API", () => {
     expect((sent!.messages as { role: string }[]).map((m) => m.role)).toEqual(["system", "system", "user"]);
   });
 
-  it("sends the caller's token limit when one is set", async () => {
-    let sent: Record<string, unknown> | null = null;
-    const model = chatCompletionsModel(openRouter("m"), async (_url, init) => {
-      sent = JSON.parse(String(init?.body));
-      return sse([{ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }]);
-    });
-    await model.turn({ rules: "", context: "", messages: [{ role: "user", content: "hi" }], tools: [], allowTools: false, onText: () => {}, maxTokens: 40 });
-    expect(sent!.max_tokens).toBe(40);
-  });
-
   it("turns tool results and kept assistant turns into OpenAI messages", () => {
     const msgs = toOpenAI({
       rules: "R", context: "C",

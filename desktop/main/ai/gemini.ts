@@ -80,7 +80,7 @@ export function geminiModel(key: string, model: string, fetchImpl: Fetch = (...a
               tools: [{ functionDeclarations: request.tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.input_schema })) }],
               toolConfig: { functionCallingConfig: { mode: request.allowTools ? "AUTO" : "NONE" } },
             } : {}),
-            generationConfig: { maxOutputTokens: request.maxTokens ?? MAX_TOKENS },
+            generationConfig: { maxOutputTokens: MAX_TOKENS },
           }),
           cache: "no-store", redirect: "manual", signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(request.signal ? [request.signal] : [])]),
         });

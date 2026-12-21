@@ -46,9 +46,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   // here for reads only (the calendar, zones, the exercise list, the library) and goes no further than this route.
   const session = sharedSession(rows);
   let hubDays = asked.hubDays, zones: AthleteZones | null = null, hubTrouble = false;
-  // Shared with Coach's own Training Hub tools: the athlete's stop aborts them and each fetch gets a 2 s budget.
-  const hub = session ? coachHub(request.signal) : null;
-  if (session && hub && !request.signal.aborted) {
+  if (session && !request.signal.aborted) {
+    // Calendar and zones are optional: together they get 2 s, and the athlete's stop ends them.
+    const hub = coachHub(AbortSignal.any([request.signal, AbortSignal.timeout(2000)]));
     const now = today(asked.clock);
     const [calendar, dashboard, profile] = await Promise.allSettled([
       hubDays ? Promise.resolve(hubDays) : calendarDays(session, shiftDay(now, -14), shiftDay(now, 45), hub),
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   const hubNote = hubDays ? null
     : hubTrouble ? "COROS Training Hub is connected but its calendar couldn't be read just now, so COROS's planned workouts are missing from this list."
     : "COROS Training Hub is not connected, so the COROS calendar isn't in this list and approved workouts are saved on this computer instead of on COROS. The athlete connects it on the Connections page.";
-  const tools: ToolContext = { items, clock: asked.clock, entries, hubNote, hub: session && hub ? hubLoaders(session, hub) : null, browser: asked.browser, zones, newId: () => crypto.randomUUID().toUpperCase(), asked: false, plans: asked.plans, units: asked.units };
+  const tools: ToolContext = { items, clock: asked.clock, entries, hubNote, hub: session ? hubLoaders(session, coachHub(request.signal)) : null, browser: asked.browser, zones, newId: () => crypto.randomUUID().toUpperCase(), asked: false, plans: asked.plans, units: asked.units };
   // The host app's own tools (the desktop's MCP servers), when the athlete turned some on.
   const extra = host && hostAI.current?.tools ? await hostAI.current.tools().catch(() => null) : null;
   const history = historyTurns([...asked.history, { id: "now", from: "you", text: asked.text }]);

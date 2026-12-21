@@ -21,7 +21,6 @@ const MODELS_URL = "https://chatgpt.com/backend-api/codex/models?client_version=
 const ORIGINATOR = "codex_cli_rs";
 const SIGN_IN_MS = 10 * 60_000;
 const TIMEOUT_MS = 180_000;
-const MAX_TOKENS = 16_000;
 /** Used when the account's list can't be read. */
 const FALLBACK_MODELS = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini"];
 
@@ -141,7 +140,6 @@ export function chatgptModel(token: () => Promise<ChatGPTToken>, model: () => Pr
           },
           body: JSON.stringify({
             model: await model(), instructions: [request.rules, request.context].filter(Boolean).join("\n\n"), input: toResponses(request.messages), stream: true, store: false,
-            max_output_tokens: request.maxTokens ?? MAX_TOKENS,
             ...(effort ? { reasoning: { effort } } : {}),
             ...(tools.length ? { tools: tools.map((x) => ({ type: "function", name: x.name, description: x.description, parameters: x.input_schema, strict: false })), tool_choice: "auto" } : {}),
           }),
