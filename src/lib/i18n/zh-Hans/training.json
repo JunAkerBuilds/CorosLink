@@ -689,5 +689,8 @@
   "days|1 trained": "已训练 1 天",
   "days|{n} trained": "已训练 {n} 天",
   "days|1 planned": "计划 1 天",
-  "days|{n} planned": "计划 {n} 天"
+  "days|{n} planned": "计划 {n} 天",
+  "{climb} up": "爬升 {climb}",
+  "Walks": "步行",
+  "Hikes": "徒步"
 }

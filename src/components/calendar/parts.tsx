@@ -7,7 +7,7 @@ import { Button, Field, LinkButton, Segmented } from "@/components/ui";
 import { destination } from "@/data/calendarEdits";
 import type { CalendarEntry, CalendarSport } from "@/data/training";
 import { longDay, shortDay } from "@/lib/calendar";
-import { clock } from "@/lib/format";
+import { clock, thousands } from "@/lib/format";
 import { distanceUnit, heightIn, heightUnit, swimUnit } from "@/lib/units";
 import { doneOfPlanned, kmText, metresText, tone, type Drafted, type Filter, type NetChange, type PlanState, type Show, type WeekNumbers } from "@/lib/calendarPlan";
 import { msg, t, tx } from "@/lib/i18n";
@@ -15,10 +15,12 @@ import { msg, t, tx } from "@/lib/i18n";
 export type Entry = Drafted<CalendarEntry>;
 
 export const SPORT_HUE: Record<CalendarSport, string> = {
-  run: "var(--sport-run)", ride: "var(--sport-ride)", strength: "var(--sport-strength)", swim: "var(--sport-swim)", other: "var(--sport-other)",
+  run: "var(--sport-run)", walk: "var(--h-lime)", hike: "var(--h-coral)", ride: "var(--sport-ride)", strength: "var(--sport-strength)", swim: "var(--sport-swim)", other: "var(--sport-other)",
 };
 export const SPORTS: { sport: CalendarSport; label: string; hue: string }[] = [
   { sport: "run", label: msg("Run"), hue: SPORT_HUE.run },
+  { sport: "walk", label: msg("Walk"), hue: SPORT_HUE.walk },
+  { sport: "hike", label: msg("Hike"), hue: SPORT_HUE.hike },
   { sport: "ride", label: msg("Bike"), hue: SPORT_HUE.ride },
   { sport: "strength", label: msg("Strength"), hue: SPORT_HUE.strength },
   { sport: "swim", label: msg("Swim"), hue: SPORT_HUE.swim },
@@ -95,6 +97,7 @@ export function EntryChip(p: ChipProps) {
     : entry.detail + (!done && entry.load ? ` · ${entry.load} TL` : "");
   const what = entry.detail ? `${entry.name}, ${entry.detail}` : entry.name;
   const label = `${done ? t("Done: {what}", { what }) : p.state === "missed" ? t("Missed: {what}", { what }) : t("Planned: {what}", { what })}${p.plan ? `, ${t("{amount} of “{plan}”", { amount: badge?.text ?? "", plan: p.plan.name })}` : ""}`;
+  const hint = !p.draggable ? "" : done ? t("Drop on a plan to link them.") : t("Drag to move. Hold Option to copy.");
   const body = (
     <>
       <span className="cal-line">
@@ -126,7 +129,8 @@ export function EntryChip(p: ChipProps) {
     onMouseLeave: () => p.onHover(false),
     onContextMenu: p.onMenu,
     "aria-label": label,
-    title: !p.draggable ? undefined : done ? t("Drop on a plan to link them.") : t("Drag to move. Hold Option to copy."),
+    // The whole name first: the chip cuts a long one short.
+    title: hint ? `${entry.name}\n${hint}` : entry.name,
   };
   if (href && !p.selectable && !entry.pending) return <Link href={href} {...common}>{body}</Link>;
   return <div tabIndex={0} {...common}>{body}</div>;
@@ -137,11 +141,13 @@ export function EntryChip(p: ChipProps) {
 const SPORT_ICON: Record<CalendarSport, string> = {
   other: "M3 12h4l3-8 4 16 3-8h4",
   run: "M4 16v-2.4C4 11.5 3 10.5 3 8c0-2.7 1.5-6 4.5-6C9.4 2 10 3.8 10 5.5c0 3.1-2 5.7-2 8.7V16a2 2 0 1 1-4 0zM20 20v-2.4c0-2.1 1-3.1 1-5.6 0-2.7-1.5-6-4.5-6C14.6 6 14 7.8 14 9.5c0 3.1 2 5.7 2 8.7V20a2 2 0 1 0 4 0zM16 17h4M4 13h4",
+  walk: "M13 4.5a1.8 1.8 0 1 0 0 .1M8 21l2.5-6 2-2.5-.5-4-3 2-1 3.5M12.5 8.5l2.5 3 3 1M12.5 12.5l2 3.5.5 5",
+  hike: "M3 20l6-11 4 6 2.5-4L21 20zM7.5 12.5l1.5 1 1.5-1",
   ride: "M5.5 14a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7zM18.5 14a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7zM15 4.5a1 1 0 1 0 0 .1M12 17.5V14l-3-3 4-3 2 3h2",
   strength: "M14.4 14.4L9.6 9.6M18.7 21.5a2 2 0 1 1-2.9-2.8l-1.7 1.7a2 2 0 1 1-2.9-2.8l6.4-6.4a2 2 0 1 1 2.8 2.9l-1.7 1.7a2 2 0 1 1 2.8 2.9zM21.5 21.5l-1.4-1.4M3.9 3.9L2.5 2.5M6.4 12.8a2 2 0 1 1-2.8-2.9l1.7-1.7a2 2 0 1 1-2.8-2.9l2.8-2.8a2 2 0 1 1 2.9 2.8l1.7-1.7a2 2 0 1 1 2.8 2.9z",
   swim: "M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1",
 };
-const SPORT_NAME: Record<CalendarSport, string> = { run: msg("Run"), ride: msg("Bike"), strength: msg("Strength"), swim: msg("Swim"), other: msg("Other") };
+const SPORT_NAME: Record<CalendarSport, string> = { run: msg("Run"), walk: msg("Walk"), hike: msg("Hike"), ride: msg("Bike"), strength: msg("Strength"), swim: msg("Swim"), other: msg("Other") };
 
 const pair = doneOfPlanned;
 
@@ -154,13 +160,15 @@ export function WeekColumn({ n, now, weekLabel }: { n: WeekNumbers; now?: { base
       <WRow k={t("Training Load")} v={n.plannedLoad > 0 ? `${n.load} / ${n.plannedLoad} TL` : `${n.load} TL`} />
       <WRow k={t("Activity Time")} v={pair(n.seconds, n.plannedSeconds, (s) => clock(s))} />
       <WRow k={t("Distance")} v={pair(n.metres, n.plannedMetres, kmText, ` ${distanceUnit()}`)} />
-      <WRow k={t("Elev. Gain")} v={n.elevation > 0 ? `${Math.round(heightIn(n.elevation))} ${heightUnit()}` : "--"} />
+      <WRow k={t("Elev. Gain")} v={n.elevation > 0 ? `${thousands(heightIn(n.elevation))} ${heightUnit()}` : "--"} />
       {n.sports.length ? (
         <ul className="cal-wsports" aria-label={t("By sport")}>
           {n.sports.map((s) => {
             const sport = s.sport as CalendarSport;
             const swim = sport === "swim";
             const dist = s.plannedMetres > 0 || s.metres > 0 ? pair(s.metres, s.plannedMetres, swim ? metresText : kmText, ` ${swim ? swimUnit() : distanceUnit()}`) : null;
+            // On foot in the hills the climb is half the day, so walks and hikes show theirs.
+            const climb = (sport === "walk" || sport === "hike") && s.elevation > 0 ? t("{climb} up", { climb: `${thousands(heightIn(s.elevation))} ${heightUnit()}` }) : null;
             return (
               <li key={s.sport}>
                 <div className="cal-wrow">
@@ -170,7 +178,7 @@ export function WeekColumn({ n, now, weekLabel }: { n: WeekNumbers; now?: { base
                   </span>
                   <b>{s.plannedLoad > 0 ? `${s.load} / ${s.plannedLoad} TL` : `${s.load} TL`}</b>
                 </div>
-                <div className="cal-wmeta"><span>{pair(s.seconds, s.plannedSeconds, (v) => clock(v))}</span>{dist ? <span>{dist}</span> : null}</div>
+                <div className="cal-wmeta"><span>{pair(s.seconds, s.plannedSeconds, (v) => clock(v))}</span>{dist ? <span>{dist}</span> : null}{climb ? <span>{climb}</span> : null}</div>
               </li>
             );
           })}
@@ -196,6 +204,9 @@ function WRow({ k, v, tone }: { k: string; v: string; tone?: "accent" | "warn" }
 
 /* ───────────── Filters ───────────── */
 
+/** Shown as a filter only when there is one in view, or while it is hidden. */
+const OCCASIONAL: ReadonlySet<CalendarSport> = new Set(["walk", "hike", "other"]);
+
 export function FilterBar({ filter, counts, hiddenCount, onChange }: { filter: Filter; counts: Record<string, number>; hiddenCount: number; onChange: (f: Filter) => void }) {
   return (
     <div role="group" aria-label={t("Calendar filters")} className="cal-filters">
@@ -203,7 +214,7 @@ export function FilterBar({ filter, counts, hiddenCount, onChange }: { filter: F
         options={[{ value: "all", label: t("All") }, { value: "planned", label: t("Planned") }, { value: "completed", label: t("Completed") }]} />
       <span aria-hidden="true" className="cal-vr" />
       <span className="muted" style={{ fontSize: 12, fontWeight: 600 }}>{t("Sports shown")}</span>
-      {SPORTS.filter((s) => s.sport !== "other" || counts.other || filter.hidden.includes("other")).map((s) => {
+      {SPORTS.filter((s) => !OCCASIONAL.has(s.sport) || counts[s.sport] || filter.hidden.includes(s.sport)).map((s) => {
         const off = filter.hidden.includes(s.sport);
         return (
           <button key={s.sport} type="button" className="cal-sport" aria-pressed={!off} aria-label={off ? t("Show {sport}", { sport: t(s.label) }) : t("Hide {sport}", { sport: t(s.label) })}

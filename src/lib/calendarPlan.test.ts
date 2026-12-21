@@ -127,8 +127,8 @@ describe("filters and weeks", () => {
     const w = weekNumbers(entries, days, pairEntries(entries));
     expect(w).toMatchObject({ planned: 2, done: 1, load: 48, plannedLoad: 90, seconds: 1800, plannedSeconds: 4700, metres: 6100, plannedMetres: 6000, elevation: 40 });
     expect(w.sports).toEqual([
-      { sport: "run", load: 48, plannedLoad: 50, seconds: 1800, plannedSeconds: 2000, metres: 6100, plannedMetres: 6000 },
-      { sport: "strength", load: 0, plannedLoad: 40, seconds: 0, plannedSeconds: 2700, metres: 0, plannedMetres: 0 },
+      { sport: "run", load: 48, plannedLoad: 50, seconds: 1800, plannedSeconds: 2000, metres: 6100, plannedMetres: 6000, elevation: 40 },
+      { sport: "strength", load: 0, plannedLoad: 40, seconds: 0, plannedSeconds: 2700, metres: 0, plannedMetres: 0, elevation: 0 },
     ]);
   });
   it("counts only what the filter shows, so a hidden sport leaves the totals and its row", () => {

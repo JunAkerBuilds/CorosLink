@@ -10,7 +10,7 @@ import { sportOrderStore, useSportOrder } from "@/data/local/sportOrder";
 import { moveKey } from "@/lib/dashboard";
 import { savedSportOrder, shownSports, sportTabs, type Family } from "@/lib/sports";
 
-export const SPORT_HUE: Record<Family, Hue> = { run: "run", ride: "ride", swim: "swim", strength: "strength", walk: "gold", hike: "coral", snow: "violet", climb: "rose", other: "slate" };
+export const SPORT_HUE: Record<Family, Hue> = { run: "run", ride: "ride", swim: "swim", strength: "strength", walk: "lime", hike: "coral", snow: "violet", climb: "rose", other: "slate" };
 /** The `Icon` each sport is drawn with. */
 export const SPORT_ICON: Record<Family, string> = { run: "run", ride: "ride", swim: "swim", strength: "strength", walk: "walk", hike: "hike", snow: "snow", climb: "climber", other: "pulse" };
 

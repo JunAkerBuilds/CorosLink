@@ -838,7 +838,7 @@ function buildSwim(c: Context): SwimPage {
 
 type OwnFamily = "walk" | "hike" | "snow" | "climb";
 const isOwn = (f: Family): f is OwnFamily => f === "walk" || f === "hike" || f === "snow" || f === "climb";
-const OWN_HUE: Record<OwnFamily, SplitShare["hue"][]> = { walk: ["gold", "violet"], hike: ["coral", "gold"], snow: ["violet", "ride", "swim"], climb: ["rose", "gold"] };
+const OWN_HUE: Record<OwnFamily, SplitShare["hue"][]> = { walk: ["lime", "violet"], hike: ["coral", "gold"], snow: ["violet", "ride", "swim"], climb: ["rose", "gold"] };
 
 /** "1 walk", "3 hikes": the right word for a number of one sport's sessions. */
 function sessionsText(f: OwnFamily, n: number): string {

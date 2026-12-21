@@ -7,11 +7,11 @@ import { activityDetail, dayTotals, isRunning, placeActivities } from "./dashboa
 import { SPORT_TITLE } from "./geo";
 import { calendarDayKey, type NativeActivity, type NativeDayVitals, type NativeGymPlanned, type NativeGymRoutine, type NativeSport } from "./native";
 
-/** Where each of the phone's sports sits on the calendar. Walks, hikes, skiing, rowing and multisport are "other", not runs. */
+/** Where each of the phone's sports sits on the calendar. Walks and hikes are their own sports; skiing, rowing and multisport are "other", not runs. */
 const CALENDAR_SPORT: Record<NativeSport, CalendarSport> = {
   run: "run", indoorRun: "run", trailRun: "run", track: "run",
   bike: "ride", indoorBike: "ride", poolSwim: "swim", openWater: "swim", strength: "strength", cardio: "strength",
-  walk: "other", hike: "other", ski: "other", row: "other", multisport: "other", other: "other",
+  walk: "walk", hike: "hike", ski: "other", row: "other", multisport: "other", other: "other",
 };
 
 export const calendarSport = (sport: NativeSport): CalendarSport => CALENDAR_SPORT[sport] ?? "other";

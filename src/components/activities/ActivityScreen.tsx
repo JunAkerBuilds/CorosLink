@@ -45,7 +45,7 @@ import "@/app/(app)/activities/activity.css";
 
 const SPORT_STYLE: Record<Sport, { hue: string; tint: string }> = {
   Run: { hue: "mint", tint: "rgba(83,203,161,0.16)" },
-  Walk: { hue: "gold", tint: "rgba(216,155,34,0.16)" },
+  Walk: { hue: "lime", tint: "rgba(124,181,24,0.16)" },
   Hike: { hue: "coral", tint: "rgba(255,122,89,0.16)" },
   Ride: { hue: "blue", tint: "rgba(106,165,255,0.16)" },
   Strength: { hue: "orange", tint: "rgba(255,169,77,0.16)" },

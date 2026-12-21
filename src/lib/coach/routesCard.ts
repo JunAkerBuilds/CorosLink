@@ -10,7 +10,7 @@ import type { Built } from "./cards";
 import { dayOfRef, familyOf, finite, quoted, shownDayMonth, shownSport, type AthleteItems, type Clock, type Family } from "./items";
 import { findActivity } from "./read";
 
-const COUNT: Record<Family, string> = { run: msg("{n} runs"), ride: msg("{n} rides"), swim: msg("{n} swims"), strength: msg("{n} sessions"), other: msg("{n} sessions") };
+const COUNT: Record<Family, string> = { run: msg("{n} runs"), walk: msg("{n} walks"), hike: msg("{n} hikes"), ride: msg("{n} rides"), swim: msg("{n} swims"), strength: msg("{n} sessions"), other: msg("{n} sessions") };
 
 const speedOf = (a: NativeActivity): number | null =>
   finite(a.distanceMeters) && finite(a.durationSeconds) && a.distanceMeters > 0 && a.durationSeconds > 0 ? a.distanceMeters / a.durationSeconds : null;

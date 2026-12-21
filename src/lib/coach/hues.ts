@@ -9,7 +9,7 @@ export const SPORT_HUE: Record<HubSport, CoachHue> = {
 };
 
 /** The families the week and plan views group sports into. */
-export const FAMILY_HUE: Record<string, CoachHue> = { run: "mint", ride: "blue", swim: "sky", strength: "pink", other: "gold" };
+export const FAMILY_HUE: Record<string, CoachHue> = { run: "mint", walk: "lime", hike: "coral", ride: "blue", swim: "sky", strength: "pink", other: "gold" };
 
 /** A plan's sports, by the names plans use for them. */
 export const PLAN_SPORT_HUE: Record<string, CoachHue> = { ...SPORT_HUE, ride: "blue" };

@@ -27,7 +27,7 @@ describe("synced calendar entries", () => {
 
   it("turns each recorded activity into a done entry on its local day, opening its page", () => {
     expect(entries.filter((e) => e.status === "done")).toMatchObject([
-      { id: "synced-476000000000005", date: "2026-11-15", sport: "other", name: "Ridge hike", detail: "11.30 km · 2:38:12", status: "done", source: "synced", activityId: "476000000000005" },
+      { id: "synced-476000000000005", date: "2026-11-15", sport: "hike", name: "Ridge hike", detail: "11.30 km · 2:38:12", status: "done", source: "synced", activityId: "476000000000005" },
       { id: "synced-476000000000004", date: "2026-11-15", sport: "strength", name: "Strength", detail: "48:10", status: "done", source: "synced", activityId: "476000000000004" },
       { id: "synced-476000000000001", date: "2026-11-18", sport: "run", name: "Easy run", detail: "6.10 km · 33:48", status: "done", source: "synced", activityId: "476000000000001" },
       { id: "synced-476000000000002", date: "2026-11-19", sport: "run", name: "Morning tempo", detail: "8.02 km · 38:13.75", status: "done", source: "synced", activityId: "476000000000002" },
@@ -46,11 +46,11 @@ describe("synced calendar entries", () => {
     expect(entries.find((e) => e.id === "synced-476000000000001")).toMatchObject({ metres: 6100, seconds: 2028 });
   });
 
-  it("maps every one of the phone's sports: runs are runs, and walks, hikes, skiing and rowing are not", () => {
+  it("maps every one of the phone's sports: walks and hikes are their own, and skiing and rowing are other", () => {
     const all = ["run", "indoorRun", "trailRun", "track", "walk", "hike", "bike", "indoorBike", "poolSwim", "openWater",
       "strength", "cardio", "ski", "row", "multisport", "other"] as const;
     expect(Object.fromEntries(all.map((s) => [s, calendarSport(s)]))).toEqual({
-      run: "run", indoorRun: "run", trailRun: "run", track: "run", walk: "other", hike: "other", bike: "ride", indoorBike: "ride",
+      run: "run", indoorRun: "run", trailRun: "run", track: "run", walk: "walk", hike: "hike", bike: "ride", indoorBike: "ride",
       poolSwim: "swim", openWater: "swim", strength: "strength", cardio: "strength", ski: "other", row: "other", multisport: "other", other: "other",
     });
     // A sport a newer phone sends that this build doesn't know yet.

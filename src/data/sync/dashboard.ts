@@ -288,7 +288,7 @@ const FAMILIES: { label: string; hue: HueName; sports: readonly NativeSport[] }[
   { label: msg("Ride"), hue: "blue", sports: RIDING },
   { label: msg("Strength"), hue: "orange", sports: ["strength"] },
   { label: msg("Swim"), hue: "cyan", sports: SWIMMING },
-  { label: msg("Walk & hike"), hue: "gold", sports: ["walk", "hike"] },
+  { label: msg("Walk & hike"), hue: "lime", sports: ["walk", "hike"] },
 ];
 
 /** Share of time per sport family over the 28 days ending today, largest first. Percentages add up to 100. */

@@ -196,9 +196,9 @@ export function shownDay(day: string): string {
 
 export const timeLabel = (ms: number, clock: Clock): string => { const p = localParts(ms, clock); return `${two(p.hour)}:${two(p.minute)}`; };
 
-export type Family = "run" | "ride" | "swim" | "strength" | "other";
+export type Family = "run" | "walk" | "hike" | "ride" | "swim" | "strength" | "other";
 const FAMILY: Partial<Record<NativeSport, Family>> = {
-  run: "run", indoorRun: "run", trailRun: "run", track: "run", bike: "ride", indoorBike: "ride", poolSwim: "swim", openWater: "swim",
+  run: "run", indoorRun: "run", trailRun: "run", track: "run", walk: "walk", hike: "hike", bike: "ride", indoorBike: "ride", poolSwim: "swim", openWater: "swim",
   strength: "strength", cardio: "strength",
 };
 export const familyOf = (sport: NativeSport | undefined): Family => (sport && FAMILY[sport]) || "other";

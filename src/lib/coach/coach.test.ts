@@ -44,6 +44,17 @@ describe("the athlete's clock", () => {
 });
 
 describe("read tools", () => {
+  it("answers about walks or hikes on their own, not mixed in with other sports", () => {
+    const start = items.activities[0].start ?? 0;
+    const act = (id: string, sport: string) => ({ collection: "activity", id, body: { name: id, sport, start, distanceMeters: 5000, durationSeconds: 3600 } });
+    const mixed = athleteItems([act("a-walk", "walk"), act("a-hike", "hike"), act("a-row", "row"), act("a-run", "run")]);
+    const ids = (sport?: string) => [...readActivities(mixed, clock, { days: 30, sport }).matchAll(/\[id ([^\]]+)\]/g)].map((m) => m[1]).sort();
+    expect(ids("walk")).toEqual(["a-walk"]);
+    expect(ids("hike")).toEqual(["a-hike"]);
+    expect(ids("other")).toEqual(["a-row"]);
+    expect(ids("run")).toEqual(["a-run"]);
+    expect(ids()).toEqual(["a-hike", "a-row", "a-run", "a-walk"]);
+  });
   it("sorts the account's items into an athlete and ignores collections it doesn't know", () => {
     const some = athleteItems([{ collection: "nope", id: "x", body: {} }, { collection: "activity", id: "a1", body: { name: "Run", sport: "run", start: 1 } }, { collection: "activity", id: "a2", body: null }]);
     expect(some.activities.map((a) => a.id)).toEqual(["a1"]);

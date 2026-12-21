@@ -91,12 +91,22 @@ describe("sports", () => {
     expect(entries[0]).toMatchObject({ seconds: 3600, load: 42, detail: "1:00:00" });
   });
 
-  it("counts a hike in the week's distance and time, but under Other, not Run", () => {
+  it("counts a hike in the week's distance and time, in its own row with what it climbed", () => {
     const hike = entry({ id: "h", date: "2026-11-15", status: "done", sport: calendarSport("hike"), metres: 11300, seconds: 9492, load: 90, elevation: 700 });
-    const run = entry({ id: "r", date: "2026-11-14", status: "done", sport: calendarSport("trailRun"), metres: 9400, seconds: 3488, load: 120 });
+    const run = entry({ id: "r", date: "2026-11-14", status: "done", sport: calendarSport("trailRun"), metres: 9400, seconds: 3488, load: 120, elevation: 82.4 });
     const n = weekNumbers([hike, run], weekDays("2026-11-09"), pairEntries([hike, run]));
-    expect(n).toMatchObject({ load: 210, seconds: 12980, metres: 20700, elevation: 700 });
-    expect(n.sports.map((s) => [s.sport, s.metres, s.load])).toEqual([["run", 9400, 120], ["other", 11300, 90]]);
+    expect(n).toMatchObject({ load: 210, seconds: 12980, metres: 20700, elevation: 782 });
+    expect(n.sports.map((s) => [s.sport, s.metres, s.load, s.elevation])).toEqual([["run", 9400, 120, 82], ["hike", 11300, 90, 700]]);
+    // Hiding hikes takes the hike's climb out with it, and leaves the run's.
+    const noHikes = weekNumbers([hike, run], weekDays("2026-11-09"), pairEntries([hike, run]), 210, { show: "all", hidden: ["hike"] });
+    expect(noHikes).toMatchObject({ load: 120, seconds: 3488, metres: 9400, elevation: 82 });
+    expect(noHikes.sports.map((s) => s.sport)).toEqual(["run"]);
+  });
+
+  it("doesn't count a walk as a planned climb or ski done that day", () => {
+    const climb = entry({ id: "p", date: "2026-11-15", status: "planned", sport: "other", name: "Bouldering" });
+    const walk = entry({ id: "w", date: "2026-11-15", status: "done", sport: calendarSport("walk"), name: "Walk" });
+    expect(pairEntries([climb, walk]).doneBy.size).toBe(0);
   });
 
   it("prints swims in whole metres and everything else in km to one decimal", () => {

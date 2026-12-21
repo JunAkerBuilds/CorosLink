@@ -327,5 +327,9 @@
   "Studio: Escape in the COROS sign-in closes only the sign-in": "Studio: Esc no início de sessão da COROS fecha só o início de sessão",
   "Calendar: a week's totals and sport rows count only what your filters show": "Calendário: os totais da semana e as linhas por desporto contam só o que os seus filtros mostram",
   "Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering": "Desportos: as escaladas ao ar livre e de várias enfiadas aparecem agora junto da escalada, com a escalada indoor e o bouldering",
-  "Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up": "Desportos: Escalada aparece como o desporto, e não como a subida de uma volta de bicicleta"
+  "Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up": "Desportos: Escalada aparece como o desporto, e não como a subida de uma volta de bicicleta",
+  "Calendar: hikes and walks have their own colour, filter and weekly row, with the metres climbed": "Calendário: os trilhos e as caminhadas têm cor, filtro e linha semanal próprios, com os metros de subida",
+  "Calendar: hover over a workout to read its full name; Week view gives long names up to three lines": "Calendário: passe o cursor sobre um treino para ler o nome completo; na vista Semana, os nomes longos ocupam até três linhas",
+  "Walks are lime green everywhere, so they no longer look like strength workouts": "As caminhadas são verde-lima em toda a app e já não se confundem com os treinos de força",
+  "Coach: ask about your walks or hikes on their own": "Coach: pergunte só pelas suas caminhadas ou pelos seus trilhos"
 }

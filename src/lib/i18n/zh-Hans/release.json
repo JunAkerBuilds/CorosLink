@@ -327,5 +327,9 @@
   "Studio: Escape in the COROS sign-in closes only the sign-in": "Studio：在 COROS 登录中按 Esc 只关闭登录",
   "Calendar: a week's totals and sport rows count only what your filters show": "日历：每周合计和各运动行只计入筛选显示的内容",
   "Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering": "运动：户外攀岩和多段攀岩现在归入攀岩，与室内攀岩和抱石一起显示",
-  "Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up": "运动：攀岩现在显示为运动名称，而不是骑行的爬升"
+  "Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up": "运动：攀岩现在显示为运动名称，而不是骑行的爬升",
+  "Calendar: hikes and walks have their own colour, filter and weekly row, with the metres climbed": "日历：徒步和步行有了各自的颜色、筛选和每周统计行，并显示爬升米数",
+  "Calendar: hover over a workout to read its full name; Week view gives long names up to three lines": "日历：将指针悬停在训练上即可查看完整名称；周视图中长名称最多显示三行",
+  "Walks are lime green everywhere, so they no longer look like strength workouts": "步行在各处都改为青柠绿，不再与力量训练混淆",
+  "Coach: ask about your walks or hikes on their own": "Coach：可以单独询问你的步行或徒步"
 }

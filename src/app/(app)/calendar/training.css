@@ -21,6 +21,11 @@
 .cal-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cal-name { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-sub { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Week view has the room: names take up to three lines, and distance and time wrap instead of being cut. */
+.cal-cell[data-tall] .cal-line { align-items: flex-start; }
+.cal-cell[data-tall] .cal-dot { margin-top: 4px; }
+.cal-cell[data-tall] .cal-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; line-height: 1.35; overflow-wrap: anywhere; }
+.cal-cell[data-tall] .cal-sub { white-space: normal; }
 .cal-note { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-pending { align-self: flex-start; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; background: rgba(216, 155, 34, 0.16); color: var(--h-gold-ink); }
 .cal-dot { flex: none; display: inline-block; width: 8px; height: 8px; box-sizing: border-box; border-radius: 999px; }
@@ -78,7 +83,7 @@
 
 /* Filters */
 .cal-filters {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px 12px; border-radius: 16px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; padding: 10px 12px; border-radius: 16px;
   background: rgba(var(--fg-rgb), 0.03); border: 1px solid var(--line-soft);
 }
 .cal-vr { width: 1px; height: 22px; background: var(--line); }

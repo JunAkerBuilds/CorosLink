@@ -13,9 +13,9 @@ import { activityRange } from "./read";
 /** One candidate best: seconds over a distance, or watts (metres without power) over a duration. */
 export interface Best { value: number; day: string; activityId?: string; watch?: boolean }
 
-const ROW_DISTANCES: Partial<Record<Family, number[]>> = { run: [1000, 5000, 10000, 21097.5, 42195], swim: [100, 400, 1500], other: [1000, 5000] };
+const ROW_DISTANCES: Partial<Record<Family, number[]>> = { run: [1000, 5000, 10000, 21097.5, 42195], swim: [100, 400, 1500], walk: [1000, 5000], hike: [1000, 5000], other: [1000, 5000] };
 const ROW_DURATIONS: Partial<Record<Family, number[]>> = { ride: [60, 300, 1200, 3600] };
-const FAMILIES: readonly string[] = ["run", "ride", "swim", "other"];
+const FAMILIES: readonly string[] = ["run", "walk", "hike", "ride", "swim", "other"];
 
 /**
  * The period's best and the all-time best among the candidates, and whether the period's is a new personal best:
@@ -41,7 +41,7 @@ export function bestsCard(items: AthleteItems, clock: Clock, id: string, input: 
   const start = isDay(input.start_date) ? input.start_date : days === undefined ? `${year}-01-01` : undefined;
   const { from, to } = activityRange(clock, { start_date: start, end_date: isDay(input.end_date) ? input.end_date : undefined, days });
   const distances = ROW_DISTANCES[fam] ?? [], durations = ROW_DURATIONS[fam] ?? [];
-  if (!distances.length && !durations.length) return { error: `there are no best efforts for ${fam} on the card; use run, ride, swim or other.` };
+  if (!distances.length && !durations.length) return { error: `there are no best efforts for ${fam} on the card; use run, walk, hike, ride, swim or other.` };
   const list = items.activities.filter((a) => familyOf(a.sport) === fam);
   const { byD, byT, searched, powered } = effortsIn(items, list, fam, distances, durations);
   if (!searched) return { error: "no activity of that sport has stored streams to find best efforts in. Answer from read_training records." };

@@ -67,6 +67,10 @@ export const FIXES: string[] = [
   msg("Calendar: a week's totals and sport rows count only what your filters show"),
   msg("Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering"),
   msg("Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up"),
+  msg("Calendar: hikes and walks have their own colour, filter and weekly row, with the metres climbed"),
+  msg("Calendar: hover over a workout to read its full name; Week view gives long names up to three lines"),
+  msg("Walks are lime green everywhere, so they no longer look like strength workouts"),
+  msg("Coach: ask about your walks or hikes on their own"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

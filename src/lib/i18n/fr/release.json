@@ -327,5 +327,9 @@
   "Studio: Escape in the COROS sign-in closes only the sign-in": "Studio : Échap dans la connexion COROS ne ferme que la connexion",
   "Calendar: a week's totals and sport rows count only what your filters show": "Calendrier : les totaux de la semaine et les lignes par sport ne comptent que ce que vos filtres affichent",
   "Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering": "Sports : l’escalade en extérieur et la grande voie apparaissent désormais avec l’escalade, à côté de l’escalade en salle et du bloc",
-  "Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up": "Sports : en espagnol, allemand, portugais et chinois, l’escalade porte le nom du sport, et non celui du dénivelé d’une sortie vélo"
+  "Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up": "Sports : en espagnol, allemand, portugais et chinois, l’escalade porte le nom du sport, et non celui du dénivelé d’une sortie vélo",
+  "Calendar: hikes and walks have their own colour, filter and weekly row, with the metres climbed": "Calendrier : les randonnées et les marches ont leur propre couleur, leur filtre et leur ligne de la semaine, avec le dénivelé",
+  "Calendar: hover over a workout to read its full name; Week view gives long names up to three lines": "Calendrier : survolez une séance pour lire son nom complet ; en vue Semaine, les noms longs occupent jusqu’à trois lignes",
+  "Walks are lime green everywhere, so they no longer look like strength workouts": "Les marches sont vert citron partout et ne ressemblent plus aux séances de musculation",
+  "Coach: ask about your walks or hikes on their own": "Coach : posez des questions sur vos marches ou vos randonnées seules"
 }

@@ -52,7 +52,7 @@ export function activityLine(a: NativeActivity, clock: Clock): string {
   return `${parts.join(" · ")} [id ${a.id}]`;
 }
 
-const FAMILIES: readonly string[] = ["run", "ride", "swim", "strength", "other"];
+const FAMILIES: readonly string[] = ["run", "walk", "hike", "ride", "swim", "strength", "other"];
 
 export type ActivityGroup = "week" | "month" | "year";
 

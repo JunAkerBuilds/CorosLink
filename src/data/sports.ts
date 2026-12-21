@@ -16,7 +16,7 @@ export interface Chip { tone: Tone; text: string }
 export interface Figure { value: string; label: string }
 
 /** The colour a sport or a reading is drawn in (`data-hue` in sports.css). */
-export type Hue = "run" | "ride" | "swim" | "strength" | "gold" | "rose" | "coral" | "violet" | "slate";
+export type Hue = "run" | "ride" | "swim" | "strength" | "gold" | "lime" | "rose" | "coral" | "violet" | "slate";
 
 /** One of the four tiles under the hero. `href` is the section it jumps to. */
 export interface Tile { label: string; chip: Chip | null; value: string; unit: string; spark: number[] | null; hue: Hue; text: string; href: string }

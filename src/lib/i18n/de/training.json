@@ -689,5 +689,8 @@
   "days|1 trained": "1 trainiert",
   "days|{n} trained": "{n} trainiert",
   "days|1 planned": "1 geplant",
-  "days|{n} planned": "{n} geplant"
+  "days|{n} planned": "{n} geplant",
+  "{climb} up": "{climb} bergauf",
+  "Walks": "Spaziergänge",
+  "Hikes": "Wanderungen"
 }

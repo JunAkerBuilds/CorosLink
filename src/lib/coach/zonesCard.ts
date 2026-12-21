@@ -10,7 +10,7 @@ import type { HrZone } from "./zones";
 /** Most week rows a card draws: the newest ones. */
 export const MAX_WEEKS = 12;
 
-const SPORT_WORDS: Record<Family, string> = { run: msg("Runs"), ride: msg("Rides"), swim: msg("Swims"), strength: msg("Strength"), other: msg("Other") };
+const SPORT_WORDS: Record<Family, string> = { run: msg("Runs"), walk: msg("Walks"), hike: msg("Hikes"), ride: msg("Rides"), swim: msg("Swims"), strength: msg("Strength"), other: msg("Other") };
 
 /** A zone tally as easy (Z1–2), middle (Z3) and hard (Z4 and up) seconds. */
 export function splitOf(m: ZoneSeconds | undefined): ZoneSplit {

@@ -20,7 +20,7 @@ import "@/app/(app)/activities/activities.css";
 
 const PAGE_SIZE = 25;
 
-const SPORT_HUE: Record<Sport, string> = { Run: "var(--sport-run)", Walk: "var(--h-gold)", Hike: "var(--h-coral)", Ride: "var(--sport-ride)", Strength: "var(--sport-strength)", Swim: "var(--sport-swim)", Other: "var(--sport-other)" };
+const SPORT_HUE: Record<Sport, string> = { Run: "var(--sport-run)", Walk: "var(--h-lime)", Hike: "var(--h-coral)", Ride: "var(--sport-ride)", Strength: "var(--sport-strength)", Swim: "var(--sport-swim)", Other: "var(--sport-other)" };
 
 interface Column { key: SortKey; label: string; right?: boolean; fixed?: boolean; cell: (a: Activity) => string | number }
 

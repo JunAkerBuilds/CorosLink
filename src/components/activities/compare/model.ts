@@ -16,7 +16,7 @@ export const FOOT: readonly Family[] = ["run", "walk", "hike"];
 /** The colour each family is drawn in: the athlete's own sport colours where they have one, the Sports pages' others. */
 export const FAMILY_COLOR: Record<Family, string> = {
   run: "var(--sport-run)", ride: "var(--sport-ride)", swim: "var(--sport-swim)", strength: "var(--sport-strength)",
-  walk: "var(--h-gold)", hike: "var(--h-coral)", snow: "var(--h-violet)", climb: "var(--h-rose)", other: "var(--sport-other)",
+  walk: "var(--h-lime)", hike: "var(--h-coral)", snow: "var(--h-violet)", climb: "var(--h-rose)", other: "var(--sport-other)",
 };
 
 /** One headline figure: this one's value, the other's, and the change in words. */

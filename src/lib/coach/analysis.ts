@@ -12,8 +12,8 @@ import { activityRange, findActivity, metricSeries, speedWords, trackOf, type He
 import { dayLabel, dayOfRef, familyOf, finite, isDay, mondayOfDay, quoted, SPORT_WORDS, today, type AthleteItems, type Clock, type Family } from "./items";
 import type { HrZone } from "./zones";
 
-const FAMILIES: readonly string[] = ["run", "ride", "swim", "strength", "other"];
-const FAMILY_PLURAL: Record<Family, string> = { run: "runs", ride: "rides", swim: "swims", strength: "strength sessions", other: "other activities" };
+const FAMILIES: readonly string[] = ["run", "walk", "hike", "ride", "swim", "strength", "other"];
+const FAMILY_PLURAL: Record<Family, string> = { run: "runs", walk: "walks", hike: "hikes", ride: "rides", swim: "swims", strength: "strength sessions", other: "other activities" };
 const LETTERS = "ABCDEF";
 
 const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places;
@@ -54,7 +54,7 @@ export function shortLine(a: NativeActivity, clock: Clock): string {
 }
 
 /** Slowest a gap may be and still count as moving, so stops don't drag drift and intervals down. */
-const MOVING: Record<Family, number> = { run: 1, ride: 2, swim: 0.3, strength: 0, other: 0.5 };
+const MOVING: Record<Family, number> = { run: 1, walk: 0.5, hike: 0.5, ride: 2, swim: 0.3, strength: 0, other: 0.5 };
 
 /* ───────────── Ranges ───────────── */
 
@@ -161,7 +161,7 @@ function routeOf(items: AthleteItems, id: string): Point[] | null {
 /* ───────────── Comparison ───────────── */
 
 /** Default split length per sport family, in km. */
-const SPLIT_KM: Record<Family, number> = { run: 1, ride: 5, swim: 0.1, strength: 1, other: 1 };
+const SPLIT_KM: Record<Family, number> = { run: 1, walk: 1, hike: 1, ride: 5, swim: 0.1, strength: 1, other: 1 };
 const MAX_SPLIT_ROWS = 60;
 
 /** Two to six activities side by side: averages, efficiency, pace at equal heart rate, drift, route, splits. */
@@ -556,9 +556,10 @@ export function trendSeries(items: AthleteItems, clock: Clock, input: TrendInput
 export interface BestInput extends RangeInput { distances_m?: unknown; durations_s?: unknown; top?: number; activity_id?: string }
 
 const BEST_DISTANCES: Record<Family, number[]> = {
-  run: [400, 1000, 1609.344, 5000, 10000, 21097.5, 42195], ride: [10000, 20000, 40000], swim: [100, 200, 400, 1000, 1500], strength: [], other: [1000, 5000],
+  run: [400, 1000, 1609.344, 5000, 10000, 21097.5, 42195], ride: [10000, 20000, 40000], swim: [100, 200, 400, 1000, 1500], strength: [],
+  walk: [1000, 5000], hike: [1000, 5000], other: [1000, 5000],
 };
-const BEST_DURATIONS: Record<Family, number[]> = { run: [], ride: [60, 300, 1200, 3600], swim: [], strength: [], other: [] };
+const BEST_DURATIONS: Record<Family, number[]> = { run: [], walk: [], hike: [], ride: [60, 300, 1200, 3600], swim: [], strength: [], other: [] };
 
 const distanceName = (m: number) => (Math.abs(m - 1609.344) < 1 ? "1 mile" : Math.abs(m - 21097.5) < 1 ? "half marathon" : Math.abs(m - 42195) < 1 ? "marathon" : m < 1000 ? `${round(m, 1)} m` : `${round(m / 1000, 3)} km`);
 const durationName = (s: number) => (s % 60 === 0 && s < 3600 ? `${s / 60} min` : clockText(s));

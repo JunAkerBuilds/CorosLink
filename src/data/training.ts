@@ -223,8 +223,8 @@ const scheduledOf = (e: CalendarEntry): ScheduledWorkout => ({ date: e.date, nam
 
 /* ───────────── Calendar ───────────── */
 
-/** The calendar's sports: the four it plans, and everything else it only shows (walks, hikes, skiing, rowing, climbing). */
-export type CalendarSport = Sport | "other";
+/** The calendar's sports: the four it plans, and what it only shows: walks, hikes, and everything else (skiing, rowing, climbing). */
+export type CalendarSport = Sport | "walk" | "hike" | "other";
 
 export interface CalendarEntry {
   id: string;

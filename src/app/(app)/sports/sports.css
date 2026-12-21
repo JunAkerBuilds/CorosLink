@@ -4,6 +4,7 @@
 [data-hue="swim"] { --sp: var(--h-cyan); --sp-ink: var(--h-cyan-ink); }
 [data-hue="strength"] { --sp: var(--h-ember); --sp-ink: var(--h-ember-ink); }
 [data-hue="gold"] { --sp: var(--h-gold); --sp-ink: var(--h-gold-ink); }
+[data-hue="lime"] { --sp: var(--h-lime); --sp-ink: var(--h-lime-ink); }
 [data-hue="rose"] { --sp: var(--h-rose); --sp-ink: var(--h-rose-ink); }
 [data-hue="coral"] { --sp: var(--h-coral); --sp-ink: var(--h-coral-ink); }
 [data-hue="violet"] { --sp: var(--h-violet); --sp-ink: var(--h-violet-ink); }

@@ -257,8 +257,8 @@ export interface WeekNumbers extends Totals {
   done: number;
   /** Metres climbed in what was recorded. */
   elevation: number;
-  /** One row per sport with anything done or planned, most load first. */
-  sports: (Totals & { sport: string })[];
+  /** One row per sport with anything done or planned, most load first, each with the metres climbed in what was recorded. */
+  sports: (Totals & { sport: string; elevation: number })[];
 }
 
 const emptyTotals = (): Totals => ({ load: 0, plannedLoad: 0, seconds: 0, plannedSeconds: 0, metres: 0, plannedMetres: 0 });
@@ -280,16 +280,16 @@ export function weekNumbers<E extends Pairable>(
   const inWeek = entries.filter((e) => days.includes(e.date) && passes(e, filter));
   const plans = inWeek.filter((e) => e.status === "planned");
   const all = emptyTotals();
-  const bySport = new Map<string, Totals>();
+  const bySport = new Map<string, Totals & { elevation: number }>();
   let elevation = 0;
   for (const e of inWeek) {
     addTo(all, e);
     let t = bySport.get(e.sport);
-    if (!t) bySport.set(e.sport, (t = emptyTotals()));
+    if (!t) bySport.set(e.sport, (t = { ...emptyTotals(), elevation: 0 }));
     addTo(t, e);
-    if (e.status === "done") elevation += e.elevation ?? 0;
+    if (e.status === "done") { elevation += e.elevation ?? 0; t.elevation += e.elevation ?? 0; }
   }
-  const round = (t: Totals): Totals => ({ ...t, load: Math.round(t.load), plannedLoad: Math.round(t.plannedLoad) });
+  const round = <T extends Totals>(t: T): T => ({ ...t, load: Math.round(t.load), plannedLoad: Math.round(t.plannedLoad) });
   const totals = round(all);
   const countsAllDone = filter.hidden.length === 0 && filter.show !== "planned";
   if (countsAllDone && recordedLoad != null && Number.isFinite(recordedLoad) && recordedLoad > totals.load) totals.load = Math.round(recordedLoad);
@@ -298,7 +298,7 @@ export function weekNumbers<E extends Pairable>(
     planned: plans.length,
     done: plans.filter((p) => pairing.doneBy.has(p.id)).length,
     elevation: Math.round(elevation),
-    sports: [...bySport].map(([sport, t]) => ({ sport, ...round(t) })).sort((a, b) => b.load + b.plannedLoad - (a.load + a.plannedLoad)),
+    sports: [...bySport].map(([sport, t]) => ({ sport, ...round(t), elevation: Math.round(t.elevation) })).sort((a, b) => b.load + b.plannedLoad - (a.load + a.plannedLoad)),
   };
 }
 
