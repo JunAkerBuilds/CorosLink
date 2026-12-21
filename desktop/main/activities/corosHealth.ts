@@ -155,11 +155,11 @@ export function parseInWorker(script: string): (answers: HealthAnswer[]) => Prom
   };
 }
 
-/** The athlete's MCP servers as this service reaches COROS's. */
-export function corosMcpAccess(store: McpStore, hub: McpHub): CorosMcpAccess {
+/** The athlete's MCP servers as this service reaches COROS's; `accountRegion`, the region of their COROS account. */
+export function corosMcpAccess(store: McpStore, hub: McpHub, accountRegion: () => CorosRegion | null = () => null): CorosMcpAccess {
   return {
     server: () => {
-      const s = pickCorosServer(store.list());
+      const s = pickCorosServer(store.list(), accountRegion());
       const region = s && corosRegion(s.url);
       return s && region ? { id: s.id, name: s.name, enabled: s.enabled, region } : undefined;
     },
