@@ -29,7 +29,7 @@ export interface ModelRequest {
   tools: readonly ToolDef[];
   /** False on the last round: the model must answer in words. */
   allowTools: boolean;
-  /** The tools that only look things up (no card): an agent's bridge lists them as read-only, so it runs them together. */
+  /** Coach's own tools that only look things up (no card): an agent's bridge lists them as read-only, so it runs them together. Never a host app's extra tools, which may change things. */
   lookUps?: ReadonlySet<string>;
   onText: (delta: string) => void;
   /** The model is reasoning before it writes (agents that say so: Antigravity, Gemini CLI, OpenCode). */
@@ -97,7 +97,7 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
   const offered = extraNames.size ? [...TOOLS, ...run.extra!.defs.filter((d) => !TOOLS.some((t) => t.name === d.name))] : TOOLS;
   const shows = (name: string) => !extraNames.has(name) && SHOWS(name);
   const words = (name: string) => { const w = TOOL_WORDS[name] ?? run.extra?.words?.[name]; return w === undefined ? undefined : t(w); };
-  const lookUps: ReadonlySet<string> = new Set(offered.filter((d) => !shows(d.name)).map((d) => d.name));
+  const lookUps: ReadonlySet<string> = new Set(TOOLS.filter((d) => !SHOWS(d.name)).map((d) => d.name));
   const messages: ModelMessage[] = run.history.map((h) => ({ role: h.role, content: h.content }));
   const newest = messages[messages.length - 1];
   if (run.files?.length && newest?.role === "user" && typeof newest.content === "string") newest.content = withFiles(newest.content, run.files);
