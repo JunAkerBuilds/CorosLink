@@ -4,6 +4,17 @@ import { readFile, writeFile } from "node:fs/promises";
 import { safeStorage } from "electron";
 import type { OldKeychain } from "./coroslink/oldKeychain";
 import { setAsideUnreadable } from "./setAside";
+import { t } from "@/lib/i18n";
+
+/** Linux `safeStorage` backends backed by a real OS keyring (excludes Chromium's hardcoded-key `basic_text` and `unknown`). */
+const LINUX_KEYRING_BACKENDS = new Set(["gnome_libsecret", "kwallet", "kwallet5", "kwallet6"]);
+
+export class KeychainUnavailableError extends Error {
+  constructor() {
+    super(t("This computer has no keychain to keep it in."));
+    this.name = "KeychainUnavailableError";
+  }
+}
 
 /**
  * The name C-LINK's keychain item goes by, or null for Electron's default (the app's name: "C-LINK Safe Storage").
@@ -27,20 +38,37 @@ export interface Sealer {
   decrypt(data: Buffer): Promise<{ text: string; stale: boolean }>;
 }
 
-let available: Promise<boolean> | null = null;
-const canEncrypt = () => (available ??= safeStorage.isAsyncEncryptionAvailable());
 /**
- * Whether the keychain really encrypts here; where it doesn't, account sessions stay in memory only. Linux without a
- * keyring falls back to Chromium's "basic_text", whose key is the same everywhere: that counts as no keychain.
+ * Whether the reported `safeStorage` availability and backend represent a real OS keychain.
+ * On Linux without an unlocked Secret Service / KWallet daemon, Chromium falls back to `basic_text` (a hardcoded
+ * constant key) or `unknown` — neither provides real encryption and both are rejected.
  */
-export const keychainSecure = async (): Promise<boolean> =>
-  (await canEncrypt()) && !(process.platform === "linux" && safeStorage.getSelectedStorageBackend?.() === "basic_text");
+export function isSecureBackend(available: boolean, platform: NodeJS.Platform, backend?: string): boolean {
+  if (!available) return false;
+  if (platform === "linux") return typeof backend === "string" && LINUX_KEYRING_BACKENDS.has(backend);
+  return true;
+}
 
-/** The OS keychain. Where there is none (some Linux desktops) values are kept as plain text, as Chromium does. */
+/**
+ * Whether the OS keychain really encrypts here. Never caches a `false` result in case the user unlocks their keyring
+ * later in the session, and checks the selected Linux backend so `basic_text` / `unknown` are never treated as secure.
+ */
+export const keychainSecure = async (): Promise<boolean> => {
+  const available = await safeStorage.isAsyncEncryptionAvailable();
+  return isSecureBackend(available, process.platform, safeStorage.getSelectedStorageBackend?.());
+};
+
+/**
+ * The OS keychain. Refuses to encrypt or decrypt when no real OS keychain is available (including Linux `basic_text`
+ * or `unknown`), so secrets are never silently written in plaintext or under Chromium's reversible `basic_text` key.
+ */
 export const keychain: Sealer = {
-  encrypt: async (text) => ((await canEncrypt()) ? safeStorage.encryptStringAsync(text) : Buffer.from(text, "utf8")),
+  encrypt: async (text) => {
+    if (!(await keychainSecure())) throw new KeychainUnavailableError();
+    return safeStorage.encryptStringAsync(text);
+  },
   decrypt: async (data) => {
-    if (!(await canEncrypt())) return { text: data.toString("utf8"), stale: false };
+    if (!(await keychainSecure())) throw new KeychainUnavailableError();
     try {
       const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(data);
       return { text: result, stale: shouldReEncrypt };
@@ -52,8 +80,16 @@ export const keychain: Sealer = {
   },
 };
 
-/** The cookie-sealing secret: made once per install and kept encrypted. A new one signs everyone out. */
+/**
+ * The cookie-sealing secret: made once per install and kept encrypted in the OS keychain.
+ * When no real OS keychain is available (e.g. Linux without GNOME Keyring/KWallet), returns an ephemeral in-memory
+ * secret for this run only and writes nothing to disk.
+ */
 export async function cookieSecret(file: string): Promise<string> {
+  if (!(await keychainSecure())) {
+    console.warn("No OS keychain is available: using an ephemeral in-memory cookie secret for this session.");
+    return randomBytes(32).toString("base64url");
+  }
   try {
     const { text, stale } = await keychain.decrypt(await readFile(file));
     if (stale) await writeFile(file, await keychain.encrypt(text), { mode: 0o600 });

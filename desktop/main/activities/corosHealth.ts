@@ -13,6 +13,8 @@
 // - Answers are read in a worker. A value COROS didn't measure stays out, never zero.
 // - The first run reaches back 28 days, a week per call; later runs read the last 7 days again. COROS's warning that
 //   it is seeing too many calls ends the run, and nothing from it is kept.
+// - COROS's recovery and the latest night's HRV status go to `health.status` for readiness on this computer: a new
+//   reading replaces the old one, and what a run didn't read stays as it was (readiness lets recovery go after 12 hours).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -23,6 +25,8 @@ import type { McpHub } from "../ai/mcp";
 import type { McpStore } from "../ai/mcpStore";
 import { HEALTH_TOOLS, healthArgs, parseHealthAnswers, takesRange, type HealthAnswer, type HealthKind, type ParsedHealth, type ToolSchema } from "./corosHealthParse";
 import type { HealthWorkerResponse } from "./corosHealthWorker";
+import { refSeconds } from "../watch/engine/native";
+import type { HealthStatusBody } from "@/data/sync/native";
 
 const FIRST_WEEKS = 4;
 const DAY_MS = 86_400_000;
@@ -130,6 +134,20 @@ export function healthChanges(parsed: ParsedHealth, store: HealthStore, mine: Re
   for (const [id, night] of Object.entries(parsed.nights)) consider("health.night", id, night as unknown as Body);
   for (const [id, day] of Object.entries(parsed.days)) consider("health.day", id, day as unknown as Body);
   return { changes, mine: nextMine };
+}
+
+const dayOfCalendar = (d: { year: number; month: number; day: number }) => `${d.year}-${two(d.month)}-${two(d.day)}`;
+
+/**
+ * The `health.status` item after a run, or undefined when nothing changed: the recovery read now (dated `now`), the HRV
+ * status of a night no older than the one kept, and whatever this run didn't read as it was.
+ */
+export function healthStatusChange(parsed: ParsedHealth["status"] | undefined, existing: Body | undefined, now: Date): { collection: "health.status"; id: string; body: HealthStatusBody } | undefined {
+  const had = (existing ?? {}) as HealthStatusBody;
+  const next: HealthStatusBody = { ...had };
+  if (parsed?.recovery) next.recovery = { ...parsed.recovery, at: refSeconds(now) };
+  if (parsed?.hrv && (!had.hrv?.day || dayOfCalendar(parsed.hrv.day) >= dayOfCalendar(had.hrv.day))) next.hrv = parsed.hrv;
+  return stable(next) !== stable(had) ? { collection: "health.status", id: "me", body: next } : undefined;
 }
 
 /** `parseHealthAnswers` in a worker thread; in-process when the worker isn't built or can't start. */
@@ -286,7 +304,8 @@ export class CorosHealth {
         continue;
       }
       // Newest week first, so a run cut short still has the latest days.
-      for (let week = 0; week < (takesRange(tool) ? weeks : 1); week++) {
+      // Recovery is only ever now: one call.
+      for (let week = 0; week < (kind !== "recovery" && takesRange(tool) ? weeks : 1); week++) {
         if (this.host.localMode()) return this.finish("localMode");
         const to = new Date(today.getTime() - week * 7 * DAY_MS), from = new Date(to.getTime() - 6 * DAY_MS);
         let args: Record<string, unknown>;
@@ -315,11 +334,13 @@ export class CorosHealth {
     // Nothing from the future: a day COROS dated ahead of this computer's calendar is left out.
     const todayKey = dayKey(today);
     for (const map of [parsed.nights, parsed.days]) for (const id of Object.keys(map)) if (id > todayKey) delete (map as Record<string, unknown>)[id];
+    if (parsed.status?.hrv && dayOfCalendar(parsed.status.hrv.day) > todayKey) delete parsed.status.hrv;
 
     if (this.host.localMode()) return this.finish("localMode");
     const { changes, mine } = healthChanges(parsed, this.host.store(), this.saved.mine);
+    const status = healthStatusChange(parsed.status, this.host.store().get("health.status", "me"), today);
     try {
-      if (changes.length) this.host.store().write(changes);
+      if (changes.length || status) this.host.store().write(status ? [...changes, status] : changes);
     } catch (e) {
       this.host.log?.(`COROS health: the store refused the write (${e instanceof Error ? e.message : "error"})`);
       return this.finish("failed", t("C-LINK couldn't save what COROS sent. Try again."));

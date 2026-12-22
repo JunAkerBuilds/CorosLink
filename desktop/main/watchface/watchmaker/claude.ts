@@ -8,6 +8,7 @@
 // (rules.ts). No settings of the athlete's, no saved session; the model is the one picked in the panel, or the
 // account's default. Signing in is Claude Code's own (`claude auth login`, or Coach's AI page).
 import { execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { minimalEnv } from "../../childEnv";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -259,7 +260,7 @@ export async function runClaude(job: ClaudeJob): Promise<ClaudeOutcome> {
         const hard = setTimeout(() => {
           if (ending.exitCode === null && ending.signalCode === null) {
             if (process.platform === "win32" && ending.pid) {
-              execFile("taskkill", ["/pid", String(ending.pid), "/T", "/F"], { windowsHide: true }, () => done());
+              execFile("taskkill", ["/pid", String(ending.pid), "/T", "/F"], { windowsHide: true, env: minimalEnv() }, () => done());
               return;
             }
             try { if (grouped) process.kill(-ending.pid!, "SIGKILL"); else ending.kill("SIGKILL"); } catch { /* gone */ }

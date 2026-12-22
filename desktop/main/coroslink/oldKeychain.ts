@@ -14,6 +14,7 @@
 // Nothing opened here is logged or written anywhere: the move seals each value again straight away.
 import { createDecipheriv, pbkdf2Sync } from "node:crypto";
 import { execFile } from "node:child_process";
+import { minimalEnv } from "../childEnv";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -56,7 +57,7 @@ export function openGcm(data: Buffer, key: Buffer): string {
 
 const run = (file: string, args: string[], input?: string) =>
   new Promise<string | null>((resolve) => {
-    const child = execFile(file, args, { timeout: 60_000, maxBuffer: 1 << 20, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout));
+    const child = execFile(file, args, { timeout: 60_000, maxBuffer: 1 << 20, windowsHide: true, env: minimalEnv() }, (error, stdout) => resolve(error ? null : stdout));
     if (input !== undefined) child.stdin?.end(input);
   });
 

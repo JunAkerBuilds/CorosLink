@@ -1,5 +1,6 @@
+import http from "node:http";
 import { describe, expect, it } from "vitest";
-import { checkPublic, isNonPublicAddress, publicOnly } from "./publicFetch";
+import { checkPublic, isNonPublicAddress, pinnedFetch, publicFetch, publicOnly, type ResolvedAddress } from "./publicFetch";
 
 describe("fetches for addresses a stranger picked", () => {
   it("knows this computer and its network, however the address is written", () => {
@@ -28,5 +29,57 @@ describe("fetches for addresses a stranger picked", () => {
     });
     await expect(get("http://8.8.8.8/feed")).rejects.toThrow();
     expect(asked).toEqual(["http://8.8.8.8/feed"]);
+  });
+
+  it("resolves DNS once per hop and pins the validated public IP (immune to DNS rebinding)", async () => {
+    let lookups = 0;
+    const seen: { host: string; addresses: ResolvedAddress[] }[] = [];
+    // Simulate a TTL=0 rebinding host: first lookup returns public 93.184.216.34, second returns loopback 127.0.0.1.
+    const rebindingLookup = async (_host: string): Promise<ResolvedAddress[]> => {
+      lookups += 1;
+      return lookups === 1
+        ? [{ address: "93.184.216.34", family: 4 }]
+        : [{ address: "127.0.0.1", family: 4 }];
+    };
+    const get = publicFetch({
+      lookup: rebindingLookup,
+      transport: async (parsed, addresses) => {
+        seen.push({ host: parsed.hostname, addresses });
+        return new Response("ok", { status: 200 });
+      },
+    });
+    const res = await get("https://rebind.example/feed.xml");
+    expect(await res.text()).toBe("ok");
+    // Only ONE DNS lookup occurred, and the transport received the exact validated public IP.
+    expect(lookups).toBe(1);
+    expect(seen).toEqual([{ host: "rebind.example", addresses: [{ address: "93.184.216.34", family: 4 }] }]);
+
+    // A subsequent request whose lookup now resolves to 127.0.0.1 is rejected before transport runs.
+    await expect(get("https://rebind.example/episode.mp3")).rejects.toThrow(/network/);
+    expect(lookups).toBe(2);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("pinnedFetch connects directly to the pinned address while preserving the Host header", async () => {
+    let receivedHost: string | undefined;
+    const server = http.createServer((req, res) => {
+      receivedHost = req.headers.host;
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("hello-pinned");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      // Unresolvable hostname `.invalid` proves pinnedFetch does not perform a second DNS lookup.
+      const res = await pinnedFetch(
+        new URL(`http://podcast.invalid:${port}/rss.xml`),
+        [{ address: "127.0.0.1", family: 4 }],
+      );
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("hello-pinned");
+      expect(receivedHost).toBe(`podcast.invalid:${port}`);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

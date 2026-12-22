@@ -137,5 +137,9 @@
   "no sessions": "没有训练",
   "1 working set": "1 组正式组",
   "{n} working sets": "{n} 组正式组",
-  "This card couldn't be shown.": "无法显示此卡片。"
+  "This card couldn't be shown.": "无法显示此卡片。",
+  "Training fatigue": "训练疲劳",
+  "COROS recovery under 50%": "COROS 恢复低于 50%",
+  "Capped by training fatigue": "因训练疲劳受限",
+  "{n}% recovered": "已恢复 {n}%"
 }

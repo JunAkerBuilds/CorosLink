@@ -4,6 +4,7 @@
 // per-user install, "Allow" in Remote access adds it behind a UAC prompt. Private and domain networks only: on a
 // Public one (a café) phones stay blocked, and the note says to mark home Wi-Fi Private.
 import { execFile } from "node:child_process";
+import { minimalEnv } from "../childEnv";
 
 /** The rule's name, as the installer writes it too. No spaces, so it passes through netsh and PowerShell unquoted. */
 export const FIREWALL_RULE = "C-LINK-phones";
@@ -23,7 +24,7 @@ export function elevatedCommand(program: string): string {
 }
 
 const run = (file: string, args: string[]) => new Promise<number>((resolve) => {
-  execFile(file, args, { windowsHide: true, timeout: 120_000 }, (error) => resolve(error ? (typeof error.code === "number" ? error.code : 1) : 0));
+  execFile(file, args, { windowsHide: true, timeout: 120_000, env: minimalEnv() }, (error) => resolve(error ? (typeof error.code === "number" ? error.code : 1) : 0));
 });
 
 /** Whether the rule is there: null off Windows, where nothing needs it. netsh can read rules without admin. */

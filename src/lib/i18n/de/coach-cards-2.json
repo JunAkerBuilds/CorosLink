@@ -137,5 +137,9 @@
   "no sessions": "keine Einheiten",
   "1 working set": "1 Arbeitssatz",
   "{n} working sets": "{n} Arbeitssätze",
-  "This card couldn't be shown.": "Diese Karte konnte nicht angezeigt werden."
+  "This card couldn't be shown.": "Diese Karte konnte nicht angezeigt werden.",
+  "Training fatigue": "Trainingsermüdung",
+  "COROS recovery under 50%": "COROS-Erholung unter 50 %",
+  "Capped by training fatigue": "Begrenzt durch Trainingsermüdung",
+  "{n}% recovered": "{n} % erholt"
 }

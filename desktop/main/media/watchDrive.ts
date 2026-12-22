@@ -1,7 +1,8 @@
 // The watch as a USB drive: finding it among the mounted volumes, what's on it (music, maps, free space), and the
 // writes the Media page makes (copy a track in, delete one, fix a capital .MP3, eject). One write at a time, and
 // every write forgets the cached status so the next read sees it.
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileOptionsWithStringEncoding } from "node:child_process";
+import { minimalEnv } from "../childEnv";
 import { existsSync, statfsSync, statSync } from "node:fs";
 import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import os from "node:os";
@@ -11,7 +12,9 @@ import { promisify } from "node:util";
 import { fileKey, lowercaseMp3, readMp3, safeName, withFile, type Mp3Info } from "./mp3";
 import { t } from "@/lib/i18n";
 
-const run = promisify(execFile);
+const execFileAsync = promisify(execFile);
+const run = (file: string, args: string[], options?: Omit<ExecFileOptionsWithStringEncoding, "encoding">) =>
+  execFileAsync(file, args, { encoding: "utf8", env: minimalEnv(), ...options });
 
 export interface Volume { name: string; root: string; explicit?: boolean }
 

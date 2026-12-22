@@ -23,10 +23,15 @@ export interface CompiledWatchfacePreview {
   height: number;
 }
 
+/** Half covered or more: a glyph's body, not its antialiased rim. */
+const SOLID_ALPHA = 128;
+
 /** Check alpha coverage rather than intersecting PNG boxes: transparent
- * bearings can overlap safely, while two painted pixels cannot. */
+ * bearings can overlap safely, while two painted pixels cannot. Within one
+ * layer (a value's own digits) soft rims may meet; only solid pixels count. */
 export function createCompiledPixelChecks(width: number, height: number) {
   const owners = new Int32Array(width * height);
+  const alphas = new Uint8Array(width * height);
   const labels: string[] = [""];
   const found = new Map<string, CompiledWatchfaceCheck>();
   const ink: CompiledWatchfacePreview["ink"] = {};
@@ -46,7 +51,8 @@ export function createCompiledPixelChecks(width: number, height: number) {
       const pixels = context.getImageData(0, 0, source.width, source.height).data;
       const owner = labels.push(label) - 1;
       for (let sy = 0; sy < source.height; sy++) for (let sx = 0; sx < source.width; sx++) {
-        if (pixels[(sy * source.width + sx) * 4 + 3]! < 8) continue;
+        const alpha = pixels[(sy * source.width + sx) * 4 + 3]!;
+        if (alpha < 8) continue;
         const px = Math.round(x) + sx, py = Math.round(y) + sy;
         const b = ink[label];
         if (!b) ink[label] = { x0: px, y0: py, x1: px + 1, y1: py + 1 };
@@ -58,8 +64,13 @@ export function createCompiledPixelChecks(width: number, height: number) {
         }
         const index = py * width + px;
         const previous = owners[index]!;
-        if (previous) add({ kind: "overlap", layers: [...new Set([labels[previous]!, label])].sort() });
+        const same = previous !== 0 && labels[previous] === label;
+        if (previous && (!same || Math.min(alpha, alphas[index]!) >= SOLID_ALPHA)) {
+          add({ kind: "overlap", layers: [...new Set([labels[previous]!, label])].sort() });
+        }
         owners[index] = owner;
+        // A rim over the same layer's body leaves the body there for the next digit.
+        alphas[index] = same ? Math.max(alpha, alphas[index]!) : alpha;
       }
     }
   };

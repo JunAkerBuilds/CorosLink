@@ -28,7 +28,7 @@ export class AIProblem extends Error {}
 
 async function call<T>(path: string, body?: Record<string, unknown>): Promise<T> {
   const response = await fetch(`/api/desktop/ai${path}`, body
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }
+    ? { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body), cache: "no-store" }
     : { cache: "no-store" });
   const answer = (await response.json().catch(() => null)) as (T & { message?: string }) | null;
   if (!response.ok || !answer) throw new AIProblem(answer?.message ?? t("That didn't work."));

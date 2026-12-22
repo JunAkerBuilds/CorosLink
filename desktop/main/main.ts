@@ -11,6 +11,7 @@ import { setMapTokenSource } from "@/server/local/mapToken";
 import { sampleServer } from "./sampleExit";
 import { hostAI } from "@/server/ai/host";
 import { setHubLogin } from "@/server/hub/login";
+import { setCookieSecret } from "@/server/hub/seal";
 import { setHubTrace } from "@/server/hub/trace";
 import { readShared, SHARED_COLLECTION, SHARED_ID } from "@/server/hub/shared";
 import { scheduled as hubScheduled, toPlanned as hubToPlanned } from "@/server/hub/calendar";
@@ -31,6 +32,7 @@ import { AIService } from "./ai/service";
 import { AIVault, type SecretId } from "./ai/vault";
 import { provider as aiProvider } from "./ai/catalog";
 import { answerApi } from "./api";
+import { rejectUntrustedDesktopRequest } from "./csrf";
 import { CookieJar } from "./cookieJar";
 import { DevMode } from "./devMode";
 import { ErrorLog } from "./errorLog";
@@ -389,8 +391,12 @@ void app.whenReady().then(async () => {
     hangs.stop();
     gpuGate.flushPendingHangs();
   });
-  // The shipped app always seals with its own secret; a development build may be handed one.
-  if (app.isPackaged || !process.env.CLINK_COOKIE_SECRET) process.env.CLINK_COOKIE_SECRET = await cookieSecret(path.join(data, "secret.bin"));
+  // The shipped app always seals with its own secret; a development build may be handed one. Kept in memory only
+  // (never left in process.env) so no child process can inherit it.
+  const devSecret = app.isPackaged ? undefined : process.env.CLINK_COOKIE_SECRET;
+  delete process.env.CLINK_COOKIE_SECRET;
+  delete process.env.HUB_COOKIE_SECRET;
+  setCookieSecret(devSecret || (await cookieSecret(path.join(data, "secret.bin"))));
   const jar = await CookieJar.open(path.join(data, "cookies.bin"), keychain);
 
   // Everything stays on this computer: the app's own store answers the sync API, and the app is always signed in
@@ -891,6 +897,10 @@ void app.whenReady().then(async () => {
   protocol.handle("clink", async (request) => {
     const { pathname, host } = new URL(request.url);
     if (host !== "app") return new Response("Not found", { status: 404 });
+    if (pathname.startsWith("/api/desktop/")) {
+      const blocked = rejectUntrustedDesktopRequest(request);
+      if (blocked) return blocked;
+    }
     if (pathname.startsWith("/api/desktop/window/")) return answerWindow(request, window);
     if (pathname.startsWith("/api/desktop/phones") && phones) return phones.answer(request);
     if (pathname === "/api/desktop/coros-import") return corosImport.answer(request);
@@ -936,8 +946,8 @@ void app.whenReady().then(async () => {
 
 /**
  * No web page in the app gets this computer's devices (Bluetooth, USB, HID, serial: the watch is reached by the
- * native helper), and the sign-in and music sessions get no permission they don't ask for in their own code
- * (electronWeb.ts lets YouTube play media). The app's window has its own short list (above).
+ * native helper), and the sign-in and music sessions get no browser permissions at all. The app's window has its
+ * own short list (above).
  */
 function lockDevices(ses: Electron.Session, denyAll: boolean): void {
   if (denyAll) {

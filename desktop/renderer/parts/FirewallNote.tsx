@@ -14,7 +14,7 @@ export function FirewallNote({ state }: { state: FirewallState }) {
   if (shown !== "missing") return null;
   const allow = () => {
     setAsking(true);
-    fetch("/api/desktop/phones/firewall", { method: "POST", cache: "no-store" })
+    fetch("/api/desktop/phones/firewall", { method: "POST", headers: { "X-Clink-Hub": "1" }, cache: "no-store" })
       .then((r) => r.json() as Promise<{ firewall: FirewallState }>)
       .then((r) => setNow(r.firewall), () => {})
       .finally(() => setAsking(false));

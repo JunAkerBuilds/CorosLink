@@ -2,7 +2,7 @@
 // its look, and the ≡ button at the top of the sidebar opens the app menu where the menu strip used to be.
 
 const post = (path: string, body: unknown) =>
-  fetch(`/api/desktop/window/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => undefined);
+  fetch(`/api/desktop/window/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body) }).catch(() => undefined);
 
 /** Tells the window the page's look now and whenever it changes (the switch, the system's, another window). */
 export function startWindowLook(): void {

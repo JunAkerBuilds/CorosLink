@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { t, tx } from "@/lib/i18n";
+import { logMapProblems, mapStartLine } from "@/lib/mapProblems";
 
 export type BaseMap = "street" | "outdoors" | "topo" | "satellite" | "light" | "dark" | "cartoLight" | "cartoDark";
 export const BASE_MAPS: { value: BaseMap; swatch: string }[] = [
@@ -110,7 +111,7 @@ export type MapState = { map: maplibregl.Map | null; problem: string | null; rea
  * A map in `box`, made once. `ready` goes up each time a style has finished loading (the screen's own layers must
  * then be added again).
  */
-export function useMap(box: RefObject<HTMLDivElement | null>, options: { style: Style; center: [number, number]; zoom: number; bounds?: [[number, number], [number, number]]; cooperative?: boolean }): MapState {
+export function useMap(box: RefObject<HTMLDivElement | null>, options: { style: Style; center: [number, number]; zoom: number; bounds?: [[number, number], [number, number]]; cooperative?: boolean; logAs?: string }): MapState {
   const [state, setState] = useState<MapState>({ map: null, problem: null, ready: 0 });
   const first = useRef(options);
   useEffect(() => {
@@ -130,11 +131,14 @@ export function useMap(box: RefObject<HTMLDivElement | null>, options: { style: 
           dragRotate: false, pitchWithRotate: true, maxPitch: 75, attributionControl: { compact: true },
           trackResize: false,
         });
-      } catch {
+      } catch (error) {
+        console.error(mapStartLine(first.current.logAs ?? "Maps", error));
         setState((s) => ({ ...s, problem: t("This computer can't draw the map (WebGL is off).") }));
         return;
       }
       const made = map, el = box.current;
+      // Failed styles and tiles, by server, and a lost WebGL context go to Error logs: none of them shows on screen.
+      made.once("remove", logMapProblems(made, first.current.logAs ?? "Maps"));
       made.on("style.load", () => live && setState((s) => ({ ...s, ready: s.ready + 1 })));
       // The box gets its size after the map is made (and changes with the window): keep the canvas filling it.
       // Sizing a WebGL canvas empties it, and MapLibre draws again only on the next frame (its own tracking, off

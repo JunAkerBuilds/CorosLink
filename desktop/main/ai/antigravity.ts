@@ -3,6 +3,7 @@
 // startup. Otherwise it falls back to the pinned standalone runtime downloaded from Google, verified by SHA-256, and
 // kept in the app's data folder with a private sign-in of its own.
 import { spawn } from "node:child_process";
+import { minimalEnv, stripAppEnv } from "../childEnv";
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream, existsSync, statSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -91,8 +92,7 @@ export const signInLink = (line: string): string | null => {
  * Node there, and shlex reads the command, so its path uses forward slashes.
  */
 export function agentEnv(input: { home: string; harness: string; temp: string; defaultModel?: string }, base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, node: string = process.execPath): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(base)) if (!AMBIENT.includes(k.toUpperCase())) env[k] = v;
+  const env: NodeJS.ProcessEnv = stripAppEnv(base, AMBIENT);
   return {
     ...env, GEMINI_HOME: input.home, ANTIGRAVITY_HARNESS_PATH: input.harness, AGY_ACP_FORCE_FILE_STORAGE: "1", PYTHONUNBUFFERED: "1",
     ...(input.defaultModel ? { AGY_ACP_DEFAULT_MODEL: input.defaultModel } : {}),
@@ -107,12 +107,7 @@ export function agentEnv(input: { home: string; harness: string; temp: string; d
  * run folder, and suppresses browser opening outside an explicit sign-in.
  */
 export function cliEnv(input: { temp: string; allowBrowser?: boolean }, base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(base)) {
-    const upper = k.toUpperCase();
-    if (upper === "ELECTRON_RUN_AS_NODE" || (!input.allowBrowser && upper === "BROWSER")) continue;
-    env[k] = v;
-  }
+  const env: NodeJS.ProcessEnv = stripAppEnv(base, input.allowBrowser ? [] : ["BROWSER"]);
   return {
     ...env,
     ...(platform === "win32"
@@ -855,7 +850,7 @@ async function unzip(zip: string, into: string): Promise<void> {
     : win ? ["powershell.exe", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${zip.replaceAll("'", "''")}' -DestinationPath '${into.replaceAll("'", "''")}' -Force`]]
     : ["unzip", ["-q", "-o", zip, "-d", into]];
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(file, args as string[], { stdio: "ignore" });
+    const child = spawn(file, args as string[], { stdio: "ignore", env: minimalEnv() });
     child.on("error", reject);
     child.on("close", (code) => (code === 0 ? resolve() : reject(new CoachModelError("unreachable", t("Antigravity couldn't be unpacked.")))));
   });
@@ -882,7 +877,7 @@ async function endStrays(runtime: string): Promise<void> {
   const folder = runtime.replaceAll("'", "''");
   const script = `Get-CimInstance Win32_Process -Filter "Name='${FILES.server}' OR Name='${FILES.harness}'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${folder}', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
   await new Promise<void>((resolve) => {
-    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, stdio: "ignore" });
+    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, stdio: "ignore", env: minimalEnv() });
     const timer = setTimeout(() => { child.kill(); resolve(); }, 20_000);
     child.on("error", () => { clearTimeout(timer); resolve(); });
     child.on("exit", () => { clearTimeout(timer); resolve(); });

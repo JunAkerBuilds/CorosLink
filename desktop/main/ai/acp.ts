@@ -2,6 +2,7 @@
 // Antigravity all speak it. C-LINK is the client: it starts a session with only Coach's tools (over the bridge),
 // sends one prompt, and streams the agent's words back. Files and terminals are never offered to the agent.
 import { spawn, type ChildProcess } from "node:child_process";
+import { minimalEnv } from "../childEnv";
 import type { CoachFile } from "@/lib/coach/files";
 import { textFileBlock } from "@/lib/coach/files";
 import { CoachModelError } from "@/server/coach/anthropic";
@@ -94,7 +95,7 @@ export class AcpAgent {
       this.options.trace?.("process", `ending process tree ${pid}`);
       const last = () => { if (this.child.exitCode === null) this.child.kill(); };
       try {
-        const killer = spawn("taskkill.exe", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+        const killer = spawn("taskkill.exe", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", env: minimalEnv() });
         const fallback = setTimeout(last, 5_000);
         killer.on("exit", (code) => { clearTimeout(fallback); this.options.trace?.("process", `taskkill finished, code ${code}`); last(); });
         killer.on("error", () => { clearTimeout(fallback); last(); });

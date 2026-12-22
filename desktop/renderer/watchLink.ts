@@ -46,7 +46,7 @@ async function call(path: string, body?: object): Promise<WatchStatus> {
   const starts = STARTS[path];
   if (starts && current && !current.busy) publish({ ...current, busy: starts, step: null, ...(starts === "scanning" ? { found: [] } : {}) });
   const answer = await fetch(`/api/desktop/watch${path}`, body
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    ? { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body) }
     : { cache: "no-store" });
   const parsed = (await answer.json().catch(() => ({}))) as WatchStatus & { error?: { message: string; code?: string; saved?: KeyFacts; backup?: KeyFacts } };
   if (!answer.ok || parsed.error) {
@@ -183,7 +183,7 @@ export interface WatchOwnSettings { switches?: WatchSwitch[]; profile?: WatchPro
 
 async function watchCall<T>(path: string, body?: object): Promise<T> {
   const answer = await fetch(`/api/desktop/watch${path}`, body
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    ? { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body) }
     : { cache: "no-store" });
   const parsed = (await answer.json().catch(() => ({}))) as T & { error?: { message: string } };
   if (!answer.ok || parsed.error) throw new WatchLinkProblem(parsed.error?.message ?? t("That didn't work."));

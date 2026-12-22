@@ -18,7 +18,7 @@ async function check(): Promise<void> {
   if (asking) return;
   asking = true;
   try {
-    const answer = await fetch(`${ENDPOINT}?ifOlderThan=${STALE_SECONDS}`, { method: "POST", cache: "no-store" });
+    const answer = await fetch(`${ENDPOINT}?ifOlderThan=${STALE_SECONDS}`, { method: "POST", headers: { "X-Clink-Hub": "1" }, cache: "no-store" });
     if (!answer.ok) return;
     const status = (await answer.json()) as { state: string; lastRun?: string; added: number };
     const ran = status.lastRun !== undefined && status.lastRun !== lastRun;

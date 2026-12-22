@@ -37,7 +37,7 @@ export function ActivityOpenMap({ route, distanceM, at, span, hue, follow, fit, 
     }
     return [[minLon, minLat], [maxLon, maxLat]];
   }, [route]);
-  const { map, problem, ready } = useMap(box, { style: baseStyle(base), center: route[0] ? [route[0].lon, route[0].lat] : [0, 0], zoom: 13, bounds, cooperative: true });
+  const { map, problem, ready } = useMap(box, { style: baseStyle(base), center: route[0] ? [route[0].lon, route[0].lat] : [0, 0], zoom: 13, bounds, cooperative: true, logAs: "Activity map" });
   const shown = useRef(base);
   const here = useRef<maplibregl.Marker | null>(null);
   const lib = useRef<typeof maplibregl | null>(null);

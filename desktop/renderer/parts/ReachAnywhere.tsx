@@ -12,7 +12,7 @@ export interface CloudStatus {
 }
 
 async function call(action: string, body?: object): Promise<CloudStatus> {
-  const answer = await fetch(`/api/desktop/phones/cloud${action ? `/${action}` : ""}`, { cache: "no-store", ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+  const answer = await fetch(`/api/desktop/phones/cloud${action ? `/${action}` : ""}`, { cache: "no-store", ...(body ? { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body) } : {}) });
   const json = (await answer.json()) as CloudStatus & { error?: { message: string } };
   if (!answer.ok) throw new Error(json.error?.message ?? t("That didn't work."));
   return json;

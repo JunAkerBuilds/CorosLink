@@ -16,8 +16,8 @@ export const GOOGLE_CLOUD_CREDENTIALS_URL = "https://console.cloud.google.com/ap
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const answer = await fetch(`${ENDPOINT}${path}`, {
     cache: "no-store",
-    headers: { "Content-Type": "application/json" },
     ...init,
+    headers: { "Content-Type": "application/json", "X-Clink-Hub": "1", ...init?.headers },
   });
   const body = (await answer.json().catch(() => null)) as (T & { error?: { message?: string } }) | null;
   if (!answer.ok || !body) throw new Error(body?.error?.message ?? t("That didn't work."));
@@ -49,4 +49,4 @@ export const disconnectGoogleCalendar = (clearCredentials = false) =>
 export const syncCalendarsNow = (provider: CalendarProviderId | "all" = "all") =>
   post<CalendarSyncRunResult>("/sync", { provider });
 export const exportCalendarIcs = () => post<CalendarExportResult>("/export-ics");
-export const revealExportedIcs = () => void fetch(`${ENDPOINT}/reveal`, { method: "POST" }).catch(() => undefined);
+export const revealExportedIcs = () => void fetch(`${ENDPOINT}/reveal`, { method: "POST", headers: { "X-Clink-Hub": "1" } }).catch(() => undefined);

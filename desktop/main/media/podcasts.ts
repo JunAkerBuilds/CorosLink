@@ -12,7 +12,7 @@ import { ffmpegArgs, run } from "./tools";
 import type { Work } from "./downloads";
 import { WatchProblem } from "./watchDrive";
 import { t } from "@/lib/i18n";
-import { limitedText, publicOnly } from "./publicFetch";
+import { limitedText, publicFetch } from "./publicFetch";
 
 export interface Show { id: string; title: string; author: string; artwork: string | null; episodes?: number; genre?: string | null }
 export interface Episode {
@@ -102,7 +102,7 @@ export function showId(input: string): string | null {
 export class Podcasts {
   private readonly feeds = new Map<string, { at: number; show: Show & { feed: string; about: string | null }; episodes: Episode[] }>();
 
-  constructor(private readonly get: Get = publicOnly((url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(15_000) }))) {}
+  constructor(private readonly get: Get = publicFetch({ timeoutMs: 15_000 })) {}
 
   private async json<T>(url: URL): Promise<T> {
     const answer = await this.get(url.href, { headers: { Accept: "application/json" } });

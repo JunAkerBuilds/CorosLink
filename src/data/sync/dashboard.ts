@@ -326,6 +326,10 @@ function recent<T>(items: readonly T[], dayOf: (t: T) => string, pick: (t: T) =>
 }
 
 const vitalDay = (v: NativeDayVitals) => calendarDayKey(v.day);
+/** Readiness's band in words: CorosKit's `Readiness.Band` keys, which this computer's own readiness gives too. */
+const BAND_WORD: Record<string, string> = { primed: msg("Primed"), ready: msg("Ready"), steady: msg("Steady"), low: msg("Low") };
+/** A day with naps and no main sleep (CorosKit `SleepNight.isNapsOnly`). */
+const napsOnly = (n: NativeSleepNight) => (n.totalMinutes ?? 0) === 0 && n.score == null && (n.napMinutes ?? 0) > 0;
 
 /** Minutes asleep per night: the night's own record, else the day's reading. */
 function sleepMinutes(days: readonly NativeDayVitals[], nights: readonly NativeSleepNight[], today: string, span: number): { day: string; value: number }[] {
@@ -408,10 +412,16 @@ export function buildDashboard(items: DashboardItems, now: Date): Dashboard {
 
   /* This morning. */
   const ratio = tb?.load?.ratio ?? (tb?.load?.acute != null && tb.load.chronic ? tb.load.acute / tb.load.chronic : undefined);
-  const sleepScore = [
-    ...recent(items.days, vitalDay, (v) => v.sleepScore, today, 14),
-    ...recent(items.nights, (n) => calendarDayKey(n.day), (n) => n.score, today, 14),
-  ].sort((a, b) => (a.day < b.day ? -1 : 1)).pop()?.value;
+  // The latest night's score, as the phone shows it (CorosKit `latestNight`, a day of naps only skipped): none while
+  // COROS hasn't scored it, never an older night's in its place. A day's reading stands in only when no night came.
+  const lastNight = items.nights.reduce<NativeSleepNight | undefined>((latest, n) => {
+    const day = calendarDayKey(n.day);
+    if (day > today || day <= addDays(today, -14) || napsOnly(n)) return latest;
+    return !latest || day > calendarDayKey(latest.day) ? n : latest;
+  }, undefined);
+  const sleepScore = lastNight
+    ? (Number.isFinite(lastNight.score) ? lastNight.score : undefined)
+    : recent(items.days, vitalDay, (v) => v.sleepScore, today, 14).pop()?.value;
   const ring = (label: string, hue: HueName, value: string | null, fraction: number) => ({ label, hue, value: value ?? "—", fraction: value == null ? 0 : clamp01(fraction) });
   const readiness = tb?.readiness?.score;
   const slept = sleepMinutes(items.days, items.nights, today, 14);
@@ -421,7 +431,7 @@ export function buildDashboard(items: DashboardItems, now: Date): Dashboard {
     tile(t("Time asleep"), "violet", slept.map((x) => ({ value: x.value / 60 })), (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; }, undefined, (d) => `${signed(Math.round(d * 60))} min`),
   ].filter((x) => x != null);
   const morning: Dashboard["morning"] = readiness == null && sleepScore == null && ratio == null && tiles.length === 0 ? null : {
-    status: tb?.readiness?.status,
+    status: tb?.readiness?.status ? BAND_WORD[tb.readiness.status] ?? tb.readiness.status : undefined,
     rings: [
       ring(t("Readiness"), readiness != null ? readinessHue(readiness) : "mint", readiness != null ? String(Math.round(readiness)) : null, (readiness ?? 0) / 100),
       ring(t("Sleep"), sleepScore != null ? sleepHue(sleepScore) : "violet", sleepScore != null ? String(Math.round(sleepScore)) : null, (sleepScore ?? 0) / 100),

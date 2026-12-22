@@ -25,7 +25,7 @@ export interface MoveSurvey {
 }
 
 const BASE = "/api/desktop/move";
-const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body) });
 
 /** Sent on the window when the athlete leaves the intro, so the app stops sending them back to it (App.tsx). */
 export const INTRO_SEEN = "clink:intro-seen";

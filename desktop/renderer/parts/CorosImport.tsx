@@ -11,7 +11,9 @@ interface Status { state: "idle" | "running" | "localMode" | "signedOut" | "fail
 const ENDPOINT = "/api/desktop/coros-import";
 
 async function ask(init?: RequestInit): Promise<Status> {
-  const answer = await fetch(ENDPOINT, { cache: "no-store", ...init });
+  const headers = new Headers(init?.headers);
+  if (init?.method && init.method.toUpperCase() !== "GET") headers.set("X-Clink-Hub", "1");
+  const answer = await fetch(ENDPOINT, { cache: "no-store", ...init, headers });
   if (!answer.ok) throw new Error(t("That didn't work."));
   return (await answer.json()) as Status;
 }

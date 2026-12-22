@@ -176,10 +176,34 @@ describe("COROS sleep HRV, resting heart rate and daily figures", () => {
   });
 });
 
+describe("COROS recovery and HRV status, for readiness", () => {
+  it("reads recovery now, its level and the hours to full recovery", () => {
+    const text = ["Recovery Status", "===============", "Recovery: 82%", "Level: Heavy training allowed", "Estimated Full Recovery: 9h 30min"].join("\n");
+    expect(parseHealthAnswers([{ kind: "recovery", text }]).status).toEqual({ recovery: { percent: 82, status: "Heavy training allowed", fullRecoveryHours: 9.5 } });
+    // As JSON, a share of 1 is a percent.
+    expect(parseHealthAnswers([{ kind: "recovery", text: JSON.stringify({ recoveryPct: 0.64, fullRecoveryHours: 20 }) }]).status.recovery).toEqual({ percent: 64, fullRecoveryHours: 20 });
+    expect(parseHealthAnswers([{ kind: "recovery", text: "Recovery Status\nNo recovery data available." }])).toMatchObject({ status: {}, unread: [] });
+    expect(parseHealthAnswers([{ kind: "recovery", text: "Something else entirely." }]).unread).toEqual(["recovery"]);
+  });
+
+  it("keeps the latest night's HRV with COROS's baseline and normal range", () => {
+    const week = (days: string[]) => ["HRV Assessment", "==============", ...days.flatMap((d, k) => [`${d}:`, `  HRV Avg: ${60 + k} ms — Normal`, "  Normal Range: 56 - 72 ms", "  Baseline: 63 ms"]),
+      "Sleep HRV Time Series", "=====================", "timestamp=1792454400, timezone=-28, hrv=61 ms, status=0"].join("\n");
+    const { status } = parseHealthAnswers([
+      { kind: "sleepHrv", text: week(["2026-10-19", "2026-10-20"]) },
+      { kind: "sleepHrv", text: week(["2026-10-12", "2026-10-13"]) },
+    ]);
+    expect(status.hrv).toEqual({ day: { year: 2026, month: 10, day: 20 }, average: 61, baseline: 63, rangeLow: 56, rangeHigh: 72 });
+    // An undated summary gives the range when the night has none.
+    const summary = ["Sleep HRV", "=========", "2026-10-20:", "  HRV Avg: 83 ms — Normal", "Normal Range: 75 - 105 ms", "Baseline: 90 ms"].join("\n");
+    expect(parseHealthAnswers([{ kind: "sleepHrv", text: summary }]).status.hrv).toEqual({ day: { year: 2026, month: 10, day: 20 }, average: 83, baseline: 90, rangeLow: 75, rangeHigh: 105 });
+  });
+});
+
 describe("COROS answers that aren't data", () => {
   it("an answer saying there's no data is empty, not unreadable", () => {
     const parsed = parseHealthAnswers([{ kind: "sleep", text: "Sleep Overview\nNo sleep records in this range." }]);
-    expect(parsed).toEqual({ nights: {}, days: {}, unread: [], refused: false });
+    expect(parsed).toEqual({ nights: {}, days: {}, status: {}, unread: [], refused: false });
   });
 
   it("an answer in an unknown form says so", () => {

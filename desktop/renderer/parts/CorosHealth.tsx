@@ -18,7 +18,7 @@ const REGIONS: { value: Region; label: string }[] = [
 
 async function call(body?: object): Promise<Status> {
   const response = await fetch("/api/desktop/coros-health", body
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }
+    ? { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body), cache: "no-store" }
     : { cache: "no-store" });
   const answer = (await response.json().catch(() => null)) as (Status & { error?: { message?: string } }) | null;
   if (!response.ok || !answer || answer.error) throw new Error(answer?.error?.message ?? t("That didn't work."));

@@ -2,13 +2,14 @@
 // SyncData reads — as clink-ble's JSON-lines operations. clink-ble only moves GATT frames; the watch key never
 // reaches it (the engine signs the watch's challenge and sends the answer through `exchange`).
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { minimalEnv } from "../../childEnv";
 import { createInterface, type Interface as ReadlineInterface } from "node:readline";
 import { CorosError, u32 } from "./bytes";
 import type { DeviceInfo } from "./models";
 
 /** Starts clink-ble; tests give a fake one. */
 export type BleSpawner = () => ChildProcessWithoutNullStreams;
-export const spawnBle = (binary: string): BleSpawner => () => spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"] });
+export const spawnBle = (binary: string): BleSpawner => () => spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"], env: minimalEnv() });
 
 /** What clink-ble answers (CorosLink's helper protocol). */
 interface BleState {

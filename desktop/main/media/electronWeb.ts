@@ -69,8 +69,10 @@ function browse(o: Browse, parent: () => BrowserWindow | null): Browser {
   const host = parent();
   if (!host || host.isDestroyed()) throw new Error(t("The app's window isn't open."));
   const ses = sessionOf(o.partition);
-  // No fullscreen: a video going fullscreen would take the whole app's window with it.
-  ses.setPermissionRequestHandler((_w, permission, callback) => callback(permission === "media"));
+  // Deny all browser permissions (including `media`, which grants camera/microphone/speaker capture and is not
+  // needed for HTML5 video/audio playback, and `fullscreen`, which would take over the whole app window).
+  ses.setPermissionRequestHandler((_w, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
   const view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
   const wc = view.webContents;
   view.setVisible(false);

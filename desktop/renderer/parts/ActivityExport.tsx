@@ -31,14 +31,14 @@ interface Batch {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const answer = await fetch(`${ENDPOINT}${path}`, { cache: "no-store", headers: { "Content-Type": "application/json" }, ...init });
+  const answer = await fetch(`${ENDPOINT}${path}`, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", "X-Clink-Hub": "1", ...init?.headers } });
   const body = (await answer.json().catch(() => null)) as (T & { error?: { message?: string } }) | null;
   if (!answer.ok || !body) throw new Error(body?.error?.message ?? t("That didn't work."));
   return body;
 }
 
 const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST", body: JSON.stringify(body) });
-const reveal = () => void fetch(`${ENDPOINT}/reveal`, { method: "POST" }).catch(() => undefined);
+const reveal = () => void fetch(`${ENDPOINT}/reveal`, { method: "POST", headers: { "X-Clink-Hub": "1" } }).catch(() => undefined);
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function savedLine(r: Saved): string {

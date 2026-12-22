@@ -27,7 +27,9 @@ const ago = (iso: string): string => {
 };
 
 async function ask<T>(path: string, init?: RequestInit): Promise<T> {
-  const answer = await fetch(path, { cache: "no-store", ...init });
+  const headers = new Headers(init?.headers);
+  if (init?.method && init.method.toUpperCase() !== "GET") headers.set("X-Clink-Hub", "1");
+  const answer = await fetch(path, { cache: "no-store", ...init, headers });
   const body = (await answer.json()) as T & { error?: { message: string } };
   if (!answer.ok) throw new Error(body.error?.message ?? t("That didn't work."));
   return body;

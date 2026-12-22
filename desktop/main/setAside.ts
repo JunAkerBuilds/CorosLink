@@ -11,6 +11,10 @@ import path from "node:path";
  */
 export async function setAsideUnreadable(file: string, what: string, error: unknown): Promise<void> {
   if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return;
+  if (error instanceof Error && error.name === "KeychainUnavailableError") {
+    console.warn(`${what} couldn't be opened because no OS keychain is available; keeping existing file untouched.`);
+    return;
+  }
   const aside = existsSync(`${file}.unreadable`) ? `${file}.${Date.now()}.unreadable` : `${file}.unreadable`;
   try { await rename(file, aside); } catch { return; }
   console.error(`${what} couldn't be opened (${error instanceof Error ? error.message.slice(0, 200) : "unknown"}). C-LINK started it again and kept the old one as ${path.basename(aside)}.`);

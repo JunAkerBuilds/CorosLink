@@ -4,6 +4,7 @@
 // runs with its own empty HOME and config file, so the athlete's own ~/.cloudflared never leaks in. A pidfile lets
 // the next launch stop a connector a crash left behind.
 import { execFile, spawn as spawnProcess, type ChildProcess } from "node:child_process";
+import { minimalEnv } from "../../childEnv";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -90,7 +91,7 @@ const hashFile = async (file: string) => createHash("sha256").update(await fs.pr
 const verified = new Map<string, number>();
 
 function probeVersion(binary: string): Promise<string | null> {
-  return new Promise((resolve) => execFile(binary, ["--version"], { timeout: 10_000, windowsHide: true },
+  return new Promise((resolve) => execFile(binary, ["--version"], { timeout: 10_000, windowsHide: true, env: minimalEnv() },
     (_error, stdout, stderr) => resolve(parseVersion(`${stdout ?? ""}\n${stderr ?? ""}`))));
 }
 
@@ -275,9 +276,9 @@ function commandLine(pid: number): Promise<string | null> {
   return new Promise((resolve) => {
     const done = (error: Error | null, stdout: string) => resolve(error ? null : stdout.trim() || null);
     if (process.platform === "win32") {
-      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { timeout: 10_000, windowsHide: true }, done);
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { timeout: 10_000, windowsHide: true, env: minimalEnv() }, done);
     } else {
-      execFile("ps", ["-o", "command=", "-p", String(pid)], { timeout: 5_000 }, done);
+      execFile("ps", ["-o", "command=", "-p", String(pid)], { timeout: 5_000, env: minimalEnv() }, done);
     }
   });
 }

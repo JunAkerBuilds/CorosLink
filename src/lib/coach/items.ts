@@ -3,7 +3,7 @@
 import type {
   ActivityDetailBody, BodyGoalsBody, BodyMeasurementBody, CoachBriefBody, EnergyDayBody, NativeActivity, NativeDayVitals,
   NativeFoodEntry, NativeFuelProfile, NativeGymPlanned, NativeGymRoutine, NativeGymWorkout, NativeSleepNight, NativeSport,
-  NativeStrengthCorrection, SyncBodies, ViewBodyBody, ViewStrengthBody, ViewTrainingBody, WatchStateBody,
+  NativeStrengthCorrection, SyncBodies, ViewBodyBody, ViewStrengthBody, ViewTrainingBody, WatchStateBody, BodyIllnessBody, HealthStatusBody,
 } from "@/data/sync/native";
 import { calendarDayKey, REF_EPOCH_UNIX, type FeelCheckBody } from "@/data/sync/native";
 import { exerciseNames, gymMatcher, watchGymWorkouts } from "@/data/sync/activities";
@@ -25,6 +25,10 @@ export interface AthleteItems {
   strength?: ViewStrengthBody;
   body?: ViewBodyBody;
   watch?: WatchStateBody;
+  /** COROS's recovery and HRV status (`health.status`), which readiness reads. */
+  healthStatus?: HealthStatusBody;
+  /** Illness mode (`body.illness`), which readiness reads as an Unwell feel check. */
+  illness?: BodyIllnessBody;
   fuelEntries: NativeFoodEntry[];
   fuelProfile?: NativeFuelProfile;
   /**
@@ -87,6 +91,8 @@ export function athleteItems(rows: readonly Row[], now = new Date(), options?: {
       case "view.strength": out.strength = b as ViewStrengthBody; break;
       case "view.body": out.body = b as ViewBodyBody; break;
       case "watch.state": out.watch = b as WatchStateBody; break;
+      case "health.status": out.healthStatus = b as HealthStatusBody; break;
+      case "body.illness": out.illness = b as unknown as BodyIllnessBody; break;
       case "fuel.entry": out.fuelEntries.push(b as unknown as NativeFoodEntry); break;
       case "fuel.profile": out.fuelProfile = b as unknown as NativeFuelProfile; break;
       case "gym.workout": out.gymWorkouts.push(b as unknown as NativeGymWorkout); break;
@@ -116,7 +122,7 @@ export function athleteItems(rows: readonly Row[], now = new Date(), options?: {
     : computeBests(out.activities, out.details, now);
   if (!out.training) {
     const feel = out.feelByDay?.[dayKey(now)];
-    out.training = localTraining({ activities: out.activities, details: out.details, days: out.days, nights: out.nights, feel, watch: out.watch?.training }, now, computedBests);
+    out.training = localTraining({ activities: out.activities, details: out.details, days: out.days, nights: out.nights, feel, watch: out.watch?.training, status: out.healthStatus, illness: out.illness }, now, computedBests);
   } else if (computedBests.length) {
     const merged = mergeBests(out.training.bests, computedBests);
     if (merged.length) out.training = { ...out.training, bests: merged };

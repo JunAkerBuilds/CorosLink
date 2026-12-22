@@ -3,6 +3,7 @@
 // an npm `.cmd` shim; Node won't start a `.cmd` without a shell, and a shell would mangle Coach's long arguments, so a
 // shim is read and the program it points to is started instead.
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { minimalEnv, stripAppEnv } from "../childEnv";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -33,7 +34,7 @@ export function registryPathDirs(output: string, env: NodeJS.ProcessEnv = proces
 }
 
 function regQuery(key: string): Promise<string> {
-  return new Promise((resolve) => execFile("reg.exe", ["query", key, "/v", "Path"], { timeout: 5_000, windowsHide: true }, (error, stdout) => resolve(error ? "" : stdout)));
+  return new Promise((resolve) => execFile("reg.exe", ["query", key, "/v", "Path"], { timeout: 5_000, windowsHide: true, env: minimalEnv() }, (error, stdout) => resolve(error ? "" : stdout)));
 }
 
 async function refreshSavedPath(): Promise<void> {
@@ -188,13 +189,10 @@ export function startProgram(program: string, args: string[], options: SpawnOpti
 
 /** The environment for a program: the search path above (node-based CLIs need `node` on it), plus `extra`. */
 export function programEnv(extra: Record<string, string | undefined> = {}, drop: readonly string[] = []): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = stripAppEnv(process.env, drop);
   // Windows keeps it as `Path`; two spellings in one environment leave which one wins to chance.
   for (const key of Object.keys(env)) if (key.toUpperCase() === "PATH") delete env[key];
   env.PATH = searchPath().join(path.delimiter);
-  for (const key of drop) delete env[key];
-  // Electron's own switches would change how a node-based CLI starts.
-  delete env.ELECTRON_RUN_AS_NODE;
   for (const [k, v] of Object.entries(extra)) if (v === undefined) delete env[k]; else env[k] = v;
   return env;
 }

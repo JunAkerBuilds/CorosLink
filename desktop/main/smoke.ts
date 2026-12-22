@@ -68,7 +68,7 @@ export async function runSmoke(window: BrowserWindow, origin: string, folder: st
     await wait(1000);
     const fixture = path.join(app.getAppPath(), "scripts", "mcp-fixture.mjs");
     log.push(`--- mcp: ${String(await window.webContents.executeJavaScript(`(async () => {
-      const post = (a, b) => fetch("/api/desktop/mcp" + a, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+      const post = (a, b) => fetch("/api/desktop/mcp" + a, { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(b) }).then((r) => r.json());
       const added = await post("/add", { name: "Fixture", transport: "stdio", command: "node", args: [${JSON.stringify(fixture)}] });
       const s = added.servers.find((x) => x.id === added.added);
       if (!s) return "add failed: " + JSON.stringify(added);
@@ -118,7 +118,7 @@ export async function runSmoke(window: BrowserWindow, origin: string, folder: st
       await wait(600);
       await capture("updates.png");
       log.push(`updates: ${String(await js(`document.querySelector(".upd-pop")?.innerText ?? "no popover"`))}`);
-      await js(`fetch("/api/desktop/developer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ devMode: true }) })`);
+      await js(`fetch("/api/desktop/developer", { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify({ devMode: true }) })`);
       await window.loadURL(origin + "/developer");
       await wait(3000);
       await js(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Preview")?.click()`);

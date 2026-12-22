@@ -4,6 +4,7 @@
 // Watchmaker's tools. Images Codex generates are copied into the asset store before the folder is removed. The
 // sign-in and the model are Codex's own (`codex login`, ~/.codex/config.toml); nothing here reads or changes them.
 import { execFile, type ChildProcess } from "node:child_process";
+import { minimalEnv } from "../../childEnv";
 import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -119,7 +120,7 @@ export class AppServer {
       const { child } = this;
       if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
       const pid = child.pid;
-      if (process.platform === "win32") { await new Promise<void>((done) => execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => done())); return; }
+      if (process.platform === "win32") { await new Promise<void>((done) => execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, env: minimalEnv() }, () => done())); return; }
       const kill = (signal: NodeJS.Signals) => { try { process.kill(-pid, signal); } catch { /* gone */ } };
       kill("SIGTERM");
       await new Promise<void>((done) => {

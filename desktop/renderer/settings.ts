@@ -17,7 +17,7 @@ export class SettingsProblem extends Error {
 
 async function call<T>(path: string, body?: object): Promise<T> {
   const answer = await fetch(`/api/desktop/settings${path}`, body
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    ? { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body) }
     : { cache: "no-store" });
   const parsed = (await answer.json().catch(() => ({}))) as T & { error?: { code: string; message: string } };
   if (!answer.ok || parsed.error) throw new SettingsProblem(parsed.error?.message ?? t("That didn't work."), parsed.error?.code ?? "problem");

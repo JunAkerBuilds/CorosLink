@@ -9,6 +9,7 @@ interface Cookie { value: string; path: string; expires: number | null }
 export class CookieJar {
   private dirty = false;
   private writing: Promise<void> = Promise.resolve();
+  private warnedNoKeychain = false;
 
   private constructor(private readonly file: string, private readonly sealer: Sealer, private readonly cookies: Map<string, Cookie>) {}
 
@@ -75,10 +76,20 @@ export class CookieJar {
     this.dirty = false;
     const snapshot = JSON.stringify(Object.fromEntries(this.cookies));
     this.writing = this.writing.then(async () => {
+      const sealed = await this.sealer.encrypt(snapshot);
       const temp = `${this.file}.tmp`;
-      await writeFile(temp, await this.sealer.encrypt(snapshot), { mode: 0o600 });
+      await writeFile(temp, sealed, { mode: 0o600 });
       await rename(temp, this.file);
-    }).catch((error: unknown) => console.error("Couldn't save the session:", error));
+    }).catch((error: unknown) => {
+      if (error instanceof Error && error.name === "KeychainUnavailableError") {
+        if (!this.warnedNoKeychain) {
+          this.warnedNoKeychain = true;
+          console.warn("No OS keychain is available: keeping session cookies in memory only.");
+        }
+        return;
+      }
+      console.error("Couldn't save the session:", error);
+    });
     return this.writing;
   }
 }

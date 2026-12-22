@@ -33,9 +33,9 @@ function daysUpTo(items: AthleteItems, now: string): { day: string; v: NativeDay
 
 /* ───────────── Readiness ───────────── */
 
-const PART_NAMES: Record<ReadinessPartKind, string> = { hrv: "HRV", lastNight: msg("Last night"), sleepDebt: msg("Sleep debt"), restingHR: msg("Resting HR"), timing: msg("Sleep timing") };
-const CAP_WHY: Record<string, string> = { shortNight: msg("under five hours asleep"), strain: msg("heart rate up while HRV is down"), unwell: msg("you said you feel unwell") };
-const CAP_LINE: Record<string, string> = { shortNight: msg("Capped by a short night"), strain: msg("Capped by strain"), unwell: msg("Capped while you feel unwell") };
+const PART_NAMES: Record<ReadinessPartKind, string> = { hrv: "HRV", lastNight: msg("Last night"), sleepDebt: msg("Sleep debt"), restingHR: msg("Resting HR"), fatigue: msg("Training fatigue"), timing: msg("Sleep timing") };
+const CAP_WHY: Record<string, string> = { shortNight: msg("under five hours asleep"), strain: msg("heart rate up while HRV is down"), fatigue: msg("COROS recovery under 50%"), unwell: msg("you said you feel unwell") };
+const CAP_LINE: Record<string, string> = { shortNight: msg("Capped by a short night"), strain: msg("Capped by strain"), fatigue: msg("Capped by training fatigue"), unwell: msg("Capped while you feel unwell") };
 
 function partReading(kind: ReadinessPartKind, value: number, normal: number | undefined): string {
   switch (kind) {
@@ -43,6 +43,7 @@ function partReading(kind: ReadinessPartKind, value: number, normal: number | un
     case "lastNight": return hm(value);
     case "sleepDebt": return value >= 1 ? t("{time} short", { time: hm(value) }) : t("None");
     case "restingHR": return normal != null ? t("{v} bpm · usual {n}", { v: Math.round(value), n: Math.round(normal) }) : t("{v} bpm", { v: Math.round(value) });
+    case "fatigue": return t("{n}% recovered", { n: Math.round(value) });
     case "timing": return t("{n} min spread", { n: Math.round(value) });
   }
 }
@@ -51,7 +52,9 @@ function partReading(kind: ReadinessPartKind, value: number, normal: number | un
 export function readinessCard(items: AthleteItems, clock: Clock, id: string, input: { title?: unknown; read?: unknown }): Built<ReadinessCard> {
   // Use calendar keys, including across DST changes. The local calculator reads the Date's calendar day.
   const now = today(clock);
-  const on = (day: string) => readinessDetailOf(items.days, items.nights, items.feelByDay?.[day], new Date(day + "T12:00:00"));
+  // COROS's recovery and Illness mode are read as of now, also for the mornings before (as on the phone).
+  const extras = { status: items.healthStatus, illness: items.illness, loadRatio: items.training?.load?.ratio, at: new Date(clock.nowMs) };
+  const on = (day: string) => readinessDetailOf(items.days, items.nights, items.feelByDay?.[day], new Date(day + "T12:00:00"), extras);
   // Today; else the latest day the phone sent within the recent window, drawn under that day's date.
   const day = daysUpTo(items, now).map((d) => d.day).filter((d) => d >= shiftDay(now, -RECENT)).reverse().find((d) => on(d) != null);
   const detail = day ? on(day) : undefined;

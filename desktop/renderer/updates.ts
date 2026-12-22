@@ -85,7 +85,7 @@ function schedule(): void {
 
 async function call(route = "", body?: Record<string, unknown>): Promise<UpdateState> {
   const answer = await fetch(`/api/desktop/updates${route}`, route
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }
+    ? { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body ?? {}) }
     : { cache: "no-store" });
   if (!answer.ok) throw new Error("Updates couldn't be checked.");
   return (await answer.json()) as UpdateState;

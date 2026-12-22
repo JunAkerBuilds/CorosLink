@@ -15,9 +15,12 @@ export class MapsProblem extends Error {
 
 async function call<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
+  const headers = new Headers(rest.headers);
+  if (rest.method && rest.method.toUpperCase() !== "GET" && rest.method.toUpperCase() !== "HEAD") headers.set("X-Clink-Hub", "1");
+  if (json !== undefined) headers.set("Content-Type", "application/json");
   const answer = await fetch(BASE + path, {
-    cache: "no-store", ...rest,
-    ...(json !== undefined ? { body: JSON.stringify(json), headers: { "Content-Type": "application/json" } } : {}),
+    cache: "no-store", ...rest, headers,
+    ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
   });
   const body = answer.headers.get("Content-Type")?.includes("json") ? await answer.json().catch(() => null) : null;
   if (!answer.ok) {

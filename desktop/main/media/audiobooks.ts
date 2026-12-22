@@ -2,6 +2,7 @@
 // a LibriVox recording or a podcast episode into short mono MP3 parts (bookPlan.ts says why). Sending them, removing
 // them and "I'm here" happen in service.ts, which owns the watch; this file says which files those are.
 import { spawn } from "node:child_process";
+import { minimalEnv } from "../childEnv";
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { once } from "node:events";
@@ -15,7 +16,7 @@ import type { LibriVox } from "./librivox";
 import type { Podcasts } from "./podcasts";
 import { WatchProblem, type WatchTrack } from "./watchDrive";
 import { t } from "@/lib/i18n";
-import { publicOnly } from "./publicFetch";
+import { publicFetch } from "./publicFetch";
 import { AUDIO_INPUT_GUARD } from "./tools";
 
 export interface BookPart { index: number; name: string; bytes: number; secs: number; chapter: string | null }
@@ -65,7 +66,7 @@ const clockOf = (s: number) => { const t = Math.floor(s); return `${Math.floor(t
 function ffmpegRun(bin: string, args: string[], onLine?: (line: string) => void, signal?: AbortSignal): Promise<{ code: number | null; lines: string[] }> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error(t("Cancelled."))); return; }
-    const child = spawn(bin, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], signal });
+    const child = spawn(bin, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], signal, env: minimalEnv() });
     const lines: string[] = [];
     const rest = { out: "", err: "" };
     const feed = (k: keyof typeof rest) => (chunk: Buffer) => {
@@ -100,7 +101,7 @@ export class Audiobooks {
     this.root = path.join(data, "media", "audiobooks");
     this.log = host.log ?? (() => {});
     // Episode addresses come from the show's publisher: any public host, never this computer or its network.
-    this.get = host.get ?? publicOnly((u, i) => fetch(u, i));
+    this.get = host.get ?? publicFetch();
     // Uploads from a session that ended are only conversion input.
     rmSync(path.join(this.root, ".uploads"), { recursive: true, force: true });
   }

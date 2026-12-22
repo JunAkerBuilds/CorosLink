@@ -64,6 +64,9 @@ export const FEATURES: Feature[] = [];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
+  msg("Dashboard: readiness matches the phone's, counting COROS's recovery, its HRV range and Illness mode"),
+  msg("Dashboard: the Sleep ring shows last night's score, never an older night's"),
+  msg("Dashboard: readiness's word above the rings is in your language"),
   msg("Route Studio: Hide clears the panels and buttons off the map, and Show brings them back"),
   msg("Studio: zoom in on the face up to 500%, with a pinch or a scroll at the pointer, and drag to look around"),
   msg("Studio: group layers, such as hours, minutes and seconds, to pick and move them as one"),
@@ -92,7 +95,7 @@ export async function whatsNewDue(): Promise<boolean> {
 
 /** Notes this release's sheet as shown (when it opens, so a crash inside it can't bring it back every launch). */
 export async function markWhatsNew(shown = RELEASE): Promise<void> {
-  await fetch(BASE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shown }) }).catch(() => undefined);
+  await fetch(BASE, { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify({ shown }) }).catch(() => undefined);
 }
 
 /** Opens the sheet now, from anywhere in the window. */

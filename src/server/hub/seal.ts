@@ -3,15 +3,24 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 /**
- * The key cookies are sealed with. Set `HUB_COOKIE_SECRET` (any long random string) in production. Without
- * it a key made at start-up is used: fine for development, but every restart (and every other server
- * instance) signs people out of COROS.
+ * Sets the cookie-sealing secret in memory for this process (used by the desktop main process so the secret never
+ * lives in `process.env` where child processes could inherit it). Passing `null` clears the in-memory secret.
+ */
+export function setCookieSecret(secret: string | null): void {
+  const store = globalThis as typeof globalThis & { __clinkCookieSecret?: string | null };
+  store.__clinkCookieSecret = secret;
+}
+
+/**
+ * The key cookies are sealed with. Set `HUB_COOKIE_SECRET` (any long random string) in production, or call
+ * `setCookieSecret` in the desktop main process. Without it a key made at start-up is used: fine for development,
+ * but every restart (and every other server instance) signs people out of COROS.
  */
 function cookieKey(): Buffer {
-  // CLINK_COOKIE_SECRET is the name since the app's own session cookie is sealed here too; HUB_COOKIE_SECRET still works.
-  const secret = process.env.CLINK_COOKIE_SECRET || process.env.HUB_COOKIE_SECRET;
+  const store = globalThis as typeof globalThis & { __clinkHubKey?: Buffer; __clinkCookieSecret?: string | null };
+  // Prefer the in-memory secret set by desktop main; fall back to env vars for web / test runs.
+  const secret = store.__clinkCookieSecret || process.env.CLINK_COOKIE_SECRET || process.env.HUB_COOKIE_SECRET;
   if (secret && secret.length >= 16) return createHash("sha256").update("clink-hub-cookie-v1:" + secret).digest();
-  const store = globalThis as typeof globalThis & { __clinkHubKey?: Buffer };
   if (!store.__clinkHubKey) {
     store.__clinkHubKey = randomBytes(32);
     if (process.env.NODE_ENV === "production") {

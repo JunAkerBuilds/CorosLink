@@ -235,6 +235,24 @@ describe("scales and ranges", () => {
 });
 
 describe("the board", () => {
+  it("rings the latest night's sleep score, as the phone shows it, never an older night's in its place", () => {
+    const sleep = (nights: object[], days: object[] = []) =>
+      buildDashboard({ activities: [], days: days as NativeDayVitals[], nights: nights as DashboardItems["nights"], planned: [], routines: [] }, NOW).morning?.rings[1].value;
+    const yesterday = { day: calendarDayOf(addDays(TODAY, -1)), totalMinutes: 450, score: 87 };
+    expect(sleep([yesterday, { day: calendarDayOf(TODAY), totalMinutes: 410, score: 74 }])).toBe("74");
+    // Last night came without its score yet: none, not yesterday's 87.
+    expect(sleep([yesterday, { day: calendarDayOf(TODAY), totalMinutes: 410 }])).toBe("—");
+    // A day of naps only isn't a night.
+    expect(sleep([yesterday, { day: calendarDayOf(TODAY), napMinutes: 40 }])).toBe("87");
+    // No night at all: the day's reading.
+    expect(sleep([], [{ day: calendarDayOf(TODAY), sleepScore: 66 }])).toBe("66");
+  });
+
+  it("names readiness's band in words, never its key", () => {
+    const status = (s: string) => buildDashboard({ activities: [], days: [], nights: [], planned: [], routines: [], training: { readiness: { score: 80, status: s } } }, NOW).morning?.status;
+    expect(["primed", "ready", "steady", "low", "Ready"].map(status)).toEqual(["Primed", "Ready", "Steady", "Low", "Ready"]);
+  });
+
   it("is honest empties when the phone has sent nothing", () => {
     const d = buildDashboard({ activities: [], days: [], nights: [], planned: [], routines: [] }, NOW);
     expect(d.today).toBe(TODAY);

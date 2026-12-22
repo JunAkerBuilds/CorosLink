@@ -13,14 +13,17 @@
 // - Resting heart rate (queryRestingHeartRate), the day's average heart rate (queryAvgHeartRate), training load
 //   (queryTrainingLoadAssessment), and steps, exercise minutes, average stress and the night's heart rate
 //   (queryDailyHealthData). COROS's daily "Calories" are active calories, matching health.day.calories from the watch.
+// - For readiness (`health.status`, as CorosKit's TrainingInsights reads them): recovery now (queryRecoveryStatus:
+//   `Recovery: 82%`, `Level: …`, `Estimated Full Recovery: 9h`, no date), and the latest night's HRV with COROS's
+//   `Baseline` and `Normal Range: 60 - 104 ms` (querySleepHrv's assessment).
 //
 // Rules: a value COROS didn't measure stays out, never zero (COROS writes 0 ms, 0 bpm, score 0 or -1 for those); only
 // values under a day count, never an undated summary or a timed sample; an answer that says "no data" is an empty
 // answer, and one that can't be read at all says so rather than passing for empty.
 import { compact, refSeconds } from "../watch/engine/native";
-import type { NativeDayVitals, NativeSleepNight } from "@/data/sync/native";
+import type { HealthStatusBody, NativeDayVitals, NativeSleepNight } from "@/data/sync/native";
 
-export type HealthKind = "sleep" | "sleepHrv" | "restingHR" | "avgHR" | "daily" | "load";
+export type HealthKind = "sleep" | "sleepHrv" | "restingHR" | "avgHR" | "daily" | "load" | "recovery";
 
 /** The tools read for each kind, the first the server lists wins. querySleepData is querySleepOverview's old name. */
 export const HEALTH_TOOLS: Record<HealthKind, readonly string[]> = {
@@ -30,6 +33,7 @@ export const HEALTH_TOOLS: Record<HealthKind, readonly string[]> = {
   avgHR: ["queryAvgHeartRate"],
   daily: ["queryDailyHealthData"],
   load: ["queryTrainingLoadAssessment"],
+  recovery: ["queryRecoveryStatus"],
 };
 
 export interface HealthAnswer { kind: HealthKind; text: string }
@@ -38,6 +42,8 @@ export interface ParsedHealth {
   /** `YYYY-MM-DD` → body. */
   nights: Record<string, NativeSleepNight>;
   days: Record<string, NativeDayVitals>;
+  /** COROS's recovery now and the latest night's HRV status; the service dates the recovery as it reads it. */
+  status: { recovery?: Omit<NonNullable<HealthStatusBody["recovery"]>, "at">; hrv?: HealthStatusBody["hrv"] };
   /** Kinds whose answer couldn't be read at all. */
   unread: HealthKind[];
   /** COROS turned the calls away (its "tool call anomalies" warning): nothing from it is data. */
@@ -264,7 +270,71 @@ function night(rec: Rec, day: string): NativeSleepNight | undefined {
 
 type DayPart = Omit<NativeDayVitals, "day">;
 
-function dayPart(kind: Exclude<HealthKind, "sleep">, rec: Rec): DayPart {
+const RECOVERY_KEYS = ["recoverypct", "recoverypercent", "recoverypercentage", "recoveryrate", "currentrecovery", "recoveryvalue", "recoverystatus",
+  "recovery", "tiredratenew", "tiredrate", "recoveryscore", "percent", "percentage", "value", "score"];
+const RECOVERY_LEVEL_KEYS = ["recoverylevel", "recoverystate", "level", "status", "recoverystatus", "state", "evaluation", "recoveryevaluation"];
+const FULL_RECOVERY_KEYS = ["fullrecoveryhours", "hourstofullrecovery", "fullrecoverytime", "estimatedfullrecoverytime", "timetofullrecovery",
+  "estimatedfullrecovery", "fullrecovery", "fullrecoveryin", "recoveryhours", "remaininghours", "remainingtime", "recoverytime"];
+
+/** COROS's recovery from its answer's first record that has one (CorosKit `TrainingInsightsParser.recovery`). */
+function recoveryOf(records: readonly Rec[]): ParsedHealth["status"]["recovery"] {
+  for (const rec of records) {
+    let percent = RECOVERY_KEYS.map((k) => num(rec.fields.get(k)?.[0])).find((n) => n !== undefined);
+    if (percent === undefined) continue;
+    if (percent > 0 && percent < 1) percent *= 100;
+    if (percent < 0 || percent > 100) continue;
+    const level = RECOVERY_LEVEL_KEYS.map((k) => rec.fields.get(k)?.[0]?.trim()).find((v) => !!v && num(v) === undefined && !/^no data$/i.test(v));
+    const raw = first(rec, ...FULL_RECOVERY_KEYS);
+    const inMinutes = minutes(raw);
+    const plain = inMinutes === undefined ? num(raw) : undefined;
+    const hours = inMinutes !== undefined ? inMinutes / 60 : plain !== undefined && plain < 200 ? plain : undefined;
+    return compact({
+      percent: Math.round(percent),
+      status: level,
+      fullRecoveryHours: hours !== undefined && hours >= 0 && hours <= 500 ? Math.round(hours * 10) / 10 : undefined,
+    });
+  }
+  return undefined;
+}
+
+/** `60 - 104 ms` as its two ends, or undefined. */
+function rangeOf(raw: string | undefined): [number, number] | undefined {
+  const m = raw ? /(\d+(?:\.\d+)?)\s*(?:-|–|—|to|~)\s*(\d+(?:\.\d+)?)/.exec(raw) : null;
+  if (!m) return undefined;
+  const low = Math.round(Number(m[1])), high = Math.round(Number(m[2]));
+  return low >= 1 && high <= 300 && low <= high ? [low, high] : undefined;
+}
+
+const inHrv = (n: number | undefined) => (n !== undefined && n >= 1 && n <= 300 ? Math.round(n) : undefined);
+
+/**
+ * The latest night's HRV status in one querySleepHrv answer: its average with COROS's baseline and normal range, from
+ * that day's lines or an undated summary (CorosKit `TrainingInsightsParser`, "Sleep HRV").
+ */
+function hrvStatusOf(records: readonly Rec[]): (HealthStatusBody["hrv"] & { date: string }) | undefined {
+  const nights = records.flatMap((rec) => {
+    const average = rec.date && ISO.test(rec.date) ? dayPart("sleepHrv", rec).hrv : undefined;
+    return average !== undefined && average >= 5 && average <= 300 ? [{ rec, date: rec.date!, average }] : [];
+  }).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const latest = nights[nights.length - 1];
+  if (!latest) return undefined;
+  const pool = [latest.rec, ...records.filter((r) => !r.date && !timed(r))];
+  const pick = (...names: string[]) => pool.map((r) => first(r, ...names)).find((v) => v !== undefined);
+  const range = rangeOf(pick("normalrange", "hrvnormalrange", "range", "baselinerange", "normal"));
+  const low = range?.[0] ?? inHrv(num(pick("normalrangelow", "rangelow", "normallow", "lowerlimit", "normalmin", "low")));
+  const high = range?.[1] ?? inHrv(num(pick("normalrangehigh", "rangehigh", "normalhigh", "upperlimit", "normalmax", "high")));
+  const [y, m, d] = latest.date.split("-").map(Number);
+  return compact({
+    date: latest.date,
+    day: { year: y, month: m, day: d },
+    average: Math.round(latest.average),
+    baseline: inHrv(num(pick("baseline", "hrvbaseline", "sleephrvbase", "sleephrvbaseline", "baselinehrv", "base"))),
+    rangeLow: low !== undefined && high !== undefined && low > high ? undefined : low,
+    rangeHigh: low !== undefined && high !== undefined && low > high ? undefined : high,
+  });
+}
+
+function dayPart(kind: Exclude<HealthKind, "sleep" | "recovery">, rec: Rec): DayPart {
   if (kind === "sleepHrv") {
     return { hrv: positive(num(first(rec, "hrvavg", "avgsleephrv", "sleephrvavg", "avghrv", "averagehrv", "nightlyaverage", "dailyaverage", "sleephrv", "hrv", "value")), 400) };
   }
@@ -313,7 +383,8 @@ const saysEmpty = (prose: readonly string[]) => prose.some((line) => /\bno\b.*\b
 
 /** Every answer of a run, read into bodies by day. Later answers fill what earlier ones left out, never replace it. */
 export function parseHealthAnswers(answers: readonly HealthAnswer[]): ParsedHealth {
-  const out: ParsedHealth = { nights: {}, days: {}, unread: [], refused: false };
+  const out: ParsedHealth = { nights: {}, days: {}, status: {}, unread: [], refused: false };
+  let hrvStatus: ReturnType<typeof hrvStatusOf>;
   const exact: Record<string, Partial<NativeSleepNight>> = {};
   const dayBody = (day: string): NativeDayVitals => {
     const [y, m, d] = day.split("-").map(Number);
@@ -325,7 +396,17 @@ export function parseHealthAnswers(answers: readonly HealthAnswer[]): ParsedHeal
   for (const { kind, text } of answers) {
     if (anomaly(text)) { out.refused = true; continue; }
     const { records, prose } = readReport(text);
+    if (kind === "recovery") {
+      const recovery = recoveryOf(records);
+      if (recovery) out.status.recovery ??= recovery;
+      else if (!saysEmpty(prose) && (records.length > 0 || prose.length > 0)) out.unread.push(kind);
+      continue;
+    }
     const dated = records.filter((r): r is Rec & { date: string } => r.date !== undefined && ISO.test(r.date));
+    if (kind === "sleepHrv") {
+      const status = hrvStatusOf(records);
+      if (status && (!hrvStatus || status.date > hrvStatus.date)) hrvStatus = status;
+    }
     let used = false;
     for (const rec of dated) {
       if (kind === "sleep") {
@@ -356,6 +437,7 @@ export function parseHealthAnswers(answers: readonly HealthAnswer[]): ParsedHeal
     for (const [k, v] of Object.entries(part)) if (v !== undefined) n[k] = v;
   }
   for (const [day, body] of Object.entries(out.days)) if (Object.keys(body).length === 1) delete out.days[day];
+  if (hrvStatus) out.status.hrv = compact({ day: hrvStatus.day, average: hrvStatus.average, baseline: hrvStatus.baseline, rangeLow: hrvStatus.rangeLow, rangeHigh: hrvStatus.rangeHigh });
   return out;
 }
 

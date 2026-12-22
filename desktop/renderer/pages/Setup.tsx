@@ -24,7 +24,7 @@ const said = (e: unknown) => (e instanceof AIProblem || e instanceof SettingsPro
 
 /** Sample data on or off; the window then starts over on the store it now reads (main.ts). */
 async function setSample(on: boolean): Promise<void> {
-  await fetch("/api/desktop/developer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sample: on }) });
+  await fetch("/api/desktop/developer", { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify({ sample: on }) });
 }
 
 export default function Setup() {
@@ -168,7 +168,9 @@ interface PhoneStatus { listening: boolean; items: number; phones: Phone[]; fire
 interface Pairing { link: string; qr: string; expiresAt: string }
 
 async function ask<T>(path: string, init?: RequestInit): Promise<T> {
-  const answer = await fetch(path, { cache: "no-store", ...init });
+  const headers = new Headers(init?.headers);
+  if (init?.method && init.method.toUpperCase() !== "GET") headers.set("X-Clink-Hub", "1");
+  const answer = await fetch(path, { cache: "no-store", ...init, headers });
   const body = (await answer.json()) as T & { error?: { message: string } };
   if (!answer.ok) throw new Error(body.error?.message ?? t("That didn't work."));
   return body;

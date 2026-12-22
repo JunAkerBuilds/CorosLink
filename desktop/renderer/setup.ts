@@ -31,7 +31,7 @@ export async function readSetup(): Promise<SetupState | null> {
 }
 
 export async function changeSetup(change: { setupDone?: boolean; sports?: SportTile[]; openAtLogin?: boolean; weeklyBackup?: boolean }): Promise<SetupState> {
-  const answer = await fetch("/api/desktop/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+  const answer = await fetch("/api/desktop/setup", { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(change) });
   if (!answer.ok) throw new Error(t("That didn't save."));
   return (await answer.json()) as SetupState;
 }

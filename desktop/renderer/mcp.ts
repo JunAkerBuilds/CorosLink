@@ -27,7 +27,7 @@ export const MCP_PRESETS: { name: string; url: string; line: string }[] = [
 
 async function call<T>(path: string, body?: object): Promise<T> {
   const response = await fetch(`/api/desktop/mcp${path}`, body
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }
+    ? { method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify(body), cache: "no-store" }
     : { cache: "no-store" });
   const answer = (await response.json().catch(() => null)) as (T & { message?: string }) | null;
   if (!response.ok || !answer) throw new Error(answer?.message ?? t("That didn't work."));

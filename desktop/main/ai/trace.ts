@@ -2,6 +2,7 @@
 // can send. Only a build made with CLINK_AGENT_TRACE=1 traces (scripts/build-main.mjs bakes it in); a shipped app
 // can't be switched on from its surroundings. Secrets and sign-in links are hidden before anything is written.
 import { execFile } from "node:child_process";
+import { minimalEnv } from "../childEnv";
 import { appendFileSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -45,7 +46,7 @@ export class Trace {
   /** On Windows, the agent programs running now (the tree under one, and any left from earlier). */
   processes(names: readonly string[]): void {
     if (process.platform !== "win32") return;
-    execFile("tasklist.exe", ["/fo", "csv", "/nh"], { windowsHide: true, timeout: 10_000 }, (error, stdout) => {
+    execFile("tasklist.exe", ["/fo", "csv", "/nh"], { windowsHide: true, timeout: 10_000, env: minimalEnv() }, (error, stdout) => {
       if (error) { this.line("processes", `tasklist failed: ${error.message}`); return; }
       const rows = stdout.split(/\r?\n/).filter((row) => names.some((name) => row.toLowerCase().includes(name.toLowerCase())));
       this.line("processes", rows.length ? rows.join(" ; ") : "none running");

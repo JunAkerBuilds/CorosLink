@@ -4,6 +4,7 @@ import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import type { PlacedPoint } from "@/data/activities";
 import { distanceMarkers, routeLngLatAt, routeLngLatSlice, type Span } from "@/lib/activities";
+import { logMapProblems, mapStartLine } from "@/lib/mapProblems";
 import { baseAlpha, basemapConfig, isStandard, mapStyle, type RouteMapLight, type RouteMapType } from "@/lib/routeMap";
 import { useTheme } from "@/lib/theme";
 import { t } from "@/lib/i18n";
@@ -59,11 +60,14 @@ export default function ActivityMapbox({ accessToken, route, distanceM, at, span
         accessToken, container: box.current, style: mapStyle(start.type), ...(config ? { config: { basemap: config } } : {}), bounds,
         fitBoundsOptions: { padding: FIT.padding }, cooperativeGestures: true, pitchWithRotate: false, dragRotate: false, logoPosition: "bottom-right",
       });
-    } catch {
+    } catch (error) {
+      console.error(mapStartLine("Activity map (Mapbox)", error));
       onFail();
       return;
     }
     let loaded = false;
+    // Failed styles and tiles, by server (never the address: it holds the token), go to Error logs.
+    const stopLogging = logMapProblems(map, "Activity map (Mapbox)");
     map.on("style.load", () => { loaded = true; setStyleTick((v) => v + 1); });
     // Before the first style arrives an error means the token or the network: fall back to the sketch.
     map.on("error", () => { if (!loaded) onFail(); });
@@ -73,7 +77,7 @@ export default function ActivityMapbox({ accessToken, route, distanceM, at, span
     new mapboxgl.Marker({ element: pin("act-pin-start") }).setLngLat([route[0].lon, route[0].lat]).addTo(map);
     mapRef.current = map;
     shown.current = start.type;
-    return () => { here.current = null; mapRef.current = null; map.remove(); };
+    return () => { here.current = null; mapRef.current = null; stopLogging(); map.remove(); };
   }, [accessToken, route, distanceM, onFail]);
 
   // The type: a new style when it needs one, else the basemap's settings changed in place.

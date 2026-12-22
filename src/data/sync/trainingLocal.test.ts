@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addDays } from "@/lib/calendar";
 import { buildDashboard } from "./dashboard";
 import { calendarDayOf, dateToRef, type Collection, type NativeActivity, type NativeDayVitals, type NativeSleepNight } from "./native";
-import { band, effortOf, estimatedMaxHR, FITNESS_DAYS, fitnessOf, loadOf, loadStatus, localTraining, readinessOf, trainingOf, zoneWeight } from "./trainingLocal";
+import { band, effortOf, estimatedMaxHR, FITNESS_DAYS, fitnessOf, loadOf, loadStatus, localTraining, nightPoints, readinessDetailOf, readinessFeel, readinessOf, trainingOf, zoneWeight } from "./trainingLocal";
 import type { SyncItem, SyncView } from "./engine";
 
 // Friday 20 November 2026, 14:10 local.
@@ -107,6 +107,85 @@ describe("readiness", () => {
   });
 });
 
+// The parts the phone's CorosKit Readiness.compute reads that the computer only has with COROS MCP or Illness mode
+// (community report: the computer's readiness and the phone's differed).
+describe("readiness as the phone works it out", () => {
+  const days = back(30).map((d, k) => vitals(d, { hrv: 60 + (k % 3), restingHR: 50 }));
+  const nights = back(10).map((d) => night(d, 480, { score: 80 }));
+  const recovery = (percent: number, hoursAgo = 1) => ({ recovery: { percent, at: dateToRef(new Date(NOW.getTime() - hoursAgo * 3_600_000)) } });
+
+  it("counts COROS's recovery as training fatigue, 15 of 100, while it was read in the last 12 hours", () => {
+    const none = readinessDetailOf(days, nights, undefined, NOW)!;
+    const full = readinessDetailOf(days, nights, undefined, NOW, { status: recovery(100) })!;
+    expect(full.parts.find((p) => p.kind === "fatigue")).toEqual({ kind: "fatigue", score: 100, value: 100 });
+    // The parts' weights are scaled to what's there: the fatigue part's 15 joins the others' 85.
+    const others = none.parts.reduce((s, p) => s + p.score * ({ hrv: 30, lastNight: 20, sleepDebt: 15, restingHR: 15, timing: 5 } as Record<string, number>)[p.kind], 0);
+    expect(full.score).toBe(Math.round((others + 15 * 100) / 100));
+    expect(readinessDetailOf(days, nights, undefined, NOW, { status: recovery(100, 13) })!.parts.some((p) => p.kind === "fatigue")).toBe(false);
+  });
+
+  it("takes 10 from training fatigue when the load ratio is over 1.5", () => {
+    const part = (loadRatio: number) => readinessDetailOf(days, nights, undefined, NOW, { status: recovery(90), loadRatio })!.parts.find((p) => p.kind === "fatigue")!.score;
+    expect([part(1.5), part(1.6)]).toEqual([90, 80]);
+  });
+
+  it("is capped at 64 while COROS's recovery is under 50%", () => {
+    const r = readinessDetailOf(days, nights, undefined, NOW, { status: recovery(45) })!;
+    expect(r.score).toBeLessThanOrEqual(64);
+    expect(r.cap).toEqual({ limit: 64, why: "fatigue" });
+  });
+
+  it("scores last night's HRV against COROS's range while it learns the athlete's normal", () => {
+    const learning = back(5).map((d) => vitals(d, { hrv: 50, restingHR: 50 }));
+    const hrv = (rangeLow: number, rangeHigh: number, day = TODAY) => ({ hrv: { day: calendarDayOf(day), average: 50, baseline: 62, rangeLow, rangeHigh } });
+    const part = (status?: object) => readinessDetailOf(learning, nights, undefined, NOW, { status })!.parts.find((p) => p.kind === "hrv");
+    expect(part()).toBeUndefined();
+    expect(part(hrv(45, 70))).toEqual({ kind: "hrv", score: 80, value: 50, normal: 62 });
+    expect(part(hrv(55, 70))!.score).toBe(55);
+    expect(part(hrv(30, 45))!.score).toBe(88);
+    // A status from over a week ago doesn't count.
+    expect(part(hrv(45, 70, addDays(TODAY, -7)))).toBeUndefined();
+  });
+
+  it("reads Illness mode as feeling unwell: capped at 40 while it's on, as it was on the days it covered", () => {
+    const spell = (startDay: string, end?: Date) => ({ spells: [{ start: dateToRef(at(startDay, 9, 0)), ...(end ? { end: dateToRef(end) } : {}) }] });
+    expect(readinessOf(days, nights, undefined, NOW, { illness: spell(addDays(TODAY, -2)) })!.score).toBe(40);
+    // Turned off yesterday: today reads as the athlete says, yesterday stays unwell.
+    const off = spell(addDays(TODAY, -3), at(addDays(TODAY, -1), 20, 0));
+    expect(readinessOf(days, nights, undefined, NOW, { illness: off })!.score).toBeGreaterThan(40);
+    expect(readinessFeel(undefined, off, addDays(TODAY, -1), NOW)?.tags).toEqual(["unwell"]);
+    // It runs out a week after it was turned on.
+    expect(readinessOf(days, nights, undefined, NOW, { illness: spell(addDays(TODAY, -8)) })!.score).toBeGreaterThan(40);
+    // The athlete's own check-in keeps its feel and gains the tag.
+    const feel = { day: calendarDayOf(TODAY), feel: 2, tags: ["sore"] };
+    expect(readinessFeel(feel, spell(TODAY), TODAY, NOW)).toEqual({ ...feel, tags: ["sore", "unwell"] });
+  });
+
+  it("scores last night on the night's own points, not what the day's naps added", () => {
+    const napped = night(TODAY, 420, { score: 90, nightScore: 70, napMinutes: 40, naps: [{ start: 0, end: 2400, asleepMinutes: 40, points: 20 }] });
+    expect(nightPoints(napped)).toBe(70);
+    // Naps whose points don't add up leave the night's score as the watch summed it before them.
+    expect(nightPoints({ ...napped, naps: [{ start: 0, end: 2400, asleepMinutes: 40 }] })).toBe(70);
+    expect(nightPoints(night(TODAY, 420, { score: 77 }))).toBe(77);
+    const withNap = readinessDetailOf(days, [...nights.slice(0, -1), napped], undefined, NOW)!;
+    const plain = readinessDetailOf(days, [...nights.slice(0, -1), night(TODAY, 420, { score: 70, napMinutes: 40 })], undefined, NOW)!;
+    expect(withNap.parts.find((p) => p.kind === "lastNight")).toEqual(plain.parts.find((p) => p.kind === "lastNight"));
+  });
+
+  it("reads COROS's recovery and Illness mode from the store when no phone sent its training view", () => {
+    const store = new Map<string, unknown>([
+      ...days.map((d) => [`health.day/${d.day.year}-${d.day.month}-${d.day.day}`, d] as const),
+      ...nights.map((d) => [`health.night/${d.day.year}-${d.day.month}-${d.day.day}`, d] as const),
+      ["health.status/me", recovery(30)],
+    ]);
+    const view = {
+      get: (c: Collection, id: string) => store.get(`${c}/${id}`),
+      all: (c: Collection) => [...store].filter(([k]) => k.startsWith(`${c}/`)).map(([k, body]) => ({ id: k.slice(c.length + 1), body })),
+    } as unknown as SyncView;
+    expect(trainingOf(view, NOW, { bests: false })?.readiness?.score).toBeLessThanOrEqual(64);
+  });
+});
+
 describe("the dashboard with no phone", () => {
   it("fills fitness, load and readiness from the computer's own items", () => {
     const activities = back(60).map((d) => act(d, 45, { trainingLoad: 50 }));
@@ -116,7 +195,8 @@ describe("the dashboard with no phone", () => {
     expect(board.fitness?.value).toBeGreaterThan(0);
     expect(board.load?.ratio).toBe(training!.load!.ratio!.toFixed(2));
     expect(board.morning?.rings.map((r) => r.value).every((v) => v !== "—")).toBe(true);
-    expect(board.morning?.status).toBe(training!.readiness!.status);
+    // The band's word, not its key.
+    expect(board.morning?.status).toBe({ primed: "Primed", ready: "Ready", steady: "Steady", low: "Low" }[training!.readiness!.status!]);
   });
 
   it("is nothing when the computer has nothing", () => {

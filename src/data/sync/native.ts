@@ -295,6 +295,18 @@ export interface NativeSleepNight {
   stress?: { start: RefDate; readings: number[] };
 }
 
+/**
+ * COROS's recovery and HRV status as COROS MCP last sent them (CorosKit `TrainingInsights.recovery` and `.hrv`), so
+ * readiness worked out on this computer reads what the phone's does. Written by activities/corosHealth.ts; id "me".
+ * The sync contract has no collection for it, so phones ignore it.
+ */
+export interface HealthStatusBody {
+  /** Recovery now (queryRecoveryStatus), 0–100, as read at `at`. */
+  recovery?: { percent: number; status?: string; fullRecoveryHours?: number; at: RefDate };
+  /** The latest night's sleep HRV against COROS's baseline and normal range (querySleepHrv), ms. */
+  hrv?: { day: CalendarDay; average: number; baseline?: number; rangeLow?: number; rangeHigh?: number };
+}
+
 /** Contract 5.2. Minutes are after local midnight of the day (negative = the evening before). */
 export interface EnergyDayBody {
   points?: { minute: number; level: number }[];
@@ -466,6 +478,8 @@ export interface SyncBodies {
   "activity.trim": ActivityTrimBody;
   "health.day": NativeDayVitals;
   "health.night": NativeSleepNight;
+  /** This computer's only (COROS MCP's recovery and HRV status); phones ignore it. */
+  "health.status": HealthStatusBody;
   "energy.day": EnergyDayBody;
   "watch.state": WatchStateBody;
   "watch.change": WatchChangeBody;

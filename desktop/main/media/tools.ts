@@ -3,6 +3,7 @@
 // (scripts/binaries.lock.json, put in bin/<platform>-<arch> by `npm run binaries:prepare`); a computer's own copy
 // (Homebrew, the PATH) is used only when the bundled one is missing.
 import { spawn } from "node:child_process";
+import { minimalEnv } from "../childEnv";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { t } from "@/lib/i18n";
@@ -37,7 +38,7 @@ export function findTool(name: Tool, appPath = process.cwd()): string | null {
 export function run(command: string, args: string[], onLine: (line: string) => void, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     // ELECTRON_RUN_AS_NODE lets yt-dlp run this app's own Node to answer YouTube's JavaScript challenges.
-    const child = spawn(command, args, { signal, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+    const child = spawn(command, args, { signal, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: minimalEnv({ ELECTRON_RUN_AS_NODE: "1" }) });
     const tail: string[] = [];
     const feed = (chunk: Buffer) => {
       for (const line of chunk.toString("utf8").split(/\r?\n|\r/)) {
@@ -57,7 +58,7 @@ export function run(command: string, args: string[], onLine: (line: string) => v
 export function runJson(command: string, args: string[], ms: number, signal?: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const both = AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]);
-    const child = spawn(command, args, { signal: both, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+    const child = spawn(command, args, { signal: both, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: minimalEnv({ ELECTRON_RUN_AS_NODE: "1" }) });
     const out: Buffer[] = [];
     let err = "";
     child.stdout.on("data", (b: Buffer) => out.push(b));
