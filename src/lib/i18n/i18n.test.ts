@@ -32,6 +32,11 @@ describe("languageFor", () => {
     expect(languageFor("fr", ["de-DE"])).toBe("fr");
     expect(languageFor("pt-PT", ["pt-BR"])).toBe("pt-PT");
   });
+  it("maps Vietnamese tags", () => {
+    expect(languageFor("system", ["vi"])).toBe("vi");
+    expect(languageFor("system", ["vi-VN"])).toBe("vi");
+    expect(languageFor("system", ["it-IT", "vi-VN", "en-US"])).toBe("vi");
+  });
   it("falls back to English", () => expect(languageFor("system", ["ja", "it"])).toBe("en"));
 });
 
@@ -82,16 +87,18 @@ describe("locale", () => {
     expect(locale("en-US")).toBe("pt-BR");
     setLanguageWords("pt-PT", {});
     expect(locale("en-US")).toBe("pt-PT");
+    setLanguageWords("vi", {});
+    expect(locale("en-US")).toBe("vi-VN");
   });
 });
 
 describe("isLang", () => {
   it("knows every language on offer", () => {
     for (const l of LANGUAGES) expect(isLang(l.id)).toBe(true);
-    expect(LANGUAGES.map((l) => l.id)).toEqual(["en", "es", "de", "fr", "pt-BR", "pt-PT", "zh-Hans"]);
+    expect(LANGUAGES.map((l) => l.id)).toEqual(["en", "es", "de", "fr", "pt-BR", "pt-PT", "vi", "zh-Hans"]);
     expect(new Set(LANGUAGES.map((l) => l.label)).size).toBe(LANGUAGES.length);
   });
   it("refuses the rest", () => {
-    for (const v of ["pt", "de-DE", "fr-FR", "it", "", null, undefined, 1]) expect(isLang(v)).toBe(false);
+    for (const v of ["pt", "vi-VN", "de-DE", "fr-FR", "it", "", null, undefined, 1]) expect(isLang(v)).toBe(false);
   });
 });

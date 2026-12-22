@@ -6,9 +6,10 @@ import es from "@/lib/i18n/catalogs/es";
 import fr from "@/lib/i18n/catalogs/fr";
 import ptBR from "@/lib/i18n/catalogs/pt-BR";
 import ptPT from "@/lib/i18n/catalogs/pt-PT";
+import vi from "@/lib/i18n/catalogs/vi";
 import zhHans from "@/lib/i18n/catalogs/zh-Hans";
 
-const CATALOGS: Record<Exclude<Lang, "en">, Catalog> = { es, de, fr, "pt-BR": ptBR, "pt-PT": ptPT, "zh-Hans": zhHans };
+const CATALOGS: Record<Exclude<Lang, "en">, Catalog> = { es, de, fr, "pt-BR": ptBR, "pt-PT": ptPT, vi, "zh-Hans": zhHans };
 
 export function applyLanguage(lang: Lang): void {
   setLanguageWords(lang, lang === "en" ? {} : CATALOGS[lang]);
