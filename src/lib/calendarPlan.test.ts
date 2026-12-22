@@ -30,7 +30,7 @@ describe("draft", () => {
     expect(netChanges(entries, ops)).toEqual([]);
   });
 
-  it("sums up what saving does, copies last and of the original", () => {
+  it("sums up what saving does, copies first and of the original", () => {
     const ops: DraftOp[] = [
       { op: "copy", id: "a", to: "2026-11-25", key: "c1" },
       { op: "copy", id: "c1", to: "2026-11-27", key: "c2" },
@@ -41,8 +41,21 @@ describe("draft", () => {
     ];
     const net = netChanges(entries, ops);
     expect(net.map((n) => [n.kind, n.entry.id, "to" in n ? n.to : null])).toEqual([
-      ["remove", "b", null], ["copy", "a", "2026-11-28"], ["copy", "a", "2026-11-27"],
+      ["copy", "a", "2026-11-28"], ["copy", "a", "2026-11-27"], ["remove", "b", null],
     ]);
+  });
+
+  it("writes a copy before moving or removing its source", () => {
+    const moveAndCopy = netChanges(entries, [
+      { op: "copy", id: "a", to: "2026-11-25", key: "c1" },
+      { op: "move", id: "a", to: "2026-11-23" },
+    ]);
+    expect(moveAndCopy.map((n) => [n.kind, n.entry.date])).toEqual([["copy", "2026-11-22"], ["move", "2026-11-22"]]);
+    const removeAndCopy = netChanges(entries, [
+      { op: "copy", id: "a", to: "2026-11-25", key: "c1" },
+      { op: "remove", id: "a" },
+    ]);
+    expect(removeAndCopy.map((n) => [n.kind, n.entry.date])).toEqual([["copy", "2026-11-22"], ["remove", "2026-11-22"]]);
   });
 
   it("forgets ops for entries that are gone", () => {

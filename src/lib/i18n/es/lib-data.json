@@ -653,6 +653,7 @@
   "Pace /100 m": "Ritmo /100 m",
   "Pace for each of {n} kilometres as bars, with heart rate from {low} to {high} bpm over them": "Ritmo de cada uno de los {n} kilómetros en barras, con la frecuencia cardiaca de {low} a {high} ppm encima",
   "Pace per kilometre for both, the first {n} kilometres": "Ritmo por kilómetro de ambas, los primeros {n} kilómetros",
+  "Pace {range}": "Ritmo {range}",
   "Paces go from 1:00 to 60:00 per km, fast to slow.": "Los ritmos van de 1:00 a 60:00 por km, de rápido a lento.",
   "Pairing with C-LINK Desktop": "Emparejamiento con C-LINK Desktop",
   "Partly cloudy": "Parcialmente nublado",

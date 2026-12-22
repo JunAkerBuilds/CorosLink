@@ -109,7 +109,7 @@ describe("map areas over USB", () => {
     expect(path.basename(await watchMapFolder(path.join(dir, "new")))).toBe("Map");
   });
 
-  it("counts only bytes still needed", async () => {
+  it("counts the bytes still needed, including room for a replaced file beside the old one", async () => {
     const map = path.join(dir, "Map");
     const s = file("VSM", 1000), c = file("VCM", 500);
     expect(await bytesStillNeeded([s, c], map)).toBe(1500);
@@ -118,7 +118,17 @@ describe("map areas over USB", () => {
     expect(await bytesStillNeeded([s, c], map)).toBe(500);
     mkdirSync(path.dirname(await areaFileIn(map, c)), { recursive: true });
     writeFileSync(await areaFileIn(map, c), Buffer.alloc(200));
-    expect(await bytesStillNeeded([s, c], map)).toBe(300);
+    expect(await bytesStillNeeded([s, c], map)).toBe(500);
+  });
+
+  it("counts the room beside an old file once, not for every file replaced", async () => {
+    const map = path.join(dir, "Map"), files = Array.from({ length: 5 }, (_, i) => ({ ...file("VSM", 1010), name: `R${i}.t` }));
+    for (const f of files) {
+      const target = await areaFileIn(map, f);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, Buffer.alloc(1000));
+    }
+    expect(await bytesStillNeeded(files, map)).toBe(5 * 10 + 1000);
   });
 
   it("downloads to the cache, copies only what the watch lacks, and refuses what doesn't fit", async () => {

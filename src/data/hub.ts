@@ -47,6 +47,12 @@ export interface HubExercise {
   code?: string;
   /** COROS's description code for it (`sid_strength_…`). */
   overview?: string;
+  /** The muscles it mainly trains, by COROS's numbers (`muscle`; `catalogMuscles` names them): red on COROS's map. */
+  muscle?: number[];
+  /** Every muscle it involves (`muscleRelevance`): those not trained mainly by any exercise are yellow on the map. */
+  muscleRelevance?: number[];
+  /** What it is done with, by COROS's numbers (`catalogEquipment` names them). */
+  equipment?: number[];
 }
 
 /** The effort a step asks for. */
@@ -245,8 +251,8 @@ export class HubError extends Error {
 
 /** COROS ended the session (or nobody is signed in). Show "sign in again"; never retry on your own. */
 export class HubSessionEndedError extends HubError {
-  constructor(code: "expired" | "signed_out", message: string) {
-    super(code, message);
+  constructor(code: "expired" | "signed_out", message: string, move?: HubMoveProgress) {
+    super(code, message, undefined, move);
     this.name = "HubSessionEndedError";
   }
 }
@@ -290,7 +296,7 @@ async function call<T>(path: string, init?: { method?: "POST" | "PUT" | "DELETE"
   const message = error?.message ?? t("C-LINK couldn't finish that. Try again.");
   if (code === "expired" || code === "signed_out") {
     setSession({ state: code === "expired" ? "ended" : "signedOut", email: current?.email });
-    throw new HubSessionEndedError(code, message);
+    throw new HubSessionEndedError(code, message, error?.move);
   }
   if (code === "not_wired") throw new NotWiredError(`hub:${path.split("?")[0]}`, message);
   throw new HubError(code, message, error?.corosCode, error?.move);
@@ -397,8 +403,14 @@ export async function hubRemoveScheduled(planned: Pick<HubPlannedWorkout, "day" 
  * call `hubResumeMove(error.move)` to finish without copying twice.
  */
 export async function hubMoveScheduled(planned: Pick<HubPlannedWorkout, "day" | "idInPlan" | "name">, to: HubDay): Promise<Loaded<string>> {
-  const { move } = await call<{ move: HubMoveProgress }>("schedule/move", { method: "POST", body: { from: planned.day, to, idInPlan: planned.idInPlan, name: planned.name } });
-  return fromCoros(move.newIdInPlan ?? planned.idInPlan);
+  try {
+    const { move } = await call<{ move: HubMoveProgress }>("schedule/move", { method: "POST", body: { from: planned.day, to, idInPlan: planned.idInPlan, name: planned.name } });
+    return fromCoros(move.newIdInPlan ?? planned.idInPlan);
+  } catch (error) {
+    // The move got part-way and COROS (or a renewed session) says how far: finish from there instead of copying again.
+    if (!(error instanceof HubError) || !error.move) throw error;
+    return hubResumeMove(error.move);
+  }
 }
 
 /** Picks up a move that stopped part-way. */

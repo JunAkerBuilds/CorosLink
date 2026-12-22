@@ -93,6 +93,20 @@ describe("COROS Maps packages service", () => {
     expect((await s.ok("GET", "/packages")).install).toBeUndefined();
   });
 
+  it("runs only one install when two requests arrive together", async () => {
+    const s = setup();
+    await s.ok("POST", `/packages/${enc(ID)}/download`);
+    await s.service.settled.get(ID);
+    const answers = await Promise.all([
+      s.call("POST", "/packages/install", { ids: [ID] }),
+      s.call("POST", "/packages/install", { ids: [ID] }),
+    ]);
+    expect(answers.map((r) => r!.status).sort()).toEqual([200, 409]);
+    const busy = answers.find((r) => r!.status === 409)!;
+    expect((await busy.json()).error.code).toBe("busy");
+    await s.service.installDone;
+  });
+
   it("refuses when the cache is the watch's own Map folder", async () => {
     const s = setup({ folderInWatch: true });
     await s.ok("POST", `/packages/${enc(ID)}/download`);

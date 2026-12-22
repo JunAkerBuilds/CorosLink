@@ -80,6 +80,8 @@ export function activityDetailBody(recording: ActivityRecording, sport: Sport, t
       groundContactMs: stream((s) => reading(s.groundContact), 1),
       verticalOscillationCm: stream((s) => scaledReading(s.verticalOscillation, 10), 10),
       strideM: stream((s) => scaledReading(s.stepLength, 1000), 1000),
+      // The watch's clock along a distance axis, pauses included: best efforts are timed by it, as COROS times them.
+      elapsedS: byDistance ? samples.map((s) => rounded(s.elapsed, 10)) : undefined,
     });
   }
 

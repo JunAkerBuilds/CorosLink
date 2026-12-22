@@ -102,7 +102,14 @@ describe("the health cards (CKD13, CKD14)", () => {
     expect(c.tiles.map((x) => x.label)).toEqual(["Body fat", "Lean mass", "Body age"]);
     // Body age 31 against an age of 34 in the Fuel profile: three years younger, in mint.
     expect(c.tiles[2]).toMatchObject({ value: "31", unit: "−3 yrs", hue: "mint" });
-    expect(c.status).toMatch(/^−\d+(\.\d)? kg in 90 days, slow and steady$/);
+    expect(c.status).toMatch(/^−\d+(\.\d)? kg in 87 days, slow and steady$/);
+    expect(c.line?.ticks[1]).toBe("Last 87 days");
+  });
+  it("says how many days a short series of weigh-ins spans", () => {
+    const items = { ...healthFixture(), measurements: [{ day: "2026-12-08", weightKg: 70 }, { day: "2026-12-10", weightKg: 69.5 }] };
+    const c = card<MetricCard>("body", items);
+    expect(c.status).toBe("−0.5 kg in 2 days");
+    expect(c.line?.ticks[1]).toBe("Last 2 days");
   });
   it("draws the watch's weight when nothing was typed on the web, as the Body page does", () => {
     const items = { ...healthFixture(), measurements: [], body: { weightKg: 71, weightAt: 818_312_400, bodyAge: { value: 23.5, at: 818_312_400 } }, fuelProfile: { ...healthFixture().fuelProfile!, age: 24 } };
@@ -122,6 +129,9 @@ describe("the health cards (CKD13, CKD14)", () => {
   });
   it("draws the latest day under its date when the phone is a few days behind", () => {
     const later: Clock = { ...FIXTURE_CLOCK, nowMs: FIXTURE_CLOCK.nowMs + 3 * 86_400_000 };
+    const ready = card<ReadinessCard>("readiness", healthFixture(), later);
+    expect(ready.score).toBe(73);
+    expect(ready.week.at(-1)?.day).toBe("2026-12-10");
     const rhr = card<MetricCard>("resting_hr", healthFixture(), later);
     expect(rhr.when).toBe("Thu 10 Dec");
     expect(rhr.line?.ticks[2]).toBe("10 Dec");

@@ -14,6 +14,8 @@ describe("helpers", () => {
     expect(intensityLabel({ kind: "thresholdPacePercent", low: 95, high: 108 })).toBe("95–108 % Threshold Pace");
     expect(intensityLabel({ kind: "effortPacePercent", low: 88, high: 94 })).toBe("88–94 % Effort Pace");
     expect(intensityLabel({ kind: "effortPace", low: 250, high: 265 })).toBe("Effort Pace 4:10–4:25 /km");
+    expect(intensityLabel({ kind: "pace", low: 270, high: 280 })).toBe("Pace 4:30–4:40 /km");
+    expect(intensityLabel({ kind: "pace", low: 270 })).toBe("Pace 4:30 /km");
     expect(intensityLabel({ kind: "ftpPercent", low: 91, high: 105 })).toBe("91–105 % FTP");
     expect(intensityLabel({ kind: "grade", grade: "5.10a" })).toBe("5.10a");
     expect(intensityLabel({ kind: "grade", grade: "6A", gradeSystem: "font" })).toBe("6A (font)");

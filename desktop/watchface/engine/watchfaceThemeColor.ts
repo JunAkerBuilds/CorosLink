@@ -5,7 +5,6 @@ import type {
   CorosWatchfaceTemplateDetails
 } from "../types";
 import { WATCHFACE_TARGETS } from "../watchfaceTargets";
-import { pickPreviewResolution } from "./watchfaceStudio";
 
 /**
  * MIP watch theme colors. Before drawing a face bitmap, MIP firmware swaps the
@@ -68,8 +67,9 @@ const themed = (resolution: CorosWatchfaceResolutionDetails) =>
  * `watchface_theme_color_off` compiles as 0, i.e. on.
  */
 export function watchThemeSupport(details: CorosWatchfaceTemplateDetails | null | undefined): WatchThemeSupport | null {
-  const resolution = details ? pickPreviewResolution(details) : null;
-  if (!resolution || !themed(resolution)) return null;
+  // A MIP bundle can also carry an 800px master (and AMOLED trees): look for a themed MIP tree rather than the largest.
+  const resolution = details?.resolutions.find(themed) ?? null;
+  if (!resolution) return null;
   return { templateDefault: themeIndex(resolution.config.watchface_default_theme_color) };
 }
 

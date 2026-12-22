@@ -3,7 +3,7 @@
 import type { SleepData, SleepRecord } from "../sleep";
 import type { NativeActivity, NativeDayVitals, NativeGymPlanned, NativeGymRoutine, NativeSleepNight } from "./native";
 import { calendarDayKey, refToDate } from "./native";
-import { nightFromItem } from "./health";
+import { hasNightData, nightFromItem } from "./health";
 import { dayKey, parseDay } from "@/lib/format";
 import { addDays } from "@/lib/health";
 import { t } from "@/lib/i18n";
@@ -46,7 +46,7 @@ export function sleepFromItems(
     if (firstActivity == null || k < firstActivity) firstActivity = k;
   }
   const records = [...nights]
-    .filter((n) => n.body.totalMinutes != null || n.body.score != null || (n.body.stages?.length ?? 0) > 0)
+    .filter((n) => hasNightData(n.body))
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map(({ id, body }) => {
       const before = dayKey(addDays(parseDay(id), -1));

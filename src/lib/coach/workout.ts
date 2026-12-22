@@ -10,6 +10,7 @@ import { msg, t, tx } from "@/lib/i18n";
 import { distance, distanceIn, distanceUnit, heightIn, imperial, inUnits, paceIn, paceUnitLabel, shortDistance, weightIn, weightUnit, type Units } from "@/lib/units";
 import { expand, formatClock, stepIntensity, stepSeconds, totals, type Pacing, type Sport, type StepKind, type StepTarget, type WorkoutItem, type WorkoutStep } from "@/lib/workout";
 import { hubIntensitiesFor, hubWorkoutProblem } from "@/server/hub/rules";
+import { bodyweightOnly, catalogWords } from "./catalogAnatomy";
 import { dayOfRef, familyOf, finite, isDay, quoted, shownDay, today, type AthleteItems, type Clock } from "./items";
 import { paceOf } from "./read";
 import { fitsSteps, MAX_COACH_STEPS } from "./limits";
@@ -71,16 +72,45 @@ function intensityOf(raw: unknown): HubIntensity | string {
 const plain = (text: string): string => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const wordsOf = (text: string): string[] => plain(text).split(" ").filter((w) => w.length > 1).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
 
-/** Exercises whose names share the most words with `query` ("squat, lunge, hamstrings"), best first. */
+/**
+ * Exercises that share the most words with `query` ("squat, barbell, hamstrings"), best first: a word of the name counts
+ * 3, one of its equipment or main muscles 2, one of the other muscles COROS lists for it 1. So "squat, barbell" puts a
+ * barbell squat first, and "hamstrings" the exercises that mainly train them before those that also do.
+ */
 export function searchExercises(catalog: readonly HubExercise[], query: string, limit = 60): HubExercise[] {
   const wanted = new Set(wordsOf(query));
   if (!wanted.size) return [];
   return catalog
-    .map((e) => { const own = wordsOf(e.name); return { e, score: own.filter((w) => wanted.has(w)).length, size: own.length }; })
+    .map((e) => {
+      // Each word once: "Lateral Squats Or Side Squats" is no more a squat than "Box Squat".
+      const own = [...new Set(wordsOf(e.name))], words = catalogWords(e);
+      const main = new Set(wordsOf(words.main).filter((w) => !own.includes(w)));
+      const other = new Set(wordsOf(words.other).filter((w) => !own.includes(w) && !main.has(w)));
+      const hits = (list: Iterable<string>) => [...list].filter((w) => wanted.has(w)).length;
+      return { e, score: hits(own) * 3 + hits(main) * 2 + hits(other), size: own.length };
+    })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.size - b.size || a.e.name.localeCompare(b.e.name))
     .slice(0, limit)
     .map((x) => x.e);
+}
+
+/**
+ * The exercises given a weight though COROS lists them as bodyweight alone, by name: the weight is then load added to
+ * the body, which is right for weighted dips or pull-ups and wrong when a barbell or dumbbell version was meant.
+ */
+export function weightOnBodyweight(workout: HubWorkout | null | undefined): string[] {
+  const names = (workout?.blocks ?? []).flatMap((b) => b.steps)
+    .filter((s) => s.exercise && bodyweightOnly(s.exercise) && s.intensity.kind === "weight" && (s.intensity.low ?? 0) > 0)
+    .map((s) => s.exercise!.name);
+  return [...new Set(names)];
+}
+
+/** What to tell the model about `weightOnBodyweight`'s exercises, or "". */
+export function bodyweightNote(names: readonly string[]): string {
+  return names.length
+    ? `\nCheck: COROS lists ${names.map((n) => `“${n}”`).join(", ")} as bodyweight alone, so the weight given is load added to the body (right for weighted dips or pull-ups). If a barbell, dumbbell or machine version was meant, search_exercises with that equipment and send the workout again with it.`
+    : "";
 }
 
 /** The catalog exercise with exactly this name (case, accents and punctuation forgiven), never a near one. */

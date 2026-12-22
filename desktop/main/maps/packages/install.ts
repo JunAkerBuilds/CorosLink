@@ -106,7 +106,7 @@ export interface PlanTotals {
   /** Files to write and their bytes (the progress total). */
   files: number;
   bytes: number;
-  /** What the watch's free space must take: new bytes beyond the files being replaced. */
+  /** The free space the copy needs: the growth, plus the largest replaced file once (each is written beside its old one). */
   neededBytes: number;
   /** Files already there at the same size (and, in a check, the same contents). */
   skipped: number;
@@ -124,6 +124,7 @@ export interface CheckOptions {
 /** Counts what still has to go to the watch for these zips. */
 export async function plan(zips: string[], mapFolder: string, signal?: AbortSignal, options: CheckOptions = {}): Promise<PlanTotals> {
   const totals: PlanTotals = { files: 0, bytes: 0, neededBytes: 0, skipped: 0, replace: new Set() };
+  let beside = 0;
   const seen = new Set<string>();
   const stop = () => { if (signal?.aborted) throw new InstallProblem(t("Transfer cancelled."), "cancelled"); };
   const same: { target: string; key: string; size: number; crc: number }[] = [];
@@ -146,6 +147,7 @@ export async function plan(zips: string[], mapFolder: string, signal?: AbortSign
         totals.files++;
         totals.bytes += entry.size;
         totals.neededBytes += Math.max(0, entry.size - (existing ?? 0));
+        beside = Math.max(beside, Math.min(existing ?? 0, entry.size));
       }
     } finally {
       await zip.close();
@@ -167,7 +169,10 @@ export async function plan(zips: string[], mapFolder: string, signal?: AbortSign
     totals.replace.add(f.key);
     totals.files++;
     totals.bytes += f.size;
+    beside = Math.max(beside, f.size);
   }
+  // Files are replaced one at a time, each written as a temp beside the old one: the largest is needed once.
+  totals.neededBytes += beside;
   return totals;
 }
 

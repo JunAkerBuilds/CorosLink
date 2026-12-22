@@ -71,7 +71,7 @@ class FakeCalendar {
         data = [{ id: "501", name: "Tempo 5 km", sportType: 1, distance: 500000, duration: 1500 }, { name: "no id" }];
       } else if (url.pathname === "/training/program/detail") {
         const id = url.searchParams.get("id");
-        data = id === "501" ? { ...buildProgram(tempo), id: "501" } : id === "503" ? zoned() : { id: "502", name: "Bare" };
+        data = id === "501" ? { ...buildProgram(tempo), id: "501" } : id === "503" ? zoned() : { id: "502", name: "Bare", sportType: 1, exercises: [] };
       }
       return new Response(JSON.stringify({ result: "0000", data }), { status });
     });
@@ -93,8 +93,8 @@ function zoned(): JsonObject {
 
 function calendar(): FakeCalendar {
   const fake = new FakeCalendar();
-  fake.add(7, "Tempo", "20261123");
-  fake.add(8, "Long run", "20261127");
+  fake.add(7, "Tempo", "20261123", buildProgram(tempo));
+  fake.add(8, "Long run", "20261127", buildProgram({ ...tempo, name: "Long run" }));
   return fake;
 }
 
@@ -134,6 +134,9 @@ describe("reading the schedule", () => {
     // A sport this app can't write still lists, to be moved or removed.
     const [other] = parseSchedule({ entities: [{ happenDay: "20261118", idInPlan: "8" }], programs: [{ idInPlan: "8", name: "Yoga", sportType: 77 }] });
     expect(toPlanned(other)).toMatchObject({ name: "Yoga", sport: null, sportCode: 77, workout: null, totals: null, load: null });
+    // A program COROS listed without steps is not offered as an empty, editable workout.
+    const [bare] = parseSchedule({ entities: [{ happenDay: "20261118", idInPlan: "9" }], programs: [{ idInPlan: "9", name: "Empty", sportType: 1, exercises: [] }] });
+    expect(toPlanned(bare)).toMatchObject({ name: "Empty", sport: "run", workout: null });
   });
 
   it("takes COROS's own distance (centimetres), time and load for a scheduled program over the steps' sums", () => {
@@ -246,9 +249,11 @@ describe("changing the schedule", () => {
     const rows = program.exercises as JsonObject[];
     expect(rows.map((row) => row.id)).toEqual(["1", "2"]);
     expect(rows[0]).toMatchObject({ programId: "0", intensityType: 6, intensityCustom: 3, intensityPercent: 91_000 });
-    // A workout COROS lists without steps can't be copied from here.
+    // A workout COROS lists without steps can't be copied from here, whether the list is missing or empty.
     fake.add(9, "Bare", "20261123", { sportType: 1 });
+    fake.add(11, "Empty", "20261123", { sportType: 1, exercises: [] });
     await expect(copyScheduled(hub, session, { day: monday, idInPlan: "9", name: "Bare" }, friday)).rejects.toThrow("COROS gave no steps for Bare");
+    await expect(copyScheduled(hub, session, { day: monday, idInPlan: "11", name: "Empty" }, friday)).rejects.toThrow("COROS gave no steps for Empty");
   });
 
   it("edits a planned workout in place, on the program COROS has now", async () => {
@@ -334,6 +339,8 @@ describe("moving a planned workout", () => {
     fake.add(10, "Bare", "20261123", { sportType: 1 });
     delete fake.entries[2].program.exercises;
     await expect(moveScheduled(fake.hub(), session, newMove(monday, friday, "Bare", "10"))).rejects.toThrow("COROS gave no steps for Bare");
+    fake.add(11, "Empty", "20261123", { sportType: 1, exercises: [] });
+    await expect(moveScheduled(fake.hub(), session, newMove(monday, friday, "Empty", "11"))).rejects.toThrow("COROS gave no steps for Empty");
   });
 
   it("carries an ended session out of a move", async () => {

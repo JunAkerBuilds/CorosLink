@@ -80,6 +80,11 @@ assert.deepEqual(watchThemeSupport(only(tree(260, { watchface_theme_color_off: "
 assert.deepEqual(watchThemeSupport(only(tree(240, {}))), { templateDefault: 0 });
 assert.equal(watchThemeSupport(only(tree(260, { watchface_theme_color_off: "1" }))), null, "theming off");
 assert.equal(watchThemeSupport(only(tree(416, { watchface_theme_color_off: "0" }))), null, "AMOLED has no theme table");
+assert.deepEqual(
+  watchThemeSupport({ archiveId: "b", resolutions: [tree(800, {}), tree(260, { watchface_default_theme_color: "3" })] }),
+  { templateDefault: 3 },
+  "a MIP bundle with an 800px master still supports themes"
+);
 const twilight = only(tree(260, { watchface_default_theme_color: "3" }));
 assert.equal(effectiveWatchTheme(twilight, {}), 3);
 assert.equal(effectiveWatchTheme(twilight, { watchThemeColor: 8 }), 8);

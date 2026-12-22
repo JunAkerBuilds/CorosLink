@@ -115,6 +115,9 @@ describe("creating, changing and saved workouts through the tools", () => {
     const list = (await runTool("list_saved_workouts", {}, ctx())).text;
     expect(list).toMatch(/saved_workout routine-/);
     expect(list).toContain("coros-555 · 5 × 1 km · run · 6.00 km, 10 min");
+    const upper = (await runTool("list_saved_workouts", { query: "upper" }, ctx())).text;
+    expect(upper).toMatch(/Upper body/);
+    expect(upper).not.toMatch(/Lower body/);
     expect((await runTool("list_saved_workouts", {}, ctx(null))).text).toMatch(/COROS workout library isn't listed/);
     expect((await runTool("read_saved_workout", { workout: "coros-555" }, ctx())).text).toMatch(/^# Saved workout coros-555, COROS library\n"5 × 1 km" · run/);
     expect((await runTool("read_saved_workout", { workout: `routine-${items.routines[0].id}` }, ctx())).text).toMatch(/C-LINK gym routine/);
@@ -146,6 +149,7 @@ describe("creating, changing and saved workouts through the tools", () => {
     expect(card.ops!.map((o) => [o.op, "day" in o ? o.day : ""])).toEqual([["add_workout", "2026-11-23"], ["add_workout", "2026-11-25"], ["add_routine", "2026-11-27"]]);
     expect(card.rows.map((row) => row.day)).toEqual(["Mon 23 Nov", "Wed 25 Nov", "Fri 27 Nov"]);
     expect(card.rows[0].proposed).toContainEqual({ name: "Easy", hue: "mint", changed: true });
+    expect(card.ops![0]).toMatchObject({ op: "add_workout", metres: 6000 });
     expect(await runTool("propose_training_plan", { name: "x", start_date: "2026-11-23", workouts: [{ workout: GYM }] }, ctx())).toMatchObject({ isError: true, text: "Error: Workout 1 needs its day (1 is start_date)." });
     expect(await runTool("propose_training_plan", { name: "x", start_date: "2026-11-23", workouts: Array.from({ length: 29 }, (_, i) => ({ day: i + 1, workout: GYM })) }, ctx())).toMatchObject({ isError: true });
   });

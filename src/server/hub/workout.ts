@@ -472,6 +472,8 @@ export function readProgram(program: Json | undefined): SourcedWorkout | null {
   if (!sport) return null;
   const exercises = (list(at(program, "exercises")) ?? []).filter(isObject)
     .sort((x, y) => (num(x.sortNo) ?? 0) - (num(y.sortNo) ?? 0));
+  // A program COROS listed without its steps is a summary, not an empty workout to edit or copy.
+  if (exercises.length === 0) return null;
   const groups: SourcedBlock[] = [];
   const groupIndex = new Map<string, number>();
   for (const exercise of exercises) {
@@ -503,6 +505,7 @@ export function readProgram(program: Json | undefined): SourcedWorkout | null {
     ordered.push({ sort: (row ? num(row.sortNo) : undefined) ?? 0, block: groups[index] });
   }
   ordered.sort((x, y) => x.sort - y.sort);
+  if (ordered.length === 0) return null;
   const pool = sport === "swim" ? num(at(program, "poolLength")) : undefined;
   return {
     name: word(at(program, "name")) ?? "", sport, description: word(at(program, "overview")) ?? "",
@@ -681,13 +684,22 @@ export function readCatalog(raw: Json | undefined): HubExercise[] {
     seen.add(id);
     const kind = int(row.exerciseKind);
     const code = word(row.name), described = word(row.overview);
+    const muscle = numbers(row.muscle), muscleRelevance = numbers(row.muscleRelevance), equipment = numbers(row.equipment);
     result.push({
       id, name, ...(kind !== undefined && kind > 0 ? { kind } : {}),
       ...(code !== undefined && isCatalogCode(code) ? { code } : {}),
       ...(described !== undefined && described.startsWith("sid_") && described !== "sid_strength_training" ? { overview: described } : {}),
+      ...(muscle ? { muscle } : {}), ...(muscleRelevance ? { muscleRelevance } : {}), ...(equipment ? { equipment } : {}),
     });
   }
   return result.sort((x, y) => x.name.localeCompare(y.name, "en", { sensitivity: "accent" }));
+}
+
+/** A catalog row's list of COROS numbers (muscles, equipment), when it has one: whole numbers only, at most 20. */
+function numbers(value: Json | undefined): number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out = value.map((v) => int(v)).filter((v): v is number => v !== undefined && v >= 0).slice(0, 20);
+  return out.length ? out : undefined;
 }
 
 /** The exercise rows of a `/training/exercise/query` answer, wherever it nests them, with each one's ID. */

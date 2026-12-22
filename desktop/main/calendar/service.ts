@@ -313,10 +313,13 @@ export class CalendarSyncService {
       });
       return this.status();
     })();
-    this.authorizingGoogle = run.finally(() => {
+    this.authorizingGoogle = run;
+    try {
+      return await run;
+    } finally {
+      // `.finally()` returns a new promise, so compare against the promise itself (`run`), not the wrapper.
       if (this.authorizingGoogle === run) this.authorizingGoogle = null;
-    });
-    return this.authorizingGoogle;
+    }
   }
 
   async refreshGoogleCalendars(): Promise<CalendarSyncStatus> {

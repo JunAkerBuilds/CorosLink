@@ -45,10 +45,12 @@ export class ServiceVault {
   }
 
   private save(): Promise<void> {
-    this.writing = this.writing.then(async () => {
+    // A failed write shouldn't poison every later save: start the next one after the failure has been reported.
+    const write = this.writing.catch(() => {}).then(async () => {
       await writeFile(this.secretsFile, await this.sealer.encrypt(JSON.stringify(this.secrets ?? {})), { mode: 0o600 });
     });
-    return this.writing;
+    this.writing = write;
+    return write;
   }
 
   async secret<T>(key: string): Promise<T | null> {

@@ -312,6 +312,13 @@ describe("two routes: effort", () => {
     expect(easy! * 1000).toBeCloseTo(300, 0);
     expect(hard! * 1000).toBeCloseTo(330, 0);
   });
+  it("keeps the highest beat of a zone in that zone", () => {
+    const course = { dist: Array.from({ length: 13 }, (_, i) => i * 100), time: Array.from({ length: 13 }, (_, i) => i * 10) };
+    const zones = [{ fromBpm: null, toBpm: 129 }, { fromBpm: 130, toBpm: null }];
+    const pace = paceInZones(course, course.dist.map(() => 129), null, zones, 60);
+    expect(pace[0]).not.toBeNull();
+    expect(pace[1]).toBeNull();
+  });
   it("picks the heart rate both held longest", () => {
     // One held 140 throughout, the other 150: the band both sat in is centred between them.
     const steady = hr.map(() => 140), other = hr.map(() => 150);

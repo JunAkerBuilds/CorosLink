@@ -62,6 +62,7 @@ import { navigate, useRouteParams } from "../router";
 import { shrinkOversizedPictures } from "../studioImageLimit";
 import { backButtonTried, downloadBin, markBackButtonTried, downloadEditable, downloadFinal, openProject, said, saveProject, type OfficialFrames, type StoredProject } from "../studio";
 import { useAutomationHost } from "../useAutomationHost";
+import { createSaveQueue } from "../saveQueue";
 import "./studio.css";
 
 // Watchmaker, the AI tab, loads only when it's opened.
@@ -219,18 +220,26 @@ export default function StudioEditor() {
   const undo = () => setDoc((d) => (d.now && d.past.length ? (dirty.current = true, { now: d.past[d.past.length - 1], past: d.past.slice(0, -1), future: [d.now, ...d.future] }) : d));
   const redo = () => setDoc((d) => (d.now && d.future.length ? (dirty.current = true, { now: d.future[0], past: [...d.past, d.now], future: d.future.slice(1) }) : d));
 
-  // Saves a moment after the last change, with a fresh picture for the home page.
+  // Saves a moment after the last change, with a fresh picture for the home page. Saves are serialised so a slow
+  // older render/save can't finish after a newer one and overwrite it; only the newest save updates the status.
+  const saveQueue = useRef(createSaveQueue()).current;
+  const saveRun = useRef(0);
   const saveNow = useCallback(async (snapshot: Snapshot) => {
     if (!source) return;
+    const run = ++saveRun.current;
     setSaving("saving");
-    try {
-      const previewDataUrl = await renderFace(source, snapshot.design, "current", 320).catch(() => undefined);
-      // Snapshots of the fonts the face names, so it draws the same on a computer without them.
-      const design = await attachWatchfaceFontSnapshots(snapshot.design).catch(() => snapshot.design);
-      await saveProject(id, { name: snapshot.name.trim() || "Untitled face", design, previewDataUrl });
-      setSaving("saved");
-    } catch { setSaving("failed"); }
-  }, [id, source]);
+    await saveQueue(async () => {
+      try {
+        const previewDataUrl = await renderFace(source, snapshot.design, "current", 320).catch(() => undefined);
+        // Snapshots of the fonts the face names, so it draws the same on a computer without them.
+        const design = await attachWatchfaceFontSnapshots(snapshot.design).catch(() => snapshot.design);
+        await saveProject(id, { name: snapshot.name.trim() || "Untitled face", design, previewDataUrl });
+        if (run === saveRun.current) setSaving("saved");
+      } catch {
+        if (run === saveRun.current) setSaving("failed");
+      }
+    });
+  }, [id, source, saveQueue]);
   useEffect(() => {
     if (!doc.now || !dirty.current) return;
     setSaving("saving");

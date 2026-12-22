@@ -58,6 +58,8 @@ const layerName = (layer: MapPackage["layer"]) => (layer === "topo" ? "Topo" : "
 export class PackagesService {
   private readonly cache: PackageCache;
   private readonly jobs = new Map<string, Job>();
+  /** Downloads whose lookup is still in flight, so two requests for the same package can't both start one. */
+  private readonly starting = new Set<string>();
   private readonly manifests = new Map<number, { at: number; manifest: MapManifest }>();
   private install: CopyProgress | undefined;
   private installing: { controller: AbortController; ids: string[] } | null = null;
@@ -185,13 +187,20 @@ export class PackagesService {
     if (this.cache.get(id)) return null;
     const existing = this.jobs.get(id);
     if (existing && (existing.state === "queued" || existing.state === "downloading")) return null;
-    const hit = await this.lookup(id);
-    if (!hit) return problem(t("That map package isn't in COROS's list."), "notFound", 404);
-    if (!isOfficialUrl(hit.pkg.url)) return problem(t("Only COROS's own map downloads can be used."), "notOfficial");
-    const resumed = await this.cache.partialOf(id);
-    this.jobs.set(id, { packageId: id, state: "queued", receivedBytes: resumed, totalBytes: hit.pkg.sizeBytes, pkg: hit.pkg, region: hit.region });
-    this.pump();
-    return null;
+    // Guard before the awaits below: two taps on Download must not race and overwrite each other's job.
+    if (this.starting.has(id)) return null;
+    this.starting.add(id);
+    try {
+      const hit = await this.lookup(id);
+      if (!hit) return problem(t("That map package isn't in COROS's list."), "notFound", 404);
+      if (!isOfficialUrl(hit.pkg.url)) return problem(t("Only COROS's own map downloads can be used."), "notOfficial");
+      const resumed = await this.cache.partialOf(id);
+      this.jobs.set(id, { packageId: id, state: "queued", receivedBytes: resumed, totalBytes: hit.pkg.sizeBytes, pkg: hit.pkg, region: hit.region });
+      this.pump();
+      return null;
+    } finally {
+      this.starting.delete(id);
+    }
   }
 
   private pump(): void {
@@ -261,6 +270,8 @@ export class PackagesService {
     if (this.installing?.ids.includes(id)) return problem(t("This map is going to the watch. Cancel that first."), "busy", 409);
     const job = this.jobs.get(id);
     if (job?.controller) { job.controller.abort(); await this.settled.get(id); }
+    // An install may have claimed this package while the cancel above waited.
+    if (this.installing?.ids.includes(id)) return problem(t("This map is going to the watch. Cancel that first."), "busy", 409);
     this.jobs.delete(id);
     await this.cache.remove(id);
     this.watchCache = null;
@@ -279,70 +290,76 @@ export class PackagesService {
     const records = ids.map((id) => this.cache.get(id));
     if (records.some((r) => !r)) return problem(t("That map isn't downloaded yet."), "notCached", 404);
     const drive = this.host.drive();
-    const watch = await drive.watch();
-    if (!watch) return problem(t("Plug in your watch first."), "noWatch", 409);
-    const { folder } = mapFolderOf(watch.root, watch.model);
-    assertNotOwnFolder(this.host.folder, folder);
-    const zips = records.map((r) => ({
-      file: this.cache.fileOf(r!.packageId),
-      label: `${regionName(r!.region)} ${layerName(r!.layer)}`,
-    }));
-    for (const z of zips) assertNotOwnFolder(z.file, folder);
-    const label = zips.length === 1 ? zips[0].label : t("{n} map packages", { n: zips.length });
-
     const controller = new AbortController();
+    // Claim the install before awaiting the watch: two requests arriving together must not both start copying.
     this.installing = { controller, ids };
-    const prepare = async (): Promise<PlanTotals> => {
-      // A copy cut short (a crash, an unplugged watch) can leave unfinished files behind: cleared first.
-      const cleared = await clearLeftovers(folder);
-      if (cleared) this.host.log?.(`Removed ${cleared} unfinished map file(s) from the watch.`);
-      const totals = await plan(zips.map((z) => z.file), folder, controller.signal, {
-        check,
-        onChecked: (read, total) => { if (this.install?.state === "checking") Object.assign(this.install, { copiedBytes: read, totalBytes: total }); },
-      });
-      const free = watch.freeBytes ?? freeSpace(watch.root);
-      if (free !== undefined && totals.neededBytes > free) {
-        throw new InstallProblem(t("The watch needs {needed} free for these maps and has {free}. Remove some maps or music first.", { needed: gb(totals.neededBytes), free: gb(free) }), "noSpace");
-      }
-      return totals;
-    };
-    const copying = (totals: PlanTotals): CopyProgress => ({ state: "copying", label, copiedBytes: 0, totalBytes: totals.bytes, files: totals.files, filesDone: 0, ...(check ? { checked: true } : {}) });
-
-    if (check) {
-      // Reading every file back takes minutes: answered now, followed on the status.
-      this.install = { state: "checking", label, copiedBytes: 0, totalBytes: 0, files: 0, filesDone: 0, checked: true };
-      this.installDone = (async () => {
-        let totals: PlanTotals;
-        try {
-          totals = await prepare();
-        } catch (error) {
-          this.installing = null;
-          const cancelled = controller.signal.aborted;
-          if (!cancelled) this.host.log?.(`Map check failed: ${String(error)}`);
-          this.install = cancelled ? { ...this.install!, state: "cancelled", message: t("Transfer cancelled.") }
-            : { ...this.install!, state: "failed", message: watchWriteMessage(error) };
-          return;
-        }
-        this.install = copying(totals);
-        await this.copy(drive, zips, folder, controller, totals.replace);
-      })();
-      return null;
-    }
-
-    this.install = { state: "copying", label, copiedBytes: 0, totalBytes: 0, files: 0, filesDone: 0, message: t("Checking what the watch already has") };
-    let totals;
     try {
-      totals = await prepare();
+      const watch = await drive.watch();
+      if (!watch) { this.installing = null; return problem(t("Plug in your watch first."), "noWatch", 409); }
+      const { folder } = mapFolderOf(watch.root, watch.model);
+      assertNotOwnFolder(this.host.folder, folder);
+      const zips = records.map((r) => ({
+        file: this.cache.fileOf(r!.packageId),
+        label: `${regionName(r!.region)} ${layerName(r!.layer)}`,
+      }));
+      for (const z of zips) assertNotOwnFolder(z.file, folder);
+      const label = zips.length === 1 ? zips[0].label : t("{n} map packages", { n: zips.length });
+
+      const prepare = async (): Promise<PlanTotals> => {
+        // A copy cut short (a crash, an unplugged watch) can leave unfinished files behind: cleared first.
+        const cleared = await clearLeftovers(folder);
+        if (cleared) this.host.log?.(`Removed ${cleared} unfinished map file(s) from the watch.`);
+        const totals = await plan(zips.map((z) => z.file), folder, controller.signal, {
+          check,
+          onChecked: (read, total) => { if (this.install?.state === "checking") Object.assign(this.install, { copiedBytes: read, totalBytes: total }); },
+        });
+        const free = watch.freeBytes ?? freeSpace(watch.root);
+        if (free !== undefined && totals.neededBytes > free) {
+          throw new InstallProblem(t("The watch needs {needed} free for these maps and has {free}. Remove some maps or music first.", { needed: gb(totals.neededBytes), free: gb(free) }), "noSpace");
+        }
+        return totals;
+      };
+      const copying = (totals: PlanTotals): CopyProgress => ({ state: "copying", label, copiedBytes: 0, totalBytes: totals.bytes, files: totals.files, filesDone: 0, ...(check ? { checked: true } : {}) });
+
+      if (check) {
+        // Reading every file back takes minutes: answered now, followed on the status.
+        this.install = { state: "checking", label, copiedBytes: 0, totalBytes: 0, files: 0, filesDone: 0, checked: true };
+        this.installDone = (async () => {
+          let totals: PlanTotals;
+          try {
+            totals = await prepare();
+          } catch (error) {
+            this.installing = null;
+            const cancelled = controller.signal.aborted;
+            if (!cancelled) this.host.log?.(`Map check failed: ${String(error)}`);
+            this.install = cancelled ? { ...this.install!, state: "cancelled", message: t("Transfer cancelled.") }
+              : { ...this.install!, state: "failed", message: watchWriteMessage(error) };
+            return;
+          }
+          this.install = copying(totals);
+          await this.copy(drive, zips, folder, controller, totals.replace);
+        })();
+        return null;
+      }
+
+      this.install = { state: "copying", label, copiedBytes: 0, totalBytes: 0, files: 0, filesDone: 0, message: t("Checking what the watch already has") };
+      let totals;
+      try {
+        totals = await prepare();
+      } catch (error) {
+        this.installing = null;
+        this.install = error instanceof InstallProblem && error.code === "cancelled"
+          ? { ...this.install, state: "cancelled", message: t("Transfer cancelled.") } : undefined;
+        if (error instanceof InstallProblem && error.code === "cancelled") return null;
+        throw error;
+      }
+      this.install = copying(totals);
+      void this.copy(drive, zips, folder, controller, totals.replace);
+      return null;
     } catch (error) {
-      this.installing = null;
-      this.install = error instanceof InstallProblem && error.code === "cancelled"
-        ? { ...this.install, state: "cancelled", message: t("Transfer cancelled.") } : undefined;
-      if (error instanceof InstallProblem && error.code === "cancelled") return null;
+      if (this.installing?.controller === controller) this.installing = null;
       throw error;
     }
-    this.install = copying(totals);
-    void this.copy(drive, zips, folder, controller, totals.replace);
-    return null;
   }
 
   /** Resolves when the running install ends; for tests. */

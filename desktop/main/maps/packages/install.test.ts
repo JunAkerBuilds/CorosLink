@@ -22,13 +22,13 @@ function region(dir: string, top = "map") {
 }
 
 describe("installing map packages over USB", () => {
-  it("counts only the bytes still needed: same-size files are skipped, a short one counts its difference", async () => {
+  it("counts the bytes still needed, a replaced file needing its full size beside the old one", async () => {
     const dir = temp(), zip = region(dir), watchMap = path.join(dir, "watch", "map");
     mkdirSync(path.join(watchMap, "VSM", "023"), { recursive: true });
     writeFileSync(path.join(watchMap, "VSM", "023", "S1.t"), tile(100));
     writeFileSync(path.join(watchMap, "VSM", "023", "S2.t"), tile(50));
     const totals = await plan([zip], watchMap);
-    expect(totals).toEqual({ files: 2, bytes: 500, neededBytes: 150 + 300, skipped: 1, replace: new Set() });
+    expect(totals).toEqual({ files: 2, bytes: 500, neededBytes: 200 + 300, skipped: 1, replace: new Set() });
   });
 
   it("unpacks the zip's map folder into the watch's own Map folder, skipping what's there", async () => {
@@ -106,7 +106,7 @@ describe("installing map packages over USB", () => {
 
     const read: number[] = [];
     const totals = await plan([zip], watchMap, undefined, { check: true, onChecked: (n, total) => { read.push(n); expect(total).toBe(600); } });
-    expect(totals).toMatchObject({ files: 1, bytes: 200, neededBytes: 0, skipped: 2 });
+    expect(totals).toMatchObject({ files: 1, bytes: 200, neededBytes: 200, skipped: 2 });
     expect([...totals.replace]).toEqual([stale.toLowerCase()]);
     expect(read.at(-1)).toBe(600);
 

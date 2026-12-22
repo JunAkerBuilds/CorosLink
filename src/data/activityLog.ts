@@ -33,5 +33,6 @@ export async function loadActivityLog(asked: string | null): Promise<Loaded<LogD
  * `HubSessionEndedError`, and for a COROS region whose upload isn't connected, `NotWiredError`.
  */
 export async function logActivity(activity: ManualActivity): Promise<void> {
-  await hubRequest<{ importId: string }>("activities", { method: "POST", body: { ...activity, timezone: timezoneQuarters() } });
+  // The importer wants the offset where the activity took place, not where the athlete is logging it now.
+  await hubRequest<{ importId: string }>("activities", { method: "POST", body: { ...activity, timezone: timezoneQuarters(new Date(activity.startTimeIso)) } });
 }

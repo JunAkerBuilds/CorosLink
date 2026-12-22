@@ -115,20 +115,20 @@ export function dial(eatenKcal: number, targetKcal: number, activeKcal: number, 
   return { filled: petalsLit(r.progress, eatenKcal >= 0.5, count), moved, over: Math.round(r.left) < 0, count };
 }
 
-/** Rounds halves to the even neighbour, so the four meal shares add back up to the day's target. */
-function roundHalfEven(v: number): number {
-  const f = Math.floor(v);
-  const diff = v - f;
-  if (Math.abs(diff - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
-  return Math.round(v);
-}
-
 export const MEAL_SHARE: Record<MealKey, number> = { breakfast: 0.25, lunch: 0.35, dinner: 0.3, snack: 0.1 };
+const MEAL_KEYS: readonly MealKey[] = ["breakfast", "lunch", "dinner", "snack"];
 
-/** A meal's share of the day's energy target, to the nearest 5 kcal. */
+/** A meal's share of the day's energy target, to the nearest 5 kcal; the four shares add back up to the target. */
 export function mealTargetKcal(meal: MealKey, dayTarget: number): number {
   if (!(dayTarget > 0)) return 0;
-  return roundHalfEven((dayTarget * MEAL_SHARE[meal]) / 5) * 5;
+  // Largest-remainder apportionment in 5 kcal units: each meal's exact share, then the left-over units to the largest fractions.
+  const exact = MEAL_KEYS.map((key) => (dayTarget * MEAL_SHARE[key]) / 5);
+  const units = exact.map((v) => Math.floor(v + 1e-9));
+  const total = Math.round(dayTarget / 5);
+  let left = Math.max(0, total - units.reduce((a, b) => a + b, 0));
+  const order = MEAL_KEYS.map((_, i) => i).sort((a, b) => (exact[b] - units[b]) - (exact[a] - units[a]) || b - a);
+  for (let i = 0; left > 0; i++, left--) units[order[i % order.length]]++;
+  return units[MEAL_KEYS.indexOf(meal)] * 5;
 }
 
 export function burnedKcal(burn: DayBurn): number {

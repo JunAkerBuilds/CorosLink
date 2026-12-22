@@ -189,9 +189,9 @@ function paceWhile(c: Course, hr: readonly number[], elevation: readonly number[
 export const paceAtHeartRate = (c: Course, hr: readonly number[], elevation: readonly number[] | null | undefined, bpm: number, band = 5, least = 180): number | null =>
   paceWhile(c, hr, elevation, (v) => Math.abs(v - bpm) <= band, least);
 
-/** Seconds a metre, as if flat, in each heart-rate zone (bounds open where null); null where under `least` seconds. */
+/** Seconds a metre, as if flat, in each heart-rate zone (open where null; `toBpm` is the zone's highest beat, inclusive). */
 export function paceInZones(c: Course, hr: readonly number[], elevation: readonly number[] | null | undefined, zones: readonly { fromBpm: number | null; toBpm: number | null }[], least = 60): (number | null)[] {
-  return zones.map((z) => paceWhile(c, hr, elevation, (v) => (z.fromBpm == null || v >= z.fromBpm) && (z.toBpm == null || v < z.toBpm), least));
+  return zones.map((z) => paceWhile(c, hr, elevation, (v) => (z.fromBpm == null || v >= z.fromBpm) && (z.toBpm == null || v < z.toBpm + 1), least));
 }
 
 /* ───────────── Ahead or behind ───────────── */

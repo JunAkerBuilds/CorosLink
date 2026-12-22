@@ -165,13 +165,18 @@ export interface RulesHost {
 export const SETS_RULE = 2;
 
 /**
- * The running dynamics a run's detail carries (activityItems' streams): 1 adds ground contact, vertical oscillation
- * and stride length. Details made before carry none, so each run's is read again from its FIT file once (`fillDynamics`).
+ * The streams a detail carries only from a FIT file read here (activityItems' streams): 1 adds the running dynamics
+ * (ground contact, vertical oscillation, stride length); 2 the watch's clock along a distance axis (`elapsedS`), which
+ * best efforts are timed by. A detail made before carries none of them, so each run's or swim's is read again from its
+ * FIT file once (`fillDynamics`).
  */
-export const DYNAMICS_RULE = 1;
-const DYNAMICS = ["groundContactMs", "verticalOscillationCm", "strideM"] as const;
-/** The sports the activity page charts running dynamics for. */
-const RUNS = new Set<string>(["run", "indoorRun", "trailRun", "track"]);
+export const DYNAMICS_RULE = 2;
+const FIT_STREAMS = ["groundContactMs", "verticalOscillationCm", "strideM", "elapsedS"] as const;
+/**
+ * The sports those streams are read again for: the runs the activity page charts running dynamics for, and swims,
+ * whose best efforts are timed by the clock too.
+ */
+const FIT_STREAM_SPORTS = new Set<string>(["run", "indoorRun", "trailRun", "track", "poolSwim", "openWater"]);
 
 /** The same numbers in the same order. */
 function sameNumbers(a: unknown, b: unknown): boolean {
@@ -332,24 +337,24 @@ export class ActivityRules {
   }
 
   /**
-   * A run whose detail has charts and none of the running dynamics, with a FIT file here (`files`, the FIT folder's
-   * names): the file, to read them from. The file is looked for first, so a history synced from a phone, with no FIT
-   * files here, never has its details read on the main thread.
+   * A run or swim whose detail has charts without all of the FIT file's streams, with a FIT file here (`files`, the
+   * FIT folder's names): the file, to read them from. The file is looked for first, so a history synced from a phone,
+   * with no FIT files here, never has its details read on the main thread.
    */
   private dynamicsFile(a: { id: string; body: Body }, files: ReadonlySet<string>): string | null {
-    if (!RUNS.has(String(a.body.sport))) return null;
+    if (!FIT_STREAM_SPORTS.has(String(a.body.sport))) return null;
     const file = this.fit(a.id);
     if (!file || !files.has(`${a.id}.fit`)) return null;
     const streams = this.store.get("activity.detail", a.id)?.streams as Body | undefined;
-    if (!streams || !Array.isArray(streams.x) || DYNAMICS.some((k) => streams[k] !== undefined)) return null;
+    if (!streams || !Array.isArray(streams.x) || FIT_STREAMS.every((k) => streams[k] !== undefined)) return null;
     return file;
   }
 
   /**
-   * Under a newer DYNAMICS_RULE, once at launch: every run whose detail came without the running dynamics (made before
-   * they were sent) gets them from its FIT file, read off the main thread (`parse`: the FIT worker), one at a time.
-   * They're added to the detail as it is, and only onto the same samples, so a detail made from another recording keeps
-   * its own charts. The number of runs that got them.
+   * Under a newer DYNAMICS_RULE, once at launch: every run or swim whose detail came without some of the FIT file's
+   * streams (made before they were sent) gets the missing ones from its FIT file, read off the main thread (`parse`: the
+   * FIT worker), one at a time. They're added to the detail as it is, and only onto the same samples, so a detail made
+   * from another recording keeps its own charts. The number of activities that got any.
    */
   async fillDynamics(parse: (request: { fit: Uint8Array; sport: string }) => Promise<Body | null>): Promise<number> {
     if (this.dynamicsRule >= DYNAMICS_RULE) return 0;
@@ -365,14 +370,14 @@ export class ActivityRules {
         // Read again: the detail may have changed while the file was parsed.
         const had = this.store.get("activity.detail", a.id);
         const streams = had?.streams as Body | undefined;
-        if (!had || !streams || !made || !sameNumbers(made.x, streams.x) || DYNAMICS.some((k) => streams[k] !== undefined)) continue;
-        const added = Object.fromEntries(DYNAMICS.flatMap((k) => (Array.isArray(made[k]) ? [[k, made[k]]] : [])));
+        if (!had || !streams || !made || !sameNumbers(made.x, streams.x)) continue;
+        const added = Object.fromEntries(FIT_STREAMS.flatMap((k) => (streams[k] === undefined && Array.isArray(made[k]) ? [[k, made[k]]] : [])));
         if (!Object.keys(added).length) continue;
         this.store.write([{ collection: "activity.detail", id: a.id, body: { ...had, streams: { ...streams, ...added } } }]);
         got++;
       } catch (e) {
         failed = true;
-        this.host.log?.(`Running dynamics weren't read from a FIT file (${e instanceof Error ? e.name : "error"})`);
+        this.host.log?.(`A FIT file's streams weren't read again (${e instanceof Error ? e.name : "error"})`);
       }
     }
     // A pass cut short is made again at the next launch; a whole one is kept.

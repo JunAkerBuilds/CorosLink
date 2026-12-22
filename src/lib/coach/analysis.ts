@@ -617,17 +617,20 @@ export function effortsIn(items: AthleteItems, list: readonly NativeActivity[], 
   const byD = distances.map(() => [] as Effort[]), byT = durations.map(() => [] as Effort[]);
   let searched = 0, powered = false, spacing = 0;
   for (const a of list) {
-    const t = trackOf(items, a);
+    // Timed by the watch's clock, stops included, as COROS and Strava time a best effort.
+    const t = trackOf(items, a, true);
     if (!t) continue;
-    const pre = prefixes(t);
+    // Power is over moving time: across a stop the clock would stretch one reading over the whole wait.
+    const riding = t.power ? trackOf(items, a) ?? t : t, power = prefixes(riding);
+    const pre = { ...prefixes(t), pwOf: power.pwOf };
     if (pre.m < 2) continue;
     searched++;
     spacing = Math.max(spacing, (t.time[pre.m - 1] - t.time[0]) / (pre.m - 1));
     distances.forEach((d, k) => { const e = bestOver(t, a, pre, d); if (e) byD[k].push(e); });
     if (durations.length) {
-      const byPower = pre.hasPower && fam === "ride";
+      const byPower = power.hasPower && fam === "ride";
       powered ||= byPower;
-      durations.forEach((s, k) => { const e = bestFor(t, a, pre, s, byPower); if (e) byT[k].push(e); });
+      durations.forEach((s, k) => { const e = byPower ? bestFor(riding, a, power, s, true) : bestFor(t, a, pre, s, false); if (e) byT[k].push(e); });
     }
   }
   return { byD, byT, searched, powered, spacing };

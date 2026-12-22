@@ -96,6 +96,45 @@ describe("personal bests on desktop", () => {
     expect(computeBests([walk, hike, ride, future, glitch], details, NOW)).toEqual([]);
   });
 
+  it("times a best effort by the watch's clock, stops included, as COROS and Strava do, and leaves treadmill runs out", () => {
+    // 5 km at 4 m/s (1250 s running) with a 60 s stop at 2.5 km: the speed alone would say 1250 s, the clock 1310 s.
+    const steps = 50, x = Array.from({ length: steps + 1 }, (_, i) => (5000 * i) / steps);
+    const elapsedS = x.map((m) => m / 4 + (m > 2500 ? 60 : 0));
+    const stopped: ActivityDetailBody = { streams: { axis: "distance", x, speedMps: x.map(() => 4), elapsedS } };
+    const run = runAct("clock", at(2026, 10, 16), { distanceMeters: 5000, durationSeconds: 1250 });
+    expect(activityEfforts(run, stopped).find((e) => e.name === "5K")?.seconds).toBe(1310);
+    // A recording without the clock (a phone's) is still timed from its speed.
+    expect(activityEfforts(run, distStream(5000, 4)).find((e) => e.name === "5K")?.seconds).toBe(1250);
+    // A clock that goes backwards isn't one: the speed is used instead.
+    const broken = { streams: { ...stopped.streams!, elapsedS: elapsedS.map((t, i) => (i === 10 ? 0 : t)) } };
+    expect(activityEfforts(run, broken).find((e) => e.name === "5K")?.seconds).toBe(1250);
+    // As on COROS, only Run, Track Run and Trail Run set personal bests: not a treadmill run.
+    const treadmill = runAct("tm", at(2026, 10, 17), { sport: "indoorRun", distanceMeters: 5000, durationSeconds: 1000 });
+    expect(activityEfforts(treadmill, distStream(5000, 5))).toEqual([]);
+    expect(computeBests([run, treadmill], new Map([["clock", stopped], ["tm", distStream(5000, 5)]]), NOW).find((b) => b.name === "5K")).toMatchObject({ seconds: 1310, activityId: "clock" });
+    // The activity page's best efforts use the same clock, so it never says a run beat a best it didn't.
+    const rows = effortsFor(activityFromNative("clock", run)!, stopped, null, undefined);
+    expect(rows.find((r) => r.what === "5 km")?.value).toMatch(/^21:50/);
+  });
+
+  it("sends the watch's clock to the off-thread worker with the rest of a slim job", async () => {
+    const x = Array.from({ length: 51 }, (_, i) => i * 100);
+    const detail: ActivityDetailBody = { streams: { axis: "distance", x, speedMps: x.map(() => 4), elapsedS: x.map((m) => m / 4 + (m > 2500 ? 60 : 0)), hr: x.map(() => 150) } };
+    const acts = Array.from({ length: 8 }, (_, i) => runAct(`c${i}`, at(2026, 10, i + 1), { distanceMeters: 5000, durationSeconds: 1250 }));
+    const view = makeView({ activity: acts.map((a) => ({ id: a.id, version: 1, body: a })), "activity.detail": acts.map((a) => ({ id: a.id, version: 1, body: detail })) });
+    const seen: unknown[] = [];
+    setBestsBatchRunner(async (jobs) => {
+      for (const j of jobs) seen.push(j.detail);
+      return Object.fromEntries(jobs.map((j) => [j.id, activityEfforts(j.activity, j.detail)]));
+    });
+    try {
+      expect((await bestsFromViewAsync(view, NOW)).find((b) => b.name === "5K")?.seconds).toBe(1310);
+      expect(Object.keys((seen[0] as { streams: object }).streams).sort()).toEqual(["axis", "elapsedS", "speedMps", "x"]);
+    } finally {
+      setBestsBatchRunner(null);
+    }
+  });
+
   it("picks all-time bests across years rather than only this month, breaking ties to the earlier day", () => {
     const oldFast = runAct("old-2024", at(2024, 4, 14), { distanceMeters: 10000, durationSeconds: 2400 });
     const tieLater = runAct("tie-2025", at(2025, 3, 2), { distanceMeters: 5000, durationSeconds: 1200 });

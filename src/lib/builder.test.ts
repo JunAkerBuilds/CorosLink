@@ -270,6 +270,14 @@ describe("edits", () => {
     expect(fitToSport(run, "run", ids())).toBe(run);
   });
 
+  it("keeps a step's name when moving sport and in the first builder's steps", () => {
+    const named: BuilderDoc = { name: "Strides", sport: "run", description: "", items: [
+      { type: "step", id: "a", kind: "training", target: "distance", meters: 1000, intensity: { kind: "none" }, name: "Strides" },
+    ] };
+    expect(fitToSport(named, "bike", ids()).items[0]).toMatchObject({ name: "Strides" });
+    expect(docToLegacy(named)![0]).toMatchObject({ label: "Strides" });
+  });
+
   it("starts the grades again in another system", () => {
     const fresh = newDoc("indoorClimb", three());
     // A fixed grade starts again; the relative grades a new climb opens with stay as they are.

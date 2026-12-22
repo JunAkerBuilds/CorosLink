@@ -217,6 +217,11 @@ export interface ActivityDetailBody {
     groundContactMs?: (number | null)[];
     verticalOscillationCm?: (number | null)[];
     strideM?: (number | null)[];
+    /**
+     * Along a distance axis, the watch's clock at each sample: seconds from the first, pauses and stops included, from
+     * the FIT files read on this computer (phones don't send it yet). Best efforts are timed by it, as COROS times them.
+     */
+    elapsedS?: number[];
   };
   /** `[latitude, longitude]` pairs. */
   route?: [number, number][];

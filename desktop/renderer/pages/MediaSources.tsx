@@ -16,6 +16,15 @@ import { tabStore } from "../mediaInput";
 import { clock } from "../mediaRows";
 
 const said = (e: unknown) => (e instanceof MediaProblem || e instanceof Error ? e.message : t("That didn't work."));
+const EPISODES_PER_PAGE = 50;
+/** Fresh states for every loaded page of a show, keyed by episode id. */
+async function loadedEpisodePages(id: string, loaded: number): Promise<Map<string, Episode>> {
+  const offsets = Array.from({ length: Math.max(1, Math.ceil(loaded / EPISODES_PER_PAGE)) }, (_, i) => i * EPISODES_PER_PAGE);
+  const pages = await Promise.all(offsets.map((offset) => readShow(id, offset)));
+  return new Map(pages.flatMap((r) => r.show.page).map((e) => [e.id, e]));
+}
+const withFreshEpisodes = (old: ShowDetail | null, id: string, fresh: Map<string, Episode>): ShowDetail | null =>
+  old && old.id === id ? { ...old, page: old.page.map((e) => fresh.get(e.id) ?? e) } : old;
 const LABEL: Record<SourceName, string> = { spotify: "Spotify", ytmusic: "YouTube Music", apple: "Apple Music" };
 /** "Send to watch when downloaded", remembered per service. */
 const toWatchStore = createStore<Partial<Record<SourceName, boolean>>>("media.toWatch", {});
@@ -365,16 +374,12 @@ export function PodcastsPanel() {
       if (r.shows[0]) open(r.shows[0].id); else setShow(null);
     }, fail);
   };
-  // Episode states follow their downloads.
+  // Episode states follow their downloads, including the pages loaded with "Load 50 more".
   const active = jobs.some((j) => j.state === "waiting" || j.state === "working");
   const showId = show?.id, loaded = show?.page.length ?? 0;
   useEffect(() => {
     if (!showId || !active) return;
-    const timer = setInterval(() => void readShow(showId, 0).then((r) => setShow((old) => {
-      if (!old || old.id !== showId) return old;
-      const fresh = new Map(r.show.page.map((e) => [e.id, e]));
-      return { ...old, page: old.page.map((e) => fresh.get(e.id) ?? e) };
-    }), () => {}), 1500);
+    const timer = setInterval(() => void loadedEpisodePages(showId, loaded).then((fresh) => setShow((old) => withFreshEpisodes(old, showId, fresh)), () => {}), 1500);
     return () => clearInterval(timer);
   }, [showId, active, loaded]);
   // A click anywhere else closes the parts menu.
@@ -387,18 +392,24 @@ export function PodcastsPanel() {
 
   const download = (episode: string) => {
     if (!show) return;
+    const id = show.id, count = show.page.length;
     setProblem(null);
-    void downloadEpisode(show.id, episode).then(() => readDownloads().then((d) => setJobs(d.jobs)), fail);
+    void downloadEpisode(id, episode).then(async () => {
+      const d = await readDownloads();
+      setJobs(d.jobs);
+      const fresh = await loadedEpisodePages(id, count);
+      setShow((old) => withFreshEpisodes(old, id, fresh));
+    }, fail);
   };
   /** Splits an episode into short parts in Audiobooks, where it's sent from and "I'm here" works. */
   const split = (episode: string, minutes: number) => {
     if (!show) return;
+    const id = show.id, count = show.page.length;
     setProblem(null); setCutting(null);
-    void splitEpisode(show.id, episode, { mode: "minutes", minutes }).then(() => readShow(show.id, 0).then((r) => setShow((old) => {
-      if (!old || old.id !== show.id) return old;
-      const fresh = new Map(r.show.page.map((e) => [e.id, e]));
-      return { ...old, page: old.page.map((e) => fresh.get(e.id) ?? e) };
-    })), fail);
+    void splitEpisode(id, episode, { mode: "minutes", minutes }).then(async () => {
+      const fresh = await loadedEpisodePages(id, count);
+      setShow((old) => withFreshEpisodes(old, id, fresh));
+    }, fail);
   };
 
   return (<>

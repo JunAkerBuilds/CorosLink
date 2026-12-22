@@ -318,7 +318,7 @@ export function hubEntries(days: readonly HubCalendarDay[]): CalendarEntry[] {
  * A Hub failure is thrown, never papered over with sample data.
  */
 export async function loadCalendar(): Promise<Loaded<CalendarData>> {
-  const [session, view] = await Promise.all([hubSession().catch(() => null), syncView()]);
+  const [session, view] = await Promise.all([hubSession(), syncView()]);
   const hub = session?.state === "signedIn";
   if (!hub && !view) return fromSample(sampleCalendar);
   const now = new Date();

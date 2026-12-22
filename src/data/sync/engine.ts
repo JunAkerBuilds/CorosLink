@@ -184,7 +184,8 @@ async function pass(): Promise<void> {
       invalidate();
       dirty = true;
     }
-    while (remote.cursor > state.cursor) {
+    let more = false;
+    while (remote.cursor > state.cursor || more) {
       const page = await call<PullPage>(`/api/sync?since=${state.cursor}&limit=500`);
       if (status.viewer?.id !== viewer.id) return;
       if (page.cursor < state.cursor) {
@@ -202,7 +203,9 @@ async function pass(): Promise<void> {
       for (const item of page.items) dirtyRows?.add(keyOf(item.collection, item.id));
       if (applied.changed) invalidate(applied.collections);
       dirty = true;
-      if (!page.more) break;
+      // Keep reading while the server says more pages are waiting, even if the status cursor was already passed.
+      more = page.more;
+      if (!more) break;
       if (state.cursor === before) throw new SyncError("INVALID_SYNC", t(WORDS.INVALID_SYNC));
     }
     const waiting = Object.values(state.unsent).filter((e) => !state.invalid?.[keyOf(e.collection, e.id)]);

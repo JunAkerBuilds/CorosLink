@@ -140,6 +140,11 @@ describe("petals", () => {
     expect(shares.reduce((a, b) => a + b)).toBe(2450);
     expect(mealTargetKcal("lunch", 2000)).toBe(700);
     expect(mealTargetKcal("lunch", 0)).toBe(0);
+    for (const target of [1005, 2030, 2500]) {
+      const four = (["breakfast", "lunch", "dinner", "snack"] as const).map((m) => mealTargetKcal(m, target));
+      expect(four.reduce((a, b) => a + b), `target ${target}`).toBe(target);
+      expect(four.every((v) => v >= 0)).toBe(true);
+    }
   });
 });
 

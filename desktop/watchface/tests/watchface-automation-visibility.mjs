@@ -16,7 +16,7 @@ const {
 } = commandsModule;
 const { resolveWatchfaceModeDesign } = displayModesModule;
 const { deriveEditorLayers } = editorModelModule;
-const { deriveDesignDetails } = composeModule;
+const { deriveDesignDetails, minimumWatchFaceVersion } = composeModule;
 
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
 
@@ -435,6 +435,24 @@ assert.ok(
   deriveEditorLayers(maskDetails, maskSlash).some((layer) => layer.id === "arcCut"),
   "a progress mask gets its own Arc cut overlay layer"
 );
+{
+  const slashDetails = structuredClone(details);
+  Object.assign(slashDetails.resolutions[0].config, {
+    arc_cut_icon: "icon\\colon.png",
+    english_date_month_rect: "{100,70,300,100,0}",
+    english_date_day_rect: "{100,100,300,130,0}"
+  });
+  const slashSource = value({
+    ...baseDesign,
+    staticSeparators: { ...baseDesign.staticSeparators, dateSlash: { ...baseDesign.staticSeparators.dateSlash, enabled: true } }
+  });
+  const shownTemplateSlash = activeDesign(applyWatchfaceAutomationCommands(
+    slashSource,
+    [{ op: "set_visibility", id: "configAsset:config:arc_cut_icon", visible: true }],
+    { details: slashDetails, mode: "current" }
+  ));
+  assert.equal(shownTemplateSlash.staticSeparators.dateSlash.enabled, false, "showing the template date slash turns the Studio slash off");
+}
 // Without native size a replacement fills the template box; with it the
 // selection (and place_layers) follow the replacement's own pixels.
 const arcCutBounds = (override) => {
@@ -469,5 +487,10 @@ assert.deepEqual(
   assert.equal(deriveEditorLayers(details, hidden, { hiddenBounds: false }).find((l) => l.id === "heartRate")?.bounds, null,
     "hiddenBounds: false leaves a hidden metric without a box");
 }
+
+// Weather, temperature and the modern controls need the archive's version 4; native data sets its own floor.
+assert.equal(minimumWatchFaceVersion(true, 0), 4);
+assert.equal(minimumWatchFaceVersion(false, 2), 2);
+assert.equal(minimumWatchFaceVersion(false, 0), undefined);
 
 console.log("watchface automation visibility tests passed");

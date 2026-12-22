@@ -385,6 +385,17 @@ describe("writing a COROS program", () => {
     rows(program)[0].exerciseType = 5;
     expect(readProgram(program)).toBeNull();
     expect(readProgram({ sportType: 77, exercises: [] })).toBeNull();
+    expect(readProgram({ sportType: 1, exercises: [] })).toBeNull();
+    expect(readProgram({ sportType: 1 })).toBeNull();
+    expect(readProgram({ sportType: 1, exercises: [{ id: "1", isGroup: true, sets: 3 }] })).toBeNull();
+  });
+
+  it("reads a heavy lift from an old kilogram save as kilograms, not grams", () => {
+    const heavy: HubWorkout = { name: "Pull", sport: "strength", description: "", blocks: [
+      { repeats: null, steps: [{ kind: "training", target: "reps", count: 5, intensity: { kind: "weight", low: 120 }, exercise: { id: "2", name: "Deadlift" } }] }] };
+    const program = buildProgram(heavy);
+    rows(program)[0].intensityValue = 120;
+    expect(readProgram(program)?.blocks[0].steps[0].intensity).toEqual({ kind: "weight", low: 120 });
   });
 });
 
@@ -423,6 +434,14 @@ describe("the exercise catalog", () => {
     const catalog = readCatalogAnatomy(answer);
     const legs = (exercise: { id: string; name: string }): HubWorkout => ({ name: "Legs", sport: "strength", description: "", blocks: [{ repeats: null, steps: [
       { kind: "training", target: "reps", count: 8, intensity: { kind: "weight", low: 60 }, exercise, sets: 3 }] }] });
+
+    it("gives Coach and the picker each exercise's muscles and equipment, whole numbers only", () => {
+      const squat = readCatalog(answer).find((e) => e.id === SQUAT);
+      expect(squat).toMatchObject({ name: "Back Squat", muscle: [7, 9], muscleRelevance: [1, 2], equipment: [2] });
+      const odd = readCatalog({ data: [{ id: "7", name: "T7", nameText: "Odd", muscle: ["x", -1], equipment: "2" }] })[0];
+      expect(odd).not.toHaveProperty("muscle");
+      expect(odd).not.toHaveProperty("equipment");
+    });
 
     it("reads each exercise's body parts, muscles and equipment", () => {
       expect(catalog.get(SQUAT)).toEqual({ part: [3], muscle: [7, 9], muscleRelevance: [1, 2], equipment: [2], animationId: 1301 });

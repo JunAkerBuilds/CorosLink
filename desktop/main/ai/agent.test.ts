@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelMessage, ModelRequest } from "@/lib/coach/loop";
-import { agentModel, promptFrom, type AgentDriver } from "./agent";
+import { AGENT_ROUNDS, agentModel, promptFrom, type AgentDriver } from "./agent";
 import { claudeArgs, claudeInput, claudeMcpConfig, parseAuthStatus } from "./claudeCode";
 
 /** Calls a tool on the bridge the way an MCP client does. */
@@ -35,6 +35,23 @@ describe("An agent as a Coach model", () => {
     const second = await model.turn(ask([{ role: "user", content: "How do I look?" }, { role: "assistant", content: first.content }, { role: "user", content: [{ type: "tool_result", tool_use_id: first.calls[0].id, content: "VO2max 58" }] }]));
     expect(seen).toEqual({ content: [{ type: "text", text: "VO2max 58" }], isError: false });
     expect(second).toMatchObject({ stop: "end", text: "You look ready.", inputTokens: 10, outputTokens: 2 });
+  });
+
+  it("lists Coach's look-ups as read-only, so the agent runs them together, and its cards as not", async () => {
+    const card = { ...tool, name: "show_workout" };
+    let listed: { name: string; annotations?: { readOnlyHint?: boolean } }[] = [];
+    const driver: AgentDriver = async (a) => {
+      const response = await fetch(a.bridge.url, { method: "POST", headers: { Authorization: `Bearer ${a.bridge.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+      listed = ((await response.json()) as { result: { tools: typeof listed } }).result.tools;
+      return { text: "Done.", inputTokens: 0, outputTokens: 0 };
+    };
+    await agentModel(driver).turn(ask([{ role: "user", content: "hi" }], { tools: [tool, card], lookUps: new Set(["read_profile"]) }));
+    expect(listed.map((t) => [t.name, t.annotations?.readOnlyHint])).toEqual([["read_profile", true], ["show_workout", undefined]]);
+  });
+
+  it("asks Coach for more rounds, for an agent that runs its look-ups one at a time", () => {
+    expect(agentModel(async () => ({ text: "", inputTokens: 0, outputTokens: 0 })).rounds).toBe(AGENT_ROUNDS);
+    expect(AGENT_ROUNDS).toBeGreaterThan(12);
   });
 
   it("turns away look-ups on Coach's last round", async () => {

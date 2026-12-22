@@ -2,7 +2,7 @@ import { fromSample, fromSynced, type Loaded } from "@/data/core";
 import { ownMeasurements } from "@/data/local/body";
 import { BODY_SAMPLE } from "@/data/sample/body";
 import { newUuid, put, remove, syncView, type SyncView } from "@/data/sync";
-import { bodyFromItems, editsFuelProfile, goalsWithWeight, measurementBody, measurementWrite, movedId, ownMeasurements as typedMeasurements, phoneWeight, profileWithEdit, profileWithWeight } from "@/data/sync/body";
+import { bodyFromItems, editsFuelProfile, goalsWithWeight, measurementBody, measurementWrite, movedId, ownMeasurements as typedMeasurements, phoneWeight, profileAfterDelete, profileWithEdit, profileWithWeight } from "@/data/sync/body";
 import { mergeMeasurements } from "@/lib/body";
 import { msg, t } from "@/lib/i18n";
 
@@ -141,8 +141,12 @@ export async function saveSyncedMeasurement(m: Measurement): Promise<void> {
 }
 
 export async function deleteSyncedMeasurement(id: string): Promise<void> {
-  await signedIn();
+  const view = await signedIn();
+  const typed = view.all("body.measurement");
+  const profile = view.get("fuel.profile", "me");
   remove("body.measurement", id);
+  const nextProfile = profile ? profileAfterDelete(profile, typed, id, view.get("view.body", "me")) : null;
+  if (nextProfile) put("fuel.profile", "me", nextProfile);
 }
 
 /**

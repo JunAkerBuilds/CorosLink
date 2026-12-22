@@ -2,7 +2,7 @@
 // any the phone sent (`view.training.bests`). Pure core (`activityEfforts`, `computeBests`, `mergeBests`) plus an
 // incremental per-activity cache (`bestsFromView`, `bestsFromViewAsync`) so thousands of runs stay instant after
 // the first pass and never stall the screen thread.
-import { bestEfforts, timesFromDistance } from "@/lib/bestEfforts";
+import { bestEfforts, clockAlong } from "@/lib/bestEfforts";
 import type { SyncView } from "./engine";
 import { refToMs, type ActivityDetailBody, type NativeActivity, type NativeSport, type RefDate, type ViewTrainingBody } from "./native";
 
@@ -36,7 +36,8 @@ export const SWIM_BEST_TARGETS: readonly { name: string; metres: number }[] = [
   { name: "1500 m", metres: 1500 },
 ];
 
-const RUN_SPORTS: ReadonlySet<NativeSport> = new Set(["run", "indoorRun", "trailRun", "track"]);
+/** As COROS counts them: Run, Track Run and Trail Run. A treadmill run (indoorRun) never sets a personal best. */
+const RUN_SPORTS: ReadonlySet<NativeSport> = new Set(["run", "trailRun", "track"]);
 const SWIM_SPORTS: ReadonlySet<NativeSport> = new Set(["poolSwim", "openWater"]);
 
 /** Plausible upper speed bounds (m/s) that reject corrupt GPS/sensor teleports without touching real performances. */
@@ -106,7 +107,7 @@ function nonDecreasing(values: readonly number[]): boolean {
 
 export type EffortActivityInput = Pick<NativeActivity, "sport" | "distanceMeters" | "durationSeconds">;
 export interface EffortDetailInput {
-  streams?: Pick<NonNullable<ActivityDetailBody["streams"]>, "axis" | "x" | "speedMps">;
+  streams?: Pick<NonNullable<ActivityDetailBody["streams"]>, "axis" | "x" | "speedMps" | "elapsedS">;
   laps?: { distanceM?: number; durationS: number }[];
 }
 
@@ -122,16 +123,16 @@ export function activityEfforts(activity: EffortActivityInput, detail: EffortDet
 
   // 1. Recording streams.
   const raw = detail?.streams;
-  if (raw && Array.isArray(raw.x) && nonDecreasing(raw.x) && Array.isArray(raw.speedMps)) {
+  if (raw && Array.isArray(raw.x) && nonDecreasing(raw.x) && (Array.isArray(raw.speedMps) || (raw.axis === "distance" && Array.isArray(raw.elapsedS)))) {
     const totalM = finite(activity.distanceMeters) && activity.distanceMeters > 0 ? activity.distanceMeters : null;
     let tm: number[] | null = null;
     let d: number[] | null = null;
     if (raw.axis === "time") {
       tm = raw.x;
-      d = distanceFromTime(raw.x, raw.speedMps, totalM);
+      d = Array.isArray(raw.speedMps) ? distanceFromTime(raw.x, raw.speedMps, totalM) : null;
     } else {
       d = raw.x;
-      tm = timesFromDistance(raw.x, raw.speedMps, MIN_MOVING_MPS[family]);
+      tm = clockAlong(raw.x, raw.elapsedS, raw.speedMps, MIN_MOVING_MPS[family]);
     }
     if (tm && d) {
       const found = shape(bestEfforts(tm, d, targets));
@@ -286,8 +287,9 @@ export function setBestsBatchRunner(runner: EffortsBatchRunner | null): void {
 }
 
 function slimJob(id: string, activity: NativeActivity, detail: ActivityDetailBody | undefined): EffortJob {
-  const streams = detail?.streams && Array.isArray(detail.streams.x) && Array.isArray(detail.streams.speedMps)
-    ? { axis: detail.streams.axis, x: detail.streams.x, speedMps: detail.streams.speedMps }
+  const s = detail?.streams;
+  const streams = s && Array.isArray(s.x) && (Array.isArray(s.speedMps) || Array.isArray(s.elapsedS))
+    ? { axis: s.axis, x: s.x, ...(Array.isArray(s.speedMps) ? { speedMps: s.speedMps } : {}), ...(Array.isArray(s.elapsedS) ? { elapsedS: s.elapsedS } : {}) }
     : undefined;
   const laps = Array.isArray(detail?.laps) && detail.laps.length
     ? detail.laps.map((l) => ({ durationS: l.durationS, ...(l.distanceM != null ? { distanceM: l.distanceM } : {}) }))

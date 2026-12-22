@@ -18,6 +18,16 @@ describe("cookie jar", () => {
     expect(jar.get("b", "/")).toBeUndefined();
   });
 
+  it("matches cookie paths only at a segment boundary", async () => {
+    const jar = await CookieJar.open(file(), plain);
+    jar.set("a", "1", { path: "/api/hub", maxAge: 60 });
+    expect(jar.get("a", "/api/hub")).toBe("1");
+    expect(jar.get("a", "/api/hub/calendar")).toBe("1");
+    expect(jar.get("a", "/api/hubness")).toBeUndefined();
+    jar.set("root", "2", { path: "/", maxAge: 60 });
+    expect(jar.get("root", "/api/sync")).toBe("2");
+  });
+
   it("saves sealed and reads it back", async () => {
     const where = file();
     const jar = await CookieJar.open(where, plain);

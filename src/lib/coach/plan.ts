@@ -28,7 +28,7 @@ export type PlanOp =
   /** Puts one of the athlete's saved gym routines on a day of C-LINK's own calendar. */
   | { op: "add_routine"; routineId: string; name: string; day: string; plannedId: string }
   /** Puts a new workout on a day: on COROS when Training Hub is connected and COROS can hold it, else in this browser. */
-  | { op: "add_workout"; day: string; name: string; sport: Sport; workout: Workout | null; hub: HubWorkout | null; detail: string; load?: number };
+  | { op: "add_workout"; day: string; name: string; sport: Sport; workout: Workout | null; hub: HubWorkout | null; detail: string; metres?: number; load?: number };
 
 /** What Undo does for one applied step. */
 export type PlanUndo =

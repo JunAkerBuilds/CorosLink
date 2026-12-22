@@ -465,7 +465,7 @@ function CoachStep({ ai, onChange, onBack, onNext }: { ai: AIStatus | null; onCh
       </div>
       {shown === "key" ? (
         <div className="ob-keyrow">
-          <Select aria-label={t("Provider")} value={provider} onChange={(e) => { setKeyProvider(e.target.value); setProblem(null); }}>
+          <Select aria-label={t("Provider")} value={provider} onChange={(e) => { setKeyProvider(e.target.value); setKey(""); setProblem(null); }}>
             {keyed.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
           </Select>
           {p?.ready ? <Field readOnly aria-label={t("API key")} value={t("Saved on this computer")} />
