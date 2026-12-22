@@ -37,9 +37,6 @@
   "That trim leaves nothing of the recording. Keep a little more.": "Esse corte não deixa nada da gravação. Mantenha um pouco mais.",
   "Trimmed": "Cortada",
   "Trim activity": "Cortar atividade",
-  "Trim the recording's start, end or a middle section. The original stays on this computer until you restore it.": "Corte o início, o fim ou um troço do meio da gravação. O original fica neste computador até o repor.",
-  "Route preview": "Pré-visualização do percurso",
-  "This activity has no recording to trim.": "Esta atividade não tem gravação para cortar.",
-  "The trim couldn't be saved. Try again.": "Não foi possível guardar o corte. Tente novamente.",
-  "The original couldn't be restored. Try again.": "Não foi possível repor o original. Tente novamente."
+  "Trims what shows here and in exports. The recording itself never changes.": "Corta o que aparece aqui e nas exportações. A gravação em si nunca muda.",
+  "Route preview": "Pré-visualização do percurso"
 }

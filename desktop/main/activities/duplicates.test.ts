@@ -299,3 +299,20 @@ it("does not let a delayed FIT repair overwrite the phone's newer recording", as
     expect(readFileSync(path.join(fitFolder, phone.id + ".fit"), "utf8")).toBe("fixture");
   } finally { store.close(); }
 });
+
+it("carries a trim to COROS's id, leaving the whole recording under it", () => {
+  const { store } = setup();
+  const detail = { streams: { axis: "distance", x: [0, 4000, 8000], speedMps: [3, 3, 3] } };
+  const trim = { axis: "distance", from: 0.25, to: 1 };
+  store.write([{ collection: "activity", id: watch.id, body: watch }, { collection: "activity.detail", id: watch.id, body: detail }]);
+  store.write([{ collection: "activity.trim", id: watch.id, body: trim }]);
+  store.write([{ collection: "activity", id: phone.id, body: phone }, { collection: "activity.detail", id: phone.id, body: phoneDetail }]);
+  expect(store.get("activity", watch.id)).toBeUndefined();
+  expect(store.get("activity.trim", watch.id)).toBeUndefined();
+  expect(store.get("activity.trim", phone.id)).toEqual(trim);
+  expect(store.get("activity", phone.id)).toMatchObject({ distanceMeters: 8012, durationSeconds: 2400 });
+  expect(store.get("activity.detail", phone.id)!.streams).toEqual(phoneDetail.streams);
+  // In a backup like every other item, so a restore elsewhere has the recording and its trim.
+  expect(store.items().map((i) => i.collection)).toEqual(["activity", "activity.detail", "activity.trim"]);
+  store.close();
+});

@@ -57,7 +57,7 @@ platformSlots.hubSignedIn = CorosImportRow;
 // Activities as FIT, GPX, TCX, KML or CSV, one or many (main: activities/exporter.ts).
 platformSlots.activityExport = ActivityExportMenu;
 platformSlots.activitiesExport = ActivitiesExportMenu;
-// Trim an activity's recording (main: activities/trim.ts).
+// Trim an activity's recording (an `activity.trim` item; the recording stays as it is).
 platformSlots.activityTrim = ActivityTrimMenu;
 // Calendar sync with Apple Calendar (iCloud CalDAV), Google Calendar (OAuth) and .ics export.
 platformSlots.calendarSync = CalendarSyncMenu;

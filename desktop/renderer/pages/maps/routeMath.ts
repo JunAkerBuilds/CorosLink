@@ -92,7 +92,8 @@ export function trimRoute(route: RouteGeometry, trim: RouteTrim): RouteGeometry 
   if (trim.cut) {
     const c1 = total * clamp01(trim.cut.from), c2 = total * clamp01(trim.cut.to);
     if (c2 > c1 && c1 >= a && c2 <= b) {
-      points = [...sliceLine(line, at, a, c1), ...sliceLine(line, at, c2, b)];
+      // A cut that starts or ends where the route does leaves nothing on that side to join.
+      points = [...(c1 > a ? sliceLine(line, at, a, c1) : []), ...(b > c2 ? sliceLine(line, at, c2, b) : [])];
     }
   }
   // An exact point on a cut can appear twice at the join: keep each point once.
@@ -113,6 +114,35 @@ export function trimRoute(route: RouteGeometry, trim: RouteTrim): RouteGeometry 
     ascentM: elevated ? climbs(points, 1) : route.ascentM * share,
     descentM: elevated ? climbs(points, -1) : route.descentM * share,
   };
+}
+
+/**
+ * A drawn route's legs trimmed as `trimRoute` trims its line, keeping the points still on it, so the trimmed route can
+ * be edited on: each kept stretch stays a leg between its own two points, and a cut's straight bridge is one too.
+ */
+export function trimLegs(legs: readonly RouteGeometry[], trim: RouteTrim): { points: [number, number][]; legs: RouteGeometry[] } | null {
+  const lengths = legs.map((l) => lineLength(l.points)), total = lengths.reduce((a, b) => a + b, 0);
+  const from = clamp01(trim.from), to = clamp01(trim.to);
+  if (!(total > 0) || !(to > from)) return null;
+  const cut = trim.cut && trim.cut.to > trim.cut.from && trim.cut.from >= from && trim.cut.to <= to ? trim.cut : null;
+  const out: RouteGeometry[] = [];
+  const spot = (p: TrackPoint): [number, number] => [p[0], p[1]];
+  for (const [a, b] of cut ? [[from, cut.from], [cut.to, to]] : [[from, to]]) {
+    let begun = false, run = 0;
+    for (let i = 0; i < legs.length; i++) {
+      const start = run, length = lengths[i];
+      run += length;
+      const lo = Math.max(a * total, start), hi = Math.min(b * total, run);
+      // A sliver under a decimetre is a point the trim ends on, not a leg.
+      const kept = hi - lo > 0.1 ? trimRoute(legs[i], { from: (lo - start) / length, to: (hi - start) / length }) : null;
+      if (!kept) continue;
+      const end = out.at(-1)?.points.at(-1);
+      if (end && !begun) out.push(straightLeg(spot(end), spot(kept.points[0])));
+      begun = true;
+      out.push(kept);
+    }
+  }
+  return out.length ? { points: [spot(out[0].points[0]), ...out.map((l) => spot(l.points.at(-1)!))], legs: out } : null;
 }
 
 /**

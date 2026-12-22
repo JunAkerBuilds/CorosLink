@@ -123,6 +123,12 @@ export function mergeChanges(keep: Copy, drop: Copy, items: Items): Change[] {
     if (!items.get("activity.journal", keep.id)) out.push({ collection: "activity.journal", id: keep.id, body: journal });
     out.push({ collection: "activity.journal", id: drop.id, deleted: true });
   }
+  // The same workout, so the part kept is the same part (activityTrim.ts places it on the kept copy's recording).
+  const trim = items.get("activity.trim", drop.id);
+  if (trim) {
+    if (!items.get("activity.trim", keep.id)) out.push({ collection: "activity.trim", id: keep.id, body: trim });
+    out.push({ collection: "activity.trim", id: drop.id, deleted: true });
+  }
   out.push({ collection: "activity", id: drop.id, deleted: true });
   return out;
 }

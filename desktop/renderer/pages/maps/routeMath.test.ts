@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useUnitsNow } from "@/lib/units";
 import { quadkey, mapAreasRefusal, mapAreasTested, tileAt, tileBounds, type TrackPoint } from "../../../maps/types";
-import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, terrain, trimRoute, withAnswers, withMovedLegs } from "./routeMath";
+import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, terrain, trimLegs, trimRoute, withAnswers, withMovedLegs } from "./routeMath";
 import { haversine, lengthM, place, shapeOutline, textOutline } from "./sketchShapes";
 
 afterEach(() => useUnitsNow("metric"));
@@ -209,5 +209,31 @@ describe("maps rules", () => {
     expect(quadkey(t)).toMatch(/^[0-3]{7}$/);
     expect(quadkey({ x: 0, y: 0 })).toBe("0000000");
     expect(quadkey({ x: 127, y: 127 })).toBe("3333333");
+  });
+});
+
+describe("trimming a drawn route", () => {
+  const at = (i: number): [number, number, number] => [47 + i * 0.001, -122, 10 + i];
+  const legs = [0, 10, 20].map((from) => ({ points: Array.from({ length: 11 }, (_, i) => at(from + i)), distanceM: 1112, ascentM: 10, descentM: 0 }));
+
+  it("keeps the points still on it, each stretch a leg between its own two", () => {
+    const out = trimLegs(legs, { from: 0.1, to: 0.9 })!;
+    expect(out.points).toHaveLength(4);
+    expect(out.points[1]).toEqual([47.01, -122]);
+    expect(out.legs).toHaveLength(out.points.length - 1);
+    const line = trimRoute(joinLegs(legs)!, { from: 0.1, to: 0.9 })!;
+    const kept = joinLegs(out.legs)!;
+    expect(Math.abs(kept.distanceM - line.distanceM)).toBeLessThanOrEqual(2);
+    expect(kept.points).toHaveLength(line.points.length);
+  });
+
+  it("makes a cut's bridge a leg of its own, and has none for a cut at the very start", () => {
+    const out = trimLegs(legs, { from: 0, to: 1, cut: { from: 0.4, to: 0.6 } })!;
+    expect(out.legs.map((l) => l.points.length)).toEqual([11, 3, 2, 3, 11]);
+    expect(out.points).toHaveLength(6);
+    const headless = { from: 0, to: 1, cut: { from: 0, to: 0.5 } };
+    expect(trimLegs(legs, headless)!.points[0][0]).toBeCloseTo(47.015, 5);
+    expect(trimRoute(joinLegs(legs)!, headless)!.points[0][0]).toBeCloseTo(47.015, 5);
+    expect(trimLegs([], { from: 0, to: 1 })).toBeNull();
   });
 });

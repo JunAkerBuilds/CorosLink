@@ -4,6 +4,8 @@
   background: rgba(83, 203, 161, 0.16); color: var(--h-mint-ink); font-size: 12px; font-weight: 700; white-space: nowrap;
 }
 .at-trim-pill { cursor: pointer; }
+/* The map's credit sits above the pills, which now reach under it. */
+.ad-map-live .maplibregl-ctrl-bottom-right { bottom: 46px; }
 .at-trim-pill:disabled { opacity: 0.5; cursor: default; }
 .at-trim-pill[data-trimmed="true"] { border-color: var(--h-mint-ink); color: var(--h-mint-ink); }
 .at-trim-pill[data-trimmed="true"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--h-mint); flex: none; }

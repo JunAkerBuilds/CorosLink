@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityTrimAxis, normalizeActivityTrim, trimActivity, trimRangeFromThousandths } from "./activityTrim";
+import { activityTrimAxis, normalizeActivityTrim, readTrim, trimActivity, trimmedRows, trimRangeFromThousandths, withTrim } from "./activityTrim";
 import { activityFromNative, detailFromBody } from "./activities";
 import type { ActivityDetailBody, NativeActivity } from "./native";
 
@@ -238,5 +238,69 @@ describe("trimming a recorded activity", () => {
     expect(normalizeActivityTrim({ from: 0.2, to: 0.8, cut: { from: 0.2, to: 0.8 } })).toBeNull();
     expect(trimRangeFromThousandths(100, 900, { from: 300, to: 600 })).toEqual({ from: 0.1, to: 0.9, cut: { from: 0.3, to: 0.6 } });
     expect(trimRangeFromThousandths(0, 500)).toEqual({ from: 0, to: 0.5 });
+  });
+});
+
+describe("a stored trim", () => {
+  it("works average power out again from the kept part", () => {
+    const { activity, detail } = runBodies();
+    detail.streams!.powerW = detail.streams!.x.map((_, i) => 100 + i * 30);
+    expect(trimActivity(activity, detail, { from: 0, to: 0.5 })!.activity.averagePower).toBe(175);
+  });
+
+  it("starts the activity when its first kept moment was", () => {
+    const { activity, detail } = runBodies();
+    expect(trimActivity(activity, detail, { from: 0.5, to: 1 })!.activity.start).toBe(START + 150);
+    // Half the distance at twice the pace is a third of the time.
+    detail.streams!.speedMps = detail.streams!.x.map((x) => (x < 500 ? 4 : 2));
+    expect(trimActivity(activity, detail, { from: 0.5, to: 1 })!.activity.start! - START).toBeLessThan(120);
+  });
+
+  it("is laid over the recording without changing it, once per trim", () => {
+    const { activity, detail } = runBodies();
+    const before = JSON.stringify({ activity, detail });
+    const trim = { axis: "distance", from: 0, to: 0.5 };
+    const out = withTrim(activity, detail, trim)!;
+    expect(out.activity.distanceMeters).toBe(500);
+    expect(withTrim(activity, detail, trim)).toBe(out);
+    // Another trim is another version, and neither is one the store gives out.
+    expect(withTrim(activity, detail, { ...trim })!.version).not.toBe(out.version);
+    expect(out.version).toBeLessThan(0);
+    expect(JSON.stringify({ activity, detail })).toBe(before);
+  });
+
+  it("keeps the same stretch on a copy measured the other way", () => {
+    const { activity, detail } = runBodies();
+    // 5 m/s for the first 500 m, then 2.5: half the distance is a third of the time.
+    const x = Array.from({ length: 31 }, (_, i) => i * 10);
+    const timed: ActivityDetailBody = { streams: { axis: "time", x, speedMps: x.map((s) => (s < 100 ? 5 : 2.5)) } };
+    const out = withTrim(activity, timed, { axis: "distance", from: 0, to: 0.5 })!;
+    expect(out.activity.durationSeconds).toBeGreaterThan(95);
+    expect(out.activity.durationSeconds).toBeLessThan(105);
+    expect(out.activity.distanceMeters).toBeCloseTo(500, -1);
+    expect(withTrim(activity, detail, { axis: "distance", from: 0, to: 0.5 })!.activity.durationSeconds).toBe(150);
+  });
+
+  it("shows the whole recording for a body that isn't a trim, or with nothing to trim", () => {
+    const { activity, detail } = runBodies();
+    for (const body of [null, {}, { axis: "distance", from: 1, to: 0 }, { axis: "up", from: 0, to: 0.5 }]) {
+      expect(readTrim(body)).toBeNull();
+      expect(withTrim(activity, detail, body)).toBeNull();
+    }
+    expect(withTrim(activity, undefined, { axis: "distance", from: 0, to: 0.5 })).toBeNull();
+  });
+
+  it("applies to raw store rows, whatever their order, and leaves the others alone", () => {
+    const { activity, detail } = runBodies();
+    const other = { collection: "activity", id: "O", version: 4, body: { ...activity, id: "O" } };
+    const rows = trimmedRows([
+      { collection: "activity.trim", id: "R", version: 9, body: { axis: "distance", from: 0, to: 0.5 } },
+      { collection: "activity.detail", id: "R", version: 2, body: detail }, other,
+      { collection: "activity", id: "R", version: 1, body: activity },
+    ]);
+    expect(rows.map((r) => r.id)).toEqual(["R", "O", "R"]);
+    expect(rows[1]).toBe(other);
+    expect(rows[2].body).toMatchObject({ distanceMeters: 500 });
+    expect((rows[0].body as ActivityDetailBody).streams!.x.at(-1)).toBeCloseTo(500, 3);
   });
 });

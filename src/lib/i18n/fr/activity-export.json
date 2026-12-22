@@ -37,9 +37,6 @@
   "That trim leaves nothing of the recording. Keep a little more.": "Ce rognage ne laisse rien de l'enregistrement. Gardez-en un peu plus.",
   "Trimmed": "Rognée",
   "Trim activity": "Rogner l'activité",
-  "Trim the recording's start, end or a middle section. The original stays on this computer until you restore it.": "Rognez le début, la fin ou un tronçon au milieu de l'enregistrement. L'original reste sur cet ordinateur jusqu'à sa restauration.",
-  "Route preview": "Aperçu de l'itinéraire",
-  "This activity has no recording to trim.": "Cette activité n'a aucun enregistrement à rogner.",
-  "The trim couldn't be saved. Try again.": "Le rognage n'a pas pu être enregistré. Réessayez.",
-  "The original couldn't be restored. Try again.": "L'original n'a pas pu être restauré. Réessayez."
+  "Trims what shows here and in exports. The recording itself never changes.": "Rogne ce qui s'affiche ici et dans les exports. L'enregistrement lui-même ne change jamais.",
+  "Route preview": "Aperçu de l'itinéraire"
 }

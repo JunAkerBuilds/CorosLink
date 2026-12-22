@@ -2,6 +2,7 @@
 // (./server/ai/writer.ts). Nothing is saved here; the page keeps the take. Until an AI is picked it answers 503
 // `not_set_up` and nothing is asked.
 import type { NextRequest } from "next/server";
+import { trimmedRows } from "@/data/sync/activityTrim";
 import type { ActivityDetailBody, NativeActivity } from "@/data/sync/native";
 import { compareFacts, compareInstructions, parseCompareNote } from "@/lib/ai/compareNote";
 import { languageTag } from "@/lib/ai/workoutNote";
@@ -32,11 +33,11 @@ export async function POST(request: NextRequest): Promise<Response> {
   const writer = await aiWriter();
   if (!writer) return fail(503, "not_set_up", t("Coach's take needs an AI. Pick one in Coach settings."));
 
-  const keys = ids.flatMap((id) => [`activity/${id}`, `activity.detail/${id}`]);
+  const keys = ids.flatMap((id) => [`activity/${id}`, `activity.detail/${id}`, `activity.trim/${id}`]);
   const response = await upstream(`/api/v1/me/sync/items?${keys.map((key) => `key=${encodeURIComponent(key)}`).join("&")}`, { token: caller.token });
   if (response.status === 401) return notReady();
   if (!response.ok) return fail(502, "sync_unavailable", t("The data on this computer couldn't be read."));
-  const read = ((await response.json()) as { items?: Item[] }).items?.filter((item) => !item.deleted && item.body) ?? [];
+  const read = trimmedRows(((await response.json()) as { items?: Item[] }).items?.filter((item) => !item.deleted && item.body) ?? []);
   const items = ids.map((id) => ({
     activity: read.find((x) => x.collection === "activity" && x.id === id)?.body as NativeActivity | undefined,
     detail: read.find((x) => x.collection === "activity.detail" && x.id === id)?.body as ActivityDetailBody | undefined,

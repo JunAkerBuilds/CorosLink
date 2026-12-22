@@ -115,3 +115,22 @@ it("doesn't reload or send when a save puts back exactly what is already here, i
   await sync.syncNow();
   expect(posts).toHaveLength(1);
 });
+
+it("shows a trimmed activity trimmed everywhere, keeps the recording, and gives it back when the trim goes", async () => {
+  const sync = await start(async (changes) => Response.json({ results: changes.map((c) => ({ collection: "activity.trim", id: c.id, version: 1, changed: true })) }));
+  const activity = { id: "R", name: "Run", sport: "run" as const, start: 800_000_000, distanceMeters: 1000, durationSeconds: 100 };
+  const detail = { streams: { axis: "distance" as const, x: [0, 500, 1000], hr: [120, 140, 160] } };
+  sync.put("activity", "R", activity);
+  sync.put("activity.detail", "R", detail);
+  const seen = sync.syncRevision(["activity"]);
+  sync.put("activity.trim", "R", { axis: "distance", from: 0, to: 0.5 });
+  expect(sync.syncRevision(["activity"])).toBeGreaterThan(seen);
+  const view = (await sync.syncView())!;
+  expect(view.get("activity", "R")).toMatchObject({ distanceMeters: 500, durationSeconds: 50 });
+  // Under a minute once trimmed: still listed, so the trim can be taken off again.
+  expect(view.all("activity")).toMatchObject([{ id: "R", body: { distanceMeters: 500 } }]);
+  expect(view.get("activity.detail", "R")!.streams!.x).toEqual([0, 500]);
+  expect(sync.recordedActivity("R")).toEqual({ activity, detail, trim: { axis: "distance", from: 0, to: 0.5 } });
+  sync.remove("activity.trim", "R");
+  expect((await sync.syncView())!.get("activity", "R")).toEqual(activity);
+});

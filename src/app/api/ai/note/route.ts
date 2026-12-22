@@ -3,6 +3,7 @@
 // with it; the phone then reads the same words through sync. Until an AI is picked it answers 503 `not_set_up` and
 // nothing is asked or written.
 import type { NextRequest } from "next/server";
+import { trimmedRows } from "@/data/sync/activityTrim";
 import type { ActivityDetailBody, NativeActivity } from "@/data/sync/native";
 import { cleaned, fingerprint, instructions, languageTag, NOTE_COLLECTION, WORKOUT_FACTS_VERSION, noteId, readNote, refNow, shortened, workoutFacts, type NoteBody } from "@/lib/ai/workoutNote";
 import { fail, json, notReady, upstream } from "@/server/local/http";
@@ -21,7 +22,7 @@ async function items(token: string, keys: string[]): Promise<Item[] | Response> 
   if (response.status === 401) return notReady();
   if (!response.ok) return fail(502, "sync_unavailable", t("The data on this computer couldn't be read."));
   const body = (await response.json()) as { items?: Item[] };
-  return (body.items ?? []).filter((item) => !item.deleted && item.body);
+  return trimmedRows((body.items ?? []).filter((item) => !item.deleted && item.body));
 }
 
 /** `{ kind: "workout", key: <activity id>, language, imperial?, utcOffsetMinutes?, again? }` → `{ note, written }`. */
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (!asked || asked.kind !== "workout" || !key || !language) return fail(400, "invalid", t("Name a workout and a language."));
 
   const id = noteId("workout", key, language);
-  const read = await items(caller.token, [`activity/${key}`, `activity.detail/${key}`, `${NOTE_COLLECTION}/${id}`]);
+  const read = await items(caller.token, [`activity/${key}`, `activity.detail/${key}`, `activity.trim/${key}`, `${NOTE_COLLECTION}/${id}`]);
   if (read instanceof Response) return read;
   const activity = read.find((item) => item.collection === "activity")?.body as NativeActivity | undefined;
   if (!activity) return fail(404, "not_synced", t("That workout isn't on this computer yet."));

@@ -17,7 +17,7 @@ import {
 import { BrandMark } from "@/components/shell/BrandMark";
 import { MapsIcon } from "./MapsIcon";
 import { BASE_MAPS, baseMapName, baseStyle, isCarto, lngLat, overlayColor, setOverlays, setTerrain3d, TERRAIN_PITCH, useMap, type BaseMap, type Overlay } from "./basemap";
-import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, SURFACE_LABEL, terrain, trimRoute, WAY_LABEL, withAnswers, withMovedLegs } from "./routeMath";
+import { clock, estimate, joinLegs, pointAt, profile, shares, splitLegs, straightLeg, SURFACE_LABEL, terrain, trimLegs, trimRoute, WAY_LABEL, withAnswers, withMovedLegs, type RouteTrim } from "./routeMath";
 import { place, SHAPES, shapeName, shapeOutline, TEXT_CHARS, textOutline, type ShapeId, type Unit } from "./sketchShapes";
 
 type Mode = "generate" | "draw" | "sketch" | "explore";
@@ -52,7 +52,7 @@ const PAGE = 6;
 const START_VIEW = { center: [-122.335, 47.608] as [number, number], zoom: 12 };
 
 /** The route on show and where it came from. */
-interface Current { route: RouteGeometry; source: SavedRoute["source"]; kind: RouteKind; sport: RouteSport; name: string; savedId?: string }
+interface Current { route: RouteGeometry; source: SavedRoute["source"]; kind: RouteKind; sport: RouteSport; name: string; savedId?: string; /** Trimmed here and not saved since: Save route is offered. */ trimmed?: true }
 
 /** An open trim of a route (`base` stays untouched): positions are thousandths of its length. */
 interface TrimState {
@@ -227,12 +227,12 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     map.easeTo({ pitch: relief ? TERRAIN_PITCH : 0, bearing: relief ? map.getBearing() : 0, duration: 900 });
   }, [map, relief]);
 
-  const trimmed = useMemo(() => {
+  const trimRange = useMemo((): RouteTrim | null => {
     if (!trim) return null;
-    const from = trim.from / 1000, to = trim.to / 1000;
     const cut = trim.cut && trim.cutTo > trim.cutFrom ? { from: trim.cutFrom / 1000, to: trim.cutTo / 1000 } : undefined;
-    return trimRoute(trim.base, { from, to, ...(cut ? { cut } : {}) });
+    return { from: trim.from / 1000, to: trim.to / 1000, ...(cut ? { cut } : {}) };
   }, [trim]);
+  const trimmed = useMemo(() => (trim && trimRange ? trimRoute(trim.base, trimRange) : null), [trim, trimRange]);
   const shown: RouteGeometry | null = useMemo(() => {
     if (trim) return trimmed;
     if (mode === "draw") return joinLegs(legs);
@@ -242,10 +242,11 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   useEffect(() => {
     if (!map || !ready) return;
     setLine(map, "rs-route", shown ? [shown.points.map(lngLat)] : []);
-    const others = mode === "generate" ? candidates.filter((_, i) => i !== chosen).map((c) => c.points.map(lngLat)) : [];
+    // While trimming, the whole route stays faint underneath, so what goes is seen too.
+    const others = trim ? [trim.base.points.map(lngLat)] : mode === "generate" ? candidates.filter((_, i) => i !== chosen).map((c) => c.points.map(lngLat)) : [];
     setLine(map, "rs-alt", others);
     setLine(map, "rs-peek", peek != null && peek !== chosen && candidates[peek] ? [candidates[peek].points.map(lngLat)] : []);
-  }, [map, ready, shown, candidates, chosen, peek, mode]);
+  }, [map, ready, shown, candidates, chosen, peek, mode, trim]);
 
   // Sketch outline, centred where the map is (or where it was dragged to).
   const outline: Unit[] = useMemo(() => {
@@ -259,6 +260,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     setLine(map, "rs-sketch", mode === "sketch" ? [placed.map(lngLat)] : []);
   }, [map, ready, placed, mode]);
 
+  const trimming = trim !== null;
   // Markers: start/end (Generate), points (Draw), the elevation cursor.
   const moveRef = useRef<(i: number, ll: LatLon) => Promise<void>>(async () => {});
   const markers = useRef<maplibregl.Marker[]>([]);
@@ -273,7 +275,8 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
       if (start) markers.current.push(new L.Marker({ element: dot("mp-pin mp-pin-start", "A") }).setLngLat([start.lon, start.lat]).addTo(map));
       if (kind === "ab" && end) markers.current.push(new L.Marker({ element: dot("mp-pin mp-pin-end", "B") }).setLngLat([end.lon, end.lat]).addTo(map));
     }
-    if (mode === "draw") {
+    // The points wait while the route is being trimmed: moving one would change the line under the trim.
+    if (mode === "draw" && !trimming) {
       points.forEach((p, i) => {
         const el = dot(`mp-pin mp-pin-point${i === 0 ? " mp-pin-start" : ""}`, String(i + 1));
         el.setAttribute("role", "button");
@@ -288,7 +291,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
         markers.current.push(marker);
       });
     }
-  }, [map, mode, start, end, kind, points, ready]);
+  }, [map, mode, start, end, kind, points, ready, trimming]);
 
   const cursor = useRef<maplibregl.Marker | null>(null);
   const pointCursor = (index: number | null) => {
@@ -318,6 +321,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
       placeAt(ll[0], ll[1]).then((p) => (which === "start" ? setStart : setEnd)({ ...p, lat: ll[0], lon: ll[1] }), () => {});
       return;
     }
+    if (trimming) return;
     if (mode === "draw") void addPoint(ll);
     if (mode === "sketch" && sketchTool !== "free") setSketchCenter(ll);
   }; });
@@ -443,7 +447,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const pickCandidate = (i: number) => {
     setChosen(i);
     const base = current ?? { source: "generate" as const, kind, sport, name: t("Route") };
-    const c: Current = { ...base, route: candidates[i], savedId: undefined };
+    const c: Current = { ...base, route: candidates[i], savedId: undefined, trimmed: undefined };
     show(c, false);
     void keep(c, true).catch(fail);
   };
@@ -613,8 +617,9 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     void act("ors", async () => { routingSaved(await setRouting("keyless", null)); });
   };
 
-  const saveDrawn = () => act("saving", async () => {
+  const saveShown = () => act("saving", async () => {
     if (!shown || trim || stillRouting()) return;
+    if (current?.trimmed && mode !== "draw") { await keep(current); return; }
     await keep({ route: shown, source: mode === "sketch" ? "sketch" : "draw", kind: points.length > 2 && points[0] === points.at(-1) ? "loop" : "ab", sport, name: mode === "sketch" ? current?.name ?? t("Sketch") : t("Drawn route") });
   });
 
@@ -636,16 +641,14 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     setTrim({ base: origin.route, origin, from: 0, to: 1000, cut: false, cutFrom: 330, cutTo: 660 });
   };
   const applyTrim = () => {
-    if (!trim || !trimmed) return;
-    const next: Current = { ...trim.origin, route: trimmed, savedId: undefined };
+    if (!trim || !trimmed || !trimRange) return;
     if (mode === "draw") {
-      // Draw mode reads its line from the waypoints: keep the two trimmed ends and the finished line as one leg.
-      const first = trimmed.points[0], last = trimmed.points[trimmed.points.length - 1];
-      setPoints([[first[0], first[1]], [last[0], last[1]]]);
-      setLegs([trimmed]);
-      setHistory({ undo: [], redo: [] });
-    }
-    setCurrent(next);
+      // One more edit of the drawn line: Undo brings the whole of it back.
+      const next = trimLegs(legs, trimRange);
+      if (!next) return;
+      remember();
+      setPoints(next.points); setLegs(next.legs); setCurrent(null);
+    } else setCurrent({ ...trim.origin, route: trimmed, savedId: undefined, trimmed: true });
     fit(trimmed);
     setTrim(null);
   };
@@ -752,12 +755,12 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
             <Seg label={t("Follow paths")} value={snap ? "road" : "free"} onChange={(v) => setSnap(v === "road")} options={[{ value: "road", label: t("Snap to roads"), icon: "route" }, { value: "free", label: t("Freehand"), icon: "pen" }]} icons />
             {snap && <><span className="mp-label">{t("Surface")}</span><Seg label={t("Surface")} value={surface} onChange={setSurface} options={SURFACES.map((s) => ({ ...s, label: tx("surface", s.label) }))} /></>}
             <div className="mp-draw-tools">
-              <ToolButton icon="undo" onClick={undo} disabled={!history.undo.length}>{t("Undo")}</ToolButton>
-              <ToolButton icon="redo" onClick={redo} disabled={!history.redo.length}>{t("Redo")}</ToolButton>
-              <ToolButton icon="loop" onClick={closeLoop} disabled={points.length < 3}>{t("Close loop")}</ToolButton>
-              <ToolButton icon="outBack" onClick={outAndBack} disabled={points.length < 2}>{t("Out and back")}</ToolButton>
-              <ToolButton icon="reverse" onClick={reverse} disabled={points.length < 2}>{t("Reverse")}</ToolButton>
-              <ToolButton icon="trash" onClick={clearDraw} disabled={!points.length}>{t("Clear")}</ToolButton>
+              <ToolButton icon="undo" onClick={undo} disabled={trimming || !history.undo.length}>{t("Undo")}</ToolButton>
+              <ToolButton icon="redo" onClick={redo} disabled={trimming || !history.redo.length}>{t("Redo")}</ToolButton>
+              <ToolButton icon="loop" onClick={closeLoop} disabled={trimming || points.length < 3}>{t("Close loop")}</ToolButton>
+              <ToolButton icon="outBack" onClick={outAndBack} disabled={trimming || points.length < 2}>{t("Out and back")}</ToolButton>
+              <ToolButton icon="reverse" onClick={reverse} disabled={trimming || points.length < 2}>{t("Reverse")}</ToolButton>
+              <ToolButton icon="trash" onClick={clearDraw} disabled={trimming || !points.length}>{t("Clear")}</ToolButton>
             </div>
             <div className="mp-draw-state"><span><b>{points.length === 1 ? t("1 point") : t("{n} points", { n: points.length })}</b>{busy === "routing" || routingLegs > 0 ? ` · ${t("routing…")}` : points.length > 1 ? ` · ${t("last change routed")}` : ""}</span><span className="mp-tag">{snap ? t("Snapped") : t("Freehand")}</span></div>
           </div>
@@ -989,7 +992,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
               <span className="mp-grow" />
               <div className="mp-stat-actions">
                 {shown && !trim && <button type="button" className="btn btn-glass" onClick={openTrim} disabled={drawnRouting || busy !== null}><MapsIcon name="trim" size={16} />{t("Trim route")}</button>}
-                {(mode === "draw" || mode === "sketch") && !isSaved && <button type="button" className="btn btn-glass" onClick={() => void saveDrawn()} disabled={busy === "saving" || drawnRouting || Boolean(trim)}><MapsIcon name="bookmark" size={16} />{t("Save route")}</button>}
+                {(mode === "draw" || mode === "sketch" || current?.trimmed) && !isSaved && <button type="button" className="btn btn-glass" onClick={() => void saveShown()} disabled={busy === "saving" || drawnRouting || Boolean(trim)}><MapsIcon name="bookmark" size={16} />{t("Save route")}</button>}
                 <button type="button" className="btn btn-primary" onClick={() => void startSync()} disabled={Boolean(syncing) || busy === "syncing" || drawnRouting || Boolean(trim)} title={watch?.linked ? undefined : t("Turn on Local mode on the Watch page to send routes over Bluetooth")}><MapsIcon name="watch" size={16} />{t("Sync to watch")}</button>
                 <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Export GPX")} title={t("Export GPX")} onClick={() => void exportGpx()} disabled={drawnRouting || busy === "saving" || Boolean(trim)}><MapsIcon name="download" size={16} /></button>
                 <button type="button" className="btn btn-glass mp-icon-btn" aria-label={t("Share to phone")} title={t("Share to phone")} onClick={() => void shareToPhone()} disabled={busy === "sharing" || drawnRouting || Boolean(trim)}><MapsIcon name="phone" size={16} /></button>
@@ -1002,11 +1005,11 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
                   <button type="button" className="mp-ib" aria-label={t("Cancel")} onClick={() => setTrim(null)}><MapsIcon name="close" size={16} /></button>
                 </div>
                 <div className="mp-slider"><div><span>{t("Keep from")}</span><b>{trimmedPosition(trim.from)}</b></div>
-                  <input type="range" min={0} max={Math.max(0, trim.to - 1)} step={1} value={trim.from} aria-label={t("Keep from")}
+                  <input type="range" min={0} max={1000} step={1} value={trim.from} aria-label={t("Keep from")}
                     onChange={(e) => { const value = Number(e.target.value); setTrim((t) => (t ? constrainTrim(t, Math.min(value, t.to - 1), t.to) : t)); }} />
                 </div>
                 <div className="mp-slider"><div><span>{t("Keep to")}</span><b>{trimmedPosition(trim.to)}</b></div>
-                  <input type="range" min={Math.min(1000, trim.from + 1)} max={1000} step={1} value={trim.to} aria-label={t("Keep to")}
+                  <input type="range" min={0} max={1000} step={1} value={trim.to} aria-label={t("Keep to")}
                     onChange={(e) => { const value = Number(e.target.value); setTrim((t) => (t ? constrainTrim(t, t.from, Math.max(value, t.from + 1)) : t)); }} />
                 </div>
                 <label className="mp-check"><input type="checkbox" checked={trim.cut} disabled={trim.to - trim.from < 2}
@@ -1014,11 +1017,11 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
                 {trim.cut && trim.to - trim.from >= 2 && (
                   <>
                     <div className="mp-slider"><div><span>{t("Cut from")}</span><b>{trimmedPosition(trim.cutFrom)}</b></div>
-                      <input type="range" min={trim.from} max={Math.max(trim.from, trim.cutTo - 1)} step={1} value={trim.cutFrom} aria-label={t("Cut from")}
+                      <input type="range" min={0} max={1000} step={1} value={trim.cutFrom} aria-label={t("Cut from")}
                         onChange={(e) => { const value = Number(e.target.value); setTrim((t) => (t ? { ...t, cutFrom: Math.max(t.from, Math.min(t.cutTo - 1, value)) } : t)); }} />
                     </div>
                     <div className="mp-slider"><div><span>{t("Cut to")}</span><b>{trimmedPosition(trim.cutTo)}</b></div>
-                      <input type="range" min={Math.min(trim.to, trim.cutFrom + 1)} max={trim.to} step={1} value={trim.cutTo} aria-label={t("Cut to")}
+                      <input type="range" min={0} max={1000} step={1} value={trim.cutTo} aria-label={t("Cut to")}
                         onChange={(e) => { const value = Number(e.target.value); setTrim((t) => (t ? { ...t, cutTo: Math.min(t.to, Math.max(t.cutFrom + 1, value)) } : t)); }} />
                     </div>
                   </>

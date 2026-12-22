@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ActivityExport, type BatchStatus, type ExportHost } from "./exporter";
-import { backupName, exportActivity } from "./exportFormats";
+import { backupName, exportActivity, recordingOf, trimRecording } from "./exportFormats";
 import { sampleRunFit } from "./exportFixture";
 
 type Body = Record<string, unknown>;
@@ -160,5 +160,48 @@ describe("activity export", () => {
     const w = setup({ canAskCoros: () => true, originalFile: async () => coros }, { "activity/coros-1-0": activity("coros-1-0") });
     writeFileSync(path.join(w.fitFolder, "coros-1-0.fit"), new Uint8Array(0));
     expect(((await w.call("GET", "?id=coros-1-0")).body.formats as string[])).not.toContain("coros-csv");
+  });
+
+  it("exports only the kept part of a trimmed activity, in every format, from the FIT file and from the copy", async () => {
+    const trim = { axis: "time", from: 0.5, to: 1 };
+    const whole = setup({}, { "activity/A": activity("A"), "activity.detail/A": copy });
+    const cut = setup({}, { "activity/A": activity("A"), "activity.detail/A": copy, "activity.trim/A": trim });
+    const rows = async (s: typeof whole, format: string) => {
+      const file = String((await s.call("POST", "/save", { id: "A", format })).body.file);
+      return readFileSync(path.join(s.folder, file));
+    };
+    const times = (csv: Buffer) => csv.toString().trim().split("\r\n").slice(1).map((l) => l.split(",")[0]);
+    expect(times(await rows(cut, "csv"))[0] > times(await rows(whole, "csv"))[0]).toBe(true);
+    for (const s of [whole, cut]) writeFileSync(path.join(s.fitFolder, "A.fit"), sampleRunFit());
+    const all = times(await rows(whole, "csv")), kept = times(await rows(cut, "csv"));
+    expect(kept.length).toBeLessThan(all.length * 0.6);
+    expect(all.slice(-kept.length)).toEqual(kept);
+    // The FIT is made again from the kept part: the file here holds the whole recording, start point and all.
+    const fit = recordingOf({ kind: "fit", fit: new Uint8Array(await rows(cut, "fit")) }, exportActivity("A", activity("A"))!)!;
+    expect(fit.samples).toHaveLength(kept.length);
+    expect(fit.start).toBe(Date.parse(kept[0]) / 1000);
+    const first = (await rows(whole, "gpx")).toString().match(/<trkpt [^>]*>/)![0];
+    expect((await rows(cut, "gpx")).toString()).not.toContain(first);
+  });
+
+  it("leaves COROS's own CSV, which is the whole recording, out for a trimmed activity", async () => {
+    const id = "478466469567430758";
+    const s = setup({ canAskCoros: () => true, originalFile: async () => new Uint8Array([1]) }, { [`activity/${id}`]: activity(id), [`activity.detail/${id}`]: copy, [`activity.trim/${id}`]: { axis: "time", from: 0.5, to: 1 } });
+    expect((await s.call("GET", `?id=${id}`)).body.formats).not.toContain("coros-csv");
+    expect((await s.call("POST", "/save", { id, format: "coros-csv" })).status).toBe(422);
+  });
+});
+
+describe("trimming a recording for export", () => {
+  it("closes a middle cut up and keeps nothing from inside it", () => {
+    const samples = Array.from({ length: 101 }, (_, i) => ({ elapsed: i, distance: i * 3, latitude: 45 + i / 1000, longitude: -75 }));
+    const out = trimRecording({ samples, laps: [{ start: 0, seconds: 50, meters: 150 }, { start: 50, seconds: 50, meters: 150 }], track: [], start: 1000, full: true },
+      { axis: "distance", from: 0.1, to: 0.9, cut: { from: 0.4, to: 0.6 } })!;
+    expect(out.start).toBe(1010);
+    expect(out.samples[0]).toMatchObject({ elapsed: 0, distance: 0 });
+    expect(out.samples.every((s, i, all) => i === 0 || s.elapsed > all[i - 1].elapsed)).toBe(true);
+    expect(out.samples.at(-1)!.distance).toBeCloseTo(180, 5);
+    expect(out.track.some((p) => p.latitude < 45.0095 || p.latitude > 45.0905 || (p.latitude > 45.0405 && p.latitude < 45.0595))).toBe(false);
+    expect(out.laps.map((l) => l.seconds)).toEqual([30, 30]);
   });
 });

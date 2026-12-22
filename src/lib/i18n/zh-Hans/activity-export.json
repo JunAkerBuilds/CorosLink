@@ -37,9 +37,6 @@
   "That trim leaves nothing of the recording. Keep a little more.": "此裁剪没有留下任何记录内容。请多保留一些。",
   "Trimmed": "已裁剪",
   "Trim activity": "裁剪活动",
-  "Trim the recording's start, end or a middle section. The original stays on this computer until you restore it.": "裁剪记录的开头、结尾或中间一段。原始记录会保留在这台电脑上，直到你恢复它。",
-  "Route preview": "路线预览",
-  "This activity has no recording to trim.": "此活动没有可裁剪的记录。",
-  "The trim couldn't be saved. Try again.": "无法保存裁剪。请重试。",
-  "The original couldn't be restored. Try again.": "无法恢复原始记录。请重试。"
+  "Trims what shows here and in exports. The recording itself never changes.": "只裁剪此处和导出文件中显示的部分，原始记录始终不变。",
+  "Route preview": "路线预览"
 }

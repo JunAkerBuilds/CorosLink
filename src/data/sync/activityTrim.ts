@@ -1,7 +1,8 @@
 // Cutting a recorded activity down to part of its recording: the start and end kept independently, with one middle
-// section optionally cut out. Pure: both the main process (writing `activity` and `activity.detail`) and the activity
-// page (live preview) run the same code. The original is never changed here; callers keep a copy for restore.
-import type { ActivityDetailBody, NativeActivity } from "./native";
+// section optionally cut out. Pure, and the recorded items are never changed: a trim is an item of its own
+// (`activity.trim`, only the range), laid over the recording wherever it's read (the screens' view in engine.ts, Coach,
+// calendar sync, export). Removing that item gives the whole recording back.
+import type { ActivityDetailBody, ActivityTrimBody, NativeActivity } from "./native";
 
 /** Portions to keep, as fractions (0–1) of the recording's own axis (distance or time), with an optional middle cut. */
 export interface ActivityTrimRange {
@@ -49,7 +50,7 @@ const roundTo = (v: number, digits: number): number => {
 };
 const round2 = (v: number): number => roundTo(v, 2);
 const round1 = (v: number): number => roundTo(v, 1);
-const roundLike = (original: number | undefined, value: number): number => (finite(original) && Number.isInteger(original) ? Math.round(value) : round2(value));
+const roundLike = (original: number | undefined, value: number): number => (finite(original) && !Number.isInteger(original) ? round2(value) : Math.round(value));
 const positive = (v: unknown): number | null => (finite(v) && v > 0 ? v : null);
 const EPS = 1e-9;
 
@@ -452,6 +453,8 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
 
   let newDuration: number;
   let newDistance: number | null;
+  // How far into the recording the first kept moment is: the trimmed activity starts then.
+  let headShare = fractions.segments[0][0];
   let trimmedStreams: StreamSet | null = null;
   let nextRoute: [number, number][] | undefined;
   let nextDetail: ActivityDetailBody = detail;
@@ -467,6 +470,7 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
     const timeCurve = timeWeights(x, originalStreams.values.speedMps, streamAxis);
     const timeCum = cumulativeOf(timeCurve);
     const fullTimeWeight = timeCum[timeCum.length - 1];
+    if (fullTimeWeight > 0) headShare = cumulativeAt(x, timeCum, x0 + span * headShare) / fullTimeWeight;
     let keptTimeWeight = 0;
     for (const [fa, fb] of fractions.segments) {
       keptTimeWeight += weightBetween(x, timeCum, x0 + span * fa, x0 + span * fb);
@@ -529,7 +533,7 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
     const avgHr = trimmedAverage(values.hr, dt);
     const maxHr = maxOf(values.hr);
     const avgCadence = trimmedAverage(values.cadence, dt);
-    const avgPower = trimmedAverage(values.power, dt);
+    const avgPower = trimmedAverage(values.powerW, dt);
     set("averageHR", avgHr != null ? Math.round(avgHr) : activity.averageHR);
     set("maxHR", maxHr != null ? Math.round(maxHr) : activity.maxHR);
     if (avgCadence != null) set("averageCadence", roundLike(activity.averageCadence, avgCadence));
@@ -590,6 +594,69 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
 
   set("distanceMeters", newDistance != null ? roundLike(activity.distanceMeters, newDistance) : activity.distanceMeters);
   set("durationSeconds", round2(newDuration));
+  if (finite(activity.start) && origDuration != null) set("start", activity.start + Math.round(origDuration * headShare));
 
   return { activity: nextActivity as unknown as NativeActivity, detail: nextDetail, axis };
+}
+
+/** A stored trim's body, checked; null when it isn't one. */
+export function readTrim(body: unknown): ActivityTrimBody | null {
+  const b = body as Partial<ActivityTrimBody> | null | undefined;
+  if (!b || (b.axis !== "distance" && b.axis !== "time")) return null;
+  const range = normalizeActivityTrim(b as ActivityTrimRange);
+  return range ? { axis: b.axis, from: range.from, to: range.to, ...(range.cut ? { cut: range.cut } : {}) } : null;
+}
+
+/** Where a trim falls on this recording, which can be measured the other way after two copies of a workout merge. */
+function rangeOn(streams: StreamSet | null, trim: ActivityTrimBody): ActivityTrimRange {
+  if (!streams || streams.axis === trim.axis) return trim;
+  const { x, values, axis } = streams;
+  const covered = cumulativeOf(axis === "distance" ? timeWeights(x, values.speedMps, axis) : distanceWeights(x, values.speedMps));
+  const total = covered[covered.length - 1], span = x[x.length - 1] - x[0];
+  if (!(total > 0)) return trim;
+  const place = (f: number): number => {
+    if (f <= 0 || f >= 1) return clamp01(f);
+    const i = Math.max(1, lowerBound(covered, total * f));
+    const gap = covered[i] - covered[i - 1];
+    const at = x[i - 1] + (gap > 0 ? (total * f - covered[i - 1]) / gap : 0) * (x[i] - x[i - 1]);
+    return clamp01((at - x[0]) / span);
+  };
+  return { from: place(trim.from), to: place(trim.to), ...(trim.cut ? { cut: { from: place(trim.cut.from), to: place(trim.cut.to) } } : {}) };
+}
+
+export interface ShownActivity {
+  activity: NativeActivity;
+  detail: ActivityDetailBody;
+  /** Its own number for this recording and trim together, so caches keyed by an item's version see a trim change. */
+  version: number;
+}
+
+const shown = new WeakMap<object, { activity: NativeActivity; detail: ActivityDetailBody; out: ShownActivity | null }>();
+let stamp = 0;
+
+/** The recording with a stored trim laid over it; null when there's nothing to lay over (it then shows whole). */
+export function withTrim(activity: NativeActivity, detail: ActivityDetailBody | undefined, body: unknown): ShownActivity | null {
+  if (!detail || typeof body !== "object" || body === null) return null;
+  const had = shown.get(body);
+  if (had && had.activity === activity && had.detail === detail) return had.out;
+  const trim = readTrim(body);
+  const made = trim ? trimActivity(activity, detail, rangeOn(parseStreams(detail.streams), trim)) : null;
+  // Below every version the store gives out.
+  const out = made ? { activity: made.activity, detail: made.detail, version: -(++stamp) } : null;
+  shown.set(body, { activity, detail, out });
+  return out;
+}
+
+/** Raw store rows as the athlete sees them: trims laid over their recordings and left out themselves. */
+export function trimmedRows<R extends { collection: string; id: string; version?: number; body?: unknown }>(rows: readonly R[]): R[] {
+  const trims = new Map(rows.filter((r) => r.collection === "activity.trim").map((r) => [r.id, r.body]));
+  if (!trims.size) return [...rows];
+  const of = (collection: string) => new Map(rows.filter((r) => r.collection === collection && trims.has(r.id)).map((r) => [r.id, r.body]));
+  const activities = of("activity"), details = of("activity.detail");
+  return rows.filter((r) => r.collection !== "activity.trim").map((r) => {
+    if ((r.collection !== "activity" && r.collection !== "activity.detail") || !trims.has(r.id) || !activities.get(r.id)) return r;
+    const made = withTrim(activities.get(r.id) as NativeActivity, details.get(r.id) as ActivityDetailBody | undefined, trims.get(r.id));
+    if (!made) return r;
+    return { ...r, body: r.collection === "activity" ? made.activity : made.detail, ...(r.version === undefined ? {} : { version: made.version }) };
+  });
 }

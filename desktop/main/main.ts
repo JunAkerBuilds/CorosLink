@@ -75,7 +75,6 @@ import { CorosHealth, corosMcpAccess, parseInWorker } from "./activities/corosHe
 import { hubCorosRegion } from "./ai/corosMcp";
 import { ActivityRules } from "./activities/duplicates";
 import { ActivityExport } from "./activities/exporter";
-import { ActivityTrim } from "./activities/trim";
 import { formatInfo } from "./activities/exportFormats";
 import { smokeWatchmakerEngine } from "./smokeStudioWatchmaker";
 import { simulatedPacePro } from "./smokeActivityScreens";
@@ -686,12 +685,6 @@ void app.whenReady().then(async () => {
     log: (line) => errors.add("app", line),
   });
   onQuit(() => activityExport.stop());
-  // Trimming a recorded activity on this computer (activities/trim.ts): the original is kept until restored.
-  const activityTrim = new ActivityTrim({
-    store: () => store,
-    folder: path.join(data, "activity-trims"),
-    log: (line) => errors.add("app", line),
-  });
   // Apple Calendar (iCloud CalDAV), Google Calendar (OAuth 2.0) and .ics export (calendar/service.ts).
   const calendarHub = new TrainingHub();
   const calendarSync = new CalendarSyncService(data, {
@@ -902,7 +895,6 @@ void app.whenReady().then(async () => {
     if (pathname.startsWith("/api/desktop/phones") && phones) return phones.answer(request);
     if (pathname === "/api/desktop/coros-import") return corosImport.answer(request);
     if (pathname === "/api/desktop/activity-export" || pathname.startsWith("/api/desktop/activity-export/")) return activityExport.answer(request);
-    if (pathname === "/api/desktop/activity-trim" || pathname.startsWith("/api/desktop/activity-trim/")) return activityTrim.answer(request);
     if (pathname === "/api/desktop/calendar-sync" || pathname.startsWith("/api/desktop/calendar-sync/")) return calendarSync.answer(request);
     if (pathname === "/api/desktop/settings" || pathname.startsWith("/api/desktop/settings/")) return settings.answer(request);
     if (pathname === "/api/desktop/updates" || pathname.startsWith("/api/desktop/updates/")) return updates.answer(request);
