@@ -12,6 +12,7 @@ const CATALOGS: Record<Exclude<Lang, "en">, () => Promise<{ default: Catalog }>>
   fr: () => import("./catalogs/fr"),
   "pt-BR": () => import("./catalogs/pt-BR"),
   "pt-PT": () => import("./catalogs/pt-PT"),
+  vi: () => import("./catalogs/vi"),
   "zh-Hans": () => import("./catalogs/zh-Hans"),
 };
 
