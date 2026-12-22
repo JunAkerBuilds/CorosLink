@@ -41,7 +41,7 @@ import { calendarDayOf, dateToRef, newUuid, refToMs, type CoachConversationBody 
 import { trainingOf, watchNumbers } from "./sync/trainingLocal";
 import { athleteNumbers, type SavedWorkout, type Workout } from "./workouts";
 import { sampleNumbers } from "./sample/workouts";
-import { exerciseNames } from "./sync/activities";
+import { exerciseNames, gymMatcher, watchGymWorkouts, watchSetsOf } from "./sync/activities";
 import type { ZonesCard } from "./coachZones";
 import type { RoutesCard } from "./coachRoutes";
 
@@ -1262,13 +1262,19 @@ export interface EditorAthlete {
 }
 let editorRead: { at: number; value: Promise<EditorAthlete> } | null = null;
 
+/** The last lifts of the gym log as Coach reads it: the phone's workouts and the ones the watch logged alone. */
+function editorLifts(view: SyncView): LiftHistory {
+  const phone = view.all("gym.workout").map((i) => i.body), names = exerciseNames(view);
+  return liftHistory([...phone, ...watchGymWorkouts(view.all("activity"), gymMatcher(phone), watchSetsOf(view), names)], names);
+}
+
 /** The athlete's numbers and last lifts from the store on this computer (the sample athlete's when there is none),
  *  read again at most once a minute. */
 export function editorAthlete(): Promise<EditorAthlete> {
   if (editorRead && Date.now() - editorRead.at < 60_000) return editorRead.value;
   const value = syncView().then(
     (view): EditorAthlete => (view
-      ? { numbers: athleteNumbers(view.get("view.training", "me") ?? watchNumbers(view.get("watch.state", "me")?.training), view.all("health.day").map((i) => i.body)), lifts: liftHistory(view.all("gym.workout").map((i) => i.body), exerciseNames(view)) }
+      ? { numbers: athleteNumbers(view.get("view.training", "me") ?? watchNumbers(view.get("watch.state", "me")?.training), view.all("health.day").map((i) => i.body)), lifts: editorLifts(view) }
       : { numbers: sampleNumbers, lifts: null }),
     (): EditorAthlete => ({ numbers: null, lifts: null }),
   );

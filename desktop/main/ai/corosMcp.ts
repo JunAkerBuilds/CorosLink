@@ -19,8 +19,25 @@ export function corosRegion(url: string | undefined): CorosRegion | null {
 
 export const corosMcpUrl = (region: CorosRegion): string => `https://mcp${region}.coros.com/mcp`;
 
-/** The COROS server the app reads from: an enabled one first, then the first added. */
-export function pickCorosServer<T extends { url?: string; enabled: boolean; transport: string }>(servers: readonly T[]): T | undefined {
+/**
+ * The COROS MCP region of a Training Hub server (the account's `hub.session` baseURL): the deployment that holds the
+ * account. Null for one with no MCP deployment of its own (Singapore) or an unknown one.
+ */
+export function hubCorosRegion(baseURL: string | undefined): CorosRegion | null {
+  switch (baseURL) {
+    case "https://teamapi.coros.com": return "us";
+    case "https://teameuapi.coros.com": return "eu";
+    case "https://teamcnapi.coros.com": return "cn";
+    default: return null;
+  }
+}
+
+/**
+ * The COROS server the app reads from: an enabled one in the account's region (`accountRegion`, known once the
+ * Training Hub is signed in) first, then any enabled one, then the first added. With both COROS's US and EU servers
+ * on, the one that holds the account is read: the other may not offer the same tools.
+ */
+export function pickCorosServer<T extends { url?: string; enabled: boolean; transport: string }>(servers: readonly T[], accountRegion?: CorosRegion | null): T | undefined {
   const coros = servers.filter((s) => s.transport === "http" && corosRegion(s.url) !== null);
-  return coros.find((s) => s.enabled) ?? coros[0];
+  return (accountRegion ? coros.find((s) => s.enabled && corosRegion(s.url) === accountRegion) : undefined) ?? coros.find((s) => s.enabled) ?? coros[0];
 }

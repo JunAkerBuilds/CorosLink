@@ -402,6 +402,18 @@ describe("the exercise catalog", () => {
     expect(catalog[1].id).toBe("1");
   });
 
+  it("names a code COROS gave no English for as COROS's apps do, in the catalog and in a workout", () => {
+    // T1016's overview is Chinese ("seated dumbbell shoulder press"), not a sid_ key, and it has no display name.
+    const t1016 = { id: "425828813574946816", name: "T1016", overview: "坐姿肩上哑铃推举", exerciseType: 2, sportType: 4 };
+    expect(readCatalog({ list: [t1016] })).toEqual([{ id: t1016.id, name: "Seated Dumbbell Shoulder Press", code: "T1016" }]);
+    // The same exercise on the calendar, as Training Hub sends it in a program.
+    const program = { name: "Upper B", sportType: 4, exercises: [{ ...t1016, id: "482419026249826307", originId: t1016.id, exerciseKind: 0, groupId: "0", sortNo: 1, sets: 3, targetType: 3, targetValue: 8, intensityType: 1, intensityValue: 14000, restType: 1, restValue: 30 }] };
+    const step = readProgram(program)!.blocks[0].steps[0];
+    expect(step.exercise).toMatchObject({ id: t1016.id, name: "Seated Dumbbell Shoulder Press", code: "T1016" });
+    // A code with no English name stays as it is.
+    expect(readCatalog({ list: [{ id: "9", name: "T9999", overview: "某个动作" }] })[0].name).toBe("T9999");
+  });
+
   describe("an exercise's muscles from the catalog", () => {
     const SQUAT = "426109589008859999", CURL = "426109589008850001";
     const answer: Json = { data: [

@@ -7,7 +7,7 @@
 // 1-3 | bits 8-9 << 3, length bits 4-7 | bits 10-15 << 4). Kind 4 is "sport info" (start, pause, resume, lap, summary,
 // lap extension, science summary, protobuf with the gear, planned workout pieces); kind 8 a compressed sample series.
 // Only what has been validated is decoded; anything else is ignored, never guessed.
-import COROS_EXERCISES from "./corosExercises.json";
+import COROS_EXERCISES from "@/lib/corosExercises.json";
 
 /** Seconds from the Unix epoch to the watch's (2014-01-01). */
 export const SPORT_EPOCH = 1_388_534_400;

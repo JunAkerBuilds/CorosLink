@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { corosMcpUrl, corosRegion, pickCorosServer } from "./corosMcp";
+import { corosMcpUrl, corosRegion, hubCorosRegion, pickCorosServer } from "./corosMcp";
 import { MAX_RESULT, McpHub, resultText, schemaOf } from "./mcp";
 import { MAX_NAME, serverSlug, toolName, uniqueSlug } from "./mcpNames";
 import { checkInput, McpInputError, McpStore } from "./mcpStore";
@@ -184,6 +184,22 @@ describe("COROS MCP", () => {
     expect(pickCorosServer(servers)?.id).toBe("b");
     expect(pickCorosServer(servers.slice(0, 2))?.id).toBe("a");
     expect(pickCorosServer(servers.slice(0, 1))).toBeUndefined();
+  });
+
+  it("reads the server in the account's region when COROS's US and EU servers are both on", () => {
+    // Added in this order: the US server first, then the EU one the account is in.
+    const both = [
+      { id: "us", url: "https://mcpus.coros.com/mcp", enabled: true, transport: "http" },
+      { id: "eu", url: "https://mcpeu.coros.com/mcp", enabled: true, transport: "http" },
+    ];
+    expect(pickCorosServer(both, hubCorosRegion("https://teameuapi.coros.com"))?.id).toBe("eu");
+    expect(pickCorosServer(both, "us")?.id).toBe("us");
+    // Region not known yet (Training Hub not signed in), or no server for it: as before.
+    expect(pickCorosServer(both, null)?.id).toBe("us");
+    expect(pickCorosServer(both, "cn")?.id).toBe("us");
+    // A server for the region that is turned off isn't read over an enabled one.
+    expect(pickCorosServer([{ ...both[0] }, { ...both[1], enabled: false }], "eu")?.id).toBe("us");
+    expect(["https://teamapi.coros.com", "https://teameuapi.coros.com", "https://teamcnapi.coros.com", "https://teamsgapi.coros.com", undefined].map(hubCorosRegion)).toEqual(["us", "eu", "cn", null, null]);
   });
 });
 

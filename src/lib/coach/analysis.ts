@@ -938,7 +938,8 @@ export function strengthSessions(items: AthleteItems, clock: Clock, input: Range
         s.reps += reps; s.volume += kg * reps;
         if (kg > s.topKg || (kg === s.topKg && reps > s.topReps)) { s.topKg = kg; s.topReps = reps; }
         if (kg > 0 && reps >= 1 && reps <= 12) s.e1rm = Math.max(s.e1rm, epley(kg, reps));
-        if (finite(x.seconds)) s.hold = Math.max(s.hold, x.seconds);
+        // A hold is a set of time alone: the watch times every set, reps or not.
+        if (finite(x.seconds) && !finite(x.reps)) s.hold = Math.max(s.hold, x.seconds);
       }
       const list = byExercise.get(e.exerciseID) ?? [];
       list.push(s);
@@ -959,7 +960,7 @@ export function matchExercises(ids: Iterable<string>, names: Record<string, stri
  * time. Without exercise, the most-logged exercises in a line each; with it, the matching ones session by session.
  */
 export function readStrengthProgress(items: AthleteItems, clock: Clock, input: RangeInput & { exercise?: string; limit?: number }): string {
-  const names = items.strength?.exerciseNames ?? {};
+  const names = items.exerciseNames;
   const { from, to, byExercise } = strengthSessions(items, clock, input);
   const span = `${dated(from)} to ${dated(to)}`;
   const nameOf = (id: string) => quoted(names[id]) || quoted(id.replace(/[-_]+/g, " "), 80);
@@ -980,6 +981,7 @@ export function readStrengthProgress(items: AthleteItems, clock: Clock, input: R
     return parts.join(" · ");
   };
   const query = plain(quoted(input.exercise, 80));
+  const categories = "Exercises logged on the watch by category alone (Squat, Crunch) can each cover several lifts, such as goblet and back squats, so their 1RM and volume can jump between sessions.";
   if (query) {
     const hits = matchExercises(byExercise.keys(), names, query);
     if (!hits.length) return `No logged exercise matches "${quoted(input.exercise, 40)}" from ${span}. Logged: ${[...byExercise.keys()].slice(0, 30).map(nameOf).join("; ")}.`;
@@ -992,11 +994,13 @@ export function readStrengthProgress(items: AthleteItems, clock: Clock, input: R
       for (const s of shown) out.push(`  ${dated(s.day)} · ${s.sets} sets · ${s.reps} reps · top ${topSet(s)}${s.e1rm ? ` · est. 1RM ${kg(s.e1rm)}` : ""}${s.volume ? ` · volume ${kg(s.volume)}` : ""}${s.hold ? ` · longest hold ${s.hold} s` : ""}`);
     }
     if (hits.length > 3) out.push(`${hits.length - 3} more match: ${hits.slice(3, 13).map(nameOf).join("; ")}. Ask with a fuller name.`);
+    if (hits.slice(0, 3).some((id) => id.startsWith("watch-"))) out.push(categories);
     return out.join("\n");
   }
   const limit = Math.max(1, Math.min(40, Math.round(input.limit ?? 15)));
   const ranked = [...byExercise].sort((x, y) => y[1].length - x[1].length);
   const out = [`Strength progress from ${span}: ${byExercise.size} exercises logged${ranked.length > limit ? `, the ${limit} most logged shown` : ""}. Estimated 1RM by Epley from sets of 1–12 reps; warm-up sets left out. Ask with exercise for one session by session.`];
   for (const [id, list] of ranked.slice(0, limit)) out.push(summary(id, list));
+  if (ranked.slice(0, limit).some(([id]) => id.startsWith("watch-"))) out.push(categories);
   return out.join("\n");
 }
