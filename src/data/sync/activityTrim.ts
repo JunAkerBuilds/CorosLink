@@ -183,7 +183,27 @@ function trimStreams(streams: StreamSet, fractions: Fractions): StreamSet | null
     offset += v - u;
   }
   if (outX.length < 2 || !(outX[outX.length - 1] > outX[0])) return null;
+  if (outValues.elapsedS) outValues.elapsedS = closedClock(streams, fractions);
   return { axis: streams.axis, x: outX, values: outValues };
+}
+
+/** The watch's clock over the kept parts, from 0 and closed up over a cut as the axis is; stops inside a part stay. */
+function closedClock(streams: StreamSet, fractions: Fractions): (number | null)[] {
+  const x = streams.x, x0 = x[0], span = x[x.length - 1] - x0, clock = streams.values.elapsedS;
+  const interior = Math.max(EPS, span * 1e-10);
+  const out: (number | null)[] = [];
+  let offset = 0;
+  for (const [fa, fb] of fractions.segments) {
+    const u = x0 + span * fa, v = x0 + span * fb;
+    if (!(v - u > EPS)) continue;
+    const begin = valueAt(streams, "elapsedS", u) ?? 0, end = valueAt(streams, "elapsedS", v) ?? begin;
+    const push = (value: number | null) => { out.push(value == null ? null : roundTo(offset + value - begin, 1)); };
+    push(begin);
+    for (let i = 0; i < x.length; i++) if (x[i] > u + interior && x[i] < v - interior) push(clock[i] ?? null);
+    push(end);
+    offset += end - begin;
+  }
+  return out;
 }
 
 /** A numeric stream with gaps filled from the reading before (and the first reading before that), as the page does. */
@@ -455,6 +475,8 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
   let newDistance: number | null;
   // How far into the recording the first kept moment is: the trimmed activity starts then.
   let headShare = fractions.segments[0][0];
+  /** The same in seconds by the watch's clock, stops included, when the recording carries it. */
+  let headClock: number | null = null;
   let trimmedStreams: StreamSet | null = null;
   let nextRoute: [number, number][] | undefined;
   let nextDetail: ActivityDetailBody = detail;
@@ -471,6 +493,8 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
     const timeCum = cumulativeOf(timeCurve);
     const fullTimeWeight = timeCum[timeCum.length - 1];
     if (fullTimeWeight > 0) headShare = cumulativeAt(x, timeCum, x0 + span * headShare) / fullTimeWeight;
+    const clockStart = valueAt(originalStreams, "elapsedS", x0), clockHead = valueAt(originalStreams, "elapsedS", x0 + span * fractions.segments[0][0]);
+    if (clockStart != null && clockHead != null && clockHead >= clockStart) headClock = clockHead - clockStart;
     let keptTimeWeight = 0;
     for (const [fa, fb] of fractions.segments) {
       keptTimeWeight += weightBetween(x, timeCum, x0 + span * fa, x0 + span * fb);
@@ -594,7 +618,8 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
 
   set("distanceMeters", newDistance != null ? roundLike(activity.distanceMeters, newDistance) : activity.distanceMeters);
   set("durationSeconds", round2(newDuration));
-  if (finite(activity.start) && origDuration != null) set("start", activity.start + Math.round(origDuration * headShare));
+  const head = headClock ?? (origDuration != null ? origDuration * headShare : null);
+  if (finite(activity.start) && head != null) set("start", activity.start + Math.round(head));
 
   return { activity: nextActivity as unknown as NativeActivity, detail: nextDetail, axis };
 }

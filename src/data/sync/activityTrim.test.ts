@@ -256,6 +256,19 @@ describe("a stored trim", () => {
     expect(trimActivity(activity, detail, { from: 0.5, to: 1 })!.activity.start! - START).toBeLessThan(120);
   });
 
+  it("starts the watch's clock again at the first kept moment and closes it up over a cut, keeping stops", () => {
+    const { activity, detail } = runBodies();
+    // 30 s a sample, and a 60 s stop before the 300 m one.
+    detail.streams!.elapsedS = detail.streams!.x.map((_, i) => i * 30 + (i >= 3 ? 60 : 0));
+    const end = trimActivity(activity, detail, { from: 0.5, to: 1 })!;
+    expect(end.detail.streams!.elapsedS).toEqual([0, 30, 60, 90, 120, 150]);
+    expect(end.activity.start).toBe(START + 210);
+    const cut = trimActivity(activity, detail, { from: 0, to: 1, cut: { from: 0.4, to: 0.8 } })!;
+    const clock = cut.detail.streams!.elapsedS!;
+    expect(clock).toHaveLength(cut.detail.streams!.x.length);
+    expect(clock).toEqual([0, 30, 60, 150, 180, 180, 210, 240]);
+  });
+
   it("is laid over the recording without changing it, once per trim", () => {
     const { activity, detail } = runBodies();
     const before = JSON.stringify({ activity, detail });
