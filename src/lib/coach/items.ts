@@ -7,7 +7,7 @@ import type {
 } from "@/data/sync/native";
 import { calendarDayKey, REF_EPOCH_UNIX, type FeelCheckBody } from "@/data/sync/native";
 import { exerciseNames, gymMatcher, watchGymWorkouts } from "@/data/sync/activities";
-import { bestsFromVersioned, computeBests, mergeBests } from "@/data/sync/bests";
+import { bestsFromVersioned, computeBests, mergeBests, trimmedBests, type TrimmedBest } from "@/data/sync/bests";
 import { localTraining } from "@/data/sync/trainingLocal";
 import { dayKey } from "@/lib/format";
 import { msg, t, tx } from "@/lib/i18n";
@@ -64,6 +64,7 @@ export function athleteItems(rows: readonly Row[], now = new Date(), options?: {
   let gymMeta: SyncBodies["gym.meta"] | undefined;
   const versionedActivities: { id: string; version: number; body: NativeActivity }[] = [];
   const versionedDetails = new Map<string, { version: number; body: ActivityDetailBody }>();
+  const trimmed: TrimmedBest[] = [];
   let allVersioned = Boolean(options?.viewerId);
   for (const row of rows) {
     const b = row.body;
@@ -72,6 +73,7 @@ export function athleteItems(rows: readonly Row[], now = new Date(), options?: {
       case "activity": {
         const act = { ...(b as unknown as NativeActivity), id: row.id };
         out.activities.push(act);
+        trimmed.push(...trimmedBests([{ id: row.id, body: b as unknown as NativeActivity }]));
         if (typeof row.version === "number") versionedActivities.push({ id: row.id, version: row.version, body: act });
         else allVersioned = false;
         break;
@@ -123,9 +125,9 @@ export function athleteItems(rows: readonly Row[], now = new Date(), options?: {
   if (!out.training) {
     const feel = out.feelByDay?.[dayKey(now)];
     out.training = localTraining({ activities: out.activities, details: out.details, days: out.days, nights: out.nights, feel, watch: out.watch?.training, status: out.healthStatus, illness: out.illness }, now, computedBests);
-  } else if (computedBests.length) {
-    const merged = mergeBests(out.training.bests, computedBests);
-    if (merged.length) out.training = { ...out.training, bests: merged };
+  } else if (computedBests.length || trimmed.length) {
+    const merged = mergeBests(out.training.bests, computedBests, trimmed);
+    if (merged.length || out.training.bests?.length) out.training = { ...out.training, bests: merged };
   }
   return out;
 }

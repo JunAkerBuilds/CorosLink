@@ -300,6 +300,16 @@ export async function moveStep(hub: TrainingHub, session: HubSession, move: HubM
 export async function moveScheduled(hub: TrainingHub, session: HubSession, start: HubMoveProgress): Promise<HubMoveProgress> {
   let move = start;
   if (move.from === move.to) return { ...move, newIdInPlan: move.idInPlan, removed: true };
+  // Picked up after its copy went up, maybe much later: if that copy has been taken off since, the workout is copied
+  // again. Going straight to the removal would leave it on neither day.
+  if (move.newIdInPlan !== null && !move.removed) {
+    try {
+      const there = (await scheduled(hub, session, move.to, move.to)).workouts;
+      if (!there.some((entry) => entry.idInPlan === move.newIdInPlan && (move.name === "" || entry.name.trim() === move.name.trim()))) move = { ...move, newIdInPlan: null, targetBefore: null };
+    } catch (error) {
+      throw new HubMoveFailed(error, move);
+    }
+  }
   for (let steps = 0; !moveDone(move); steps++) {
     if (steps > 8) throw new HubMoveFailed(new HubProblem(t("The move didn't finish. Try again.")), move);
     try {

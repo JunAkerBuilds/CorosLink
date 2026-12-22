@@ -9,7 +9,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import { isIP, type LookupFunction } from "node:net";
-import { Readable } from "node:stream";
+import { pipeline, Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { t } from "@/lib/i18n";
 
@@ -140,22 +140,25 @@ export function pinnedFetch(parsed: URL, addresses: ResolvedAddress[], init?: Re
       const status = res.statusCode ?? 200;
       const encoding = (res.headers["content-encoding"] ?? "").toLowerCase().trim();
       let stream: Readable = res;
+      // `pipeline`, not `pipe`: an aborted or dropped download then ends the unpacked stream too, instead of leaving
+      // its reader waiting forever. The reader gets the error from the stream itself.
+      const passed = () => {};
       if (!NO_BODY_STATUS.has(status) && method !== "HEAD") {
         if (encoding === "gzip" || encoding === "x-gzip") {
           const gunzip = createGunzip();
-          res.pipe(gunzip);
+          pipeline(res, gunzip, passed);
           stream = gunzip;
           responseHeaders.delete("content-encoding");
           responseHeaders.delete("content-length");
         } else if (encoding === "deflate") {
           const inflate = createInflate();
-          res.pipe(inflate);
+          pipeline(res, inflate, passed);
           stream = inflate;
           responseHeaders.delete("content-encoding");
           responseHeaders.delete("content-length");
         } else if (encoding === "br") {
           const brotli = createBrotliDecompress();
-          res.pipe(brotli);
+          pipeline(res, brotli, passed);
           stream = brotli;
           responseHeaders.delete("content-encoding");
           responseHeaders.delete("content-length");

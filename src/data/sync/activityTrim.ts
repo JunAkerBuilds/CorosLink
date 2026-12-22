@@ -669,6 +669,12 @@ export interface ShownActivity {
   version: number;
 }
 
+/** The recording behind each trimmed activity handed out. */
+const recordings = new WeakMap<object, NativeActivity>();
+
+/** The activity as it was recorded, when `activity` is one a trim was laid over; null when it's untrimmed. */
+export const recordingOf = (activity: object): NativeActivity | null => recordings.get(activity) ?? null;
+
 const shown = new WeakMap<object, { activity: NativeActivity; detail: ActivityDetailBody; out: ShownActivity | null }>();
 let stamp = 0;
 
@@ -681,6 +687,7 @@ export function withTrim(activity: NativeActivity, detail: ActivityDetailBody | 
   const made = trim ? trimActivity(activity, detail, rangeOn(parseStreams(detail.streams), trim)) : null;
   // Below every version the store gives out.
   const out = made ? { activity: made.activity, detail: made.detail, version: -(++stamp) } : null;
+  if (out) recordings.set(out.activity, activity);
   shown.set(body, { activity, detail, out });
   return out;
 }

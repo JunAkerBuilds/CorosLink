@@ -3,6 +3,7 @@
 // incremental per-activity cache (`bestsFromView`, `bestsFromViewAsync`) so thousands of runs stay instant after
 // the first pass and never stall the screen thread.
 import { bestEfforts, clockAlong } from "@/lib/bestEfforts";
+import { recordingOf } from "./activityTrim";
 import type { SyncView } from "./engine";
 import { refToMs, type ActivityDetailBody, type NativeActivity, type NativeSport, type RefDate, type ViewTrainingBody } from "./native";
 
@@ -208,13 +209,35 @@ export function computeBests(
   return sortBests([...winners.values()]);
 }
 
+/** An activity whose recording is trimmed here: its id, the start the phone knows it by, and the distance left. */
+export interface TrimmedBest { id: string; start?: RefDate; meters: number }
+
+/** The trimmed ones among `activities` (as a view or `trimmedRows` gives them), for `mergeBests`. */
+export function trimmedBests(activities: readonly { id: string; body: NativeActivity }[]): TrimmedBest[] {
+  return activities.flatMap(({ id, body }) => {
+    const recorded = recordingOf(body);
+    return recorded ? [{ id, start: recorded.start, meters: body.distanceMeters ?? 0 }] : [];
+  });
+}
+
+/**
+ * Whether a phone's best was set on a recording that's trimmed here: the phone timed the whole recording, so the time
+ * may come from the part cut off. This computer times runs and swims itself; a ride's best has no such stand-in, so it
+ * goes only when what's left is shorter than its distance.
+ */
+function outdatedByTrim(best: BestRecord, trimmed: readonly TrimmedBest[]): boolean {
+  const from = trimmed.find((a) => (best.activityId ? a.id === best.activityId : finite(best.at) && a.start === best.at));
+  return from !== undefined && (bestFamily(best.sport) !== "ride" || from.meters < best.meters);
+}
+
 /**
  * Combines the phone's personal bests with those found across this computer's activities. For the same distance and
- * sport, a faster activity wins; when both point to the same activity, the phone's unthinned time stays.
+ * sport, a faster activity wins; when both point to the same activity, the phone's unthinned time stays, unless that
+ * activity is among `trimmed`.
  */
-export function mergeBests(phoneBests: readonly BestRecord[] | undefined, computedBests: readonly BestRecord[]): BestRecord[] {
+export function mergeBests(phoneBests: readonly BestRecord[] | undefined, computedBests: readonly BestRecord[], trimmed: readonly TrimmedBest[] = []): BestRecord[] {
   const out: BestRecord[] = (phoneBests ?? [])
-    .filter((b) => b != null && finite(b.seconds) && b.seconds > 0 && finite(b.meters) && b.meters > 0)
+    .filter((b) => b != null && finite(b.seconds) && b.seconds > 0 && finite(b.meters) && b.meters > 0 && !outdatedByTrim(b, trimmed))
     .map((b) => ({ ...b }));
   for (const c of computedBests) {
     const family = bestFamily(c.sport);

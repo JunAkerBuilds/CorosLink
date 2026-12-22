@@ -244,7 +244,17 @@ export function missingRuns(kept: readonly (RouteGeometry | null)[]): [number, n
 
 /** The router's answers, each replacing only its own placeholder: one moved, undone or replaced meanwhile keeps the newer line. */
 export function withAnswers(legs: readonly RouteGeometry[], answers: readonly (readonly [placeholder: RouteGeometry | null, routed: RouteGeometry | null])[]): RouteGeometry[] {
-  return legs.map((x) => answers.find(([placeholder, routed]) => placeholder === x && routed)?.[1] ?? x);
+  const next = legs.map((x) => answers.find(([placeholder, routed]) => placeholder === x && routed)?.[1] ?? x);
+  // The same legs when no answer was theirs: Route Studio knows a saved drawing by them (`routeOnShow`).
+  return next.some((leg, i) => leg !== legs[i]) ? next : legs as RouteGeometry[];
+}
+
+/**
+ * The route the actions (Save, Sync, Export, Share, Trim) work on. In Draw the drawn line is the route: one picked in
+ * another mode, or the drawing as it was saved before an Undo, isn't it.
+ */
+export function routeOnShow<R extends { legs?: readonly RouteGeometry[] }>(drawing: boolean, picked: R | null, legs: readonly RouteGeometry[]): R | null {
+  return drawing && picked?.legs !== legs ? null : picked;
 }
 
 /** A straight leg (Freehand), without heights. */

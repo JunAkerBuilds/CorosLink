@@ -64,7 +64,7 @@ import { navigate, useRouteParams } from "../router";
 import { shrinkOversizedPictures } from "../studioImageLimit";
 import { backButtonTried, downloadBin, markBackButtonTried, downloadEditable, downloadFinal, openProject, said, saveProject, type OfficialFrames, type StoredProject } from "../studio";
 import { useAutomationHost } from "../useAutomationHost";
-import { createSaveQueue } from "../saveQueue";
+import { createSaveQueue, noteSave, savesOf } from "../saveQueue";
 import "./studio.css";
 
 // Watchmaker, the AI tab, loads only when it's opened.
@@ -195,6 +195,8 @@ export default function StudioEditor() {
   useEffect(() => {
     let live = true;
     (async () => {
+      // Left a moment ago: its last edit may still be on its way.
+      await savesOf(id);
       const { project: stored } = await openProject(id);
       const faceSource = await openFaceSource(id, stored.firmwareType);
       const set = await initialDesign(faceSource, stored.design, stored.startedFrom, stored.carried);
@@ -254,7 +256,7 @@ export default function StudioEditor() {
     if (!source) return;
     const run = ++saveRun.current;
     setSaving("saving");
-    await saveQueue(async () => {
+    await noteSave(id, saveQueue(async () => {
       try {
         const previewDataUrl = await renderFace(source, snapshot.design, "current", 320).catch(() => undefined);
         // Snapshots of the fonts the face names, so it draws the same on a computer without them.
@@ -264,7 +266,7 @@ export default function StudioEditor() {
       } catch {
         if (run === saveRun.current) setSaving("failed");
       }
-    });
+    }));
   }, [id, source, saveQueue]);
   useEffect(() => {
     if (!doc.now || !dirty.current) return;
@@ -273,6 +275,10 @@ export default function StudioEditor() {
     const tm = setTimeout(() => { dirty.current = false; void saveNow(snapshot); }, 700);
     return () => clearTimeout(tm);
   }, [doc.now, saveNow]);
+  // Leaving the editor before that moment is up saves right away, or the last change would be lost.
+  const leave = useRef(() => {});
+  useEffect(() => { leave.current = () => { if (doc.now && dirty.current) { dirty.current = false; void saveNow(doc.now); } }; });
+  useEffect(() => () => leave.current(), []);
 
   // The MCP server and Watchmaker edit this face through the same history: one applied step is one undo step
   // (useAutomationHost.ts, studioAutomation.ts).

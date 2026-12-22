@@ -10,7 +10,7 @@
 import { addDays } from "@/lib/calendar";
 import { feelAdjustment } from "@/lib/feel";
 import { dayKey } from "@/lib/format";
-import { bestsFromView, bestsFromViewAsync, computeBests, mergeBests, type BestRecord } from "./bests";
+import { bestsFromView, bestsFromViewAsync, computeBests, mergeBests, trimmedBests, type BestRecord } from "./bests";
 import { calendarDayKey, refToDate, refToMs, type ActivityDetailBody, type BodyIllnessBody, type FeelCheckBody, type HealthStatusBody, type NativeActivity, type NativeDayVitals, type NativeSleepNight, type ViewTrainingBody, type WatchTrainingBody } from "./native";
 import type { SyncView } from "./engine";
 
@@ -415,8 +415,8 @@ function trainingWithoutBests(view: SyncView, now: Date): ViewTrainingBody | und
 function trainingWithBests(view: SyncView, computedBests: BestRecord[], now: Date): ViewTrainingBody | undefined {
   const phone = view.get("view.training", "me");
   if (phone) {
-    const merged = mergeBests(phone.bests, computedBests);
-    return merged.length ? { ...phone, bests: merged } : phone;
+    const merged = mergeBests(phone.bests, computedBests, trimmedBests(view.all("activity")));
+    return merged.length || phone.bests?.length ? { ...phone, bests: merged } : phone;
   }
   return localTraining({
     activities: view.all("activity").map((i) => i.body),

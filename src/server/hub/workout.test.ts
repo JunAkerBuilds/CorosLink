@@ -109,7 +109,7 @@ describe("writing a COROS program", () => {
     });
     expect(roundTrip(program).blocks[1].steps[0].intensity).toEqual({ kind: "weight", low: 80 });
     // A save from before grams were known holds plain kilograms.
-    expect(roundTrip({ ...program, exercises: exercises.map((row, index) => (index === 1 ? { ...row, intensityValue: 80 } : row)) }).blocks[1].steps[0].intensity).toEqual({ kind: "weight", low: 80 });
+    expect(roundTrip({ ...program, exercises: exercises.map((row, index) => (index === 1 ? { ...row, intensityValue: 80, intensityValueExtend: 80 } : row)) }).blocks[1].steps[0].intensity).toEqual({ kind: "weight", low: 80 });
     expect(exercises[2]).toMatchObject({ targetType: 7, targetValue: 100 });
     expect(hubTotals(workout).sets).toBe(4);
 
@@ -394,7 +394,7 @@ describe("writing a COROS program", () => {
     const heavy: HubWorkout = { name: "Pull", sport: "strength", description: "", blocks: [
       { repeats: null, steps: [{ kind: "training", target: "reps", count: 5, intensity: { kind: "weight", low: 120 }, exercise: { id: "2", name: "Deadlift" } }] }] };
     const program = buildProgram(heavy);
-    rows(program)[0].intensityValue = 120;
+    Object.assign(rows(program)[0], { intensityValue: 120, intensityValueExtend: 120 });
     expect(readProgram(program)?.blocks[0].steps[0].intensity).toEqual({ kind: "weight", low: 120 });
   });
 });
@@ -490,5 +490,13 @@ describe("the exercise catalog", () => {
       expect(row).not.toHaveProperty("muscle");
       expect(row).not.toHaveProperty("muscleRelevance");
     });
+  });
+
+  it("reads a weight under half a kilogram back as it was set", () => {
+    for (const low of [0.1, 0.23, 0.45]) {
+      const light: HubWorkout = { name: "Cuffs", sport: "strength", description: "", blocks: [
+        { repeats: null, steps: [{ kind: "training", target: "reps", count: 15, intensity: { kind: "weight", low }, exercise: { id: "2", name: "Wrist Curl" } }] }] };
+      for (const pounds of [false, true]) expect(readProgram(buildProgram(light, null, { imperial: pounds, pounds }))?.blocks[0].steps[0].intensity).toEqual({ kind: "weight", low });
+    }
   });
 });

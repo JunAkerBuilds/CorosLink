@@ -588,9 +588,10 @@ export function decodeIntensity(exercise: JsonObject, system: HubClimbSystem = "
     case 0: return { kind: "none" };
     case 1: {
       if (custom === 1) return { kind: "bodyweight" };
-      // Grams. A value too small to be grams is plain kilograms from a save made before this was known.
-      const smallest = int(exercise.intensityDisplayUnit) === 7 ? 226 : 500;
-      return { kind: "weight", low: low > 0 && low < smallest ? low : round(low / 10) / 100 };
+      // Grams. C-LINK's saves from before this was known hold plain kilograms, in both value fields; a weight in grams
+      // leaves the second at 0, so a light one (under 0.5 kg) isn't taken for hundreds of kilograms.
+      const kilograms = low > 0 && low < 500 && num(exercise.intensityValueExtend) === low;
+      return { kind: "weight", low: kilograms ? low : round(low / 10) / 100 };
     }
     case 2:
       if (percent) return percentage("heartRatePercent", { basis: int(exercise.hrType) === 1 ? "maxHr" : int(exercise.hrType) === 3 ? "lthr" : "reserve" });

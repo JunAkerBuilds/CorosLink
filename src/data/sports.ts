@@ -3,7 +3,7 @@ import { hubCalendar, hubSession } from "./hub";
 import { sampleSportActivities, sampleSports, sampleSportsNow } from "./sample/sports";
 import { put, syncView, type SyncView } from "./sync";
 import { canonical } from "./sync/canonical";
-import { bestsFromViewAsync, mergeBests } from "./sync/bests";
+import { bestsFromViewAsync, mergeBests, trimmedBests } from "./sync/bests";
 import { actFromNative, plannedFromHub, sportsFromItems, type PlannedWorkout } from "./sync/sports";
 import { trainingOfAsync } from "./sync/trainingLocal";
 import { refToDate, type NativeActivity, type TrainingSnapshotBody, type ViewTrainingBody } from "./sync/native";
@@ -180,12 +180,12 @@ function trainingSnapshots(view: SyncView, now: Date): { day: string; body: Trai
 
 /** The personal bests as they stood at the end of each of the last six weeks, the last of them now's. */
 async function bestsOverSixWeeks(view: SyncView, training: ViewTrainingBody | undefined, now: Date): Promise<{ at: Date; bests: ViewTrainingBody["bests"] }[]> {
-  const phone = view.get("view.training", "me")?.bests;
+  const phone = view.get("view.training", "me")?.bests, trimmed = trimmedBests(view.all("activity"));
   const out: { at: Date; bests: ViewTrainingBody["bests"] }[] = [];
   for (let back = 5; back >= 1; back--) {
     const at = new Date(now.getTime() - back * 7 * 86_400_000);
     // A best the phone sent with no date can't be placed, so it counts from the start.
-    out.push({ at, bests: mergeBests(phone?.filter((b) => b.at == null || refToDate(b.at).getTime() <= at.getTime()), await bestsFromViewAsync(view, at)) });
+    out.push({ at, bests: mergeBests(phone?.filter((b) => b.at == null || refToDate(b.at).getTime() <= at.getTime()), await bestsFromViewAsync(view, at), trimmed) });
   }
   return [...out, { at: now, bests: training?.bests }];
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useUnitsNow } from "@/lib/units";
 import { mapAreasRefusal, mapAreasTested, quadkey, tileAt, tileBounds, type TrackPoint } from "../../../maps/types";
-import { clock, estimate, flippedLeg, joinLegs, keptLegs, MAX_ROUTED_POINTS, missingRuns, pointAt, profile, shares, splitLegs, straightLeg, terrain, trimLegs, trimRoute, withAnswers } from "./routeMath";
+import { clock, estimate, flippedLeg, joinLegs, keptLegs, MAX_ROUTED_POINTS, missingRuns, pointAt, profile, routeOnShow, shares, splitLegs, straightLeg, terrain, trimLegs, trimRoute, withAnswers } from "./routeMath";
 import { haversine, lengthM, place, shapeOutline, textOutline } from "./sketchShapes";
 
 afterEach(() => useUnitsNow("metric"));
@@ -280,5 +280,16 @@ describe("editing a drawn route after trimming it", () => {
     const kept = keptLegs(cut.points, cut.legs, moved);
     expect(missingRuns(kept)).toEqual([[0, 1], [1, 2]]);
     expect(kept.slice(2)).toEqual(cut.legs.slice(2));
+  });
+
+  it("in Draw, works on the drawn line: never another mode's route, nor a saved drawing once it was undone", () => {
+    const saved = [straightLeg([47, -122], [47.01, -122])], undone: typeof saved = [];
+    const drawing = { savedId: "a", legs: saved }, loop: { savedId: string; legs?: typeof saved } = { savedId: "b" };
+    expect(routeOnShow(true, drawing, saved)).toBe(drawing);
+    expect(routeOnShow(true, drawing, undone)).toBeNull();
+    expect(routeOnShow(true, loop, saved)).toBeNull();
+    expect(routeOnShow(false, loop, saved)).toBe(loop);
+    // A late answer for a leg that's gone leaves the saved drawing as it is.
+    expect(withAnswers(saved, [[straightLeg([1, 1], [2, 2]), straightLeg([1, 1], [2, 2])]])).toBe(saved);
   });
 });

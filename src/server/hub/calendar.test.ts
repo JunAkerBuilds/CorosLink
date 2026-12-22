@@ -306,6 +306,16 @@ describe("moving a planned workout", () => {
     expect(fake.names("20261127")).toEqual(["Long run", "Tempo"]);
   });
 
+  it("copies again when the copy was taken off before the retry, instead of leaving it on neither day", async () => {
+    const fake = calendar();
+    fake.failRemovals = 1;
+    const failure = await moveScheduled(fake.hub(), session, newMove(monday, friday, "Tempo", "7")).catch((error: unknown) => error);
+    fake.entries = fake.entries.filter((entry) => String(entry.id) !== "9");
+    await moveScheduled(fake.hub(), session, (failure as HubMoveFailed).move);
+    expect(fake.names("20261123")).toEqual([]);
+    expect(fake.names("20261127")).toEqual(["Long run", "Tempo"]);
+  });
+
   it("recognises a copy whose answer was lost", async () => {
     const fake = calendar();
     fake.loseAddAnswers = 1;

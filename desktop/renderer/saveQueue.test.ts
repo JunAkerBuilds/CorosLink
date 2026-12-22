@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createSaveQueue } from "./saveQueue";
+import { createSaveQueue, noteSave, savesOf } from "./saveQueue";
 
 it("runs saves in call order even when an earlier one takes longer, and continues after a failure", async () => {
   const enqueue = createSaveQueue();
@@ -18,4 +18,18 @@ it("runs saves in call order even when an earlier one takes longer, and continue
   await expect(failed).rejects.toThrow("disk full");
   await expect(next).resolves.toBe(3);
   expect(order).toEqual(["first", "second", "after"]);
+});
+
+it("makes opening a face wait for its last save, even one that fails", async () => {
+  const done: string[] = [];
+  let release!: () => void;
+  void noteSave("face", new Promise<void>((resolve) => { release = resolve; }).then(() => { done.push("save"); }));
+  const opened = savesOf("face").then(() => { done.push("open"); });
+  await savesOf("another");
+  expect(done).toEqual([]);
+  release();
+  await opened;
+  expect(done).toEqual(["save", "open"]);
+  await expect(noteSave("face", Promise.reject(new Error("no")))).rejects.toThrow("no");
+  await savesOf("face");
 });

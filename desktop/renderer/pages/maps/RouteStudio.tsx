@@ -17,7 +17,7 @@ import {
 import { BrandMark } from "@/components/shell/BrandMark";
 import { MapsIcon } from "./MapsIcon";
 import { BASE_MAPS, baseMapName, baseStyle, isCarto, lngLat, overlayColor, setOverlays, setTerrain3d, TERRAIN_PITCH, useMap, type BaseMap, type Overlay } from "./basemap";
-import { clock, estimate, flippedLeg, joinLegs, keptLegs, missingRuns, pointAt, profile, type RouteTrim, shares, splitLegs, straightLeg, SURFACE_LABEL, terrain, trimLegs, trimRoute, WAY_LABEL, withAnswers } from "./routeMath";
+import { clock, estimate, flippedLeg, joinLegs, keptLegs, missingRuns, pointAt, profile, routeOnShow, type RouteTrim, shares, splitLegs, straightLeg, SURFACE_LABEL, terrain, trimLegs, trimRoute, WAY_LABEL, withAnswers } from "./routeMath";
 import { place, SHAPES, shapeName, shapeOutline, TEXT_CHARS, textOutline, type ShapeId, type Unit } from "./sketchShapes";
 
 type Mode = "generate" | "draw" | "sketch" | "explore";
@@ -52,7 +52,7 @@ const PAGE = 6;
 const START_VIEW = { center: [-122.335, 47.608] as [number, number], zoom: 12 };
 
 /** The route on show and where it came from. */
-interface Current { route: RouteGeometry; source: SavedRoute["source"]; kind: RouteKind; sport: RouteSport; name: string; savedId?: string; /** Trimmed here and not saved since: Save route is offered. */ trimmed?: true }
+interface Current { route: RouteGeometry; source: SavedRoute["source"]; kind: RouteKind; sport: RouteSport; name: string; savedId?: string; /** Trimmed here and not saved since: Save route is offered. */ trimmed?: true; /** A drawing's own legs, as it was saved or opened: in Draw it is the route on show only while these are the legs drawn. */ legs?: readonly RouteGeometry[] }
 
 /** An open trim of a route (`base` stays untouched): positions are thousandths of its length. */
 interface TrimState {
@@ -176,7 +176,8 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const [trails, setTrails] = useState<TrailRoute[] | null>(null);
 
   // What's on show, saved routes, the watch
-  const [current, setCurrent] = useState<Current | null>(null);
+  const [picked, setCurrent] = useState<Current | null>(null);
+  const current = routeOnShow(mode === "draw", picked, legs);
   const [savedOpen, setSavedOpen] = useState(false);
   // Only the map: the panels stay as they were (hidden by maps.css), so Show brings them back unchanged.
   const [bare, setBare] = useState(false);
@@ -413,7 +414,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
     if (c.savedId) return c.savedId;
     if (replaceAuto && autoSaved.current) { await deleteRoute(autoSaved.current).catch(() => {}); autoSaved.current = null; }
     const edits = drawnEdits.current;
-    const s = await saveRoute({ name: c.name, sport: c.sport, kind: c.kind, source: c.source, route: c.route, waypoints: c.source === "draw" ? points : undefined });
+    const s = await saveRoute({ name: c.name, sport: c.sport, kind: c.kind, source: c.source, route: c.route, waypoints: c.legs === legs ? points : undefined });
     if (replaceAuto) autoSaved.current = s.id;
     if (c.source !== "draw" || drawnEdits.current === edits) setCurrent({ ...c, savedId: s.id, name: s.name });
     void loadSaved();
@@ -449,7 +450,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const pickCandidate = (i: number) => {
     setChosen(i);
     const base = current ?? { source: "generate" as const, kind, sport, name: t("Route") };
-    const c: Current = { ...base, route: candidates[i], savedId: undefined, trimmed: undefined };
+    const c: Current = { ...base, route: candidates[i], savedId: undefined, trimmed: undefined, legs: undefined };
     show(c, false);
     void keep(c, true).catch(fail);
   };
@@ -467,7 +468,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
    * answer, the route goes back to how it was and the reason shows: a refused leg is never left as a straight line.
    */
   async function redraw(next: LatLon[], kept = keptLegs(points, legs, next), standIns: readonly RouteGeometry[] = []) {
-    const before = { points, legs, current };
+    const before = { points, legs, current: picked };
     const placed = kept.map((l, i) => l ?? standIns[i] ?? straightLeg(next[i], next[i + 1]));
     remember(); setPoints(next); setLegs(placed); setCurrent(null);
     const runs = missingRuns(kept);
@@ -543,14 +544,15 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   const open = (id: string) => act("loading", async () => {
     const r = await loadRoute(id);
     setSavedOpen(false);
+    let cut: RouteGeometry[] | undefined;
     if (r.source === "draw" && r.waypoints?.length) {
       // Its own sport too: a ride's next point is routed as a ride, not along the pavements of the last run.
       setMode("draw"); setPoints(r.waypoints); setSport(r.sport);
       // The saved line, cut at its points: changing one asks the router for its own legs only.
-      setLegs(splitLegs({ points: r.points, distanceM: r.distanceM, ascentM: r.ascentM, descentM: r.descentM, makeup: r.makeup }, r.waypoints));
+      setLegs(cut = splitLegs({ points: r.points, distanceM: r.distanceM, ascentM: r.ascentM, descentM: r.descentM, makeup: r.makeup }, r.waypoints));
       setHistory({ undo: [], redo: [] });
-    }
-    show({ route: { points: r.points, distanceM: r.distanceM, ascentM: r.ascentM, descentM: r.descentM, makeup: r.makeup }, source: r.source, kind: r.kind, sport: r.sport, name: r.name, savedId: r.id });
+    } else if (mode === "draw") setMode("generate"); // Draw shows only its own line; that stays for later.
+    show({ route: { points: r.points, distanceM: r.distanceM, ascentM: r.ascentM, descentM: r.descentM, makeup: r.makeup }, source: r.source, kind: r.kind, sport: r.sport, name: r.name, savedId: r.id, legs: cut });
   });
 
   const onImport = (files: FileList | null) => act("importing", async () => {
@@ -571,9 +573,17 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   }, []);
   /** The drawn route still has a leg with the router: it isn't the route yet (the Save, Sync, Export and Share buttons wait). */
   const stillRouting = () => mode === "draw" && legsOut.current > 0;
+  /** The drawn line as a route of its own, not saved yet. */
+  const drawing = (): Current | null => {
+    if (mode !== "draw" || !shown) return null;
+    const first = points[0], last = points[points.length - 1];
+    const closed = points.length > 2 && first[0] === last[0] && first[1] === last[1];
+    return { route: shown, source: "draw", kind: closed ? "loop" : "ab", sport, name: t("Drawn route"), legs };
+  };
   const startSync = (id?: string) => act("syncing", async () => {
     if (trim || (!id && stillRouting())) return;
-    const routeId = id ?? (current ? await keep(current) : mode === "draw" && shown ? await keep({ route: shown, source: "draw", kind: "loop", sport, name: t("Drawn route") }) : null);
+    const source = current ?? drawing();
+    const routeId = id ?? (source ? await keep(source) : null);
     if (!routeId || !mounted.current) return;
     setSync(await syncRoute(routeId));
     if (!mounted.current) return;
@@ -589,7 +599,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
 
   const exportGpx = () => act("saving", async () => {
     if (trim || stillRouting()) return;
-    const source = current ?? (shown ? { route: shown, source: "draw" as const, kind: "loop" as const, sport, name: t("Drawn route") } : null);
+    const source = current ?? drawing();
     if (!source) return;
     const id = await keep(source);
     const a = document.createElement("a");
@@ -598,7 +608,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
 
   const shareToPhone = (id?: string) => act("sharing", async () => {
     if (trim || (!id && stillRouting())) return;
-    const source = current ?? (shown ? { route: shown, source: "draw" as const, kind: "loop" as const, sport, name: t("Drawn route") } : null);
+    const source = current ?? drawing();
     const routeId = id ?? (source ? await keep(source) : null);
     if (routeId) setPhoneShare(await shareRoute(routeId));
   });
@@ -624,8 +634,8 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
 
   const saveShown = () => act("saving", async () => {
     if (!shown || trim || stillRouting()) return;
-    if (current?.trimmed && mode !== "draw") { await keep(current); return; }
-    await keep({ route: shown, source: mode === "sketch" ? "sketch" : "draw", kind: points.length > 2 && points[0] === points.at(-1) ? "loop" : "ab", sport, name: mode === "sketch" ? current?.name ?? t("Sketch") : t("Drawn route") });
+    const source = current ?? drawing();
+    if (source) await keep(source);
   });
 
   // ---------- derived ----------
@@ -640,8 +650,8 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
   // ---------- trimming the route on show ----------
   const openTrim = () => {
     if (!shown || drawnRouting) return;
-    const closed = points.length > 2 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1];
-    const origin: Current = current ?? { route: shown, source: "draw", kind: closed ? "loop" : "ab", sport, name: t("Drawn route") };
+    const origin = current ?? drawing();
+    if (!origin) return;
     setMakeupOpen(false); setPointMenu(null); setBaseOpen(false);
     setTrim({ base: origin.route, origin, from: 0, to: 1000, cut: false, cutFrom: 330, cutTo: 660 });
   };
@@ -653,7 +663,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
       if (!next) return;
       remember();
       setPoints(next.points); setLegs(next.legs); setCurrent(null);
-    } else setCurrent({ ...trim.origin, route: trimmed, savedId: undefined, trimmed: true });
+    } else setCurrent({ ...trim.origin, route: trimmed, savedId: undefined, trimmed: true, legs: undefined });
     fit(trimmed);
     setTrim(null);
   };
@@ -920,7 +930,7 @@ export default function RouteStudio({ watch }: { watch: MapsWatch | null | undef
                         <button type="button" role="menuitem" onClick={() => { setRowMenu(null); const name = prompt(t("Route name"), r.name)?.trim(); if (name) void renameRoute(r.id, name).then(() => loadSaved(), fail); }}><MapsIcon name="pen" size={15} />{t("Rename")}</button>
                         <a role="menuitem" href={gpxHref(r.id)} download onClick={() => setRowMenu(null)}><MapsIcon name="download" size={15} />{t("Export GPX")}</a>
                         <button type="button" role="menuitem" onClick={() => { setRowMenu(null); void shareToPhone(r.id); }}><MapsIcon name="phone" size={15} />{t("Share to phone")}</button>
-                        <button type="button" role="menuitem" onClick={() => { setRowMenu(null); void deleteRoute(r.id).then(() => loadSaved(), fail); if (current?.savedId === r.id) setCurrent({ ...current, savedId: undefined }); }}><MapsIcon name="trash" size={15} />{t("Delete")}</button>
+                        <button type="button" role="menuitem" onClick={() => { setRowMenu(null); void deleteRoute(r.id).then(() => loadSaved(), fail); if (picked?.savedId === r.id) setCurrent({ ...picked, savedId: undefined }); }}><MapsIcon name="trash" size={15} />{t("Delete")}</button>
                       </div>
                     )}
                   </span>

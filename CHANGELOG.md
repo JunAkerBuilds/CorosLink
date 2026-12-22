@@ -42,9 +42,12 @@ C-LINK betas, and to anyone who downloads them from the release page. Each secti
   works again after a first try that failed.
 - Sports: outdoor and multi-pitch climbs show under Climbing.
 - Route Studio: removing a point keeps the rest of the route as it was, a busy routing service no longer turns it into
-  straight lines, and a saved ride you open again stays a ride. Hide clears the panels off the map.
+  straight lines, and a saved ride you open again stays a ride. Hide clears the panels off the map. After an Undo, Sync,
+  Export and Share take the line on the map, not the one saved before it.
 - Studio: Real time in the simulation runs again, Widest values uses the longest day and month names, and Send can be
-  tried again after it failed.
+  tried again after it failed. An edit made just before you leave the editor is saved.
+- Calendar: a move that failed part-way no longer leaves a second copy on COROS when you try it again.
+- Strength: weights under 0.5 kg no longer open as hundreds of kilograms.
 - Health: Illness mode can be turned on again after it stopped by itself.
 - Media: a downloaded track you deleted can be downloaded again.
 

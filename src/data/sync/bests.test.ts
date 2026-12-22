@@ -4,6 +4,7 @@ import { PHONE_ONLY } from "@/data/training";
 import { athleteItems } from "@/lib/coach/items";
 import { readTraining } from "@/lib/coach/read";
 import { activityFromNative, effortsFor } from "./activities";
+import { trimmedRows } from "./activityTrim";
 import { activityEfforts, bestFamily, bestsFromView, bestsFromViewAsync, clearBestsCache, computeBests, mergeBests, setBestsBatchRunner } from "./bests";
 import { buildDashboard } from "./dashboard";
 import type { SyncItem, SyncView } from "./engine";
@@ -176,6 +177,46 @@ describe("personal bests on desktop", () => {
       ["10K", 2490, "old-10k"],
       ["Marathon", 11800, "remote-mara"],
     ]);
+  });
+
+  it("drops a phone's best set on a recording trimmed since, everywhere bests are read", () => {
+    // 5 km at 4 m/s, then 1 km in a car at 9 m/s: the phone's 1K comes from the drive home.
+    const x = Array.from({ length: 61 }, (_, i) => i * 100);
+    const drive = runAct("drive", at(2026, 12, 1), { distanceMeters: 6000, durationSeconds: 1361 });
+    const detail: ActivityDetailBody = { streams: { axis: "distance", x, speedMps: x.map((m) => (m > 5000 ? 9 : 4)) } };
+    const bests: NonNullable<ViewTrainingBody["bests"]> = [
+      { name: "1K", meters: 1000, seconds: 111, at: drive.start!, sport: "run", activityId: "drive" },
+      // Known only by the start it had before the trim.
+      { name: "400 m", meters: 400, seconds: 44, at: drive.start!, sport: "run" },
+      { name: "5K", meters: 5000, seconds: 1190, at: at(2025, 5, 1), sport: "run", activityId: "elsewhere" },
+    ];
+    const rows = (trim: boolean) => trimmedRows([
+      { collection: "activity", id: "drive", version: 1, body: drive as unknown },
+      { collection: "activity.detail", id: "drive", version: 1, body: detail as unknown },
+      ...(trim ? [{ collection: "activity.trim", id: "drive", version: 1, body: { axis: "distance", from: 0, to: 5000 / 6000 } as unknown }] : []),
+      { collection: "view.training", id: "me", version: 1, body: { bests } as unknown },
+    ]);
+    const secondsOf = (list: ViewTrainingBody["bests"], name: string) => list?.find((b) => b.name === name)?.seconds;
+    for (const trim of [false, true]) {
+      const items = rows(trim);
+      const view = makeView(Object.fromEntries(["activity", "activity.detail", "view.training"].map((c) => [c, items.filter((r) => r.collection === c)])) as Parameters<typeof makeView>[0]);
+      for (const list of [trainingOf(view, NOW)?.bests, athleteItems(items, NOW, { viewerId: "coach" }).training?.bests, athleteItems(items, NOW).training?.bests]) {
+        if (trim) {
+          expect(secondsOf(list, "1K")).toBeCloseTo(250, 0);
+          expect(secondsOf(list, "400 m")).toBeCloseTo(100, 0);
+          expect(secondsOf(list, "5K")).toBe(1190);
+        } else {
+          expect(secondsOf(list, "1K")).toBe(111);
+          expect(secondsOf(list, "400 m")).toBe(44);
+        }
+      }
+    }
+  });
+
+  it("keeps a trimmed ride's best while the ride is still that long, and leaves no best behind when none is left", () => {
+    const best = (meters: number) => ({ name: "ride", meters, seconds: 3000, at: 1, sport: "bike", activityId: "r" });
+    const trimmed = [{ id: "r", start: 1, meters: 30_000 }];
+    expect(mergeBests([best(20_000), best(40_000)], [], trimmed).map((b) => b.meters)).toEqual([20_000]);
   });
 
   it("updates incrementally as older history, details or deletions arrive in SyncView", async () => {

@@ -10,3 +10,15 @@ export function createSaveQueue(): <T>(save: () => Promise<T>) => Promise<T> {
     return next;
   };
 }
+
+const underWay = new Map<string, Promise<unknown>>();
+
+/** Notes a save of `id` as under way, so opening it again waits for it (`savesOf`) instead of reading what it replaces. */
+export function noteSave<T>(id: string, save: Promise<T>): Promise<T> {
+  const settled: Promise<unknown> = save.catch(() => undefined).then(() => { if (underWay.get(id) === settled) underWay.delete(id); });
+  underWay.set(id, settled);
+  return save;
+}
+
+/** Resolves once the last noted save of `id` has finished, worked or not. */
+export const savesOf = async (id: string): Promise<void> => { await underWay.get(id); };

@@ -159,7 +159,7 @@ export interface HubSavedWorkout {
   totals: HubTotals | null;
 }
 
-/** How far a calendar move got. A failed move's error carries it; pass it to `hubResumeMove`. */
+/** How far a calendar move got. A failed move's error carries it, and `hubMoveScheduled` finishes from it. */
 export interface HubMoveProgress {
   from: HubDay;
   to: HubDay;
@@ -399,25 +399,28 @@ export async function hubRemoveScheduled(planned: Pick<HubPlannedWorkout, "day" 
 /**
  * Moves a planned workout to another day (any sport, plan workouts too). COROS has no move: the workout is
  * copied to the new day and then taken off the old one, so a failure part-way can leave it on both days but
- * never loses it. Resolves to its `idInPlan` on the new day. On failure the thrown `HubError` has `move`:
- * call `hubResumeMove(error.move)` to finish without copying twice.
+ * never loses it. Resolves to its `idInPlan` on the new day. A move that fails twice is remembered, so asking for
+ * the same one again finishes it instead of copying twice.
  */
 export async function hubMoveScheduled(planned: Pick<HubPlannedWorkout, "day" | "idInPlan" | "name">, to: HubDay): Promise<Loaded<string>> {
-  try {
-    const { move } = await call<{ move: HubMoveProgress }>("schedule/move", { method: "POST", body: { from: planned.day, to, idInPlan: planned.idInPlan, name: planned.name } });
-    return fromCoros(move.newIdInPlan ?? planned.idInPlan);
-  } catch (error) {
-    // The move got part-way and COROS (or a renewed session) says how far: finish from there instead of copying again.
-    if (!(error instanceof HubError) || !error.move) throw error;
-    return hubResumeMove(error.move);
+  const key = JSON.stringify([current?.email ?? "", planned.day, planned.idInPlan, planned.name, to]);
+  let progress = unfinishedMoves.get(key);
+  // With progress from an earlier try, one go; a new move that stops part-way is picked up once from where it got to.
+  for (let last = progress !== undefined; ; last = true) {
+    try {
+      const { move } = await call<{ move: HubMoveProgress }>("schedule/move", { method: "POST", body: progress ? { move: progress } : { from: planned.day, to, idInPlan: planned.idInPlan, name: planned.name } });
+      unfinishedMoves.delete(key);
+      return fromCoros(move.newIdInPlan ?? planned.idInPlan);
+    } catch (error) {
+      // COROS (or a renewed session) says how far it got. No answer at all leaves what was known.
+      if (error instanceof HubError && error.move) { progress = error.move; unfinishedMoves.set(key, progress); }
+      if (last || !(error instanceof HubError) || !error.move) throw error;
+    }
   }
 }
 
-/** Picks up a move that stopped part-way. */
-export async function hubResumeMove(progress: HubMoveProgress): Promise<Loaded<string>> {
-  const { move } = await call<{ move: HubMoveProgress }>("schedule/move", { method: "POST", body: { move: progress } });
-  return fromCoros(move.newIdInPlan ?? progress.idInPlan ?? "");
-}
+/** Moves that stopped part-way, by account, workout and new day. */
+const unfinishedMoves = new Map<string, HubMoveProgress>();
 
 // MARK: Saved workouts and the exercise catalog
 
