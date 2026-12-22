@@ -11,7 +11,6 @@ import type {
 import {
   applyConfigOverridesToDetails,
   applyLayoutToDetails,
-  barometerDisplayModeForConfig,
   buildAmPmOverrides,
   buildAmPmSpriteReplacements,
   buildBarometerIconReplacements,
@@ -170,6 +169,11 @@ export async function buildAodBackgroundComposition(
 
 /** Official weather-bearing COROS faces ship this watchface version. */
 const MODERN_CONTROL_WATCHFACE_VERSION = 4;
+
+/** Minimum info.json `o_wf_ver` a face needs: 4 for controls/weather/temperature, or the highest native field version. */
+export function minimumWatchFaceVersion(requiresModernControl: boolean, nativeDataVersion = 0): number | undefined {
+  return Math.max(requiresModernControl ? MODERN_CONTROL_WATCHFACE_VERSION : 0, nativeDataVersion) || undefined;
+}
 
 const EFFECT_FOLDER_LAYER: Array<[RegExp, string]> = [
   [/\/cl_battery\//, "battery"],
@@ -739,10 +743,6 @@ export async function composeWatchfaceReplacements(
     design,
     "barometer"
   );
-  const controlBarometerMode = design.controlBarometerMode ??
-    barometerDisplayModeForConfig(
-      pickPreviewResolution(details)?.config ?? {}
-    );
   const controlTemperatureStyle = metricStyles.temperature ?? {
     color: design.digitColor,
     scale: 1
@@ -1033,15 +1033,12 @@ export async function composeWatchfaceReplacements(
 
   const requiresModernControlVersion =
     controlTemperatureActive ||
-    controlBarometerActive;
-  const controlMinimumWatchFaceVersion =
-    controlBarometerActive && controlBarometerMode === "static"
-      ? MODERN_CONTROL_WATCHFACE_VERSION
-      : requiresModernControlVersion
-        ? MODERN_CONTROL_WATCHFACE_VERSION
-        : undefined;
-
-  const minimumWatchFaceVersion = Math.max(controlMinimumWatchFaceVersion ?? 0, nativeDataComposition.minWatchFaceVersion) || undefined;
+    controlBarometerActive ||
+    weatherStyle?.enabled === true;
+  const minimumVersion = minimumWatchFaceVersion(
+    requiresModernControlVersion,
+    nativeDataComposition.minWatchFaceVersion
+  );
 
   return {
     // Keep this after all scaling, rotation, opacity, and decoration passes.
@@ -1050,8 +1047,8 @@ export async function composeWatchfaceReplacements(
       animationReplacements
     ),
     configOverrides,
-    ...(minimumWatchFaceVersion !== undefined
-      ? { minWatchFaceVersion: minimumWatchFaceVersion }
+    ...(minimumVersion !== undefined
+      ? { minWatchFaceVersion: minimumVersion }
       : {})
   };
 }

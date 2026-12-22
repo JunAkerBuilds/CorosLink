@@ -472,6 +472,8 @@ export function readProgram(program: Json | undefined): SourcedWorkout | null {
   if (!sport) return null;
   const exercises = (list(at(program, "exercises")) ?? []).filter(isObject)
     .sort((x, y) => (num(x.sortNo) ?? 0) - (num(y.sortNo) ?? 0));
+  // A program COROS listed without its steps is a summary, not an empty workout to edit or copy.
+  if (exercises.length === 0) return null;
   const groups: SourcedBlock[] = [];
   const groupIndex = new Map<string, number>();
   for (const exercise of exercises) {
@@ -503,6 +505,7 @@ export function readProgram(program: Json | undefined): SourcedWorkout | null {
     ordered.push({ sort: (row ? num(row.sortNo) : undefined) ?? 0, block: groups[index] });
   }
   ordered.sort((x, y) => x.sort - y.sort);
+  if (ordered.length === 0) return null;
   const pool = sport === "swim" ? num(at(program, "poolLength")) : undefined;
   return {
     name: word(at(program, "name")) ?? "", sport, description: word(at(program, "overview")) ?? "",

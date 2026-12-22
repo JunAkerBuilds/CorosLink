@@ -383,8 +383,8 @@ export function fitToSport(doc: BuilderDoc, sport: HubSport, nextId: () => strin
   if (isClimb(sport)) next.gradeSystem = defaultGradeSystem(sport);
   const fit = (step: BuilderStep): BuilderStep => {
     const kind = kindsFor(sport).includes(step.kind) ? step.kind : "training";
-    const fresh = newStep(step.id, kind, next);
-    const plain: BuilderStep = { type: "step", id: step.id, kind, target: step.target, seconds: step.seconds, meters: step.meters, count: step.count, load: step.load, bpm: step.bpm, intensity: step.intensity };
+    const fresh: BuilderStep = { ...newStep(step.id, kind, next), ...(step.name !== undefined ? { name: step.name } : {}) };
+    const plain: BuilderStep = { type: "step", id: step.id, kind, target: step.target, seconds: step.seconds, meters: step.meters, count: step.count, load: step.load, bpm: step.bpm, ...(step.name !== undefined ? { name: step.name } : {}), intensity: step.intensity };
     if (isCard(fresh, sport) || isCard(step, doc.sport) || !targetsFor(sport, plain).includes(plain.target)) return fresh;
     // Distances are typed in metres for the pool and in kilometres elsewhere: keep the number sensible.
     if (plain.target === "distance" && (sport === "swim") !== (doc.sport === "swim")) return fresh;
@@ -645,6 +645,7 @@ export function docToLegacy(doc: BuilderDoc): WorkoutItem[] | null {
     return {
       type: "step", id: s.id, kind, target,
       length: s.target === "time" ? { type: "time", seconds: s.seconds ?? 0 } : { type: "distance", metres, unit: doc.sport === "swim" || metres < 1000 ? "m" : "km" },
+      ...(s.name ? { label: s.name } : {}),
     };
   };
   const items = doc.items.map((item): WorkoutItem => (item.type === "step" ? convert(item) : { type: "repeat", id: item.id, count: item.count, steps: item.steps.map(convert) }));

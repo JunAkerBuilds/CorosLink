@@ -385,6 +385,17 @@ describe("writing a COROS program", () => {
     rows(program)[0].exerciseType = 5;
     expect(readProgram(program)).toBeNull();
     expect(readProgram({ sportType: 77, exercises: [] })).toBeNull();
+    expect(readProgram({ sportType: 1, exercises: [] })).toBeNull();
+    expect(readProgram({ sportType: 1 })).toBeNull();
+    expect(readProgram({ sportType: 1, exercises: [{ id: "1", isGroup: true, sets: 3 }] })).toBeNull();
+  });
+
+  it("reads a heavy lift from an old kilogram save as kilograms, not grams", () => {
+    const heavy: HubWorkout = { name: "Pull", sport: "strength", description: "", blocks: [
+      { repeats: null, steps: [{ kind: "training", target: "reps", count: 5, intensity: { kind: "weight", low: 120 }, exercise: { id: "2", name: "Deadlift" } }] }] };
+    const program = buildProgram(heavy);
+    rows(program)[0].intensityValue = 120;
+    expect(readProgram(program)?.blocks[0].steps[0].intensity).toEqual({ kind: "weight", low: 120 });
   });
 });
 

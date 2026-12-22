@@ -58,4 +58,13 @@ describe("Body Alert", () => {
     expect(illnessSince(on, 1000 + 8 * 86_400_000)).toBeNull();
     expect(illnessDay(0, 86_400_000 * 2.5)).toBe(3);
   });
+
+  it("turns Illness mode on again after its week-long automatic stop", () => {
+    const start = 1000, later = start + 8 * 86_400_000;
+    const on = illnessToggled([], true, start);
+    expect(illnessSince(on, later)).toBeNull();
+    const again = illnessToggled(on, true, later);
+    expect(again).toEqual([{ start, end: start + 7 * 86_400_000 }, { start: later }]);
+    expect(illnessSince(again, later)).toBe(later);
+  });
 });

@@ -35,6 +35,7 @@ export default function OfficialBrowser({ watch: faceWatch, request, onPick, onC
   const fixed = officialQuery(request);
   const [watch, setWatch] = useState<string>(() => getWatchfaceTarget(faceWatch)?.model ?? WATCHFACE_TARGETS[0].model);
   const [status, setStatus] = useState<OfficialStatus | null>(null);
+  const [poll, setPoll] = useState(0);
   const [page, setPage] = useState<OfficialPage | null>(null);
   const [f, setF] = useState<Filters>({ category: fixed.category ?? "", role: fixed.role ?? "", tag: "", frames: "", frameCount: 0, q: "", page: 1 });
   const [busy, setBusy] = useState(false);
@@ -49,7 +50,8 @@ export default function OfficialBrowser({ watch: faceWatch, request, onPick, onC
 
   useEffect(() => { closeButton.current?.focus(); }, []);
 
-  // The library for the watch: the first visit downloads it, and this asks again until it's here.
+  // The library for the watch: the first visit downloads it, and this asks again until it's here. A refresh starts
+  // while the ready library is shown, so `poll` restarts this same polling loop for it.
   useEffect(() => {
     let live = true, timer = 0;
     const ask = async () => {
@@ -62,7 +64,7 @@ export default function OfficialBrowser({ watch: faceWatch, request, onPick, onC
     };
     void ask();
     return () => { live = false; clearTimeout(timer); };
-  }, [watch]);
+  }, [watch, poll]);
 
   const ready = status?.state === "ready" && status.watch === getWatchfaceTarget(watch)?.firmwareType;
   const fetchedAt = status?.fetchedAt;
@@ -85,7 +87,13 @@ export default function OfficialBrowser({ watch: faceWatch, request, onPick, onC
   }, [ready, fetchedAt, watch, f]);
 
   const changeWatch = (model: string) => { setWatch(model); setStatus(null); setPage(null); setPicked(null); setProblem(null); filter({}); };
-  const refresh = () => { setStatus(null); setPage(null); void refreshOfficial(watch).then(setStatus).catch((e) => setProblem(said(e))); };
+  const refresh = () => {
+    setStatus(null); setPage(null); setProblem(null);
+    void refreshOfficial(watch).then((next) => {
+      setStatus(next);
+      if (next.state === "loading") setPoll((n) => n + 1);
+    }).catch((e) => setStatus({ watch, state: "error", done: 0, total: 0, unit: "bytes", faceCount: 0, assetCount: 0, message: said(e) }));
+  };
 
   /** A card opens in the preview; using it is a second, explicit step. */
   const open = async (asset: OfficialAsset) => {

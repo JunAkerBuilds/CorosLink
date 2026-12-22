@@ -15,10 +15,9 @@ import type { ToolContext } from "@/lib/coach/tools";
 import { fail, notReady, readAccount, sameSite } from "@/server/local/http";
 import { askAllowed, usingMockModel } from "@/server/coach/access";
 import { CoachModelError, modelError } from "@/server/coach/anthropic";
-import { calendarDays, hubLoaders, sharedSession } from "@/server/coach/hub";
+import { calendarDays, coachHub, hubLoaders, sharedSession } from "@/server/coach/hub";
 import { mockModel } from "@/server/coach/mockModel";
 import { hostAI } from "@/server/ai/host";
-import { TrainingHub } from "@/server/hub/client";
 import { workout as checkHubWorkout } from "@/server/hub/validate";
 import { t } from "@/lib/i18n";
 
@@ -48,9 +47,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   const session = sharedSession(rows);
   let hubDays = asked.hubDays, zones: AthleteZones | null = null, hubTrouble = false;
   if (session && !request.signal.aborted) {
-    // Calendar and zones are optional. Cancel the actual fetches when their budget expires or the user stops.
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(2000)]);
-    const hub = new TrainingHub((url, init) => fetch(url, { ...init, signal })), now = today(asked.clock);
+    // Calendar and zones are optional: together they get 2 s, and the athlete's stop ends them.
+    const hub = coachHub(AbortSignal.any([request.signal, AbortSignal.timeout(2000)]));
+    const now = today(asked.clock);
     const [calendar, dashboard, profile] = await Promise.allSettled([
       hubDays ? Promise.resolve(hubDays) : calendarDays(session, shiftDay(now, -14), shiftDay(now, 45), hub),
       hub.get("dashboard/query", {}, session),
@@ -64,7 +63,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   const hubNote = hubDays ? null
     : hubTrouble ? "COROS Training Hub is connected but its calendar couldn't be read just now, so COROS's planned workouts are missing from this list."
     : "COROS Training Hub is not connected, so the COROS calendar isn't in this list and approved workouts are saved on this computer instead of on COROS. The athlete connects it on the Connections page.";
-  const tools: ToolContext = { items, clock: asked.clock, entries, hubNote, hub: session ? hubLoaders(session) : null, browser: asked.browser, zones, newId: () => crypto.randomUUID().toUpperCase(), asked: false, plans: asked.plans, units: asked.units };
+  const tools: ToolContext = { items, clock: asked.clock, entries, hubNote, hub: session ? hubLoaders(session, coachHub(request.signal)) : null, browser: asked.browser, zones, newId: () => crypto.randomUUID().toUpperCase(), asked: false, plans: asked.plans, units: asked.units };
   // The host app's own tools (the desktop's MCP servers), when the athlete turned some on.
   const extra = host && hostAI.current?.tools ? await hostAI.current.tools().catch(() => null) : null;
   const history = historyTurns([...asked.history, { id: "now", from: "you", text: asked.text }]);

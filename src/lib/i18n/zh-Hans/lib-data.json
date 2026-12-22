@@ -653,6 +653,7 @@
   "Pace /100 m": "配速 /100 m",
   "Pace for each of {n} kilometres as bars, with heart rate from {low} to {high} bpm over them": "{n} 公里每公里配速柱状图，叠加 {low}–{high} bpm 的心率",
   "Pace per kilometre for both, the first {n} kilometres": "两次的每公里配速，前 {n} 公里",
+  "Pace {range}": "配速 {range}",
   "Paces go from 1:00 to 60:00 per km, fast to slow.": "配速范围为每公里 1:00 到 60:00，由快到慢。",
   "Pairing with C-LINK Desktop": "与 C-LINK Desktop 配对",
   "Partly cloudy": "多云间晴",

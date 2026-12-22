@@ -34,6 +34,13 @@ describe("countUpFormat", () => {
     expect(at("4.98 mi", 0)).toBe("0.00 mi");
   });
 
+  it("counts metres and watts with their units", () => {
+    expect(at("400 m", 0.5)).toBe("200 m");
+    expect(at("1,500 m", 0.5)).toBe("750 m");
+    expect(at("240 W", 0.5)).toBe("120 W");
+    expect(at("30 min", 1)).toBe("30 min");
+  });
+
   it("leaves words, zero and times of day alone", () => {
     expect(countUpFormat("Tempo run")).toBeNull();
     expect(countUpFormat("0")).toBeNull();

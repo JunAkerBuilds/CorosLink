@@ -124,6 +124,15 @@ describe("COROS health runs", () => {
     expect(store.get("health.night", "2026-10-20")).toBeUndefined();
   });
 
+  it("doesn't bring back its own night after it was deleted here", async () => {
+    const { health, store, make } = setup();
+    await health.run();
+    expect(store.get("health.night", "2026-10-20")).toBeDefined();
+    store.items.set("health.night/2026-10-20", null);
+    await make().run();
+    expect(store.get("health.night", "2026-10-20")).toBeUndefined();
+  });
+
   it("stops at COROS's warning of too many calls and keeps nothing from the run", async () => {
     const { health, store, calls } = setup({ answer: (tool) => (tool === "querySleepHrv" ? { text: "Tool call anomalies detected. High risk of session context pollution.", isError: false } : { text: ANSWERS[tool], isError: false }) });
     const status = await health.run();

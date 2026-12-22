@@ -265,7 +265,7 @@ function np(detail: ActivityDetail): number | null {
   const s = detail.streams;
   if (!s?.power || s.power.length < 8) return null;
   const track = trackOf(s, detail.activity.sport, detail.activity.durationS);
-  return normalizedPower(track.time, s.power);
+  return normalizedPower(track.time, s.power, track.axis);
 }
 
 /** A strength workout's exercises: the sets logged with it, else the gym log's. */

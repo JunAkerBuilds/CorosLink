@@ -164,21 +164,28 @@ export function signalChart(nights: readonly AlertNight[], signal: SignalName, w
 /* ---------- Illness mode ---------- */
 
 export interface Spell { start: number; end?: number }
+const ILLNESS_WEEK_MS = 7 * 86_400_000;
 
 /** The open spell's start (ms) when Illness mode is on, else null. */
 export const illnessSince = (spells: readonly Spell[], now: number): number | null => {
   const last = spells.at(-1);
   if (!last || last.end != null) return null;
   // It turns itself off after a week, as on the phone.
-  return now - last.start > 7 * 86_400_000 ? null : last.start;
+  return now - last.start > ILLNESS_WEEK_MS ? null : last.start;
 };
 
 /** Spells after turning Illness mode on or off at `now` (ms). */
 export function illnessToggled(spells: readonly Spell[], on: boolean, now: number): Spell[] {
   const out = spells.map((s) => ({ ...s }));
   const last = out.at(-1);
-  if (on) { if (!last || last.end != null) out.push({ start: now }); }
-  else if (last && last.end == null) last.end = Math.max(now, last.start);
+  if (on) {
+    if (!last || last.end != null) out.push({ start: now });
+    else if (now - last.start > ILLNESS_WEEK_MS) {
+      // The week-long spell switched itself off; close it when it did and start a new one.
+      last.end = last.start + ILLNESS_WEEK_MS;
+      out.push({ start: now });
+    }
+  } else if (last && last.end == null) last.end = Math.max(now, last.start);
   return out;
 }
 

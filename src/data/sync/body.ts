@@ -79,6 +79,29 @@ export function profileWithWeight(profile: NativeFuelProfile, measurements: read
   return m.weightKg === profile.weightKg ? null : { ...profile, weightKg: m.weightKg };
 }
 
+/**
+ * The Fuel profile after deleting a typed measurement: the newest remaining weight (typed, else the phone's) when
+ * the deleted one was the newest; null when a newer typed measurement still stands or nothing changes.
+ */
+export function profileAfterDelete(
+  profile: NativeFuelProfile,
+  typed: readonly { id: string; body: BodyMeasurementBody }[],
+  removedId: string,
+  phoneView: ViewBodyBody | undefined,
+): NativeFuelProfile | null {
+  const removed = typed.find((i) => i.id === removedId)?.body;
+  if (!removed || !isDayKey(removed.day)) return null;
+  const remaining = typed.filter((i) => i.id !== removedId && i.body && isDayKey(i.body.day) && real(i.body.weightKg) && i.body.weightKg > 0);
+  if (remaining.some((i) => i.body.day > removed.day)) return null;
+  const phone = phoneWeight(phoneView);
+  const candidates: Measurement[] = [
+    ...remaining.map((i) => ({ day: i.body.day, weightKg: i.body.weightKg })),
+    ...(phone ? [phone] : []),
+  ];
+  const latest = candidates.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))[0];
+  return latest && latest.day <= removed.day && latest.weightKg !== profile.weightKg ? { ...profile, weightKg: latest.weightKg } : null;
+}
+
 /** The Fuel profile with the height and goal edited on the screen; every other field as the phone wrote it. Null when nothing changed. */
 export function profileWithEdit(profile: NativeFuelProfile, edit: ProfileEdit): NativeFuelProfile | null {
   const heightCm = real(edit.heightCm) ? edit.heightCm : profile.heightCm;

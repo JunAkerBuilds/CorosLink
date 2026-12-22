@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { seedItems } from "@/data/sampleSeed";
 import {
-  against, bodyFromItems, editsFuelProfile, bodyProfile, goalsWithWeight, measurementWrite, movedId, ownMeasurements, phoneWeight, profileWithEdit, profileWithWeight, readings, signalsAndStats,
+  against, bodyFromItems, editsFuelProfile, bodyProfile, goalsWithWeight, measurementWrite, movedId, ownMeasurements, phoneWeight, profileAfterDelete, profileWithEdit, profileWithWeight, readings, signalsAndStats,
 } from "./body";
 import {
   dateToRef, type BodyGoalsBody, type BodyMeasurementBody, type NativeDayVitals, type NativeFuelProfile, type ViewBodyBody, type ViewTrainingBody,
@@ -66,6 +66,18 @@ describe("profile", () => {
     expect(profileWithWeight(full, typed, { day: "2026-11-18", weightKg: 69.2 })).toEqual({ ...full, weightKg: 69.2 });
     expect(profileWithWeight(full, typed, { day: "2026-11-10", weightKg: 72 })).toBeNull();
     expect(profileWithWeight(full, [], { day: "2026-11-20", weightKg: 70 })).toBeNull();
+  });
+
+  it("restores the newest remaining weight to the Fuel profile after deleting a measurement", () => {
+    const profile = { weightKg: 80, heightCm: 178, age: 34, sex: "male", goal: "maintain" } as const;
+    const typed = [
+      { id: "older", body: { day: "2026-11-18", weightKg: 70 } },
+      { id: "newest", body: { day: "2026-11-20", weightKg: 80 } },
+    ];
+    expect(profileAfterDelete(profile, typed, "newest", undefined)).toEqual({ ...profile, weightKg: 70 });
+    // The phone's weight stands in when no typed measurement is left; deleting an older one leaves the newest.
+    expect(profileAfterDelete(profile, [typed[1]], "newest", { weightKg: 72, weightAt: dateToRef(new Date(2026, 10, 15)) })).toEqual({ ...profile, weightKg: 72 });
+    expect(profileAfterDelete(profile, typed, "older", undefined)).toBeNull();
   });
   it("sets a weight goal as the phone does: from the current weight, from now, keeping the date and other goals", () => {
     const fat = { target: 13, start: 15, startDate: 1 };

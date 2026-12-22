@@ -15,6 +15,8 @@ export interface SleepNight {
   rating?: string;
   /** Fell asleep, in minutes after midnight of the evening (22:58 = 1378). */
   startMinute: number | null;
+  /** Woke up, in minutes after midnight of the morning (06:30 = 390). Corrects wake time across a DST change. */
+  wakeMinute?: number | null;
   /** In order through the night. Empty when only the night's totals are known. */
   segments: SleepSegment[];
   /** Minutes the source gave as totals; used where there are no segments, and `asleep` in any case. */

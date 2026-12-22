@@ -52,12 +52,12 @@ export function applyPlanEdit(plan: TrainingPlanDocument, ops: readonly PlanEdit
           p = { ...p, entries: [...p.entries, ...copies] };
         }
         if (target < last) p = reorderTrainingPlanWeek(p, last, target, env);
-        if (op.recovery) p = { ...p, phases: [...p.phases.filter((ph) => !(ph.startWeek === target + 1 && ph.endWeek === target + 1)), { id: env.newId("phase"), name: t("Recovery"), kind: "recovery", startWeek: target + 1, endWeek: target + 1 }] };
+        if (op.recovery) p = { ...p, phases: [...p.phases.filter((ph) => !(ph.startWeek === target + 1 && ph.endWeek === target + 1)), { id: env.newId("phase"), name: PHASE_LABELS.recovery, kind: "recovery", startWeek: target + 1, endWeek: target + 1 }] };
         break;
       }
       case "remove_week": p = removeTrainingPlanWeek(p, op.week, env); break;
       case "phases":
-        p = { ...p, phases: op.phases.map((ph) => ({ id: env.newId("phase"), name: t(PHASE_LABELS[ph.kind]), kind: ph.kind, startWeek: ph.startWeek, endWeek: Math.min(ph.endWeek, p.weekCount) })) };
+        p = { ...p, phases: op.phases.map((ph) => ({ id: env.newId("phase"), name: PHASE_LABELS[ph.kind], kind: ph.kind, startWeek: ph.startWeek, endWeek: Math.min(ph.endWeek, p.weekCount) })) };
         break;
       case "rename": p = { ...p, name: op.name }; break;
       case "goal": p = { ...p, goal: op.goal }; break;

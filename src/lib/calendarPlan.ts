@@ -56,23 +56,24 @@ export type NetChange<E> =
   | { kind: "copy"; entry: E; to: string; key: string };
 
 /**
- * What saving has to do, in order: moves and removals of real entries, then the copies (of their source as it is
- * now). A move back to the original day is no change; a copy that was removed again is nothing.
+ * What saving has to do, in order: copies first, while every source is still on its original day and in its source
+ * list, then moves and removals of real entries. A move back to the original day is no change; a copy that was
+ * removed again is nothing.
  */
 export function netChanges<E extends DraftEntry>(entries: readonly E[], ops: readonly DraftOp[]): NetChange<E>[] {
   const after = new Map(applyDraft(entries, ops).map((e) => [e.id, e]));
   const out: NetChange<E>[] = [];
-  for (const e of entries) {
-    const now = after.get(e.id);
-    if (!now) out.push({ kind: "remove", entry: e });
-    else if (now.date !== e.date) out.push({ kind: "move", entry: e, to: now.date });
-  }
   for (const op of ops) {
     if (op.op !== "copy") continue;
     const now = after.get(op.key);
     if (!now) continue;
     const source = entries.find((e) => e.id === (now.copyOf ?? op.id));
     if (source) out.push({ kind: "copy", entry: source, to: now.date, key: op.key });
+  }
+  for (const e of entries) {
+    const now = after.get(e.id);
+    if (!now) out.push({ kind: "remove", entry: e });
+    else if (now.date !== e.date) out.push({ kind: "move", entry: e, to: now.date });
   }
   return out;
 }

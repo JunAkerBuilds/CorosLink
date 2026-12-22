@@ -32,6 +32,11 @@ describe("Open-Meteo weather", () => {
     expect(weatherFrom(answer, "2026-11-20T23:30", "2026-11-21T00:40")?.finishTempC).toBeCloseTo(24 + 40 / 60, 6);
     expect(addMinutes("2026-11-20T23:30", 70)).toBe("2026-11-21T00:40");
   });
+  it("interpolates the finish temperature within the same hour", () => {
+    const w = weatherFrom(answer, "2026-11-20T07:10", "2026-11-20T07:50")!;
+    expect(w.tempC).toBeCloseTo(7 + 10 / 60, 6);
+    expect(w.finishTempC).toBeCloseTo(7 + 50 / 60, 6);
+  });
   it("gives nothing when the hour has no temperature", () => {
     expect(weatherFrom({ hourly: { time: hours, temperature_2m: hours.map(() => null) } }, "2026-11-20T07:30", "2026-11-20T08:00")).toBeNull();
     expect(weatherFrom(null, "2026-11-20T07:30", "2026-11-20T08:00")).toBeNull();

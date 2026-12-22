@@ -70,6 +70,12 @@ export class Downloads {
     this.jobs = this.jobs.filter((j) => j.state === "waiting" || j.state === "working");
   }
 
+  /** Forgets finished jobs for these origins, so a track removed from the library can be downloaded again. */
+  forget(origins: readonly string[]): void {
+    const gone = new Set(origins);
+    this.jobs = this.jobs.filter((j) => !gone.has(j.origin) || j.state === "waiting" || j.state === "working");
+  }
+
   /** Resolves when nothing is waiting or working (tests). */
   async idle(): Promise<void> {
     while (this.jobs.some((j) => j.state === "waiting" || j.state === "working")) await new Promise((r) => setTimeout(r, 10));

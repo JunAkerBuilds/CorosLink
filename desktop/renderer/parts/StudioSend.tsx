@@ -67,12 +67,19 @@ export function SendDialog(p: SendDialogProps) {
     return () => removeEventListener("keydown", key);
   }, [onClose]);
 
-  /** The face built once for this dialog; later steps reuse it. */
-  const prepared = useCallback(() => (building.current ??= (async () => {
-    const built = await prepareSend(p.projectId, await buildInput(p.source, p.design));
-    setFace(built);
-    return built;
-  })()), [p.projectId, p.source, p.design]);
+  /** The face built once for this dialog; later steps reuse it, and a failed build is forgotten so a retry builds again. */
+  const prepared = useCallback(() => {
+    if (!building.current) {
+      const attempt = (async () => {
+        const built = await prepareSend(p.projectId, await buildInput(p.source, p.design));
+        setFace(built);
+        return built;
+      })();
+      building.current = attempt;
+      attempt.catch(() => { if (building.current === attempt) building.current = null; });
+    }
+    return building.current;
+  }, [p.projectId, p.source, p.design]);
 
   useEffect(() => {
     let live = true;

@@ -158,12 +158,26 @@ const withAod = apply([{
   op: "set_mode_overrides", mode: "aod", copyFrom: "current",
   overrides: { backgroundColor: "#101010" }
 }]).value;
+const modeBatch = apply([
+  addYear,
+  { op: "set_mode_overrides", mode: "aod", overrides: { backgroundColor: "#101010" } }
+]);
+assert.equal(modeBatch.value.design.nativeData.date_year.enabled, true, "an earlier command survives a following set_mode_overrides");
+assert.equal(modeBatch.value.design.modeDesigns.aod.backgroundColor, "#101010");
 const aodEdit = apply([{ op: "set", path: "/design/digitColor", value: "#222222" }], "aod", withAod).value;
 assert.equal(aodEdit.design.digitColor, "#ffffff");
 assert.equal(aodEdit.design.modeDesigns.aod.digitColor, "#222222");
 const reset = apply([{ op: "set_mode_overrides", mode: "aod", overrides: null }], "aod", aodEdit).value;
 assert.equal(reset.design.modeDesigns, undefined);
 assert.equal(reset.design.digitColor, "#ffffff");
+
+const orderBase = apply([
+  { op: "add_element", element: { id: "box-a", kind: "rect", x: 10, y: 10, rotation: 0, width: 10, height: 10, cornerRadius: 0, fill: "#ffffff" } },
+  { op: "add_element", element: { id: "box-b", kind: "rect", x: 20, y: 20, rotation: 0, width: 10, height: 10, cornerRadius: 0, fill: "#ffffff" } }
+]).value;
+const beforeOrder = structuredClone(orderBase.design.artworkLayerOrder);
+const selfReorder = apply([{ op: "reorder_layer", id: "bgel:box-a", targetId: "bgel:box-a", placement: "before" }], "current", orderBase).value;
+assert.deepEqual(selfReorder.design.artworkLayerOrder, beforeOrder, "reordering a layer onto itself is a no-op");
 
 // Unsafe keys, non-finite geometry and malformed references are rejected.
 rejects([{ op: "set", path: "/design/__proto__/polluted", value: true }], "pointer.dangerous");

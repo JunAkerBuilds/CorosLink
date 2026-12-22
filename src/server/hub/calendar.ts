@@ -214,7 +214,7 @@ export async function schedule(hub: TrainingHub, session: HubSession, workout: H
  */
 export async function copyScheduled(hub: TrainingHub, session: HubSession, where: { day: HubDay; idInPlan: string; name: string }, day: HubDay): Promise<string> {
   const entry = await scheduledOne(hub, session, where.day, where.idInPlan, where.name);
-  if (!isObject(entry.program) || !Array.isArray(entry.program.exercises)) {
+  if (!isObject(entry.program) || !Array.isArray(entry.program.exercises) || entry.program.exercises.length === 0) {
     throw new HubProblem(t("COROS gave no steps for {name}, so C-LINK can't copy it. Copy it in the COROS app.", { name: entry.name }));
   }
   return put(hub, session, await calculate(hub, session, resetForCreate(entry.program)), day);
@@ -279,7 +279,7 @@ export async function moveStep(hub: TrainingHub, session: HubSession, move: HubM
   if (copy) return { ...move, newIdInPlan: copy.idInPlan };
   const entry = await scheduledOne(hub, session, move.from, move.idInPlan, move.name);
   const found = { ...move, idInPlan: entry.idInPlan };
-  if (entry.program.exercises === undefined) {
+  if (!Array.isArray(entry.program.exercises) || entry.program.exercises.length === 0) {
     throw new HubMoveFailed(new HubProblem(t("COROS gave no steps for {name}, so C-LINK can't move it. Move it in the COROS app.", { name: entry.name })), found);
   }
   // Noted before the copy goes up, so a lost answer can be recognised.
@@ -342,7 +342,7 @@ export function toSaved(program: Json): HubSavedWorkout | null {
 /** One saved workout with its steps (`/training/program/detail`). */
 export async function libraryProgram(hub: TrainingHub, session: HubSession, id: string): Promise<HubSavedWorkout> {
   const program = await hub.get("training/program/detail", { id, supportRestExercise: "1" }, session);
-  const saved = isObject(program) && Array.isArray(program.exercises) ? toSaved({ ...program, id: word(program.id) ?? id }) : null;
+  const saved = isObject(program) && Array.isArray(program.exercises) && program.exercises.length > 0 ? toSaved({ ...program, id: word(program.id) ?? id }) : null;
   if (!saved) throw new HubProblem(t("COROS gave no steps for that saved workout."));
   return saved;
 }
@@ -369,7 +369,7 @@ export async function addToLibrary(hub: TrainingHub, session: HubSession, workou
  */
 export async function updateInLibrary(hub: TrainingHub, session: HubSession, id: string, workout: HubWorkout, units: Units): Promise<void> {
   const read = await hub.get("training/program/detail", { id, supportRestExercise: "1" }, session);
-  if (!isObject(read) || !Array.isArray(read.exercises)) throw new HubProblem(t("COROS gave no steps for that saved workout."));
+  if (!isObject(read) || !Array.isArray(read.exercises) || read.exercises.length === 0) throw new HubProblem(t("COROS gave no steps for that saved workout."));
   const source: JsonObject = { ...read, id: read.id ?? id };
   if (sportOfCode(int(source.sportType)) !== workout.sport) throw new HubProblem(t("A saved workout keeps its sport. Save this one as a new workout."));
   const program = await calculate(hub, session, await programFor(hub, session, attachSources(workout, source), source, units));

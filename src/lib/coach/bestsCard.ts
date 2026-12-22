@@ -46,7 +46,16 @@ export function bestsCard(items: AthleteItems, clock: Clock, id: string, input: 
   const { byD, byT, searched, powered } = effortsIn(items, list, fam, distances, durations);
   if (!searched) return { error: "no activity of that sport has stored streams to find best efforts in. Answer from read_training records." };
   const dayOf = (start: number | undefined) => dayOfRef(start ?? 0, clock);
-  const records = (items.training?.bests ?? []).filter((b) => (b.sport ? familyOf(b.sport as NativeSport) : "run") === fam && b.seconds > 0 && b.meters > 0);
+  // Phone and computed bests name the sport's family ("run", "ride", "swim"), not the watch's NativeSport codes.
+  const bestFamily = (sport: string | undefined): Family => {
+    if (!sport) return "run";
+    const s = sport.toLowerCase();
+    if (s.includes("swim") || s === "openwater") return "swim";
+    if (s.includes("bike") || s.includes("ride") || s.includes("cycl")) return "ride";
+    if (s.includes("run") || s === "track") return "run";
+    return familyOf(sport as NativeSport);
+  };
+  const records = (items.training?.bests ?? []).filter((b) => bestFamily(b.sport) === fam && b.seconds > 0 && b.meters > 0);
   const when = (day: string) => (!day ? "" : day.startsWith(year) ? shownDayMonth(day) : `${shownDayMonth(day)} ${day.slice(0, 4)}`);
   const rows: BestsCard["rows"] = [];
   let headline: string | undefined, first: string | undefined;
