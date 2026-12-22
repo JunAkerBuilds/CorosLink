@@ -26,7 +26,8 @@ import { zonesCard, zonesSummary } from "./zonesCard";
 import { routesCard, routesText } from "./routesCard";
 import { zonesFromPhone, type AthleteZones } from "./zones";
 import { inUnits, type Units } from "@/lib/units";
-import { describeBuilderWorkout, describeHubWorkout, pacingFor, parseWorkout, searchExercises, workoutCard, type CoachWorkout } from "./workout";
+import { catalogFacts } from "./catalogAnatomy";
+import { bodyweightNote, describeBuilderWorkout, describeHubWorkout, pacingFor, parseWorkout, searchExercises, weightOnBodyweight, workoutCard, type CoachWorkout } from "./workout";
 
 export interface ToolDef { name: string; description: string; input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[] } }
 
@@ -94,7 +95,7 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "list_saved_workouts", description: "The athlete's saved workouts: gym routines in C-LINK with their folders, and the COROS workout library when Training Hub is connected. Each line: id (routine-… or coros-…), name, where, sport, shape. With query, only the ones whose name holds it.", input_schema: obj({ query: { type: "string", description: "A workout name or part of one." } }) },
   { name: "read_saved_workout", description: "One saved workout's real content: every exercise with its sets, or every step with its length and target.", input_schema: obj({ workout: { type: "string", description: "The saved workout's id from list_saved_workouts." } }, ["workout"]) },
   { name: "read_workout", description: "One planned calendar workout's steps as they are now, with lengths, targets and repeats. Read it before changing it with propose_workout_change.", input_schema: obj({ entry: { type: "string", description: "The entry id from list_calendar." }, date: DATE, name: { type: "string", description: "Instead of entry: the workout's day and exact name." } }) },
-  { name: "search_exercises", description: "COROS's strength exercise list, searched by the words you send: movements, muscles or equipment, several at once (\"squat, lunge, hamstring curl, dumbbell\"). Call it before any strength or HYROX workout and use the names exactly as returned.", input_schema: obj({ query: { type: "string", description: "Movements or muscles, e.g. 'squat, lunge, hamstrings'." } }, ["query"]) },
+  { name: "search_exercises", description: "COROS's strength exercise list, searched by the words you send: movements, muscles or equipment, several at once (\"squat, barbell, hamstrings\"). Each result shows its equipment, then the muscles COROS lists for it: the main ones, then after · the others it involves. These are what COROS's muscle map shows. Pick the exercise whose equipment matches what the athlete will use (a loaded squat is a barbell or dumbbell squat, not bodyweight Squats). Call it before any strength or HYROX workout and use the names exactly as returned, without what is in brackets.", input_schema: obj({ query: { type: "string", description: "Movements or muscles, e.g. 'squat, lunge, hamstrings'." } }, ["query"]) },
   { name: "show_workout_recap", description: "Card: how one recorded workout went, with its route, key numbers and pace per kilometre under heart rate. Optionally mark a block of kilometres (a tempo block, the fast finish).", input_schema: obj({ activity_id: { type: "string" }, block_from_km: { type: "integer", description: "First kilometre of the block to mark, counting from 1." }, block_to_km: { type: "integer" }, read: READ }, ["activity_id"]) },
   { name: "show_comparison", description: "Card: two recorded workouts side by side, with what changed and pace per kilometre for both.", input_schema: obj({ before_activity_id: { type: "string" }, after_activity_id: { type: "string" }, read: READ }, ["before_activity_id", "after_activity_id"]) },
   { name: "show_route_history", description: "Card: every time the athlete did the same route as one activity (from list_similar_activities), each as a dot over time, faster higher, with pace or metres per heartbeat, and the two or three that matter listed with pace and heart rate. For \"am I getting faster on this loop?\". Its Compare two button asks you to compare the newest with the one before it: then use show_comparison.", input_schema: obj({ activity_id: { type: "string" }, match: { type: "string", enum: ["auto", "route", "distance"], description: "auto (default): the same GPS route when there is one, else distance and name." }, limit: { type: "integer", description: "Most activities on the card, 2–30; default 12." }, title: TITLE, read: READ }, ["activity_id"]) },
@@ -343,7 +344,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       const catalog = await ctx.hub.catalog();
       if (!Array.isArray(catalog)) return { text: `COROS's exercise list couldn't be read: ${catalog.problem} Use plain exercise names; the workout is then saved on this computer's calendar.${ownLine}` };
       const hits = searchExercises(catalog, query);
-      return { text: `${hits.length ? `COROS exercises: ${hits.map((e) => quoted(e.name, 60)).join("; ")}` : `No COROS exercise matches “${query}”. Search the movement's plain name: squat, row, curl, press.`}${ownLine}`, source: { title: t("COROS exercises"), detail: t("{n} in the list", { n: catalog.length }), href: "/strength" } };
+      return { text: `${hits.length ? `COROS exercises: ${hits.map((e) => { const facts = catalogFacts(e); return `${quoted(e.name, 60)}${facts ? ` (${facts})` : ""}`; }).join("; ")}` : `No COROS exercise matches “${query}”. Search the movement's plain name: squat, row, curl, press.`}${ownLine}`, source: { title: t("COROS exercises"), detail: t("{n} in the list", { n: catalog.length }), href: "/strength" } };
     }
     case "show_workout_recap":
       return built(inUnits(ctx.units, () => recapCard(items, clock, ctx.newId(), input)), SHOWN, { title: t("Activity"), detail: t("Splits and heart rate"), href: `/activities/${encodeURIComponent(String(input.activity_id ?? ""))}` });
@@ -423,7 +424,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       const where = !made.workout && (!made.hub || !ctx.hub)
         ? "\nThis is a preview. The athlete needs a connected Training Hub before adding it. Say so, and do not promise a local save."
         : made.hub ? (ctx.hub ? "" : "\nTraining Hub isn't connected, so it will be saved on this computer's calendar, not on COROS or the watch; say so in a few words.") : "\nA gym workout without COROS's own exercises is saved on this computer's calendar, not on the watch; say so in a few words.";
-      return { text: `${AWAITING}${where}`, block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id, date: input.date, note: input.note, units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.exerciseNames)) };
+      return { text: `${AWAITING}${where}${bodyweightNote(weightOnBodyweight(made.hub))}`, block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id, date: input.date, note: input.note, units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.exerciseNames)) };
     }
     case "propose_workout_change": {
       const entry = findEntry(ctx.entries, input);
@@ -436,7 +437,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       if (!made.hub && !made.workout) return fail("Connect Training Hub to match HYROX stations before changing a scheduled workout.");
       if (entry.coros && !made.hub) return fail("this workout is on the COROS calendar, and COROS can't hold the new version: every strength training step needs an exercise from search_exercises.");
       if (entry.browser && !made.workout) return fail("this workout is saved in the browser's calendar, which holds only time and distance steps (and gym sets). Keep to those, or the athlete can re-add it with Training Hub connected.");
-      return { text: "awaiting_confirmation: the athlete sees a card with the workout as it would be. Nothing changes until they press Apply change. Say briefly what is different and stop.", block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id: ctx.newId(), date: entry.date, note: input.note, replaces: planTarget(entry), units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.exerciseNames)) };
+      return { text: `awaiting_confirmation: the athlete sees a card with the workout as it would be. Nothing changes until they press Apply change. Say briefly what is different and stop.${bodyweightNote(weightOnBodyweight(made.hub))}`, block: workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id: ctx.newId(), date: entry.date, note: input.note, replaces: planTarget(entry), units: ctx.units }, ctx.zones ?? null, liftHistory(items.gymWorkouts, items.exerciseNames)) };
     }
     case "propose_training_plan": {
       if (!isDay(input.start_date)) return fail("start_date must be a date, YYYY-MM-DD.");
@@ -445,6 +446,8 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
       if (!list.length) return fail("A plan needs workouts.");
       if (list.length > 28) return fail("A card holds at most 28 workouts. Send the plan a week or two at a time, one propose_training_plan per chunk.");
       const ops: PlanOp[] = [];
+      /** Exercises given a weight though COROS lists them as bodyweight alone, across the plan. */
+      const notes: string[] = [];
       for (let i = 0; i < list.length; i++) {
         const w = list[i] as Record<string, unknown> | null;
         const dayNo = finite(w?.day) ? Math.round(w.day) : NaN;
@@ -460,13 +463,14 @@ export async function runTool(name: string, raw: unknown, ctx: ToolContext): Pro
         const made = parseWorkout(w.workout, day, `w-${ctx.newId().toLowerCase()}`, await catalogFor(w.workout, ctx));
         if ("error" in made) return fail(`Workout ${i + 1} (day ${dayNo}): ${made.error}`);
         if (!made.hub && !made.workout) return fail("Connect Training Hub to match HYROX stations before scheduling the plan.");
+        notes.push(...weightOnBodyweight(made.hub));
         const card = workoutCard(made, made.workout ? pacingFor(items, clock, made.workout.sport) : null, { id: "x", date: day, units: ctx.units });
         // Distances don't need paces: sum the distance steps when the card couldn't work out its totals.
         const metres = card.totals?.metres ?? (made.workout ? Math.round(expand(made.workout.items).reduce((sum, step) => sum + (step.length.type === "distance" ? step.length.metres : 0), 0)) : 0);
         ops.push({ op: "add_workout", day, name: made.name, sport: HUB_SPORT_AS[made.sport], workout: made.workout, hub: made.hub, detail: detailOf(made, card), ...(metres ? { metres } : {}), ...(card.totals ? { load: card.totals.load } : {}) });
       }
       const title = quoted(input.name, 60) || t("Training plan");
-      return { text: `${AWAITING}${ctx.hub ? "" : "\nTraining Hub isn't connected, so the workouts will be saved on this computer's calendar, not on COROS; say so in a few words."}`, block: planCard(items, clock, ctx.entries, ops, ctx.newId(), { title, note: quoted(input.overview, 240) || input.note }) };
+      return { text: `${AWAITING}${ctx.hub ? "" : "\nTraining Hub isn't connected, so the workouts will be saved on this computer's calendar, not on COROS; say so in a few words."}${bodyweightNote([...new Set(notes)])}`, block: planCard(items, clock, ctx.entries, ops, ctx.newId(), { title, note: quoted(input.overview, 240) || input.note }) };
     }
     case "list_plans":
       return { text: listPlansText(ctx.plans ?? []), source: { title: t("Plans"), detail: t("Library › Plans"), href: "/calendar/plans" } };

@@ -10,6 +10,7 @@ import { msg, t, tx } from "@/lib/i18n";
 import { distanceIn, distanceUnit, heightIn, imperial, paceIn, paceUnitLabel, shortDistance, speedIn, speedUnit, swimDistance, swimIn, swimUnit, weightIn, weightUnit } from "@/lib/units";
 import { formatClock, paceIntensity, ZONE_INTENSITY, type Pacing } from "@/lib/workout";
 import { restBetweenSets } from "@/server/hub/rules";
+import { catalogMuscles } from "./catalogAnatomy";
 import { strengthLines, type LiftHistory } from "./strengthCard";
 import type { AthleteZones } from "./zones";
 
@@ -177,6 +178,16 @@ const FAMILY_WORDS: [RegExp, string][] = [
   [/jump|bound|hop/, "plyo"], [/hyperextension|back extension/, "hyperextension"],
 ];
 
+/**
+ * The muscles a step's exercise trains: COROS's own for a catalog exercise (the main ones in full, the others it
+ * involves at half), so the card shows what COROS's muscle map will; else the app's own table (`musclesFor`).
+ */
+export function stepMuscles(step: Pick<HubWorkoutStep, "exercise" | "name">): [string, number][] | null {
+  const coros = catalogMuscles(step.exercise);
+  if (coros) return [...coros.primary.map((m): [string, number] => [m, 1]), ...coros.secondary.map((m): [string, number] => [m, 0.5])];
+  return musclesFor(step.exercise?.name ?? step.name ?? "");
+}
+
 /** The muscles an exercise trains, from the app's own table: the nearest exercise by name, else its movement's family. */
 export function musclesFor(name: string): [string, number][] | null {
   const words = plainWords(name), has = new Set(words);
@@ -259,8 +270,8 @@ export function workoutBody(w: HubWorkout, ath: BodyAthlete = {}): WorkoutBody {
     const work = w.blocks.flatMap((b) => b.steps.filter((s) => s.kind === "training").map((s) => ({ s, times: b.repeats ?? 1 })));
     body.unit = "exercises";
     body.count = work.length;
-    const known = work.map(({ s, times }) => ({ workingSets: (s.sets ?? 1) * times, muscles: musclesFor(s.exercise?.name ?? s.name ?? "") }));
-    // Muscles are listed only when every exercise is one the app's table knows; a partial list would mislead.
+    const known = work.map(({ s, times }) => ({ workingSets: (s.sets ?? 1) * times, muscles: stepMuscles(s) }));
+    // Muscles are listed only when every exercise's are known; a partial list would mislead.
     if (known.length && known.every((k) => k.muscles)) {
       const worked = muscleWork(known.map((k) => ({ workingSets: k.workingSets, muscles: k.muscles! })));
       const top = worked[0]?.sets ?? 1;

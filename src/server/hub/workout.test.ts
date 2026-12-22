@@ -435,6 +435,14 @@ describe("the exercise catalog", () => {
     const legs = (exercise: { id: string; name: string }): HubWorkout => ({ name: "Legs", sport: "strength", description: "", blocks: [{ repeats: null, steps: [
       { kind: "training", target: "reps", count: 8, intensity: { kind: "weight", low: 60 }, exercise, sets: 3 }] }] });
 
+    it("gives Coach and the picker each exercise's muscles and equipment, whole numbers only", () => {
+      const squat = readCatalog(answer).find((e) => e.id === SQUAT);
+      expect(squat).toMatchObject({ name: "Back Squat", muscle: [7, 9], muscleRelevance: [1, 2], equipment: [2] });
+      const odd = readCatalog({ data: [{ id: "7", name: "T7", nameText: "Odd", muscle: ["x", -1], equipment: "2" }] })[0];
+      expect(odd).not.toHaveProperty("muscle");
+      expect(odd).not.toHaveProperty("equipment");
+    });
+
     it("reads each exercise's body parts, muscles and equipment", () => {
       expect(catalog.get(SQUAT)).toEqual({ part: [3], muscle: [7, 9], muscleRelevance: [1, 2], equipment: [2], animationId: 1301 });
       expect(readCatalogAnatomy({ data: [{ id: "1", name: "T1" }] }).size).toBe(0);

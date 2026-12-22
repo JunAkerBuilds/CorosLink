@@ -684,13 +684,22 @@ export function readCatalog(raw: Json | undefined): HubExercise[] {
     seen.add(id);
     const kind = int(row.exerciseKind);
     const code = word(row.name), described = word(row.overview);
+    const muscle = numbers(row.muscle), muscleRelevance = numbers(row.muscleRelevance), equipment = numbers(row.equipment);
     result.push({
       id, name, ...(kind !== undefined && kind > 0 ? { kind } : {}),
       ...(code !== undefined && isCatalogCode(code) ? { code } : {}),
       ...(described !== undefined && described.startsWith("sid_") && described !== "sid_strength_training" ? { overview: described } : {}),
+      ...(muscle ? { muscle } : {}), ...(muscleRelevance ? { muscleRelevance } : {}), ...(equipment ? { equipment } : {}),
     });
   }
   return result.sort((x, y) => x.name.localeCompare(y.name, "en", { sensitivity: "accent" }));
+}
+
+/** A catalog row's list of COROS numbers (muscles, equipment), when it has one: whole numbers only, at most 20. */
+function numbers(value: Json | undefined): number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out = value.map((v) => int(v)).filter((v): v is number => v !== undefined && v >= 0).slice(0, 20);
+  return out.length ? out : undefined;
 }
 
 /** The exercise rows of a `/training/exercise/query` answer, wherever it nests them, with each one's ID. */
