@@ -439,7 +439,10 @@ group("activity bodies (SyncBodiesTests)", () => {
     const samples = input.samples.map((row): RecordingSample => ({ ...row }));
     const laps = input.laps.map((row): RecordingLap => ({ ...row }));
     const body = activityDetailBody(makeRecording(samples, laps), "run", input.thresholdHr);
-    expect(canonical(body)).toBe(canonical(detailVector.body));
+    // The watch's clock along the distance axis is this computer's own (CorosKit doesn't send it yet): its samples' times.
+    const { elapsedS, ...shared } = body.streams as Record<string, unknown>;
+    expect(elapsedS).toEqual(samples.map((s) => s.elapsed));
+    expect(canonical({ ...body, streams: shared })).toBe(canonical(detailVector.body));
     // No threshold heart rate: no zones. No steps either way.
     const plain = activityDetailBody(makeRecording(samples, laps), "run");
     expect(plain.zones).toBeUndefined();
@@ -491,8 +494,8 @@ group("workout items (Syncer.workouts)", () => {
     };
   };
 
-  // The running dynamics this computer adds (CorosKit doesn't send them yet), taken out to compare with CorosKit's items.
-  const DYNAMICS = ["groundContactMs", "verticalOscillationCm", "strideM"];
+  // The running dynamics and the watch's clock this computer adds (CorosKit doesn't send them yet), taken out to compare with CorosKit's items.
+  const DYNAMICS = ["groundContactMs", "verticalOscillationCm", "strideM", "elapsedS"];
   const withoutDynamics = (items: { collection: string; id: string; body: unknown }[]) => items.map((i) => {
     const streams = (i.body as { streams?: Record<string, unknown> }).streams;
     if (i.collection !== "activity.detail" || !streams) return i;
@@ -512,7 +515,7 @@ group("workout items (Syncer.workouts)", () => {
     const detail = workoutItems(fixture("sport-record-synthetic.bin"), store().kept()).items.find((i) => i.collection === "activity.detail");
     const streams = (detail?.body as { streams: Record<string, (number | null)[]> }).streams;
     const n = streams.x.length;
-    expect([streams.groundContactMs.length, streams.verticalOscillationCm.length, streams.strideM.length]).toEqual([n, n, n]);
+    expect([streams.groundContactMs.length, streams.verticalOscillationCm.length, streams.strideM.length, streams.elapsedS.length]).toEqual([n, n, n, n]);
     // The first sample has no reading: null, a gap.
     expect([streams.groundContactMs[0], streams.verticalOscillationCm[0], streams.strideM[0]]).toEqual([null, null, null]);
     // Milliseconds, centimetres (the FIT's millimetres over 10) and metres (over 1000).

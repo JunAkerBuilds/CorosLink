@@ -40,6 +40,19 @@ export function timesFromDistance(metres: readonly number[], speedMps: readonly 
   return t;
 }
 
+/**
+ * Seconds at each sample of a recording drawn over distance, for best efforts: the watch's own clock (`elapsedS`,
+ * pauses and stops included, as COROS and Strava time a personal best) when the recording carries it, else worked out
+ * from the speed (`timesFromDistance`, moving time only) for a recording that doesn't, such as a phone's.
+ */
+export function clockAlong(metres: readonly number[], elapsedS: readonly unknown[] | undefined, speedMps: readonly (number | null)[] | undefined, minSpeed = 0.3): number[] | null {
+  if (Array.isArray(elapsedS) && elapsedS.length >= metres.length && metres.length >= 2) {
+    const t = elapsedS.slice(0, metres.length);
+    if (t.every((v, i) => typeof v === "number" && Number.isFinite(v) && (i === 0 || v >= (t[i - 1] as number)))) return t as number[];
+  }
+  return Array.isArray(speedMps) ? timesFromDistance(metres, speedMps, minSpeed) : null;
+}
+
 /** Time at distance `d` on the samples, linear between them. Samples must not go backwards. */
 function timeAt(t: readonly number[], d: readonly number[], at: number, from: number): { time: number; index: number } {
   let i = from;

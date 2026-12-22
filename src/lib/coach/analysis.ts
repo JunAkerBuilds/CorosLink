@@ -617,7 +617,8 @@ export function effortsIn(items: AthleteItems, list: readonly NativeActivity[], 
   const byD = distances.map(() => [] as Effort[]), byT = durations.map(() => [] as Effort[]);
   let searched = 0, powered = false, spacing = 0;
   for (const a of list) {
-    const t = trackOf(items, a);
+    // Timed by the watch's clock, stops included, as COROS and Strava time a best effort.
+    const t = trackOf(items, a, true);
     if (!t) continue;
     const pre = prefixes(t);
     if (pre.m < 2) continue;

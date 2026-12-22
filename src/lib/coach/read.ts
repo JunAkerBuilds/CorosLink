@@ -9,6 +9,7 @@ import { calendarDayKey } from "@/data/sync/native";
 import { swimFromBody } from "@/data/sync/activities";
 import { SWIM_REST_S, swimNumbers, swimSets, type SwimSet } from "@/lib/activityDetail";
 import type { SavedWorkout } from "@/data/workouts";
+import { clockAlong } from "@/lib/bestEfforts";
 import { clock as clockText } from "@/lib/format";
 import { timesFromDistance } from "@/lib/bestEfforts";
 import type { Sport } from "@/lib/workout";
@@ -254,8 +255,12 @@ export interface Track {
   speed?: number[]; hr?: number[]; cadence?: number[]; power?: number[]; elevation?: number[];
 }
 
-/** The track an activity's stored streams give, or null with fewer than two samples. */
-export function trackOf(items: AthleteItems, activity: NativeActivity): Track | null {
+/**
+ * The track an activity's stored streams give, or null with fewer than two samples. Time along a distance axis is the
+ * moving time the speed gives; with `clock`, the watch's own clock where the recording carries it (`elapsedS`, stops
+ * included), as best efforts are timed.
+ */
+export function trackOf(items: AthleteItems, activity: NativeActivity, clock = false): Track | null {
   const s = items.details[activity.id]?.streams;
   const n = s?.x?.length ?? 0;
   if (!s || n < 2) return null;
@@ -277,6 +282,8 @@ export function trackOf(items: AthleteItems, activity: NativeActivity): Track | 
       dist[i] = dist[i - 1] + (v !== undefined ? v * dx : NaN);
     }
   }
+  const watchClock = clock && s.axis === "distance" ? clockAlong(s.x, s.elapsedS, undefined) : null;
+  if (watchClock) for (let i = 0; i < n; i++) time[i] = watchClock[i] - watchClock[0];
   return { n, axis: s.axis, dist, time, speed: s.speedMps, hr: s.hr, cadence: s.cadence, power: s.powerW, elevation: supportsElevation(activity) ? s.elevationM : undefined };
 }
 
