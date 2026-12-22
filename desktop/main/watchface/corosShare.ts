@@ -159,3 +159,83 @@ export async function publishToCoros(account: CorosAccount, input: CorosPublishI
   const preview = answer.previewImageUrl && /^https:\/\//i.test(answer.previewImageUrl) ? answer.previewImageUrl : undefined;
   return { url: answer.url, qrDataUrl: await qrCodeDataUrl(answer.url), expiresAt, ...(preview ? { previewImageUrl: preview } : {}) };
 }
+
+// ───── Opening a COROS share link ─────
+// The other way round (CorosLink's importCorosWatchfaceShareLink): the public share page names the face's editable
+// archive in its embedded state, so no COROS sign-in is needed. Only faq.coros.com pages are read, and the archive is
+// taken only from COROS's own storage (s3….coros.com).
+
+const MAX_SHARE_PAGE_BYTES = 1024 * 1024;
+const MAX_SHARED_PACKAGE = 25 * 1024 * 1024;
+
+export interface SharedCorosFace { packageUrl: string; name: string; firmwareType?: string }
+
+const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+/** The share page a pasted link names. The link may sit inside a message, as the COROS app's share sheet sends it. */
+export function corosShareLink(value: unknown): URL {
+  const pasted = typeof value === "string" && value.length <= 4096 ? value.match(/https:\/\/[^\s"'<>]+/i)?.[0] : undefined;
+  let url: URL | null = null;
+  try { url = pasted ? new URL(pasted) : null; } catch { /* said below */ }
+  if (!url || !isOfficialShareUrl(url.href) || url.username || url.password || url.port || url.pathname.replace(/\/$/, "") !== "/share/watchface" ||
+    !/^\d{1,20}$/.test(url.searchParams.get("id") ?? "") || url.searchParams.get("type") !== "2") {
+    throw new AccountProblem(t("That isn't a COROS link to a custom watch face. It starts with https://faq.coros.com/share/watchface."), "badLink");
+  }
+  return url;
+}
+
+function isCorosStorage(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.port && /^s3[a-z0-9-]*\.coros\.com$/i.test(url.hostname);
+  } catch { return false; }
+}
+
+/** The face a COROS share page describes. */
+export function parseCorosSharePage(html: string): SharedCorosFace {
+  const embedded = html.match(/window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\});?\s*<\/script>/)?.[1];
+  let state: Record<string, unknown> | null = null;
+  try { state = embedded ? record(JSON.parse(embedded)) : null; } catch { /* said below */ }
+  if (!state) throw new AccountProblem(t("COROS's page for that link couldn't be read."), "coros", 502);
+  if (record(state.pageData)?.isExpired === true) throw new AccountProblem(t("That COROS link has expired. Ask for a new one."), "expired", 410);
+  const face = record(record(record(record(state.apiData)?.data)?.data)?.watchFaceTemplateUserCustom);
+  const packageUrl = text(face?.watchFaceTemplateUrl);
+  if (!face || !packageUrl) throw new AccountProblem(t("COROS has no editable watch face behind that link."), "coros", 502);
+  if (!isCorosStorage(packageUrl)) throw new AccountProblem(t("Faces only come from COROS."), "badUrl");
+  // eslint-disable-next-line no-control-regex
+  const name = (text(face.watchFaceTemplateName) ?? "").replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, "").trim().slice(0, 60).trim();
+  const firmwareType = text(face.firmwareType);
+  return { packageUrl, name: name || t("COROS watch face"), ...(firmwareType ? { firmwareType } : {}) };
+}
+
+/** Bytes of a COROS answer, refused as soon as they pass `max`. `trusted` is asked again about where a redirect ended. */
+async function readCoros(get: typeof fetch, url: string, max: number, trusted: (url: string) => boolean): Promise<Buffer> {
+  const tooBig = () => new AccountProblem(t("COROS's answer for that link was empty or too large."), "download", 502);
+  try {
+    const answer = await get(url, { signal: AbortSignal.timeout(60_000) });
+    if (answer.url && !trusted(answer.url)) throw new AccountProblem(t("Faces only come from COROS."), "badUrl");
+    if (!answer.ok) throw new AccountProblem(t("COROS answered {status} for that link.", { status: answer.status }), "download", 502);
+    if (Number(answer.headers.get("content-length") ?? 0) > max || !answer.body) throw tooBig();
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of answer.body as unknown as AsyncIterable<Uint8Array>) {
+      size += part.length;
+      if (size > max) throw tooBig();
+      parts.push(part);
+    }
+    if (!size) throw tooBig();
+    return Buffer.concat(parts);
+  } catch (error) {
+    if (error instanceof AccountProblem) throw error;
+    throw new AccountProblem(t("COROS couldn't be reached. Check the connection and try again."), "offline", 502);
+  }
+}
+
+/** The face behind a COROS share link: its archive, name and watch. */
+export async function fetchSharedFace(link: unknown, get: typeof fetch): Promise<SharedCorosFace & { bytes: Buffer }> {
+  const page = await readCoros(get, corosShareLink(link).href, MAX_SHARE_PAGE_BYTES, isOfficialShareUrl);
+  const face = parseCorosSharePage(page.toString("utf8"));
+  const bytes = await readCoros(get, face.packageUrl, MAX_SHARED_PACKAGE, isCorosStorage);
+  return { ...face, bytes };
+}

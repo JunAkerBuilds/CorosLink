@@ -2,8 +2,8 @@
 // and New face; "On your watch" is the chosen watch (its face slots come with the watch connection); then My faces,
 // Templates (COROS's templates, official faces, your COROS faces) and Community. Everything opens as a project on this
 // computer (desktop/main/watchface/studio.ts).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Select } from "@/components/ui";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Button, Field, Select } from "@/components/ui";
 import { msg, t } from "@/lib/i18n";
 import { WATCHFACE_TARGETS, getWatchfaceTarget } from "../../watchface/watchfaceTargets";
 import type { CorosWatchfaceDesignState } from "../../watchface/types";
@@ -15,7 +15,7 @@ import { TemplatesTab, titleCase, type TemplateItem, type TemplateSort } from ".
 import { navigate } from "../router";
 import {
   chooseWatch, chosenWatch, corosAccount, createProject, deleteProject, duplicateProject, edited, importProjectFile, knownProjects, listProjects,
-  openCommunity, openCorosFace, projectPicture, said, StudioProblem, type AccountStatus, type CommunityFace, type CorosCatalog, type ProjectSummary,
+  openCommunity, openCorosFace, openCorosLink, projectPicture, said, StudioProblem, type AccountStatus, type CommunityFace, type CorosCatalog, type ProjectSummary,
 } from "../studio";
 import "./studio.css";
 
@@ -201,32 +201,52 @@ export default function Studio() {
       )}
 
       {dialog === "account" && account ? <AccountDialog account={account} onClose={() => setDialog(null)} onChange={setAccount} /> : null}
-      {dialog === "import" ? <ImportDialog onClose={() => setDialog(null)} onFile={onImport} /> : null}
+      {dialog === "import" ? <ImportDialog onClose={() => setDialog(null)} onFile={onImport} onLink={async (link) => opened((await openCorosLink(link, watch)).projectId)} /> : null}
       {fits ? <FitsDialog face={fits.face} watch={target.label} onCancel={() => setFits(null)} onOpen={() => openFromCommunity(fits.face, fits.model)} /> : null}
     </main>
   );
 }
 
-/** Import: a face's ZIP, DAT or BIN, or an editable project from CorosLink, dropped or chosen. */
-function ImportDialog({ onClose, onFile }: { onClose: () => void; onFile: (f: File | undefined) => void }) {
+/** Import: a face's ZIP, DAT or BIN, or an editable project from CorosLink, dropped or chosen; or a COROS share link. */
+function ImportDialog({ onClose, onFile, onLink }: { onClose: () => void; onFile: (f: File | undefined) => void; onLink: (link: string) => Promise<void> }) {
   const file = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const [link, setLink] = useState("");
+  const [opening, setOpening] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Closing waits for a face that's downloading: it opens in the editor when it's done.
+  const close = useCallback(() => { if (!opening) onClose(); }, [opening, onClose]);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  }, [close]);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (opening || !link.trim()) return;
+    setOpening(true); setProblem(null);
+    try { await onLink(link); } catch (error) { setProblem(said(error)); setOpening(false); }
+  };
   return (
-    <div className="st-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="st-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="st-dialog st-small-dialog pop" role="dialog" aria-modal="true" aria-label={t("Import watch face")}>
-        <div className="st-dialog-head"><h2>{t("Import a watch face")}</h2><button type="button" className="st-icon-btn" aria-label={t("Close import dialog")} onClick={onClose}><Icon name="close" /></button></div>
+        <div className="st-dialog-head"><h2>{t("Import a watch face")}</h2><button type="button" className="st-icon-btn" aria-label={t("Close import dialog")} disabled={opening} onClick={close}><Icon name="close" /></button></div>
         <div className="st-dialog-stack">
           <input ref={file} type="file" accept=".zip,.dat,.bin,application/zip" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-          <button type="button" className="st-drop" data-over={over ? "" : undefined} autoFocus onClick={() => file.current?.click()}
+          <button type="button" className="st-drop" data-over={over ? "" : undefined} autoFocus disabled={opening} onClick={() => file.current?.click()}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-            onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}>
+            onDrop={(e) => { e.preventDefault(); setOver(false); if (!opening) onFile(e.dataTransfer.files[0]); }}>
             <Icon name="upload" size={26} /><b>{t("Drop a ZIP, DAT or BIN file")}</b><span>{t("or click to choose one")}</span>
           </button>
+          <form className="st-form-row" onSubmit={(e) => void submit(e)}>
+            <label htmlFor="st-coros-link">{t("COROS share link")}</label>
+            <span className="st-link-row">
+              <Field id="st-coros-link" type="text" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://faq.coros.com/share/watchface…" disabled={opening}
+                value={link} onChange={(e) => { setLink(e.target.value); setProblem(null); }} />
+              <Button type="submit" variant="primary" disabled={opening || !link.trim()}>{opening ? t("Opening…") : t("Import")}</Button>
+            </span>
+          </form>
+          {problem ? <div className="notice" role="alert">{problem}</div> : null}
         </div>
       </div>
     </div>

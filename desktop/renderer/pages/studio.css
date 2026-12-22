@@ -73,6 +73,9 @@
 }
 .st-form-row { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .st-form-row .field, .st-form-row .select { width: 100%; box-sizing: border-box; color: var(--fg); }
+.st-link-row { display: flex; gap: 8px; }
+.st-link-row .field { flex: 1; min-width: 0; }
+.st-link-row .btn { flex: none; }
 .st-advanced .st-link { justify-self: start; height: 36px; }
 
 /* Continue hero */
@@ -151,7 +154,8 @@
 .st-empty .btn { margin-top: 6px; }
 
 /* Dialogs on the home page */
-.st-small-dialog { max-width: 460px; }
+.st-dialog.st-small-dialog { max-width: 460px; }
+.st-small-dialog .st-dialog-head { flex-wrap: nowrap; justify-content: space-between; }
 .st-dialog-stack { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px 22px; }
 .st-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .st-check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }

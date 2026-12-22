@@ -155,6 +155,10 @@ export const corosPicture = (catalog: CorosCatalog, id: string) => `${BASE}/coro
 export const openCorosFace = (catalog: CorosCatalog, id: string, watch: string, name?: string) =>
   post<{ project: ProjectSummary }>(`/coros/faces/${id}/open`, { catalog, watch, name }).then((b) => b.project);
 
+/** The face behind a COROS share link (https://faq.coros.com/share/watchface…) as a new project; no sign-in needed. */
+export const openCorosLink = (link: string, watch: string) =>
+  post<{ project: ProjectSummary }>("/coros/link/open", { link, watch }).then((b) => b.project);
+
 // ───── The watch-face MCP server (main: watchface/automation) ─────
 
 export interface AutomationState { enabled: boolean; url: string | null; tokenHint: string | null; editor: boolean; problem?: string }

@@ -33,7 +33,7 @@ import { recoverCompiledCorosWatchface } from "../../watchface/recoverBin";
 import { CorosWatchfaceCompiler, type WatchfaceImageOptions } from "./compile";
 import { isLocalTemplateId, WatchfaceConverter } from "./convert";
 import { PhoneSend } from "./phoneSend";
-import { archiveTemplate, publishToCoros } from "./corosShare";
+import { archiveTemplate, fetchSharedFace, publishToCoros } from "./corosShare";
 import { prepareWatchfaceConversion } from "../../watchface/engine/watchfaceConversion";
 import { NO_WATCH, PickedFolders, PreparedFaces, saveUnpackedTo, saveZipTo, SendProblem } from "./send";
 import { CommunityCatalog, CommunityProblem, type CommunityQuery } from "./community";
@@ -829,6 +829,12 @@ export class WatchfaceStudio {
     return this.importFile(bytes, `${label}.zip`, theme.firmwareType ?? watch, label.slice(0, 80));
   }
 
+  /** The face behind a COROS share link as a new project. Its page and archive are public: no COROS sign-in. */
+  async openCorosLink(link: unknown, watch: unknown): Promise<StoredProject> {
+    const { bytes, name, firmwareType } = await fetchSharedFace(link, this.fetch);
+    return this.importFile(bytes, `${name}.zip`, firmwareType ?? watch, name);
+  }
+
   /** A Community face as a new project: its reviewed package, checked against the catalog's SHA-256. */
   async openCommunity(slug: unknown, model: unknown, watch: unknown): Promise<{ project: StoredProject; title: string }> {
     const { item, opened } = await this.community.download(slug, model, (bytes, face) => this.importFile(bytes, `${face.title}.zip`, watch, face.title.slice(0, 80)));
@@ -878,6 +884,7 @@ export class WatchfaceStudio {
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       m = /^\/coros\/faces\/(\d{1,24})\/open$/.exec(route);
       if (m) return json({ project: summaryOf(await this.openCorosFace(catalogOf(body.catalog), m[1], body.watch, body.name)) });
+      if (route === "/coros/link/open") return json({ project: summaryOf(await this.openCorosLink(body.link, body.watch)) });
       const account = this.requireAccount();
       if (route === "/coros/sign-in") return json({ account: await account.signIn(body) });
       if (route === "/coros/sign-in/saved") return json({ account: await account.signInSaved() });

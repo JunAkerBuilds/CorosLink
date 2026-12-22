@@ -17,6 +17,7 @@ import {
   catalogQuery, CommunityCatalog, parseCommunityPage, trustedDownloadLocation, checkFaceUrls, MAX_COMMUNITY_PACKAGE, type CommunityFace,
 } from "./community";
 import { CorosAccount } from "./corosAccount";
+import { corosShareLink, parseCorosSharePage } from "./corosShare";
 import {
   buildMobileLoginRegion, buildMobileYfHeader, encryptMobileLoginField, extractDecimalProperty, findHttpsUrlInJson, hashCorosPassword,
   normalizeCorosWatchfaceThemes, parseCorosMobileJson, suggestRegion,
@@ -362,6 +363,60 @@ describe("opening an official face", () => {
     expect(project).toMatchObject({ name: "Dusk", firmwareType: "COROS W332", startedFrom: "template" });
     const opened = await studio.open(project.projectId);
     expect(opened.template.resolutionDirectories).toContain("watchface_416x416");
+  });
+});
+
+describe("opening a COROS share link", () => {
+  const LINK = "https://faq.coros.com/share/watchface?id=478947569257513340&type=2";
+  const PACKAGE = "https://s3eu.coros.com/watchface_template_user_custom/0/bold2.zip";
+  const state = (face: object | null = {}, pageData: object = { isExpired: false }) => ({
+    apiData: { data: { data: face ? { watchFaceTemplateUserCustom: { firmwareType: "COROS W541", watchFaceTemplateName: "BOLD2", watchFaceTemplateUrl: PACKAGE, ...face } } : {} } }, pageData,
+  });
+  const html = (s: unknown) => `<html><script> window.__INITIAL_STATE__= ${JSON.stringify(s)};</script></html>`;
+  const coros = (pageText: string, bytes: Buffer) => {
+    const asked: string[] = [];
+    const get = (async (input: string | URL | Request) => {
+      asked.push(String(input));
+      return String(input) === LINK ? new Response(pageText) : String(input) === PACKAGE ? new Response(new Uint8Array(bytes)) : new Response("", { status: 404 });
+    }) as typeof fetch;
+    return { asked, get };
+  };
+  const open = (studio: WatchfaceStudio, link: string) => studio.openCorosLink(link, "PACE Pro");
+
+  it("takes the link alone or inside a shared message", () => {
+    for (const pasted of [LINK, `  ${LINK}\n`, `My new face! ${LINK}`, LINK.replace("watchface?", "watchface/?")]) expect(corosShareLink(pasted).searchParams.get("id")).toBe("478947569257513340");
+  });
+  it("refuses every other address before asking anyone", async () => {
+    const { asked, get } = coros("", template());
+    const studio = new WatchfaceStudio(folder(), { fetch: get });
+    for (const bad of ["", "hello", LINK.replace("https", "http"), LINK.replace("faq.coros.com", "faq.coros.com.attacker.test"), LINK.replace("faq.", "user:pass@faq."),
+      LINK.replace("type=2", "type=1"), LINK.replace("478947569257513340", "x"), LINK.replace("/share/", "/other/")]) {
+      await expect(open(studio, bad)).rejects.toMatchObject({ code: "badLink" });
+    }
+    expect(asked).toEqual([]);
+  });
+  it("reads the face from the page, and says when the link has expired", () => {
+    expect(parseCorosSharePage(html(state()))).toEqual({ firmwareType: "COROS W541", name: "BOLD2", packageUrl: PACKAGE });
+    expect(parseCorosSharePage(html(state({ watchFaceTemplateName: 'A/B: "C"' }))).name).toBe("AB C");
+    expect(() => parseCorosSharePage(html(state(null, { isExpired: true })))).toThrow(/expired/);
+    expect(() => parseCorosSharePage(html(state(null)))).toThrow(/no editable/);
+    expect(() => parseCorosSharePage("<html></html>")).toThrow(/couldn't be read/);
+    for (const watchFaceTemplateUrl of ["https://attacker.test/a.zip", "http://s3eu.coros.com/a.zip", "https://s3.coros.com.attacker.test/a.zip"]) {
+      expect(() => parseCorosSharePage(html(state({ watchFaceTemplateUrl })))).toThrow(/only come from COROS/);
+    }
+  });
+  it("opens the face as a project without a COROS account", async () => {
+    const { asked, get } = coros(html(state()), template());
+    const answer = await new WatchfaceStudio(folder(), { fetch: get }).answer(new Request("clink://app/api/desktop/studio/coros/link/open", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Clink-Hub": "1" }, body: JSON.stringify({ link: LINK, watch: "PACE Pro" }),
+    }));
+    expect(answer.status).toBe(200);
+    expect(((await answer.json()) as { project: object }).project).toMatchObject({ name: "BOLD2", startedFrom: "template" });
+    expect(asked).toEqual([LINK, PACKAGE]);
+  });
+  it("refuses a page over 1 MB and a file that isn't a face", async () => {
+    await expect(open(new WatchfaceStudio(folder(), { fetch: coros(" ".repeat(1024 * 1024 + 1), template()).get }), LINK)).rejects.toThrow(/too large/);
+    await expect(open(new WatchfaceStudio(folder(), { fetch: coros(html(state()), Buffer.from("<html>no</html>")).get }), LINK)).rejects.toMatchObject({ code: "notFace" });
   });
 });
 
