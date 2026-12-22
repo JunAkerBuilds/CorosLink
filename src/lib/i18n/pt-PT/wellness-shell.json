@@ -462,7 +462,7 @@
   "Change": "Alterar",
   "Forget this key": "Esquecer esta chave",
   "Connections": "Ligações",
-  "{n} connected": "{n} ligadas",
+  "{n} connected": "Ligadas: {n}",
   "Training": "Treino",
   "Coach": "Coach",
   "Not on the web yet": "Ainda não está na web",
