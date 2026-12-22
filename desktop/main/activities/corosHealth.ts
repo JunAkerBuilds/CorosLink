@@ -11,8 +11,9 @@
 //   what it lacks filled in (COROS's resting heart rate on a day the watch gave steps for). What this service wrote
 //   itself it updates, as COROS's figures settle over the next syncs.
 // - Answers are read in a worker. A value COROS didn't measure stays out, never zero.
-// - The first run reaches back 28 days, a week per call; later runs read the last 7 days again. COROS's warning that
-//   it is seeing too many calls ends the run, and nothing from it is kept.
+// - The first run reaches back 28 days, a week per call; later runs read the last 7 days again. Daily health and
+//   training load are asked for a month in one call every run, and for the week when COROS refuses that.
+// - COROS's warning that it is seeing too many calls ends the run, and nothing from it is kept.
 // - COROS's recovery and the latest night's HRV status go to `health.status` for readiness on this computer: a new
 //   reading replaces the old one, and what a run didn't read stays as it was (readiness lets recovery go after 12 hours).
 import { createHash } from "node:crypto";
@@ -23,7 +24,7 @@ import { t } from "@/lib/i18n";
 import { corosMcpUrl, corosRegion, pickCorosServer, type CorosRegion, COROS_REGIONS } from "../ai/corosMcp";
 import type { McpHub } from "../ai/mcp";
 import type { McpStore } from "../ai/mcpStore";
-import { HEALTH_TOOLS, healthArgs, parseHealthAnswers, takesRange, type HealthAnswer, type HealthKind, type ParsedHealth, type ToolSchema } from "./corosHealthParse";
+import { HEALTH_TOOLS, healthRequests, parseHealthAnswers, refusedWindow, type HealthAnswer, type HealthKind, type HealthRequests, type ParsedHealth, type ToolSchema } from "./corosHealthParse";
 import type { HealthWorkerResponse } from "./corosHealthWorker";
 import { refSeconds } from "../watch/engine/native";
 import type { HealthStatusBody } from "@/data/sync/native";
@@ -300,27 +301,35 @@ export class CorosHealth {
     for (const kind of Object.keys(HEALTH_TOOLS) as HealthKind[]) {
       const tool = HEALTH_TOOLS[kind].map((name) => tools.find((x) => x.name === name)).find(Boolean);
       if (!tool) {
-        if (!this.missingSaid.has(kind)) { this.missingSaid.add(kind); this.host.log?.(`COROS health: COROS MCP lists no ${HEALTH_TOOLS[kind][0]}`); }
+        // The daily answer has the heart rates on accounts without their own tools.
+        const inDaily = (kind === "restingHR" || kind === "avgHR") && tools.some((x) => HEALTH_TOOLS.daily.includes(x.name));
+        if (!inDaily && !this.missingSaid.has(kind)) { this.missingSaid.add(kind); this.host.log?.(`COROS health: COROS MCP lists no ${HEALTH_TOOLS[kind].join(" or ")}`); }
+        continue;
+      }
+      let requests: HealthRequests;
+      try { requests = healthRequests(kind, tool, today, weeks, zone); } catch (e) {
+        this.host.log?.(`COROS health: ${e instanceof Error ? e.message : "a tool"} can't be asked`);
         continue;
       }
       // Newest week first, so a run cut short still has the latest days.
-      // Recovery is only ever now: one call.
-      for (let week = 0; week < (kind !== "recovery" && takesRange(tool) ? weeks : 1); week++) {
+      const queue = requests.long ? [requests.long, ...requests.weeks] : requests.weeks;
+      for (const args of queue) {
         if (this.host.localMode()) return this.finish("localMode");
-        const to = new Date(today.getTime() - week * 7 * DAY_MS), from = new Date(to.getTime() - 6 * DAY_MS);
-        let args: Record<string, unknown>;
-        try { args = healthArgs(tool, from, to, zone); } catch (e) {
-          this.host.log?.(`COROS health: ${e instanceof Error ? e.message : "a tool"} can't be asked`);
-          break;
-        }
+        const long = args === requests.long;
         let answer: { text: string; isError: boolean };
-        try { answer = await this.host.mcp.call(server.id, tool.name, args); } catch (e) { return this.failed(e); }
+        try { answer = await this.host.mcp.call(server.id, tool.name, args); } catch (e) {
+          // COROS may refuse the longer window as a protocol error; the week tells whether it can be reached at all.
+          if (long && !wantsSignIn(e)) continue;
+          return this.failed(e);
+        }
         if (anomaly(answer.text)) {
           this.host.log?.("COROS health: COROS MCP warned of too many calls; nothing from this run is kept");
           return this.finish("failed", t("COROS turned the request away. C-LINK tries again later."));
         }
+        if (long && refusedWindow(answer)) continue;
         if (answer.isError) { this.host.log?.(`COROS health: ${tool.name} failed: ${answer.text.slice(0, 200)}`); break; }
         answers.push({ kind, text: answer.text });
+        if (long) break;
       }
     }
 
@@ -330,7 +339,7 @@ export class CorosHealth {
       return this.finish("failed", t("COROS answered in a form C-LINK can't read yet."));
     }
     if (parsed.refused) return this.finish("failed", t("COROS turned the request away. C-LINK tries again later."));
-    for (const kind of parsed.unread) this.host.log?.(`COROS health: ${HEALTH_TOOLS[kind][0]} answered in a form this version can't read`);
+    for (const kind of parsed.unread) this.host.log?.(`COROS health: COROS's ${kind} answer came in a form this version can't read`);
     // Nothing from the future: a day COROS dated ahead of this computer's calendar is left out.
     const todayKey = dayKey(today);
     for (const map of [parsed.nights, parsed.days]) for (const id of Object.keys(map)) if (id > todayKey) delete (map as Record<string, unknown>)[id];

@@ -10,12 +10,15 @@
 // - Sleep (querySleepOverview): score, time asleep, awake time, bedtime and wake time, naps; deep/light/REM as minutes
 //   from the daily answer's sleep summary, else from the overview's shares of the time in bed.
 // - Sleep HRV (querySleepHrv): each night's average, on the day it ended. Never a health check's HRV or a timed sample.
-// - Resting heart rate (queryRestingHeartRate), the day's average heart rate (queryAvgHeartRate), training load
-//   (queryTrainingLoadAssessment), and steps, exercise minutes, average stress and the night's heart rate
+// - The day's resting and average heart rate, steps, exercise minutes, average stress and the night's heart rate
 //   (queryDailyHealthData). COROS's daily "Calories" are active calories, matching health.day.calories from the watch.
-// - For readiness (`health.status`, as CorosKit's TrainingInsights reads them): recovery now (queryRecoveryStatus:
-//   `Recovery: 82%`, `Level: …`, `Estimated Full Recovery: 9h`, no date), and the latest night's HRV with COROS's
+//   Its header's `Resting HR (current)` is the newest day's when that day has none; a day's or a night's average never is.
+// - Training load (queryEvoLab's trainingLoad section).
+// - For readiness (`health.status`, as CorosKit's TrainingInsights reads them): recovery now (queryEvoLab's recovery
+//   section: `Recovery: 82%`, `Level: …`, `Estimated Full Recovery: 9h`, no date), and the latest night's HRV with COROS's
 //   `Baseline` and `Normal Range: 60 - 104 ms` (querySleepHrv's assessment).
+// - COROS merged its tools on 17 December 2026. An account that still lists the old ones is asked through them:
+//   queryRestingHeartRate, queryAvgHeartRate, queryTrainingLoadAssessment and queryRecoveryStatus, whose texts are the same.
 //
 // Rules: a value COROS didn't measure stays out, never zero (COROS writes 0 ms, 0 bpm, score 0 or -1 for those); only
 // values under a day count, never an undated summary or a timed sample; an answer that says "no data" is an empty
@@ -25,15 +28,18 @@ import type { HealthStatusBody, NativeDayVitals, NativeSleepNight } from "@/data
 
 export type HealthKind = "sleep" | "sleepHrv" | "restingHR" | "avgHR" | "daily" | "load" | "recovery";
 
-/** The tools read for each kind, the first the server lists wins. querySleepData is querySleepOverview's old name. */
+/**
+ * The tools read for each kind, the first the server lists wins. querySleepData is querySleepOverview's old name;
+ * queryEvoLab took over load and recovery, and the daily answer the heart rates, on 17 December 2026.
+ */
 export const HEALTH_TOOLS: Record<HealthKind, readonly string[]> = {
   sleep: ["querySleepOverview", "querySleepData"],
   sleepHrv: ["querySleepHrv"],
   restingHR: ["queryRestingHeartRate"],
   avgHR: ["queryAvgHeartRate"],
   daily: ["queryDailyHealthData"],
-  load: ["queryTrainingLoadAssessment"],
-  recovery: ["queryRecoveryStatus"],
+  load: ["queryEvoLab", "queryTrainingLoadAssessment"],
+  recovery: ["queryEvoLab", "queryRecoveryStatus"],
 };
 
 export interface HealthAnswer { kind: HealthKind; text: string }
@@ -119,6 +125,7 @@ export function readReport(text: string): { records: Rec[]; prose: string[] } {
   const records: Rec[] = [], prose: string[] = [];
   let current: Rec | null = null;
   let indented = false;
+  let fenced = false; // the day opened with `--- 20261020 ---`: only the next such line ends it
   const close = () => { if (current?.fields.size) records.push(current); current = null; indented = false; };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i], trimmed = line.trim();
@@ -128,6 +135,7 @@ export function readReport(text: string): { records: Rec[]; prose: string[] } {
     if (header && dayOf(header[1])) {
       close();
       current = { date: dayOf(header[1]), fields: new Map() };
+      fenced = trimmed.startsWith("--");
       const rest = (header[2] ?? "").trim();
       // `2026-10-20: 52 bpm` is the day's one value; `2026-10-20: No data` is a day without any.
       if (/^-?\d[\d,.]*\s*[A-Za-z%/]*(?:\s*\(.*\))?$/.test(rest)) put(current, "value", rest);
@@ -146,22 +154,18 @@ export function readReport(text: string): { records: Rec[]; prose: string[] } {
       records.push(rec);
       continue;
     }
-    const labelled = /^([A-Za-z][^:=]{0,60}?):\s+(.+)$/.exec(trimmed);
+    // `Steps: 7,607 | Calories: 554 kcal | Exercise: 31 min`: several on one line.
+    const pairs = trimmed.split(/\s+\|\s+/).map((piece) => /^([A-Za-z][^:=]{0,60}?):\s+(.+)$/.exec(piece));
+    const labelled = pairs.find((pair) => pair !== null);
     if (labelled) {
       const k = key(labelled[1]);
       if (k === "note" || k === "notes") { prose.push(trimmed); continue; }
       if (k === "queryrange" || k === "today" || / list$/i.test(labelled[1])) continue;
       const isIndented = /^\s/.test(line);
-      if (current?.date && current.fields.size && indented && !isIndented) close();
+      if (current?.date && current.fields.size && indented && !isIndented && !fenced) close();
       if (current?.date && isIndented) indented = true;
       current ??= { fields: new Map() };
-      // `Steps: 7,607 | Calories: 554 kcal | Exercise: 31 min`: several on one line.
-      const [first, ...more] = labelled[2].split(/\s+\|\s+/);
-      put(current, labelled[1], first);
-      for (const piece of more) {
-        const pair = /^([A-Za-z][^:=]{0,60}?):\s+(.+)$/.exec(piece.trim());
-        if (pair) put(current, pair[1], pair[2]);
-      }
+      for (const pair of pairs) if (pair) put(current, pair[1], pair[2]);
       continue;
     }
     prose.push(trimmed);
@@ -354,7 +358,11 @@ function dayPart(kind: Exclude<HealthKind, "sleep" | "recovery">, rec: Rec): Day
     };
   }
   const stress = average(first(rec, "averagestress", "avgstress", "stress"));
+  // `Heart Rate: Avg 49 bpm`; a bare `Heart Rate: 61 bpm` is one reading, not the day's.
+  const heartRate = first(rec, "heartrate");
   return {
+    restingHR: positive(num(first(rec, "testrhr", "restingheartrate", "restinghr", "rhr", "restingheartratebpm")), 250),
+    averageHR: positive(average(first(rec, "averageheartrate", "avgheartrate", "dailyavghr") ?? (heartRate && /^\s*avg/i.test(heartRate) ? heartRate : undefined)), 250),
     steps: positive(num(first(rec, "steps", "step", "stepcount", "stepscount", "totalsteps", "dailysteps"))),
     // COROS's daily "Calories" are active kilocalories, matching health.day.calories from the watch and phone.
     calories: positive(num(first(rec, "calories", "activecalories", "activekcal", "caloriesburned", "kcal"))),
@@ -374,6 +382,13 @@ function nightPart(rec: Rec): Partial<NativeSleepNight> {
   };
 }
 
+/** The resting heart rate now, from the daily answer's undated header, on the newest day it lists. */
+function currentResting(records: readonly Rec[]): { day: string; restingHR: number } | undefined {
+  const day = records.flatMap((r) => (r.date && ISO.test(r.date) ? [r.date] : [])).sort().at(-1);
+  const bpm = records.filter((r) => !r.date && !timed(r)).map((r) => num(first(r, "restinghrcurrent", "restinghr", "restingheartrate", "rhr"))).find((n) => n !== undefined);
+  return day && bpm !== undefined && bpm >= 25 && bpm <= 130 ? { day, restingHR: bpm } : undefined;
+}
+
 const nonNegative = (n: number | undefined) => (n !== undefined && n >= 0 ? n : undefined);
 /** `Avg 32`, `Avg 59 bpm` or a plain number. */
 const average = (raw: string | undefined) => (raw === undefined ? undefined : num(raw.replace(/^\s*avg\.?\s*/i, "")));
@@ -385,6 +400,8 @@ const saysEmpty = (prose: readonly string[]) => prose.some((line) => /\bno\b.*\b
 export function parseHealthAnswers(answers: readonly HealthAnswer[]): ParsedHealth {
   const out: ParsedHealth = { nights: {}, days: {}, status: {}, unread: [], refused: false };
   let hrvStatus: ReturnType<typeof hrvStatusOf>;
+  let resting: ReturnType<typeof currentResting>;
+  let dailyRead = false;
   const exact: Record<string, Partial<NativeSleepNight>> = {};
   const dayBody = (day: string): NativeDayVitals => {
     const [y, m, d] = day.split("-").map(Number);
@@ -407,6 +424,8 @@ export function parseHealthAnswers(answers: readonly HealthAnswer[]): ParsedHeal
       const status = hrvStatusOf(records);
       if (status && (!hrvStatus || status.date > hrvStatus.date)) hrvStatus = status;
     }
+    // The newest window's only (they are asked newest first): "current" says nothing about an older week.
+    if (kind === "daily" && !dailyRead) { dailyRead = true; resting = currentResting(records); }
     let used = false;
     for (const rec of dated) {
       if (kind === "sleep") {
@@ -430,6 +449,8 @@ export function parseHealthAnswers(answers: readonly HealthAnswer[]): ParsedHeal
     // all unmeasured are an empty answer.)
     if (!used && !dated.length && !saysEmpty(prose) && (records.length > 0 || prose.length > 0)) out.unread.push(kind);
   }
+  // After every answer, so a day's own figure stands.
+  if (resting) fill(dayBody(resting.day) as unknown as Record<string, unknown>, { restingHR: resting.restingHR });
   // The daily answer's stage minutes are exact; the overview's come from rounded shares. Only for nights the overview has.
   for (const [day, part] of Object.entries(exact)) {
     const n = out.nights[day] as unknown as Record<string, unknown> | undefined;
@@ -469,7 +490,7 @@ export function healthArgs(tool: ToolSchema, from: Date, to: Date, timeZone: str
     const schema = (spec && typeof spec === "object" ? spec : {}) as { type?: unknown; enum?: unknown; description?: unknown; pattern?: unknown; default?: unknown };
     const k = key(name);
     let value: unknown;
-    if (["days", "recentdays", "lastdays", "lastndays"].includes(k)) value = ranged ? undefined : days;
+    if (DAYS_KEYS.includes(k)) value = ranged ? undefined : days;
     else if (/^(start|begin|from|end|to)(date|day)$/.test(k)) {
       const day = ymd(/^(end|to)/.test(k) ? to : from);
       const compactDay = k.endsWith("day") || /yyyymmdd|8.digit/i.test(`${String(schema.description ?? "")} ${String(schema.pattern ?? "")}`);
@@ -485,3 +506,40 @@ export function healthArgs(tool: ToolSchema, from: Date, to: Date, timeZone: str
   if (missing.length) throw new UnsupportedTool(`${tool.name} wants ${missing.join(", ")}`);
   return args;
 }
+
+const DAILY_DAYS = 28;
+/** COROS answers 31 days of training load at most, a week by default. */
+const LOAD_DAYS = 31;
+const DAYS_KEYS = ["days", "recentdays", "lastdays", "lastndays"];
+
+/** What to ask a tool for one kind: `long` in one call where COROS allows it, else (or refused) `weeks`, newest first. */
+export interface HealthRequests { long?: Record<string, unknown>; weeks: Record<string, unknown>[] }
+
+/** The calls for `kind` on `today`. Throws `UnsupportedTool` when the tool can't be asked at all. */
+export function healthRequests(kind: HealthKind, tool: ToolSchema, today: Date, weeks: number, timeZone: string): HealthRequests {
+  const props = tool.inputSchema?.properties && typeof tool.inputSchema.properties === "object" ? tool.inputSchema.properties as Record<string, unknown> : undefined;
+  const back = (days: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - days);
+  if (tool.name === "queryEvoLab") {
+    // No dates: the load refuses them, and with them recovery answers its history rather than now.
+    const section = kind === "recovery" ? "recovery" : "trainingLoad";
+    const choices = (props?.section as { enum?: unknown } | undefined)?.enum;
+    if (Array.isArray(choices) && !choices.includes(section)) throw new UnsupportedTool(`${tool.name}: section no longer takes ${section}`);
+    return { ...(kind === "load" ? { long: { section, days: LOAD_DAYS } } : {}), weeks: [{ section }] };
+  }
+  const windows = kind !== "recovery" && takesRange(tool) ? weeks : 1;
+  const asked = Array.from({ length: windows }, (_, week) => healthArgs(tool, back(week * 7 + 6), back(week * 7), timeZone));
+  if (kind !== "daily") return { weeks: asked };
+  // Every run asks for the month: days missed while COROS's tools changed, or while the app was closed, fill in.
+  const days = Object.keys(props ?? {}).find((k) => DAYS_KEYS.includes(key(k)));
+  try {
+    const schema = days ? { ...tool, inputSchema: { properties: { [days]: props![days] } } } : tool;
+    const long = healthArgs(schema, back(DAILY_DAYS - 1), today, timeZone);
+    return Object.keys(long).length ? { long, weeks: asked } : { weeks: asked };
+  } catch (e) {
+    if (e instanceof UnsupportedTool) return { weeks: asked };
+    throw e;
+  }
+}
+
+/** Whether COROS turned a longer window down: an error, or an answer naming no day at all. */
+export const refusedWindow = (answer: { text: string; isError: boolean }): boolean => answer.isError || !/\d{4}-?\d{2}-?\d{2}/.test(answer.text);

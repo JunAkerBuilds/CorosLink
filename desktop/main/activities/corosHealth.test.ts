@@ -37,7 +37,7 @@ const ANSWERS: Record<string, string> = {
   queryDailyHealthData: "2026-10-21\nSteps: 9,000",
 };
 
-function setup(over: Partial<{ local: boolean; server: boolean; enabled: boolean; signedIn: boolean; answer: (tool: string, args: Body) => { text: string; isError: boolean } | Error }> = {}) {
+function setup(over: Partial<{ tools: ToolSchema[]; local: boolean; server: boolean; enabled: boolean; signedIn: boolean; answer: (tool: string, args: Body) => { text: string; isError: boolean } | Error }> = {}) {
   const store = new FakeStore();
   const calls: { tool: string; args: Body }[] = [];
   const opened: string[] = [];
@@ -45,7 +45,7 @@ function setup(over: Partial<{ local: boolean; server: boolean; enabled: boolean
   const mcp: CorosMcpAccess = {
     server: () => (state.server ? { id: "coros", name: "COROS", enabled: state.enabled, region: state.region } : undefined),
     signedIn: async () => state.signedIn,
-    tools: async () => TOOLS,
+    tools: async () => over.tools ?? TOOLS,
     call: async (_id, tool, args) => {
       calls.push({ tool, args });
       const a = over.answer?.(tool, args) ?? { text: ANSWERS[tool] ?? "", isError: false };
@@ -84,8 +84,8 @@ describe("COROS health runs", () => {
       { startDate: "20261015", endDate: "20261021" }, { startDate: "20261008", endDate: "20261014" },
       { startDate: "20261001", endDate: "20261007" }, { startDate: "20260924", endDate: "20260930" },
     ]);
-    // A tool that only takes "the last n days" is asked once.
-    expect(calls.filter((c) => c.tool === "queryDailyHealthData").map((c) => c.args)).toEqual([{ days: 7 }]);
+    // A tool that takes "the last n days" is asked once, for the month.
+    expect(calls.filter((c) => c.tool === "queryDailyHealthData").map((c) => c.args)).toEqual([{ days: 28 }]);
     expect(calls.some((c) => c.tool === "createScheduledWorkout")).toBe(false);
     expect(store.get("health.night", "2026-10-20")).toMatchObject({ totalMinutes: 356, score: 62 });
     expect(store.get("health.day", "2026-10-20")).toEqual({ day: { year: 2026, month: 10, day: 20 }, sleepMinutes: 356, sleepScore: 62, hrv: 83, restingHR: 52 });
@@ -148,6 +148,86 @@ describe("COROS health runs", () => {
     expect(store.get("health.day", "2026-10-20")).not.toHaveProperty("hrv");
     const down = setup({ answer: () => new Error("fetch failed") });
     expect(await down.health.run()).toMatchObject({ state: "failed", problem: expect.stringMatching(/couldn't be reached/) });
+  });
+});
+
+describe("COROS's tools since 17 December 2026", () => {
+  const NEW: ToolSchema[] = [
+    { name: "queryEvoLab", inputSchema: { properties: { section: { type: "string" }, startDate: { type: "string", description: "yyyyMMdd" }, endDate: { type: "string", description: "yyyyMMdd" }, days: { type: "integer" } }, required: [] } },
+    { name: "queryDailyHealthData", inputSchema: { properties: { ...RANGE.properties, days: { type: "integer" }, metrics: { type: "string" } }, required: [] } },
+    { name: "queryActivitySummary", inputSchema: { properties: { labelId: { type: "string" }, sportType: { type: "integer" } }, required: ["labelId", "sportType"] } },
+  ];
+  const OLD: ToolSchema[] = [
+    { name: "queryDailyHealthData", inputSchema: { properties: { days: { type: "integer" } } } },
+    { name: "queryRestingHeartRate", inputSchema: RANGE },
+    { name: "queryAvgHeartRate", inputSchema: RANGE },
+    { name: "queryTrainingLoadAssessment", inputSchema: { properties: { days: { type: "integer" } } } },
+    { name: "queryRecoveryStatus", inputSchema: {} },
+  ];
+  const LOAD = "Training Load Assessment\n\n2026-10-20\nComment: Optimized\nShort-Term Load: 52\nLong-Term Load: 48\nLoad Ratio: 1.08";
+  const RECOVERY = "Recovery Status\n\nRecovery: 86%\nLevel: Heavy training allowed\nEstimated Full Recovery: 7h";
+  const DAILY = "Daily Health Data — Last 28 days | Resting HR (current): 52 bpm\n\n--- 20261021 ---\nSteps: 205\nAverage Stress: 13\nHeart Rate: Avg 49 bpm | Min 43 bpm | Max 67 bpm\n\n--- 20261020 ---\nSteps: 9,313\nTest RHR: 47 bpm";
+  const newAnswer = (tool: string, args: Body) => ({ text: tool === "queryDailyHealthData" ? DAILY : args.section === "recovery" ? RECOVERY : LOAD, isError: false });
+  const expectRead = (store: FakeStore) => {
+    expect(store.get("health.day", "2026-10-21")).toEqual({ day: { year: 2026, month: 10, day: 21 }, steps: 205, stress: 13, averageHR: 49, restingHR: 52 });
+    expect(store.get("health.day", "2026-10-20")).toEqual({ day: { year: 2026, month: 10, day: 20 }, steps: 9313, restingHR: 47, acuteLoad: 52, chronicLoad: 48, loadRatio: 1.08, loadComment: "Optimized" });
+    expect(store.get("health.status", "me")).toMatchObject({ recovery: { percent: 86, status: "Heavy training allowed", fullRecoveryHours: 7 } });
+  };
+
+  it("read heart rates, load and recovery through the new tools, a month in one call, on every run", async () => {
+    const { health, make, calls, store } = setup({ tools: NEW, answer: newAnswer });
+    const asked = [
+      { tool: "queryDailyHealthData", args: { days: 28 } },
+      { tool: "queryEvoLab", args: { section: "trainingLoad", days: 31 } },
+      { tool: "queryEvoLab", args: { section: "recovery" } },
+    ];
+    expect((await health.run()).state).toBe("idle");
+    expect(calls).toEqual(asked);
+    expectRead(store);
+    // Later runs too: days missed since COROS changed its tools fill in.
+    calls.length = 0;
+    await make().run();
+    expect(calls).toEqual(asked);
+  });
+
+  it("prefer the new tools when an account lists both", async () => {
+    const { health, calls } = setup({ tools: [...OLD.slice(3), ...NEW], answer: newAnswer });
+    await health.run();
+    expect(new Set(calls.map((c) => c.tool))).toEqual(new Set(["queryDailyHealthData", "queryEvoLab"]));
+  });
+
+  it("ask for the default week when COROS refuses the month: as an error, in words, or as a protocol error", async () => {
+    for (const refusal of [{ text: "days must be at most 7.", isError: true }, { text: "The date range is too long.", isError: false }, new Error("Invalid params")]) {
+      const { health, calls, store } = setup({ tools: NEW, answer: (tool, args) => (args.days !== undefined ? refusal : newAnswer(tool, args)) });
+      expect((await health.run()).state).toBe("idle");
+      expect(calls.filter((c) => c.tool === "queryDailyHealthData").slice(0, 2).map((c) => c.args)).toEqual([{ days: 28 }, { startDate: "20261015", endDate: "20261021" }]);
+      expect(calls.filter((c) => c.tool === "queryEvoLab").map((c) => c.args)).toEqual([{ section: "trainingLoad", days: 31 }, { section: "trainingLoad" }, { section: "recovery" }]);
+      expectRead(store);
+    }
+  });
+
+  it("don't ask for the week after a lost sign-in or COROS's warning of too many calls", async () => {
+    const lost = setup({ tools: NEW, answer: () => Object.assign(new Error("Sign in to use it."), { signin: true }) });
+    expect((await lost.health.run()).state).toBe("signin");
+    expect(lost.calls).toHaveLength(1);
+    const warned = setup({ tools: NEW, answer: () => ({ text: "Tool call anomalies detected.", isError: true }) });
+    expect((await warned.health.run()).state).toBe("failed");
+    expect(warned.calls).toHaveLength(1);
+    expect(warned.store.writes).toBe(0);
+  });
+
+  it("leave the old tools in use on an account that lists only those", async () => {
+    const answers: Record<string, string> = {
+      queryDailyHealthData: "2026-10-21\nSteps: 9,000", queryRestingHeartRate: "2026-10-21: 51 bpm", queryAvgHeartRate: "2026-10-21: 62 bpm (Min: 48, Max: 151)",
+      queryTrainingLoadAssessment: LOAD, queryRecoveryStatus: RECOVERY,
+    };
+    const { health, calls, store } = setup({ tools: OLD, answer: (tool, args) => (args.days === 28 ? { text: "days must be at most 7.", isError: true } : { text: answers[tool], isError: false }) });
+    expect((await health.run()).state).toBe("idle");
+    expect(new Set(calls.map((c) => c.tool))).toEqual(new Set(OLD.map((x) => x.name)));
+    expect(calls.filter((c) => c.tool === "queryDailyHealthData").map((c) => c.args)).toEqual([{ days: 28 }, { days: 7 }]);
+    expect(store.get("health.day", "2026-10-21")).toMatchObject({ steps: 9000, restingHR: 51, averageHR: 62 });
+    expect(store.get("health.day", "2026-10-20")).toMatchObject({ acuteLoad: 52, chronicLoad: 48 });
+    expect(store.get("health.status", "me")).toMatchObject({ recovery: { percent: 86 } });
   });
 });
 

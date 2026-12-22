@@ -64,6 +64,7 @@ export const FEATURES: Feature[] = [];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
+  msg("Resting heart rate, training load and recovery update from COROS again. COROS moved them on 17 December"),
   msg("Activities: trim the start or end, or cut a part out, here and in exports; your phone still shows the whole recording"),
   msg("Route Studio: trim a route's start or end, or cut a part out"),
   msg("Dashboard: readiness matches the phone's, counting COROS's recovery, its HRV range and Illness mode"),

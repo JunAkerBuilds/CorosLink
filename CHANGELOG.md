@@ -33,6 +33,8 @@ C-LINK betas, and to anyone who downloads them from the release page. Each secti
   answer.
 - Coach: workouts added to a plan keep their distance, and swim bests show on the best efforts card.
 - Watch: pairing says what went wrong instead of "The watch is busy", and Cancel stops it.
+- Resting heart rate, training load and recovery update from COROS again. COROS moved them to new tools on
+  17 December.
 - COROS health reads the COROS server that holds your account, so European accounts get resting heart rate and
   training load.
 - Training Hub: an exercise COROS left as a code (T1016) shows its name.
