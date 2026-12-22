@@ -1,6 +1,7 @@
 // Turns C-LINK's local store items (recorded activities, planned workouts, planned gym routines) and optionally
 // COROS Training Hub scheduled workouts into deterministic, content-hashed calendar events for Apple Calendar
 // (iCloud CalDAV), Google Calendar (API v3), and .ics export.
+import { trimmedRows } from "@/data/sync/activityTrim";
 import { climbOf } from "@/lib/activityElevation";
 import { createHash } from "node:crypto";
 import type { SavedWorkout } from "@/data/workouts";
@@ -34,6 +35,14 @@ export interface CalendarSyncEvent {
 /** The store slice this module reads (LocalStore). */
 export interface CalendarEventStore {
   list(collection: string): { id: string; body: Record<string, unknown> }[];
+}
+
+/** The activities as they show in C-LINK: a trimmed one starts and ends where its trim does. */
+function shownActivities(store: CalendarEventStore): { id: string; body: Record<string, unknown> }[] {
+  const rows = (collection: string) => store.list(collection).map((r) => ({ id: r.id, body: r.body, collection }));
+  const trims = rows("activity.trim");
+  if (!trims.length) return store.list("activity");
+  return trimmedRows([...rows("activity"), ...rows("activity.detail"), ...trims]).filter((r) => r.collection === "activity");
 }
 
 export interface ExtraPlannedEvent {
@@ -204,7 +213,7 @@ export function collectCalendarEvents(
   const byKey = new Map<string, CalendarSyncEvent>();
 
   if (store && options.includeCompleted) {
-    for (const row of store.list("activity")) {
+    for (const row of shownActivities(store)) {
       const a = row.body as unknown as NativeActivity;
       if (!a || typeof a.id !== "string" || typeof a.start !== "number" || !Number.isFinite(a.start)) continue;
       const start = refToDate(a.start);
@@ -361,7 +370,7 @@ function collectLocalKeys(
   const cutoffMs = applyLookback && options.lookbackDays > 0 ? now.getTime() - options.lookbackDays * 86_400_000 : null;
 
   if (options.includeCompleted) {
-    for (const row of store.list("activity")) {
+    for (const row of shownActivities(store)) {
       const a = row.body as unknown as NativeActivity;
       if (!a || typeof a.id !== "string" || typeof a.start !== "number" || !Number.isFinite(a.start)) continue;
       const start = refToDate(a.start);

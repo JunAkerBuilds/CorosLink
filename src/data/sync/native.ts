@@ -195,6 +195,18 @@ export interface ActivityJournalBody {
   coros?: boolean;
 }
 
+/**
+ * How much of a recording to show: the part kept, as fractions (0 to 1) along `axis`, with an optional middle cut. The
+ * item's id is the activity's. The recording itself never changes (./activityTrim.ts lays this over it). Made here;
+ * the sync contract has no collection for it yet, so phones show the whole recording.
+ */
+export interface ActivityTrimBody {
+  axis: "distance" | "time";
+  from: number;
+  to: number;
+  cut?: { from: number; to: number };
+}
+
 /** Contract 5.1. Streams run along `x`; one that was not recorded is left out. */
 export interface ActivityDetailBody {
   laps?: { n: number; distanceM?: number; durationS: number; avgHr?: number; maxHr?: number; cadence?: number; elevationM?: number; name?: string }[];
@@ -451,6 +463,7 @@ export interface SyncBodies {
   "activity": NativeActivity;
   "activity.detail": ActivityDetailBody;
   "activity.journal": ActivityJournalBody;
+  "activity.trim": ActivityTrimBody;
   "health.day": NativeDayVitals;
   "health.night": NativeSleepNight;
   "energy.day": EnergyDayBody;
@@ -479,4 +492,4 @@ export interface SyncBodies {
 export type Collection = keyof SyncBodies;
 
 /** Collections the web writes (contract section 4). Everything else is read-only here. */
-export const WEB_WRITES: readonly Collection[] = ["fuel.entry", "fuel.food", "fuel.profile", "gym.planned", "body.goals", "body.measurement", "body.illness", "feel.check", "strength.correction", "activity.journal", "watch.change", "coach.conversation", "coach.message", "coach.brief", "coach.memory", "training.plan", "training.workout", "training.library", "training.snapshot"];
+export const WEB_WRITES: readonly Collection[] = ["fuel.entry", "fuel.food", "fuel.profile", "gym.planned", "body.goals", "body.measurement", "body.illness", "feel.check", "strength.correction", "activity.journal", "activity.trim", "watch.change", "coach.conversation", "coach.message", "coach.brief", "coach.memory", "training.plan", "training.workout", "training.library", "training.snapshot"];

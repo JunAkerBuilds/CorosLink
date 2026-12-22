@@ -1,10 +1,11 @@
 import type { Row } from "@/lib/coach/items";
+import { trimmedRows } from "@/data/sync/activityTrim";
 import { fail, notReady, upstream } from "@/server/local/http";
 import { t } from "@/lib/i18n";
 
 // The local store authenticates every turn, even when nothing changed. Keep only collections Coach consumes.
 // Each turn works on its own map so a failed or cancelled pull cannot publish a partial snapshot.
-const USED = new Set(["activity", "activity.detail", "health.day", "health.night", "energy.day", "view.training",
+const USED = new Set(["activity", "activity.detail", "activity.trim", "health.day", "health.night", "energy.day", "view.training",
   "view.strength", "view.body", "watch.state", "fuel.entry", "fuel.profile", "gym.workout", "gym.routine",
   "gym.planned", "gym.meta", "strength.correction", "body.goals", "body.measurement", "coach.memory", "coach.brief", "feel.check", "hub.session"]);
 let snapshot: { token: string; cursor: number; rows: Map<string, Row> } | null = null;
@@ -42,5 +43,5 @@ export async function coachHistory(token: string, signal?: AbortSignal): Promise
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
   if (snapshot === previous || snapshot?.token !== token || snapshot.cursor <= since) snapshot = { token, cursor: since, rows };
-  return Array.from(rows.values());
+  return trimmedRows(Array.from(rows.values()));
 }

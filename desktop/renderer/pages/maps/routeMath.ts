@@ -29,6 +29,122 @@ export function joinLegs(legs: readonly RouteGeometry[]): RouteGeometry | null {
   return { points, distanceM, ascentM, descentM, makeup };
 }
 
+/** Portion of a route to keep, in fractions of its length (0–1), with an optional middle section to cut out. */
+export interface RouteTrim {
+  from: number;
+  to: number;
+  cut?: { from: number; to: number };
+}
+
+const clamp01 = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+
+/** Point at distance `d` along the line, interpolating an end between its two points (and height when both have one). */
+function pointAlong(points: readonly TrackPoint[], at: readonly number[], d: number): TrackPoint {
+  const total = at[at.length - 1];
+  if (d <= 0) return [...points[0]] as TrackPoint;
+  if (d >= total) return [...points[points.length - 1]] as TrackPoint;
+  let lo = 0, hi = at.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (at[mid] <= d) lo = mid; else hi = mid;
+  }
+  const span = at[hi] - at[lo], t = span > 0 ? (d - at[lo]) / span : 0;
+  const a = points[lo], b = points[hi];
+  const lat = a[0] + (b[0] - a[0]) * t, lon = a[1] + (b[1] - a[1]) * t;
+  const ea = a[2], eb = b[2];
+  return typeof ea === "number" && typeof eb === "number" && Number.isFinite(ea) && Number.isFinite(eb)
+    ? [lat, lon, ea + (eb - ea) * t] : [lat, lon];
+}
+
+/** The line from distance `from` to `to`, keeping the original points inside and interpolating the two ends. */
+function sliceLine(points: readonly TrackPoint[], at: readonly number[], from: number, to: number): TrackPoint[] {
+  if (!(to > from)) return [pointAlong(points, at, from)];
+  const out: TrackPoint[] = [pointAlong(points, at, from)];
+  for (let i = 0; i < points.length; i++) {
+    if (at[i] > from + 1e-6 && at[i] < to - 1e-6) out.push([...points[i]] as TrackPoint);
+  }
+  out.push(pointAlong(points, at, to));
+  return out;
+}
+
+function lineLength(points: readonly TrackPoint[]): number {
+  let sum = 0;
+  for (let i = 1; i < points.length; i++) sum += haversine(points[i - 1] as [number, number], points[i] as [number, number]);
+  return sum;
+}
+
+/**
+ * Cuts a route down to the stretch from `trim.from` to `trim.to`, optionally cutting one middle section out and
+ * joining its two sides with a straight bridge. New ends are interpolated, untouched points stay exact, distance and
+ * climb are measured again, and makeup is dropped because way types belong to the original line.
+ */
+export function trimRoute(route: RouteGeometry, trim: RouteTrim): RouteGeometry | null {
+  const line = route.points;
+  if (line.length < 2) return null;
+  const from = clamp01(trim.from), to = clamp01(trim.to);
+  if (!(to > from)) return null;
+  const at = [0];
+  for (let i = 1; i < line.length; i++) at.push(at[i - 1] + haversine(line[i - 1] as [number, number], line[i] as [number, number]));
+  const total = at[at.length - 1];
+  if (!(total > 0)) return null;
+  const a = total * from, b = total * to;
+  let points = sliceLine(line, at, a, b);
+  if (trim.cut) {
+    const c1 = total * clamp01(trim.cut.from), c2 = total * clamp01(trim.cut.to);
+    if (c2 > c1 && c1 >= a && c2 <= b) {
+      // A cut that starts or ends where the route does leaves nothing on that side to join.
+      points = [...(c1 > a ? sliceLine(line, at, a, c1) : []), ...(b > c2 ? sliceLine(line, at, c2, b) : [])];
+    }
+  }
+  // An exact point on a cut can appear twice at the join: keep each point once.
+  const unique: TrackPoint[] = [];
+  for (const p of points) {
+    const last = unique[unique.length - 1];
+    if (!last || last[0] !== p[0] || last[1] !== p[1] || last[2] !== p[2]) unique.push(p);
+  }
+  points = unique;
+  const distanceM = lineLength(points);
+  if (points.length < 2 || !(distanceM > 0)) return null;
+  const elevated = points.filter((p) => typeof p[2] === "number" && Number.isFinite(p[2])).length >= 2;
+  // Without heights on the kept line, a trimmed end keeps its share of the original climb; a cut doesn't know what it removed.
+  const share = Math.min(1, distanceM / total);
+  return {
+    points,
+    distanceM: Math.round(distanceM),
+    ascentM: elevated ? climbs(points, 1) : route.ascentM * share,
+    descentM: elevated ? climbs(points, -1) : route.descentM * share,
+  };
+}
+
+/**
+ * A drawn route's legs trimmed as `trimRoute` trims its line, keeping the points still on it, so the trimmed route can
+ * be edited on: each kept stretch stays a leg between its own two points, and a cut's straight bridge is one too.
+ */
+export function trimLegs(legs: readonly RouteGeometry[], trim: RouteTrim): { points: [number, number][]; legs: RouteGeometry[] } | null {
+  const lengths = legs.map((l) => lineLength(l.points)), total = lengths.reduce((a, b) => a + b, 0);
+  const from = clamp01(trim.from), to = clamp01(trim.to);
+  if (!(total > 0) || !(to > from)) return null;
+  const cut = trim.cut && trim.cut.to > trim.cut.from && trim.cut.from >= from && trim.cut.to <= to ? trim.cut : null;
+  const out: RouteGeometry[] = [];
+  const spot = (p: TrackPoint): [number, number] => [p[0], p[1]];
+  for (const [a, b] of cut ? [[from, cut.from], [cut.to, to]] : [[from, to]]) {
+    let begun = false, run = 0;
+    for (let i = 0; i < legs.length; i++) {
+      const start = run, length = lengths[i];
+      run += length;
+      const lo = Math.max(a * total, start), hi = Math.min(b * total, run);
+      // A sliver under a decimetre is a point the trim ends on, not a leg.
+      const kept = hi - lo > 0.1 ? trimRoute(legs[i], { from: (lo - start) / length, to: (hi - start) / length }) : null;
+      if (!kept) continue;
+      const end = out.at(-1)?.points.at(-1);
+      if (end && !begun) out.push(straightLeg(spot(end), spot(kept.points[0])));
+      begun = true;
+      out.push(kept);
+    }
+  }
+  return out.length ? { points: [spot(out[0].points[0]), ...out.map((l) => spot(l.points.at(-1)!))], legs: out } : null;
+}
+
 /**
  * A saved line cut back into its legs, one between each pair of waypoints, so a point can be moved without asking the
  * router for the whole route again. Each waypoint takes the nearest point of the line, in order along it. The saved

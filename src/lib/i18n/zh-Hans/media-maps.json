@@ -724,5 +724,13 @@
   "Pick your watch to see the size": "选择手表以查看大小",
   "Downloading {name}": "正在下载{name}",
   "Download to this computer": "下载到本机",
-  "No watch needed. Plug it in later to copy them over.": "无需手表。之后插入手表即可复制。"
+  "No watch needed. Plug it in later to copy them over.": "无需手表。之后插入手表即可复制。",
+  "Trim route": "裁剪路线",
+  "Keep from": "保留起点",
+  "Keep to": "保留终点",
+  "Cut out a middle section": "剪掉中间一段",
+  "Cut from": "剪掉起点",
+  "Cut to": "剪掉终点",
+  "Keep at least two points": "至少保留两个点",
+  "Apply trim": "应用裁剪"
 }

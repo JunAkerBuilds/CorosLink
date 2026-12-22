@@ -21,7 +21,7 @@ import { generateIcs } from "./ics";
 import { CalendarVault } from "./vault";
 
 const AUTO_SYNC_DEBOUNCE_MS = 5_000;
-const WATCHED_COLLECTIONS = new Set(["activity", "training.workout", "gym.planned", "gym.routine"]);
+const WATCHED_COLLECTIONS = new Set(["activity", "activity.trim", "training.workout", "gym.planned", "gym.routine"]);
 
 export interface CalendarSyncHost {
   store: () => CalendarEventStore | null;

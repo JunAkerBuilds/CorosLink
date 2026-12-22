@@ -166,3 +166,14 @@ describe("collectCalendarEvents", () => {
     expect(firstOrder).toBe(reordered);
   });
 });
+
+it("puts a trimmed activity on the calendar as it was trimmed", () => {
+  const start = dateToRef(new Date("2026-06-08T07:00:00.000Z"));
+  const store = fakeStore({
+    activity: [{ id: "R", body: { id: "R", name: "Run", sport: "run", start, distanceMeters: 10_000, durationSeconds: 3600 } }],
+    "activity.detail": [{ id: "R", body: { streams: { axis: "distance", x: [0, 5000, 10_000], speedMps: [3, 3, 3] } } }],
+    "activity.trim": [{ id: "R", body: { axis: "distance", from: 0.5, to: 1 } }],
+  });
+  const [event] = collectCalendarEvents(store, { includeCompleted: true, includePlanned: false, autoSync: false, lookbackDays: 0 });
+  expect(event).toMatchObject({ start: "2026-06-08T07:30:00.000Z", end: "2026-06-08T08:00:00.000Z" });
+});

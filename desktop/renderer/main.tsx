@@ -23,6 +23,7 @@ import { CoachSetup } from "./parts/CoachSetup";
 import { startCorosImportChecks } from "./corosImport";
 import { CorosImportRow } from "./parts/CorosImport";
 import { ActivitiesExportMenu, ActivityExportMenu } from "./parts/ActivityExport";
+import { ActivityTrimMenu } from "./parts/ActivityTrim";
 import { CalendarSyncMenu } from "./parts/CalendarSyncMenu";
 import { ActivityOpenMap } from "./parts/ActivityOpenMap";
 import { CoachRows, ConnectMore } from "./parts/ConnectAreas";
@@ -56,6 +57,8 @@ platformSlots.hubSignedIn = CorosImportRow;
 // Activities as FIT, GPX, TCX, KML or CSV, one or many (main: activities/exporter.ts).
 platformSlots.activityExport = ActivityExportMenu;
 platformSlots.activitiesExport = ActivitiesExportMenu;
+// Trim an activity's recording (an `activity.trim` item; the recording stays as it is).
+platformSlots.activityTrim = ActivityTrimMenu;
 // Calendar sync with Apple Calendar (iCloud CalDAV), Google Calendar (OAuth) and .ics export.
 platformSlots.calendarSync = CalendarSyncMenu;
 // Activity routes on MapLibre over open tiles: no Mapbox token here (parts/ActivityOpenMap.tsx).

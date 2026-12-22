@@ -123,9 +123,13 @@ interface Model {
 function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) {
   const { activity: a, streams } = detail;
   const n = streams?.x.length ?? 0;
-  const [picked, setIndex] = useState(() => Math.round(Math.max(0, n - 1) * 0.5625));
-  // A recording re-read by the phone can come back shorter.
-  const index = Math.min(picked, Math.max(0, n - 1));
+  // A recording re-read by the phone (or a trim) can come back different: start at the same relative point so the
+  // route keeps its played/faded split instead of the marker being pushed to the end.
+  const recordingKey = `${a.id}:${n}:${a.durationS}`;
+  const defaultIndex = Math.round(Math.max(0, n - 1) * 0.5625);
+  const [picked, setPicked] = useState<{ key: string; index: number }>(() => ({ key: recordingKey, index: defaultIndex }));
+  const index = Math.min(picked.key === recordingKey ? picked.index : defaultIndex, Math.max(0, n - 1));
+  const setIndex = (i: number) => setPicked({ key: recordingKey, index: i });
   const [chosen, setChosen] = useState<SplitChoice>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Renaming goes to the COROS account, so it needs Training Hub and an activity COROS knows.
@@ -175,6 +179,7 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
     setSent(next);
     renameActivity(a.id, next).catch((e: unknown) => { setSent(null); refuse(e); });
   };
+  const HostTrim = platformSlots.activityTrim;
   const HostExport = platformSlots.activityExport;
   // Only a page with a web address has a link to share: the desktop app's own address opens nowhere else.
   const shareUrl = shareableUrl(window.location.href);
@@ -238,6 +243,7 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
         <div className="actions">
           <OriginBadge origin={origin} />
           {compareButton}
+          {HostTrim && origin === "synced" && !(detail.route && detail.streams) ? <HostTrim id={a.id} /> : null}
           {HostExport && origin === "synced" ? <HostExport id={a.id} /> : <Button onClick={() => exportActivityFit(a.id).catch(refuse)}>{t("Export FIT")}</Button>}
           {shareUrl ? <Button variant="primary" onClick={share}>{t("Share")}</Button> : null}
         </div>
@@ -501,6 +507,7 @@ function ChartsCard({ m, marks }: { m: Model; marks: number[] }) {
 function MapCard({ m }: { m: Model }) {
   const { activity: a, streams, route, labels } = m.detail;
   if (!route || !streams) return m.detail.streams || a.distanceM == null ? null : m.miss(t("Map"), "1.5 1 560px", 420);
+  const HostTrim = platformSlots.activityTrim;
   const hr = streams.hr?.[m.index];
   const readout: { label: string; value: ReactNode; color?: string }[] = [];
   if (m.atM != null) readout.push({ label: t("Distance"), value: placeText(a.sport, m.atM) });
@@ -510,6 +517,7 @@ function MapCard({ m }: { m: Model }) {
     <ActivityRoutePlayback
       route={route} distanceM={a.distanceM ?? route[route.length - 1].d} startedAt={parseStart(a.start)} at={m.atM} span={m.chosen ? { from: m.chosen.fromM, to: m.chosen.toM } : null} hue={m.hue} sample={m.origin === "sample"}
       label={t("{route}, with the playback marker on it", { route: labels?.route ?? t("Route, {distance}", { distance: formatDistance(a) }) })} n={streams.x.length} index={m.index} onIndex={m.setIndex} readout={readout}
+      extraControl={HostTrim && m.origin === "synced" ? <HostTrim id={a.id} variant="map" /> : null}
     />
   );
 }

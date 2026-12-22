@@ -30,5 +30,13 @@
   "Export activities to a folder": "Exportar atividades para uma pasta",
   "Export here": "Exportar aqui",
   "COROS CSV comes from your COROS account. Sign in to COROS on Connections, in Connected mode.": "O CSV da COROS vem da tua conta COROS. Inicia sessão na COROS em Ligações, no modo Ligado.",
-  "COROS didn't give a CSV for this activity.": "A COROS não forneceu um CSV para esta atividade."
+  "COROS didn't give a CSV for this activity.": "A COROS não forneceu um CSV para esta atividade.",
+  "Trim saved.": "Corte guardado.",
+  "Original restored.": "Original reposto.",
+  "Move a handle to trim the start or end, or cut out a middle section.": "Mova um controlo para cortar o início ou o fim, ou corte um troço do meio.",
+  "That trim leaves nothing of the recording. Keep a little more.": "Esse corte não deixa nada da gravação. Mantenha um pouco mais.",
+  "Trimmed": "Cortada",
+  "Trim activity": "Cortar atividade",
+  "Trims what shows here and in exports. The recording itself never changes.": "Corta o que aparece aqui e nas exportações. A gravação em si nunca muda.",
+  "Route preview": "Pré-visualização do percurso"
 }

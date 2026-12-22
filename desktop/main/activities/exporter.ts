@@ -9,11 +9,16 @@
 // COROS CSV is COROS's own CSV, as CorosLink saved it: only from COROS, so only in Connected mode while signed in,
 // for an activity COROS knows. The other files are made in a worker (exportWorker.ts). A folder export skips files
 // already there under the same name.
+//
+// A trimmed activity's file holds only the part kept, whichever source it's made from; COROS's CSV is of the whole
+// recording, so it isn't offered for one.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { t } from "@/lib/i18n";
+import { readTrim, withTrim } from "@/data/sync/activityTrim";
+import type { ActivityDetailBody, ActivityTrimBody, NativeActivity } from "@/data/sync/native";
 import { answerExport, type ExportRequest, type ExportResponse } from "./exportWorker";
 import { backupName, exportActivity, formatInfo, isExportFormat, suggestedName, type ExportActivity, type ExportFormat, type ExportSource } from "./exportFormats";
 
@@ -139,8 +144,16 @@ export class ActivityExport {
   }
 
   private activity(id: string): ExportActivity | null {
-    const body = this.host.store().get("activity", id);
+    const body = this.trimmed(id)?.activity ?? this.host.store().get("activity", id);
     return body ? exportActivity(id, body) : null;
+  }
+
+  /** The trimmed activity as it shows, with its trim; null for one that isn't trimmed. */
+  private trimmed(id: string): { trim: ActivityTrimBody; activity: Body; detail: Body } | null {
+    const store = this.host.store();
+    const trim = readTrim(store.get("activity.trim", id)), activity = trim && store.get("activity", id);
+    const made = activity && withTrim(activity as unknown as NativeActivity, store.get("activity.detail", id) as ActivityDetailBody | undefined, trim);
+    return made ? { trim: trim!, activity: made.activity as unknown as Body, detail: made.detail as Body } : null;
   }
 
   private hasKeptFit(id: string): boolean {
@@ -154,8 +167,10 @@ export class ActivityExport {
 
   /** The best recording there is for this activity, fetching COROS's original when it may. */
   private async source(a: ExportActivity, ask = true): Promise<{ source: ExportSource; kind: SourceKind } | null> {
+    const trimmed = this.trimmed(a.id);
+    const whole = (fit: Uint8Array): ExportSource => ({ kind: "fit", fit, ...(trimmed ? { trim: trimmed.trim } : {}) });
     const kept = this.keptFit(a.id);
-    if (kept) return { source: { kind: "fit", fit: kept }, kind: "fit" };
+    if (kept) return { source: whole(kept), kind: "fit" };
     if (ask && isCorosId(a.id) && a.sportCode !== undefined && this.host.originalFile) {
       try {
         const fit = await this.host.originalFile(a.id, a.sportCode, formatInfo("fit").corosFileType);
@@ -165,13 +180,13 @@ export class ActivityExport {
             const file = path.join(this.host.fitFolder, `${a.id}.fit`);
             if (!existsSync(file)) writeFileSync(file, fit);
           } catch { /* exported all the same */ }
-          return { source: { kind: "fit", fit }, kind: "coros" };
+          return { source: whole(fit), kind: "coros" };
         }
       } catch (e) {
         this.host.log?.(`Export: COROS's FIT wasn't read (${e instanceof Error ? e.name : "error"})`);
       }
     }
-    const detail = this.host.store().get("activity.detail", a.id);
+    const detail = trimmed?.detail ?? this.host.store().get("activity.detail", a.id);
     return detail ? { source: { kind: "copy", detail }, kind: "copy" } : null;
   }
 
@@ -180,7 +195,7 @@ export class ActivityExport {
     const a = this.activity(id);
     if (!a) return { formats: [], source: null };
     const offered = await this.localOffer(a);
-    return this.corosKnows(a) ? { ...offered, formats: [...offered.formats, "coros-csv"] } : offered;
+    return this.corosKnows(a) && !this.trimmed(id) ? { ...offered, formats: [...offered.formats, "coros-csv"] } : offered;
   }
 
   /** Whether COROS can be asked for this activity's own files now. */
@@ -203,6 +218,7 @@ export class ActivityExport {
   private async make(a: ExportActivity, format: ExportFormat): Promise<{ bytes: Uint8Array; kind: SourceKind } | { problem: string }> {
     if (formatInfo(format).fromCoros) {
       if (!this.corosKnows(a)) return { problem: t("COROS CSV comes from your COROS account. Sign in to COROS on Connections, in Connected mode.") };
+      if (this.trimmed(a.id)) return { problem: t("This activity has no recording to save as {format}.", { format: formatInfo(format).label }) };
       const bytes = await this.host.originalFile!(a.id, a.sportCode!, formatInfo(format).corosFileType).catch(() => null);
       return bytes ? { bytes, kind: "coros" } : { problem: t("COROS didn't give a CSV for this activity.") };
     }

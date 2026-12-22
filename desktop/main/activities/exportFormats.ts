@@ -2,7 +2,8 @@
 // COROS CSV is COROS's own CSV, as CorosLink saved it: asked of COROS and saved as it comes (exporter.ts). Every
 // other format is made here from one recording: the activity's own FIT file when this computer has it (the watch's, or
 // COROS's original), else C-LINK's synced copy of the recording (`activity.detail`, thinned to a few hundred points).
-// - A FIT file this computer has is exported as it is, byte for byte.
+// - A FIT file this computer has is exported as it is, byte for byte, unless the activity is trimmed: then every
+//   format, FIT too, holds only the part kept.
 // - The CSV is the recording itself, a row a sample with every value the watch measured (heart rate, pace, cadence,
 //   power, running dynamics, temperature), in metric units and UTC ISO times, for analysis elsewhere.
 // - A value that wasn't measured is left empty, never guessed. GPX and KML need a GPS track; TCX and CSV need samples.
@@ -10,6 +11,8 @@
 import { fitMessages, FIT_RECORD, recordingFromFit, type ActivityRecording, type RecordingLap, type RecordingSample, type RoutePoint } from "../watch/engine/activityRecording";
 import { writeFit } from "../watch/engine/fitWriter";
 import type { Lap, Sample, Session } from "../watch/engine/sportRecord";
+import type { ActivityTrimBody } from "@/data/sync/native";
+import { normalizeActivityTrim } from "@/data/sync/activityTrim";
 import { usesPace, type Sport } from "../watch/engine/workoutSummary";
 
 export type ExportFormat = "fit" | "gpx" | "tcx" | "kml" | "csv" | "coros-csv";
@@ -43,7 +46,7 @@ export interface ExportActivity {
 }
 
 /** Where the recording came from: the activity's FIT file, or C-LINK's synced copy. */
-export type ExportSource = { kind: "fit"; fit: Uint8Array } | { kind: "copy"; detail: Record<string, unknown> };
+export type ExportSource = { kind: "fit"; fit: Uint8Array; trim?: ActivityTrimBody } | { kind: "copy"; detail: Record<string, unknown> };
 
 /** A recording with its absolute start (Unix seconds) and whether it's the full one. */
 export interface Recording extends ActivityRecording {
@@ -69,18 +72,57 @@ export function exportActivity(id: string, body: Record<string, unknown>): Expor
   };
 }
 
+const trackOf = (samples: readonly RecordingSample[]): RoutePoint[] =>
+  samples.flatMap((s): RoutePoint[] => s.latitude === undefined || s.longitude === undefined || Math.abs(s.latitude) + Math.abs(s.longitude) < 0.0001 ? [] : [
+    { latitude: s.latitude, longitude: s.longitude, elapsed: s.elapsed, heartRate: s.heartRate, altitude: s.altitude, distance: s.distance },
+  ]);
+
 /** The recording a source holds; null when it holds no samples or track. */
 export function recordingOf(source: ExportSource, activity: ExportActivity): Recording | null {
   if (source.kind === "fit") {
     const recording = recordingFromFit(source.fit);
     if (!recording) return null;
     const first = fitMessages(source.fit, new Set([FIT_RECORD])).find((m) => m.timestamp !== undefined)?.timestamp;
-    const track = recording.samples.flatMap((s): RoutePoint[] => s.latitude === undefined || s.longitude === undefined || Math.abs(s.latitude) + Math.abs(s.longitude) < 0.0001 ? [] : [
-      { latitude: s.latitude, longitude: s.longitude, elapsed: s.elapsed, heartRate: s.heartRate, altitude: s.altitude, distance: s.distance },
-    ]);
-    return { ...recording, start: first === undefined ? activity.start : first + FIT_EPOCH, full: true, track };
+    const track = trackOf(recording.samples);
+    const whole = { ...recording, start: first === undefined ? activity.start : first + FIT_EPOCH, full: true, track };
+    return source.trim ? trimRecording(whole, source.trim) : whole;
   }
   return recordingFromCopy(source.detail, activity);
+}
+
+/**
+ * Only the samples inside a trim, at the watch's full resolution, with a middle cut closed up. Nothing outside it is
+ * carried over: no point, lap or start time from before the first kept sample.
+ */
+export function trimRecording(r: Recording, trim: ActivityTrimBody): Recording | null {
+  const parts = normalizeActivityTrim(trim)?.segments;
+  if (!parts || r.samples.length < 2) return null;
+  let far = 0;
+  const at = r.samples.map((s) => (trim.axis === "time" ? s.elapsed : (far = Math.max(far, s.distance ?? far))));
+  const first = at[0], span = at[at.length - 1] - first;
+  if (!(span > 0)) return null;
+  const samples: RecordingSample[] = [], laps: RecordingLap[] = [];
+  let start = r.start, clock = 0, metres = 0;
+  for (const [from, to] of parts) {
+    const kept = r.samples.filter((_, i) => at[i] >= first + span * from && at[i] <= first + span * to);
+    if (kept.length < 2) continue;
+    const a = kept[0], b = kept[kept.length - 1];
+    const a0 = kept.find((s) => s.distance !== undefined)?.distance ?? 0;
+    // A second between the two sides of a cut, so no two samples share a time.
+    if (samples.length) clock += 1; else start = r.start + a.elapsed;
+    const offset = clock - a.elapsed;
+    for (const s of kept) samples.push({ ...s, elapsed: s.elapsed + offset, ...(s.distance === undefined ? {} : { distance: s.distance - a0 + metres }) });
+    for (const lap of r.laps) {
+      const long = lap.elapsed ?? lap.seconds;
+      const lo = Math.max(lap.start, a.elapsed), hi = Math.min(lap.start + long, b.elapsed);
+      if (!(hi > lo)) continue;
+      const share = (hi - lo) / long, part = (v: number | undefined) => (v === undefined ? undefined : v * share);
+      laps.push({ ...lap, start: lo + offset, seconds: lap.seconds * share, elapsed: part(lap.elapsed), meters: part(lap.meters), ascent: part(lap.ascent), descent: part(lap.descent) });
+    }
+    clock = b.elapsed + offset;
+    metres = samples.findLast((s) => s.distance !== undefined)?.distance ?? metres;
+  }
+  return samples.length < 2 ? null : { samples, laps, track: trackOf(samples), start, full: r.full };
 }
 
 const series = (streams: Record<string, unknown>, key: string, n: number): (number | undefined)[] => {
@@ -304,7 +346,7 @@ export function toRecordsCsv(r: Recording, a: ExportActivity): string {
 /** The file's bytes; null when this recording can't be written as `format`. */
 export function exportBytes(format: ExportFormat, source: ExportSource, a: ExportActivity): Uint8Array | null {
   if (formatInfo(format).fromCoros) return null;
-  if (format === "fit" && source.kind === "fit") return source.fit;
+  if (format === "fit" && source.kind === "fit" && !source.trim) return source.fit;
   const r = recordingOf(source, a);
   if (!r || !formatsFor(r).includes(format)) return null;
   switch (format) {

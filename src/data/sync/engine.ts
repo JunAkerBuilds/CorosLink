@@ -8,7 +8,8 @@ import { useSyncExternalStore } from "react";
 import { MAX_ITEM_BYTES } from "./size";
 import { readSyncCache, saveSyncCache } from "./idb";
 import { msg, t } from "@/lib/i18n";
-import type { Collection, SyncBodies } from "./native";
+import { withTrim } from "./activityTrim";
+import type { ActivityDetailBody, ActivityTrimBody, Collection, NativeActivity, SyncBodies } from "./native";
 import {
   keyOf, preparePush, applyEdit, applyPull, applyPushed, baseOf, batches, emptyState, visible, visibleOne,
   type PullPage, type PushResult, type SyncState, type Unsent,
@@ -78,7 +79,12 @@ function invalidate(collections?: Iterable<string>): void {
     collectionRevisions.clear();
     return;
   }
-  for (const name of collections) collectionRevisions.set(name, revision);
+  const names = new Set(collections);
+  // A trim changes how both of its activity's items read, and either of those changes the other once trimmed.
+  if (names.has("activity.trim") || ((names.has("activity") || names.has("activity.detail")) && visible(state, "activity.trim").length)) {
+    names.add("activity").add("activity.detail");
+  }
+  for (const name of names) collectionRevisions.set(name, revision);
 }
 
 const cacheKey = (viewer: Viewer) => `v1:${viewer.id}`;
@@ -297,14 +303,25 @@ export const isShortActivity = (a: { durationSeconds?: number }): boolean => a.d
 
 function view(viewer: Viewer): SyncView {
   const snapshot = state;
+  /** An activity's item as it shows: with its trim laid over the recording, when it has one. */
+  const shown = (collection: Collection, id: string) => {
+    if (collection !== "activity" && collection !== "activity.detail") return null;
+    const trim = visibleOne(snapshot, "activity.trim", id), activity = trim && visibleOne(snapshot, "activity", id);
+    if (!activity) return null;
+    const made = withTrim(activity.body as NativeActivity, visibleOne(snapshot, "activity.detail", id)?.body as ActivityDetailBody | undefined, trim.body);
+    return made && { body: collection === "activity" ? made.activity : made.detail, version: made.version };
+  };
   return {
     viewer,
     all: <C extends Collection>(collection: C) =>
       visible(snapshot, collection)
         // Phones before 2026-11-24 synced 10–59-second activities; they're left out here as the phone now leaves them out.
         .filter((i) => collection !== "activity" || !isShortActivity(i.body as SyncBodies["activity"]))
-        .map((i) => ({ id: i.id, version: i.version, body: i.body as SyncBodies[C] })),
-    get: <C extends Collection>(collection: C, id: string) => visibleOne(snapshot, collection, id)?.body as SyncBodies[C] | undefined,
+        .map((i) => {
+          const as = shown(collection, i.id) ?? i;
+          return { id: i.id, version: as.version, body: as.body as SyncBodies[C] };
+        }),
+    get: <C extends Collection>(collection: C, id: string) => (shown(collection, id) ?? visibleOne(snapshot, collection, id))?.body as SyncBodies[C] | undefined,
   };
 }
 
@@ -323,6 +340,14 @@ export async function syncView(): Promise<SyncView | null> {
     throw new SyncError("first_pull", error instanceof Error && error.message ? t("The data on this computer couldn't be read. {reason}", { reason: error.message }) : t("The data on this computer couldn't be read."));
   }
   return status.viewer ? view(status.viewer) : null;
+}
+
+/** An activity as it was recorded, whatever its trim, for the screen that sets the trim. */
+export function recordedActivity(id: string): { activity: NativeActivity; detail?: ActivityDetailBody; trim?: ActivityTrimBody } | null {
+  const body = (collection: Collection) => visibleOne(state, collection, id)?.body;
+  const activity = body("activity") as NativeActivity | undefined;
+  if (!status.viewer || !activity) return null;
+  return { activity, detail: body("activity.detail") as ActivityDetailBody | undefined, trim: body("activity.trim") as ActivityTrimBody | undefined };
 }
 
 function edit(change: Omit<Unsent, "at">): void {

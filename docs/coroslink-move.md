@@ -248,6 +248,7 @@ storage was cleared. They are now items in this computer's store (`src/data/loca
 | `training.plan` | plan id | `TrainingPlanDocument` (`src/lib/plan.ts`) |
 | `training.workout` | workout id | `SavedWorkout` (`src/data/workouts.ts`): a workout on a day |
 | `training.library` | workout id | `Workout`: kept for reuse, one per name |
+| `activity.trim` | activity id | `ActivityTrimBody` (`src/data/sync/native.ts`): the part of a recording to show; the recording never changes |
 
 The sync contract (C-LINK's `docs/sync-contract.md` section 4) has no collection for these: the phone keeps COROS's
 calendar (`TrainingSchedule`) itself and syncs only `workout.link` and `gym.planned` (strength routines on a day). So
