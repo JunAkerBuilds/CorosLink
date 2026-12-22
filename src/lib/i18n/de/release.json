@@ -5,7 +5,7 @@
   "Studio: open a watch face from a COROS share link": "Studio: Öffne ein Zifferblatt über einen COROS-Link",
   "Best efforts are timed by the watch's clock, stops included, and treadmill runs no longer set personal bests": "Bestzeiten laufen nach der Uhr der Aufzeichnung, Pausen eingeschlossen, und Laufbandläufe setzen keine persönlichen Bestzeiten mehr",
   "Watch: pairing says what went wrong, and Cancel stops it": "Uhr: Beim Koppeln steht jetzt da, was schiefging, und „Abbrechen“ beendet es",
-  "Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK": "Linux: Ohne Schlüsselbund wie GNOME Keyring oder KWallet bleiben Anmeldungen und Schlüssel nur, bis du C-LINK beendest",
+  "Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK, and Reach from anywhere isn't available": "Linux: Ohne Schlüsselbund wie GNOME Keyring oder KWallet bleiben Anmeldungen und Schlüssel nur, bis du C-LINK beendest, und Von überall erreichbar ist nicht verfügbar",
   "Strength workouts sent to COROS carry their muscle map": "An COROS gesendete Krafttrainings enthalten jetzt ihre Muskelkarte",
   "Coach reads the sets you logged and the lengths you swam": "Coach liest deine protokollierten Sätze und deine geschwommenen Bahnen",
   "Coach: OpenCode can be picked in setup": "Coach: OpenCode lässt sich bei der Einrichtung auswählen",

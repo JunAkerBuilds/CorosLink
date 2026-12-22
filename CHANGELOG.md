@@ -3,6 +3,53 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.20] - Unreleased
+
+### New
+- Activities: trim a recorded activity's start or end, or cut a part out of the middle, with Trim activity on its map.
+  Its time, distance, laps, zones, charts and exports follow the part you keep, and Restore original brings the rest
+  back. The recording itself isn't changed, and your phone still shows all of it.
+- Route Studio: trim a route's start or end, or cut a part out.
+- Studio: open a watch face from a COROS share link. Paste the link into Import; no COROS sign-in is needed.
+- Studio: zoom in on the face up to 500%, with a pinch or ⌘ or Ctrl and a scroll, and group layers, such as hours,
+  minutes and seconds, to pick and move them as one.
+- Walks and hikes are sports of their own: separate filters on Activities, and their own colour, filter and weekly row
+  on the Calendar, with the metres climbed. Coach can read them on their own too.
+- Coach reads the sets your watch logged and a pool swim's lengths and sets, and finds exercises by muscle and equipment.
+- Coach: OpenCode can be picked in setup.
+- Strength workouts sent to COROS carry their muscle map.
+
+### Changes
+- Best efforts are timed by the watch's clock, stops included, as COROS does, so some of your times may read slower
+  than before. Treadmill runs no longer set personal bests.
+- Linux: C-LINK no longer writes sign-ins and keys to disk without a keyring such as GNOME Keyring or KWallet. They are
+  kept only until you quit, and Reach from anywhere isn't available. Without a keyring, AI, calendar and media sign-ins
+  saved by an earlier version have to be entered again.
+
+### Fixes
+- Dashboard: readiness matches the phone's, counting COROS's recovery, its HRV range and Illness mode, and Coach works
+  it out the same way. The Sleep ring shows last night's score, never an older night's.
+- Coach: Claude Code, OpenCode, Gemini CLI and Antigravity get more look-ups for a long question before they have to
+  answer.
+- Coach: workouts added to a plan keep their distance, and swim bests show on the best efforts card.
+- Watch: pairing says what went wrong instead of "The watch is busy", and Cancel stops it.
+- COROS health reads the COROS server that holds your account, so European accounts get resting heart rate and
+  training load.
+- Training Hub: an exercise COROS left as a code (T1016) shows its name.
+- Calendar: a week's totals and sport rows count only what your filters show, and hovering over a workout shows its full
+  name.
+- Calendar: a planned workout you both copy and move or remove in one edit keeps its copy, and Google Calendar's Connect
+  works again after a first try that failed.
+- Sports: outdoor and multi-pitch climbs show under Climbing.
+- Route Studio: removing a point keeps the rest of the route as it was, a busy routing service no longer turns it into
+  straight lines, and a saved ride you open again stays a ride. Hide clears the panels off the map.
+- Studio: Real time in the simulation runs again, Widest values uses the longest day and month names, and Send can be
+  tried again after it failed.
+- Health: Illness mode can be turned on again after it stopped by itself.
+- Media: a downloaded track you deleted can be downloaded again.
+
+Thanks to Dornuslp and geokoko for their work on this release.
+
 ## [0.2.0-clink.19] - 2026-12-16
 
 ### New

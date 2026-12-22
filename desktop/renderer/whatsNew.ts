@@ -88,7 +88,7 @@ export const FIXES: string[] = [
   msg("Coach: OpenCode can be picked in setup"),
   msg("Strength workouts sent to COROS carry their muscle map"),
   msg("Watch: pairing says what went wrong, and Cancel stops it"),
-  msg("Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK"),
+  msg("Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK, and Reach from anywhere isn't available"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

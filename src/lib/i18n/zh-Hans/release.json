@@ -5,7 +5,7 @@
   "Studio: open a watch face from a COROS share link": "Studio：可通过 COROS 分享链接打开表盘",
   "Best efforts are timed by the watch's clock, stops included, and treadmill runs no longer set personal bests": "最佳成绩按手表时钟计时（含停顿），跑步机跑步不再计入个人最佳",
   "Watch: pairing says what went wrong, and Cancel stops it": "手表：配对失败时会说明原因，点“取消”即可停止",
-  "Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK": "Linux：如果没有 GNOME Keyring 或 KWallet 等密钥环，登录信息和密钥只保留到退出 C-LINK 为止",
+  "Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK, and Reach from anywhere isn't available": "Linux：如果没有 GNOME Keyring 或 KWallet 等密钥环，登录信息和密钥只保留到退出 C-LINK 为止，且无法使用随处连接",
   "Strength workouts sent to COROS carry their muscle map": "发送到 COROS 的力量训练会附带肌肉图",
   "Coach reads the sets you logged and the lengths you swam": "教练可读取你记录的力量组数和泳池趟数",
   "Coach: OpenCode can be picked in setup": "教练：设置时可选择 OpenCode",
