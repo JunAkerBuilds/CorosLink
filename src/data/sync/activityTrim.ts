@@ -353,25 +353,36 @@ function trimLaps(rows: readonly LapRow[] | undefined, axis: ActivityTrimAxis, f
   return out;
 }
 
-/** Clips pool lengths to the kept parts of the recording, shifting their start times past the removed start and cut. */
-function trimLengths(rows: NonNullable<ActivityDetailBody["lengths"]> | undefined, baseSeconds: number | null, fractions: Fractions) {
-  if (!Array.isArray(rows)) return undefined;
-  const base = baseSeconds && baseSeconds > 0 ? baseSeconds : rows.reduce((s, l) => Math.max(s, finite(l?.startS) ? l.startS + (finite(l.durationS) ? l.durationS : 0) : 0), 0);
-  if (!(base > 0)) return [];
+/**
+ * Clips pool lengths to the kept parts of the recording, shifting their start times past the removed start and cut.
+ * Lengths are timed by the watch's clock, rests at the wall included. A distance axis cuts them by the pool's own
+ * distance, each length one pool long; a time axis by `clockAt` (the watch's clock at a fraction of the recording),
+ * or by `baseSeconds` for a recording without one.
+ */
+function trimLengths(rows: NonNullable<ActivityDetailBody["lengths"]>, axis: ActivityTrimAxis, fractions: Fractions, baseSeconds: number | null, clockAt: (fraction: number) => number | null) {
+  const swum = rows.filter((l) => l && finite(l.durationS) && l.durationS > 0).map((l) => ({ ...l, startS: finite(l.startS) ? l.startS : 0 }));
+  const end = swum.reduce((s, l) => Math.max(s, l.startS + l.durationS), 0);
+  if (!swum.length || !(end > 0)) return [];
+  const base = baseSeconds != null && baseSeconds > 0 ? baseSeconds : end;
+  const secondsAt = (f: number): number => {
+    if (f <= 0) return 0;
+    if (f >= 1) return Math.max(base, end);
+    if (axis === "distance") {
+      const at = f * swum.length, k = Math.min(swum.length - 1, Math.floor(at + EPS));
+      return swum[k].startS + swum[k].durationS * Math.max(0, at - k);
+    }
+    return clockAt(f) ?? base * f;
+  };
   const out: NonNullable<ActivityDetailBody["lengths"]> = [];
   let offset = 0;
   for (const [fa, fb] of fractions.segments) {
-    const a = base * fa, b = base * fb;
+    const a = secondsAt(fa), b = secondsAt(fb);
     if (!(b - a > EPS)) continue;
-    for (const l of rows) {
-      if (!l || !finite(l.durationS) || l.durationS <= 0) continue;
-      const start = finite(l.startS) ? l.startS : 0;
-      const end = start + l.durationS;
-      const from = Math.max(start, a), to = Math.min(end, b);
+    for (const l of swum) {
+      const from = Math.max(l.startS, a), to = Math.min(l.startS + l.durationS, b);
       if (!(to - from > EPS)) continue;
-      const part = (to - from) / l.durationS;
       const next = { ...l, startS: round2(offset + (from - a)), durationS: round2(to - from) };
-      if (finite(l.strokes)) next.strokes = Math.max(0, Math.round(l.strokes * part));
+      if (finite(l.strokes)) next.strokes = Math.max(0, Math.round(l.strokes * (to - from) / l.durationS));
       if (next.durationS > 0) out.push(next);
     }
     offset += b - a;
@@ -546,7 +557,9 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
   const nextActivity: Record<string, unknown> = { ...activity };
   const set = (key: string, value: number | null | undefined) => setField(nextActivity, key, value);
 
-  if (trimmedStreams) {
+  if (trimmedStreams && originalStreams) {
+    const { x } = originalStreams;
+    const clockAt = (fraction: number) => valueAt(originalStreams, "elapsedS", x[0] + (x[x.length - 1] - x[0]) * fraction);
     const values = trimmedStreams.values;
     const rawWeights = timeWeights(trimmedStreams.x, values.speedMps, trimmedStreams.axis);
     const rawTotal = rawWeights.reduce((s, v) => s + v, 0);
@@ -589,7 +602,7 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
       ...(Array.isArray(detail.zones) ? { zones: trimZones(detail.zones, values.hr, dt, newDuration, origDuration) } : {}),
       ...(Array.isArray(detail.laps) ? { laps: trimLaps(detail.laps, axis, fractions) } : {}),
       ...(Array.isArray(detail.steps) ? { steps: trimLaps(detail.steps, axis, fractions) } : {}),
-      ...(Array.isArray(detail.lengths) ? { lengths: trimLengths(detail.lengths, origDuration, fractions) } : {}),
+      ...(Array.isArray(detail.lengths) ? { lengths: trimLengths(detail.lengths, axis, fractions, origDuration, clockAt) } : {}),
       ...(nextRoute ? { route: nextRoute } : {}),
     };
   } else {
@@ -612,7 +625,7 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
       ...(Array.isArray(detail.zones) ? { zones: trimZones(detail.zones, undefined, [], newDuration, origDuration) } : {}),
       ...(Array.isArray(detail.laps) ? { laps: trimLaps(detail.laps, axis, fractions) } : {}),
       ...(Array.isArray(detail.steps) ? { steps: trimLaps(detail.steps, axis, fractions) } : {}),
-      ...(Array.isArray(detail.lengths) ? { lengths: trimLengths(detail.lengths, origDuration, fractions) } : {}),
+      ...(Array.isArray(detail.lengths) ? { lengths: trimLengths(detail.lengths, axis, fractions, origDuration, () => null) } : {}),
     };
   }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { seedItems } from "@/data/sampleSeed";
 import { REF_EPOCH_UNIX } from "@/data/sync/native";
+import { readBestEfforts } from "./analysis";
 import { bestPair, bestsCard, type Best } from "./bestsCard";
 import { athleteItems, type Clock } from "./items";
 import { runTool, TOOLS, type ToolContext } from "./tools";
@@ -100,5 +101,20 @@ describe("best efforts card", () => {
     const made = bestsCard(swim, clock, "s", { sport: "swim" });
     if ("error" in made) throw new Error(made.error);
     expect(made.card.rows.find((r) => r.label === "400 m")?.allTime).toBe("6:40.00");
+  });
+
+  it("never takes a personal best from a treadmill run, but reads one asked for by its id", async () => {
+    const items = athleteItems([
+      ...activity("road", 400, pieces([[1230, 5000 / 1200, 150]])),
+      ...activity("mill", 10, pieces([[1000, 5000 / 900, 160]]), "indoorRun"),
+    ], NOW);
+    const made = bestsCard(items, clock, "c", { start_date: "2025-01-01", end_date: "2026-11-20" });
+    if ("error" in made) throw new Error(made.error);
+    expect(made.card.rows.find((r) => r.label === "5 km")).toMatchObject({ period: "20:00.00", allTime: "20:00.00" });
+    const range = readBestEfforts(items, clock, { sport: "run", start_date: "2025-01-01", end_date: "2026-11-20", distances_m: [5000] });
+    expect(range).toContain("20:00.00");
+    expect(range).not.toContain("15:00.00");
+    expect(range).toContain("1 treadmill run left out");
+    expect(readBestEfforts(items, clock, { activity_id: "mill", distances_m: [5000] })).toContain("15:00.00");
   });
 });

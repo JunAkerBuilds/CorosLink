@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Sealer } from "../secrets";
-import { setAsideUnreadable } from "../setAside";
+import { sealOrNull, setAsideUnreadable } from "../setAside";
 import { provider, type ProviderId } from "./catalog";
 import { cleanInstructions } from "@/lib/coach/prompt";
 
@@ -90,7 +90,10 @@ export class AIVault {
   }
 
   private save(): Promise<void> {
-    const next = this.writing.then(async () => writeFile(this.secretsFile, await this.sealer.encrypt(JSON.stringify(this.secrets ?? {})), { mode: 0o600 }));
+    const next = this.writing.then(async () => {
+      const sealed = await sealOrNull(this.sealer, JSON.stringify(this.secrets ?? {}));
+      if (sealed) await writeFile(this.secretsFile, sealed, { mode: 0o600 });
+    });
     this.writing = next.catch(() => {});
     return next;
   }

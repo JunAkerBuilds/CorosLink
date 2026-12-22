@@ -246,4 +246,41 @@ describe("watch key backups on the Watch page", () => {
     watch.stop();
   });
 
+  describe("without a keychain (Linux with no keyring)", () => {
+    const none = async (): Promise<never> => { throw Object.assign(new Error("No OS keychain."), { name: "KeychainUnavailableError" }); };
+    const bare = (openOld: Sealer["openOld"] = async () => null) => new LocalWatch(dir, {
+      store: () => null, sealer: { encrypt: none, decrypt: none, openOld }, secure: async () => false, localMode: () => true, engine: null, log: (line) => logged.push(line),
+      keyFiles: { save: async () => picked.save, open: async () => picked.open },
+    });
+    const status = async (watch: LocalWatch) => (await watch.answer(new Request("clink://app/api/desktop/watch"))).json();
+
+    it("keep the key in memory only, usable until the app quits", async () => {
+      const watch = bare();
+      picked.open = fixture("coroslink.coroswatchkey");
+      await ask(watch, "/key/choose");
+      expect((await ask(watch, "/key/restore", { passphrase: PASSPHRASE })).body).toMatchObject({ keySaved: true, key: { id: "2D37" } });
+      expect(existsSync(keyFile())).toBe(false);
+      expect(readFileSync(path.join(dir, "watch", "pairing.json"), "utf8")).not.toContain(COROSLINK_DER.slice(0, 40));
+      picked.save = path.join(dir, "mine.coroswatchkey");
+      expect((await ask(watch, "/key/backup", { passphrase: PASSPHRASE })).body.keyBackup).toBe("saved");
+      watch.stop();
+      const next = bare();
+      expect(await status(next)).toMatchObject({ keySaved: false, keychain: false });
+      next.stop();
+    });
+
+    it("use the key an earlier version left on disk, and leave one that doesn't open alone", async () => {
+      const seeded = make(); seeded.stop();
+      writeFileSync(keyFile(), "old");
+      const watch = bare(async (data) => (data.toString() === "old" ? KEY : null));
+      expect(await status(watch)).toMatchObject({ keySaved: true, key: { id: watchKeyId(KEY) } });
+      watch.stop();
+      writeFileSync(keyFile(), "locked");
+      const locked = bare();
+      expect(await status(locked)).toMatchObject({ keySaved: false });
+      expect(await locked.adopt({ key: KEY, account: null, paired: null })).toBe(false);
+      expect(readFileSync(keyFile(), "utf8")).toBe("locked");
+      locked.stop();
+    });
+  });
 });

@@ -245,8 +245,10 @@ export function acpFailure(name: string, error: unknown, log = ""): CoachModelEr
 const IDLE_MS = 3 * 60_000;
 /** How long a kept agent has to stop an answer after Stop before it is ended (T3 Code allows 15 s too). */
 const CANCEL_MS = 15_000;
-/** An agent that keeps calling tools past this is stopped: once Coach's rounds are used up its calls are refused, and an agent that keeps trying would never go quiet. */
-export const MAX_TOOL_CALLS = 24;
+/** An agent is stopped after this many calls made once Coach's rounds are used up: they are refused, and one that keeps trying would never go quiet. */
+export const MAX_REFUSED_CALLS = 12;
+/** An agent is stopped past this many calls in all, whatever they are: Coach's 24 rounds with several calls each fit well inside. */
+export const MAX_TOOL_CALLS = 120;
 
 /**
  * One answer from an ACP agent already started: a session with Coach's tools, the model set, one prompt. The
@@ -269,7 +271,8 @@ export async function acpAnswer(agent: AcpAgent, ask: AgentAsk, options: {
   /** How far the answer got, for the error report: initialized, session asked for, session, prompt, tool. */
   step?: (what: "initialized" | "requested" | "session" | "prompt" | "tool") => void;
 }): Promise<AgentDone> {
-  let text = "", idle: NodeJS.Timeout | undefined, sessionId = "", toolCalls = 0, cancelling: NodeJS.Timeout | undefined;
+  let text = "", idle: NodeJS.Timeout | undefined, sessionId = "", toolCalls = 0, refusedCalls = 0, cancelling: NodeJS.Timeout | undefined;
+  const tooMany = () => toolCalls > MAX_TOOL_CALLS || refusedCalls > MAX_REFUSED_CALLS;
   const awake = () => { clearTimeout(idle); idle = setTimeout(() => agent.close(), IDLE_MS); };
   const stop = () => {
     if (!options.keep) { agent.close(); return; }
@@ -284,10 +287,12 @@ export async function acpAnswer(agent: AcpAgent, ask: AgentAsk, options: {
   }
   ask.signal.addEventListener("abort", stop, { once: true });
   agent.onUpdate = (u) => {
-    if (toolCalls <= MAX_TOOL_CALLS) awake();
+    if (!tooMany()) awake();
     if (u.sessionUpdate === "tool_call") {
       options.step?.("tool");
-      if (++toolCalls > MAX_TOOL_CALLS && sessionId) {
+      toolCalls++;
+      if (ask.refusing?.()) refusedCalls++;
+      if (tooMany() && sessionId) {
         agent.notify("session/cancel", { sessionId });
         cancelling ??= setTimeout(() => agent.close(), CANCEL_MS);
       }
@@ -317,7 +322,7 @@ export async function acpAnswer(agent: AcpAgent, ask: AgentAsk, options: {
     const result = (await agent.request("session/prompt", { sessionId, prompt: acpPrompt(ask.prompt, ask.files) })) as { stopReason?: string; usage?: { inputTokens?: number; outputTokens?: number; thoughtTokens?: number } } | null;
     if (ask.signal.aborted) throw new CoachModelError("unreachable", t("Stopped."));
     if (!text.trim() && result?.stopReason === "refusal") throw new CoachModelError("refused_request", `${options.name} declined to answer.`);
-    if (!text.trim() && toolCalls > MAX_TOOL_CALLS) throw new CoachModelError("overloaded", t("{name} kept looking things up without answering. Ask again, more narrowly.", { name: options.name }));
+    if (!text.trim() && tooMany()) throw new CoachModelError("overloaded", t("{name} kept looking things up without answering. Ask again, more narrowly.", { name: options.name }));
     // Token use, where the agent reports it.
     const usage = result?.usage ?? {};
     return { text, inputTokens: usage.inputTokens ?? 0, outputTokens: (usage.outputTokens ?? 0) + (usage.thoughtTokens ?? 0) };

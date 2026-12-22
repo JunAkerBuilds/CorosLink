@@ -95,4 +95,19 @@ describe("C-LINK's keychain", () => {
     mockBackend = "gnome_libsecret";
     expect((await keychain.encrypt("secret-token")).toString("utf8")).toBe("own:secret-token");
   });
+
+  it("reads what clink.19 kept without a keychain, and only that", async () => {
+    setPlatform("linux");
+    mockBackend = "basic_text";
+    expect(await keychain.openOld!(Buffer.from("own:old-key"))).toBe("old-key");
+    expect(await keychain.openOld!(Buffer.from("garbage"))).toBeNull();
+    // No encryption at all then: kept as plain text. A sealed file (the keychain is only locked) isn't taken for one.
+    mockAvailable = false;
+    expect(await keychain.openOld!(Buffer.from("plain-key"))).toBe("plain-key");
+    expect(await keychain.openOld!(Buffer.from("v10abcdef"))).toBeNull();
+    expect(await keychain.openOld!(Buffer.from([1, 2, 200, 9]))).toBeNull();
+    mockAvailable = true;
+    mockBackend = "gnome_libsecret";
+    expect(await keychain.openOld!(Buffer.from("own:old-key"))).toBeNull();
+  });
 });

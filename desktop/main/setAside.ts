@@ -2,6 +2,18 @@
 import { existsSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import path from "node:path";
+import type { Sealer } from "./secrets";
+
+/** Whether `error` says there is no OS keychain to seal with (secrets.ts KeychainUnavailableError). */
+export const noKeychain = (error: unknown): boolean => error instanceof Error && error.name === "KeychainUnavailableError";
+
+/** `text` sealed for disk, or null where there is no OS keychain: the caller keeps it in memory until the app quits. */
+export async function sealOrNull(sealer: Sealer, text: string): Promise<Buffer | null> {
+  try { return await sealer.encrypt(text); } catch (error) {
+    if (noKeychain(error)) return null;
+    throw error;
+  }
+}
 
 /**
  * A sealed file that is there but didn't open (the keychain refused it, or it was sealed on another computer), before
@@ -11,7 +23,7 @@ import path from "node:path";
  */
 export async function setAsideUnreadable(file: string, what: string, error: unknown): Promise<void> {
   if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return;
-  if (error instanceof Error && error.name === "KeychainUnavailableError") {
+  if (noKeychain(error)) {
     console.warn(`${what} couldn't be opened because no OS keychain is available; keeping existing file untouched.`);
     return;
   }

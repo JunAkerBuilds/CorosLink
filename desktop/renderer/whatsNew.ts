@@ -64,11 +64,14 @@ export const FEATURES: Feature[] = [];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
+  msg("Activities: trim the start or end, or cut a part out, here and in exports; your phone still shows the whole recording"),
+  msg("Route Studio: trim a route's start or end, or cut a part out"),
   msg("Dashboard: readiness matches the phone's, counting COROS's recovery, its HRV range and Illness mode"),
   msg("Dashboard: the Sleep ring shows last night's score, never an older night's"),
   msg("Dashboard: readiness's word above the rings is in your language"),
   msg("Route Studio: Hide clears the panels and buttons off the map, and Show brings them back"),
-  msg("Studio: zoom in on the face up to 500%, with a pinch or a scroll at the pointer, and drag to look around"),
+  msg("Studio: zoom in on the face up to 500%, with a pinch or ⌘ or Ctrl and a scroll; a scroll alone moves the view"),
+  msg("Studio: open a watch face from a COROS share link"),
   msg("Studio: group layers, such as hours, minutes and seconds, to pick and move them as one"),
   msg("Route Studio: removing a point keeps the rest of the route as it was, and a busy routing service no longer turns it into straight lines"),
   msg("Route Studio: a saved ride you open again adds new points as a ride, not as a run"),
@@ -78,7 +81,14 @@ export const FIXES: string[] = [
   msg("Calendar: hikes and walks have their own colour, filter and weekly row, with the metres climbed"),
   msg("Calendar: hover over a workout to read its full name; Week view gives long names up to three lines"),
   msg("Walks are lime green everywhere, so they no longer look like strength workouts"),
+  msg("Activities: Walk and Hike are separate filters"),
+  msg("Best efforts are timed by the watch's clock, stops included, and treadmill runs no longer set personal bests"),
   msg("Coach: ask about your walks or hikes on their own"),
+  msg("Coach reads the sets you logged and the lengths you swam"),
+  msg("Coach: OpenCode can be picked in setup"),
+  msg("Strength workouts sent to COROS carry their muscle map"),
+  msg("Watch: pairing says what went wrong, and Cancel stops it"),
+  msg("Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

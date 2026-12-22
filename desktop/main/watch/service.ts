@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Sealer } from "../secrets";
+import { sealOrNull } from "../setAside";
 import type { LocalStore } from "../localStore";
 import { parseWatchKey } from "./engine/systemBind";
 import { inspectKeyBackup, KeyBackupProblem, keyBackupFileName, keyPassphrase, openKeyBackup, readKeyBackupFile, sealKeyBackup, watchKeyId, writeKeyBackupFile } from "./keyBackup";
@@ -95,6 +96,8 @@ export interface WatchHost {
   /** The store the watch writes to (never the sample athlete's), or null when the app isn't keeping one. */
   store: () => LocalStore | null;
   sealer: Sealer;
+  /** Whether there is a real keychain (secrets.ts keychainSecure). */
+  secure?: () => Promise<boolean>;
   /** Whether Local mode is on; the watch is only linked then. */
   localMode: () => boolean;
   /** The TypeScript watch engine (engine/engine.ts over clink-ble), or null where clink-ble isn't built. */
@@ -154,6 +157,8 @@ export class LocalWatch {
   private readonly folder: string;
   private readonly file: string;
   private readonly keyFile: string;
+  /** The key where there is no keychain to keep it in: in memory until the app quits. */
+  private heldKey: string | null = null;
   private saved: Saved = { paired: null, account: null, keyInfo: null, installId: null, lastSync: null, autoSyncMinutes: 5, stepGoal: null, refused: [], weather: null, weatherSentAt: null };
   private readonly helper: WatchDriver | null;
   private connected: WatchInfo | null = null;
@@ -273,7 +278,8 @@ export class LocalWatch {
       localMode: this.host.localMode(),
       available: !!this.helper,
       bluetooth: this.bluetooth,
-      keySaved: existsSync(this.keyFile),
+      keySaved: await this.hasKey(),
+      keychain: await this.keychain(),
       account: this.saved.account,
       key: await this.keyInfo(),
       paired: this.saved.paired,
@@ -298,8 +304,26 @@ export class LocalWatch {
 
   // ── Key ──
 
+  private async keychain(): Promise<boolean> { return (await this.host.secure?.()) ?? true; }
+
+  /**
+   * Whether there is a key to use. Without a keychain that is the one in memory: one clink.19 left on disk is taken up
+   * once, and one that can't be opened there counts as none, so the dialog asks for a sign-in.
+   */
+  private async hasKey(): Promise<boolean> {
+    if (this.heldKey !== null) return true;
+    if (!existsSync(this.keyFile)) return false;
+    if (await this.keychain()) return true;
+    try {
+      const old = await this.host.sealer.openOld?.(await readFile(this.keyFile));
+      if (old) { parseWatchKey(old); this.heldKey = old; }
+    } catch { /* not a key: none */ }
+    return this.heldKey !== null;
+  }
+
   private async key(): Promise<string> {
-    if (!existsSync(this.keyFile)) throw new HelperProblem(t("Sign in to COROS once to get your watch key."));
+    if (!(await this.hasKey())) throw new HelperProblem(t("Sign in to COROS once to get your watch key."));
+    if (this.heldKey !== null) return this.heldKey;
     const { text, stale } = await this.host.sealer.decrypt(await readFile(this.keyFile));
     if (stale) await writeFile(this.keyFile, await this.host.sealer.encrypt(text), { mode: 0o600 });
     return text;
@@ -316,9 +340,15 @@ export class LocalWatch {
     await this.saveKey(answer.key, answer.account);
   }
 
-  /** Seals and saves a key (sign-in, CorosLink's, a backup), with what the Watch key card shows about it. */
+  /**
+   * Seals and saves a key (sign-in, CorosLink's, a backup), with what the Watch key card shows about it. Without a
+   * keychain it is kept in memory only, and an older one on disk goes.
+   */
   private async saveKey(key: string, account: string | null): Promise<void> {
-    await writeFile(this.keyFile, await this.host.sealer.encrypt(key), { mode: 0o600 });
+    const sealed = await sealOrNull(this.host.sealer, key);
+    if (sealed) await writeFile(this.keyFile, sealed, { mode: 0o600 });
+    else rmSync(this.keyFile, { force: true });
+    this.heldKey = sealed ? null : key;
     this.saved.account = account;
     let id: string | null = null;
     try { id = watchKeyId(key); } catch { /* shown as unknown */ }
@@ -331,7 +361,7 @@ export class LocalWatch {
    * and the key file's time as when it was saved.
    */
   private async keyInfo(): Promise<KeyInfo | null> {
-    if (!existsSync(this.keyFile)) return null;
+    if (!(await this.hasKey())) return null;
     if (!this.saved.keyInfo) {
       let id: string | null = null;
       try { id = watchKeyId(await this.key()); } catch { /* shown as unknown */ }
@@ -346,6 +376,7 @@ export class LocalWatch {
   private forgetKey(): void {
     this.unpair();
     rmSync(this.keyFile, { force: true });
+    this.heldKey = null;
     this.saved.account = null;
     this.saved.keyInfo = null;
     this.save();
@@ -356,7 +387,8 @@ export class LocalWatch {
    * works without signing in or pairing again. `key` is WatchAccountKey text; it is sealed before it is written.
    */
   async adopt(input: { key: string; account: string | null; paired: { name: string; display: string; model?: string } | null; weather?: WeatherPlace | null; autoSyncHours?: number | null }): Promise<boolean> {
-    if (existsSync(this.keyFile) || this.busy) return false;
+    // A key on disk that can't be opened just now (a locked keychain) isn't replaced either.
+    if (this.busy || existsSync(this.keyFile) || (await this.hasKey())) return false;
     parseWatchKey(input.key);
     await this.saveKey(input.key, input.account);
     if (!this.saved.paired && input.paired?.name.startsWith("COROS ")) this.saved.paired = { ...input.paired, pairedAt: new Date().toISOString() };
@@ -370,7 +402,7 @@ export class LocalWatch {
 
   /** Seals the saved key into a backup at a place the athlete picks. False when they cancel. */
   private async backUpKey(passphrase: string): Promise<boolean> {
-    if (!existsSync(this.keyFile)) throw new HelperProblem(t("Sign in to COROS once to get your watch key."));
+    if (!(await this.hasKey())) throw new HelperProblem(t("Sign in to COROS once to get your watch key."));
     const files = this.keyFiles();
     const chosen = await files.save(keyBackupFileName());
     if (!chosen) return false;
@@ -406,7 +438,7 @@ export class LocalWatch {
     if (!this.chosenBackup) throw new KeyBackupProblem(t("Choose a watch key backup first."));
     if (this.busy) throw new HelperProblem(t("The watch is busy. Try again when it's done."));
     const opened = await openKeyBackup(this.chosenBackup, passphrase);
-    if (existsSync(this.keyFile)) {
+    if (await this.hasKey()) {
       const saved = parseWatchKey(await this.key()), backup = parseWatchKey(opened.key);
       if (BigInt(saved.accountUserId) === BigInt(backup.accountUserId) && saved.privateKeyDER === backup.privateKeyDER) {
         this.chosenBackup = null;

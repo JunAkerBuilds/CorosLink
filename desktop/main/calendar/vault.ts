@@ -7,7 +7,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CalendarProviderId, CalendarSyncOptions, LookbackDays, RemoteCalendar, SyncCounts } from "../../shared/calendarSync";
 import type { Sealer } from "../secrets";
-import { setAsideUnreadable } from "../setAside";
+import { sealOrNull, setAsideUnreadable } from "../setAside";
 import type { GoogleClientCredentials, GoogleTokens } from "./google";
 import type { ICloudCredentials, SyncedStateMap } from "./icloud";
 
@@ -248,7 +248,8 @@ export class CalendarVault {
 
   private saveSecrets(): Promise<void> {
     const next = this.writing.then(async () => {
-      const payload = await this.sealer.encrypt(JSON.stringify(this.secrets ?? {}));
+      const payload = await sealOrNull(this.sealer, JSON.stringify(this.secrets ?? {}));
+      if (!payload) return;
       const temp = `${this.secretsFile}.tmp`;
       await writeFile(temp, payload, { mode: 0o600 });
       await rename(temp, this.secretsFile);

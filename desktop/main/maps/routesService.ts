@@ -10,6 +10,7 @@ import type {
   GenerateRequest, LatLon, LegRequest, RouteGeometry, RouteSave, RoutingConfig, RoutingEngine, SavedRoute, SketchAnswer, SketchRequest,
 } from "../../maps/types";
 import type { Sealer } from "../secrets";
+import { sealOrNull } from "../setAside";
 import { checkPoints, gpxFileName, isRouteId, RouteStore, toGpx } from "./routes";
 import { BRouter } from "./routing/brouter";
 import { Elevations } from "./routing/elevation";
@@ -228,9 +229,22 @@ export class RoutesService {
     return this.engine;
   }
 
+  /** The OpenRouteService key where there is no keychain to keep it in: until the app quits. */
+  private heldOrsKey: string | null = null;
+
+  private async saveOrsKey(key: string): Promise<void> {
+    const sealed = await sealOrNull(this.host.sealer, key);
+    this.heldOrsKey = sealed ? null : key;
+    if (sealed) await writeFile(this.keyFile, sealed, { mode: 0o600 });
+    else await rm(this.keyFile, { force: true });
+  }
+
   private async orsKey(): Promise<string | null> {
+    if (this.heldOrsKey) return this.heldOrsKey;
     if (!existsSync(this.keyFile)) return null;
     try {
+      const old = await this.host.sealer.openOld?.(await readFile(this.keyFile));
+      if (old) return old;
       const { text, stale } = await this.host.sealer.decrypt(await readFile(this.keyFile));
       if (stale) await writeFile(this.keyFile, await this.host.sealer.encrypt(text), { mode: 0o600 });
       return text || null;
@@ -243,7 +257,7 @@ export class RoutesService {
   async adoptOrsKey(key: string): Promise<boolean> {
     const clean = key.trim();
     if (!/^[\x21-\x7e]{16,400}$/.test(clean) || (await this.orsKey())) return false;
-    await writeFile(this.keyFile, await this.host.sealer.encrypt(clean), { mode: 0o600 });
+    await this.saveOrsKey(clean);
     return true;
   }
 
@@ -266,8 +280,9 @@ export class RoutesService {
         const result = await new Ors(this.net, key).check();
         if (result === "rejected") throw new RoutingProblem(t("OpenRouteService didn't accept that key. Check you copied all of it."), "ors_key");
         checked = result;
-        await writeFile(this.keyFile, await this.host.sealer.encrypt(key), { mode: 0o600 });
+        await this.saveOrsKey(key);
       } else {
+        this.heldOrsKey = null;
         await rm(this.keyFile, { force: true });
         engine = "keyless";
       }

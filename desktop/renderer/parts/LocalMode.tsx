@@ -77,6 +77,7 @@ export function LocalModePanel() {
 function LinkedPanel({ status }: { status: WatchStatus }) {
   const now = useMinute();
   const [problem, setProblem] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
   const syncing = status.busy === "syncing" || status.busy === "connecting";
   const percent = status.step?.percent;
   const run = (work: () => Promise<unknown>) => { setProblem(null); work().catch((e: unknown) => setProblem(said(e))); };
@@ -92,10 +93,10 @@ function LinkedPanel({ status }: { status: WatchStatus }) {
         <span className="lm-mode" title={t("Paired to this computer. Changes go to the watch as you make them.")}><Icon d={I.laptop} size={13} />{t("Local mode")}</span>
       </div>
       <div className="lm-actions">
-        <Button variant="primary" className="lm-sync" disabled={busy} onClick={() => run(syncWatch)}>
+        {!status.keySaved && !status.connected ? <Button variant="primary" onClick={() => setSigningIn(true)}>{t("Sign in to COROS")}</Button> : <Button variant="primary" className="lm-sync" disabled={busy} onClick={() => run(syncWatch)}>
           {syncing ? `${stepLabel(status.step)}…${percent != null ? ` ${percent}%` : ""}` : status.connected ? t("Sync now") : t("Connect and sync")}
           {syncing && percent != null ? <span className="lm-sync-meter" style={{ width: `${percent}%` }} /> : null}
-        </Button>
+        </Button>}
         {syncing
           ? <Button onClick={() => run(cancelWatch)}>{t("Cancel")}</Button>
           : status.connected ? <Button disabled={busy} onClick={() => run(disconnectWatch)}>{t("Disconnect")}</Button> : null}
@@ -105,6 +106,7 @@ function LinkedPanel({ status }: { status: WatchStatus }) {
         </span>
       </div>
       {problem || status.problem ? <p className="lm-problem" role="alert">{problem ?? status.problem}</p> : null}
+      {signingIn ? <PairDialog keyOnly onClose={() => { setSigningIn(false); }} onKey={() => { setSigningIn(false); run(syncWatch); }} /> : null}
     </div>
   );
 }
@@ -187,8 +189,11 @@ const guessRegion = (): Region => {
   return "us";
 };
 
-/** Watch key, then find the watch, then connect. Closing it leaves Local mode on, to pair later. */
-export function PairDialog({ onClose }: { onClose: () => void }) {
+/**
+ * Watch key, then find the watch, then connect. Closing it leaves Local mode on, to pair later. With `keyOnly` a watch
+ * already paired only needs its key again (a computer without a keychain, after a restart): `onKey` once it is here.
+ */
+export function PairDialog({ onClose, keyOnly, onKey }: { onClose: () => void; keyOnly?: boolean; onKey?: () => void }) {
   const status = useWatchLink();
   const [problem, setProblem] = useState<string | null>(null);
   const [email, setEmail] = useState("");
@@ -212,6 +217,7 @@ export function PairDialog({ onClose }: { onClose: () => void }) {
   // The find step opening with no watch found yet: look for watches. After a failed connection the watch is still
   // listed, and a search then would only hold the link for 8 s while the athlete tries again; Search again is there.
   useEffect(() => {
+    if (keyOnly) { if (keySaved) onKey?.(); return; }
     if (step === "find" && !status?.found.length && !status?.busy) scanWatches().catch((e: unknown) => setProblem(said(e)));
     // Only when the step changes: a search ending (found, busy) mustn't start another.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -225,14 +231,16 @@ export function PairDialog({ onClose }: { onClose: () => void }) {
   const yours = status?.found.find((f) => f.name === status.paired?.name);
 
   return (
-    <Dialog label={t("Pair your watch")}>
-      <div className="lm-steps" aria-label={tx("process", "Steps")}>
+    <Dialog label={keyOnly ? t("Get your watch key") : t("Pair your watch")}>
+      {keyOnly ? null : <div className="lm-steps" aria-label={tx("process", "Steps")}>
         <span data-on="">{t("Watch key")}</span><span data-on={step !== "key" ? "" : undefined}>{t("Find the watch")}</span><span data-on={step === "connect" || step === "done" ? "" : undefined}>{t("Connect")}</span>
-      </div>
+      </div>}
       {step === "key" && restoring ? <KeyRestore inDialog onBack={() => setRestoring(false)} onClose={onClose} /> : null}
       {step === "key" && !restoring ? (<>
         <h2>{t("Get your watch key")}</h2>
-        <p>{t("The watch only answers to your COROS account's key. Sign in to COROS once and C-LINK keeps just the key, sealed on this computer.")}</p>
+        <p>{status?.keychain === false
+          ? t("The watch only answers to your COROS account's key. This computer has no keychain, so C-LINK keeps the key until you quit and asks you to sign in again next time.")
+          : t("The watch only answers to your COROS account's key. Sign in to COROS once and C-LINK keeps just the key, sealed on this computer.")}</p>
         <form className="lm-form" onSubmit={(e) => { e.preventDefault(); signIn(); }}>
           <label className="set-label">{t("COROS email")}<Field type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           <label className="set-label">{t("Password")}<Field type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
@@ -245,7 +253,7 @@ export function PairDialog({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       </>) : null}
-      {step === "find" ? (<>
+      {step === "find" && !keyOnly ? (<>
         <h2>{t("Pair your watch")}</h2>
         <p>{t("Keep the watch next to this computer and close the COROS app on your phone.")}</p>
         <div className="lm-near">
@@ -387,7 +395,7 @@ function WatchKeyCard({ status }: { status: WatchStatus }) {
   return (
     <Card className="wa-card lm-w12" aria-label={t("Watch key")}>
       <h2>{t("Watch key")}</h2>
-      <p className="lm-quiet">{t("Saved on this computer. It doesn't expire.")}</p>
+      <p className="lm-quiet">{status.keychain ? t("Saved on this computer. It doesn't expire.") : t("Kept until you quit C-LINK, because this computer has no keychain. Back it up to restore it next time.")}</p>
       <dl className="lm-facts">
         {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>

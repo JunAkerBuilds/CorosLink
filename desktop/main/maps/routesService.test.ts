@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -31,6 +31,15 @@ function service(handler: Handler, onWatch?: (id: string) => boolean, share?: Ro
 }
 
 describe("Route Studio API", () => {
+  it("without a keychain keeps the OpenRouteService key in memory only", async () => {
+    const none = async (): Promise<never> => { throw Object.assign(new Error("No OS keychain."), { name: "KeychainUnavailableError" }); };
+    const svc = new RoutesService({ folder: dir, sealer: { encrypt: none, decrypt: none }, clock: fakeClock(), fetch: (async () => new Response("", { status: 500 })) as typeof fetch });
+    expect(await svc.adoptOrsKey("ors-key-0123456789abcdef")).toBe(true);
+    const got = async () => (await svc.answer(new Request("clink://app/api/desktop/maps/routing"), "/routing"))!.json();
+    expect(await got()).toMatchObject({ hasOrsKey: true });
+    expect(existsSync(path.join(dir, "ors-key.bin"))).toBe(false);
+  });
+
   it("leaves the watch's paths to areasService", async () => {
     const { ask } = service(async () => new Response("", { status: 500 }));
     for (const [m, p] of [["POST", "/routes/abc/sync"], ["GET", "/sync"], ["POST", "/sync/cancel"], ["GET", "/watch/routes"], ["GET", "/watch"], ["GET", "/areas"], ["GET", "/packages"], ["POST", "/areas/start"]]) {

@@ -42,7 +42,8 @@ export function bestsCard(items: AthleteItems, clock: Clock, id: string, input: 
   const { from, to } = activityRange(clock, { start_date: start, end_date: isDay(input.end_date) ? input.end_date : undefined, days });
   const distances = ROW_DISTANCES[fam] ?? [], durations = ROW_DURATIONS[fam] ?? [];
   if (!distances.length && !durations.length) return { error: `there are no best efforts for ${fam} on the card; use run, walk, hike, ride, swim or other.` };
-  const list = items.activities.filter((a) => familyOf(a.sport) === fam);
+  // A treadmill run never sets a personal best (sync/bests.ts).
+  const list = items.activities.filter((a) => familyOf(a.sport) === fam && a.sport !== "indoorRun");
   const { byD, byT, searched, powered } = effortsIn(items, list, fam, distances, durations);
   if (!searched) return { error: "no activity of that sport has stored streams to find best efforts in. Answer from read_training records." };
   const dayOf = (start: number | undefined) => dayOfRef(start ?? 0, clock);

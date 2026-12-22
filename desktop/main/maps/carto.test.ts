@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -87,5 +87,19 @@ describe("CARTO Basemaps", () => {
     expect((await ask("GET", "/tiles/carto/light/21/0/0"))!.status).toBe(404);
     expect(await ask("GET", "/tiles/carto/voyager/1/0/0")).toBeNull();
     expect(await ask("GET", "/routes")).toBeNull();
+  });
+
+  it("without a keychain keeps the key in memory only, and reads the one an earlier version left", async () => {
+    const none = async (): Promise<never> => { throw Object.assign(new Error("No OS keychain."), { name: "KeychainUnavailableError" }); };
+    const bare = (openOld?: Sealer["openOld"]) => new Carto({ folder: dir, sealer: { encrypt: none, decrypt: none, openOld }, fetch: (async () => new Response("x", { headers: { ETag: '"a"' } })) as typeof fetch });
+    const has = async (c: Carto) => (await c.answer(new Request("clink://app/api/desktop/maps/carto"), "/carto"))!.json();
+    const c = bare();
+    const put = await c.answer(new Request("clink://app/api/desktop/maps/carto", { method: "PUT", body: JSON.stringify({ key: "carto-key-0123456789abcdef" }) }), "/carto");
+    expect(put!.status).toBe(200);
+    expect(await has(c)).toEqual({ hasKey: true });
+    expect(existsSync(path.join(dir, "carto-key.bin"))).toBe(false);
+    writeFileSync(path.join(dir, "carto-key.bin"), "old");
+    expect(await has(bare(async () => "carto-old-key-01234"))).toEqual({ hasKey: true });
+    expect(await has(bare(async () => null))).toEqual({ hasKey: false });
   });
 });

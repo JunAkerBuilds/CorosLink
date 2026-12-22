@@ -645,7 +645,8 @@ export function readBestEfforts(items: AthleteItems, clock: Clock, input: BestIn
   const one = input.activity_id !== undefined ? findActivity(items, input.activity_id) : null;
   if (input.activity_id !== undefined && !one) return "No activity with that id. Use an id from read_activities.";
   const r = one ? null : pickRange(items, clock, input, null, "run");
-  const list = one ? [one] : r!.list;
+  // A treadmill run never sets a personal best (sync/bests.ts): it is searched only when asked for by its id.
+  const list = one ? [one] : r!.list.filter((a) => a.sport !== "indoorRun"), treadmill = one ? 0 : r!.list.length - list.length;
   const fam: Family = one ? familyOf(one.sport) : r!.family ?? "run";
   const askedD = numbersIn(input.distances_m, 50, 400_000), askedT = numbersIn(input.durations_s, 5, 86_400);
   const distances = askedD.length || askedT.length ? askedD : BEST_DISTANCES[fam];
@@ -656,7 +657,7 @@ export function readBestEfforts(items: AthleteItems, clock: Clock, input: BestIn
   const { byD, byT, searched, powered, spacing } = effortsIn(items, list, fam, distances, durations);
   const head = one
     ? `Best efforts inside ${shortLine(one, clock)}:`
-    : `Best efforts of ${what} from ${r!.span}: ${searched} of ${list.length} have stored streams to search${searched < list.length ? " (the others have only a summary)" : ""}. Top ${top} each, one per activity, best first.`;
+    : `Best efforts of ${what} from ${r!.span}: ${searched} of ${list.length} have stored streams to search${searched < list.length ? " (the others have only a summary)" : ""}. Top ${top} each, one per activity, best first.${treadmill ? ` ${treadmill} treadmill ${treadmill === 1 ? "run" : "runs"} left out: they don't count as personal bests. Give activity_id for one's own best efforts.` : ""}`;
   if (!searched) return `${head}\nNo stored streams to search${one ? " in this activity" : ""}, so no best efforts; read_training records has the watch's own personal bests.`;
   const out = [head];
   const hr = (e: Effort) => (finite(e.hr) ? `, ${round(e.hr, 1)} bpm` : "");

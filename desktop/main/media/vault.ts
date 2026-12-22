@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Sealer } from "../secrets";
+import { sealOrNull } from "../setAside";
 
 /** Keeps values as they are (tests). */
 export const plain: Sealer = {
@@ -47,7 +48,8 @@ export class ServiceVault {
   private save(): Promise<void> {
     // A failed write shouldn't poison every later save: start the next one after the failure has been reported.
     const write = this.writing.catch(() => {}).then(async () => {
-      await writeFile(this.secretsFile, await this.sealer.encrypt(JSON.stringify(this.secrets ?? {})), { mode: 0o600 });
+      const sealed = await sealOrNull(this.sealer, JSON.stringify(this.secrets ?? {}));
+      if (sealed) await writeFile(this.secretsFile, sealed, { mode: 0o600 });
     });
     this.writing = write;
     return write;

@@ -18,6 +18,8 @@ export interface AgentAsk {
   onText: (delta: string) => void;
   /** The agent is reasoning (its thought chunks). */
   onThinking?: () => void;
+  /** Coach's rounds are used up: every further look-up is refused. */
+  refusing?: () => boolean;
 }
 
 export interface AgentDone { text: string; inputTokens: number; outputTokens: number }
@@ -32,7 +34,8 @@ const SETTLE_MS = 120;
  * Rounds an agent gets for one answer. Coach's look-ups are listed as read-only, so an agent that honours MCP's
  * `readOnlyHint` (Claude Code) sends independent ones together, as one round. One that doesn't waits for each call's
  * answer before its next, and every look-up is a round: Coach's usual 12 would leave too few to read and then put a
- * card up. As many as an ACP agent may call tools before it is stopped (acp.ts MAX_TOOL_CALLS).
+ * card up. An agent may send several calls a round, so acp.ts stops one only well past this, or when it keeps calling
+ * after its look-ups are refused.
  */
 export const AGENT_ROUNDS = 24;
 
@@ -93,6 +96,7 @@ export function agentModel(driver: AgentDriver): CoachModel {
       system: [request.rules, request.context].filter(Boolean).join("\n\n"), prompt, files, bridge: state.bridge, signal: abort.signal,
       onText: (delta) => { state.text += delta; state.onText(delta); },
       onThinking: () => state.onThinking(),
+      refusing: () => state.noMoreTools,
     })).then((done) => { state.done = done; }, (error: unknown) => { state.failed = error; }).finally(() => {
       state.detach();
       for (const h of state.held.splice(0)) h.reply({ text: "Error: cancelled.", isError: true });

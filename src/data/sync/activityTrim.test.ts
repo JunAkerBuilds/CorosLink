@@ -316,4 +316,33 @@ describe("a stored trim", () => {
     expect(rows[2].body).toMatchObject({ distanceMeters: 500 });
     expect((rows[0].body as ActivityDetailBody).streams!.x.at(-1)).toBeCloseTo(500, 3);
   });
+
+  describe("a pool swim with rests, 40 × 25 m with 60 s after every 8", () => {
+    const lengths = Array.from({ length: 40 }, (_, i) => ({ startS: i * 30 + Math.floor(i / 8) * 60, durationS: 30, strokes: 12 }));
+    const swim: NativeActivity = { id: "R", name: "Pool swim", sport: "poolSwim", start: START, distanceMeters: 1000, durationSeconds: 1200 };
+    const x = Array.from({ length: 41 }, (_, i) => i * 25);
+    const elapsedS = x.map((_, i) => (i === 0 ? 0 : lengths[i - 1].startS + 30));
+    const swum = (rows: { durationS: number }[] | undefined) => (rows ?? []).reduce((s, l) => s + (l.durationS / 30) * 25, 0);
+
+    for (const [name, clock] of [["with the watch's clock", { elapsedS }], ["without it", {}]] as const) {
+      it(`keeps the lengths of the distance shown, on a distance axis ${name}`, () => {
+        const detail: ActivityDetailBody = { streams: { axis: "distance", x, speedMps: x.map(() => 25 / 30), ...clock }, lengths, poolM: 25 };
+        for (const range of [{ from: 0, to: 0.99 }, { from: 0, to: 0.5 }, { from: 0.25, to: 1 }, { from: 0, to: 1, cut: { from: 0.2, to: 0.6 } }]) {
+          const out = trimActivity(swim, detail, range)!;
+          expect(swum(out.detail.lengths), JSON.stringify(range)).toBeCloseTo(out.activity.distanceMeters!, 0);
+        }
+        const half = trimActivity(swim, detail, { from: 0, to: 0.5 })!.detail.lengths!;
+        expect(half).toHaveLength(20);
+        // Rests stay where they were.
+        expect(half[8].startS).toBe(300);
+        expect(trimActivity(swim, detail, { from: 0.5, to: 1 })!.detail.lengths![0]).toMatchObject({ startS: 0, durationS: 30, strokes: 12 });
+      });
+    }
+
+    it("goes by the watch's clock on a time axis", () => {
+      const t = Array.from({ length: 41 }, (_, i) => i * 30);
+      const out = trimActivity(swim, { streams: { axis: "time", x: t, speedMps: t.map(() => 25 / 30), elapsedS }, lengths, poolM: 25 }, { from: 0, to: 0.5 })!;
+      expect(out.detail.lengths).toHaveLength(20);
+    });
+  });
 });

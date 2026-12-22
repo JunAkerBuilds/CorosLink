@@ -614,6 +614,7 @@ void app.whenReady().then(async () => {
   const watch = new LocalWatch(data, {
     store: () => store,
     sealer: keychain,
+    secure: keychainSecure,
     localMode: () => settings.guard.localOnly(),
     engine: existsSync(bleBinary) ? (onEvent, onLog) => new WatchEngine(spawnBle(bleBinary), onEvent, onLog) : null,
     log: (line) => errors.add("app", line),

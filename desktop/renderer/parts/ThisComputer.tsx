@@ -157,6 +157,7 @@ function WatchTile() {
       </div>
       <span className="cn-tile-name">{name ?? t("Your watch")}</span>
       <div className="cn-tile-actions"><LinkButton href="/watch">{t("Watch settings")}</LinkButton></div>
+      {watch?.keychain === false ? <p className="cn-small">{t("This computer has no keychain, so sign-ins and keys last until you quit C-LINK.")}</p> : null}
     </div>
   );
 }

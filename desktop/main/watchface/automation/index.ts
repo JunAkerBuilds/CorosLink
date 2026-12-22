@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Sealer } from "../../secrets";
+import { sealOrNull } from "../../setAside";
 import { AssetStore } from "./assets";
 import { EditorBroker } from "./broker";
 import { ENDPOINT, startMcpServer, type McpServerHandle } from "./server";
@@ -76,7 +77,7 @@ export class StudioAutomation {
 
   private async store(): Promise<void> {
     await mkdir(this.folder, { recursive: true, mode: 0o700 });
-    const token = this.token ? (await this.deps.sealer.encrypt(this.token)).toString("base64") : undefined;
+    const token = this.token ? (await sealOrNull(this.deps.sealer, this.token))?.toString("base64") : undefined;
     this.saved = { enabled: this.saved.enabled, port: this.saved.port, ...(token ? { token } : {}) };
     await writeFile(this.file, JSON.stringify(this.saved), { mode: 0o600 });
   }

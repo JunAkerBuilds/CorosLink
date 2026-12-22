@@ -36,6 +36,11 @@ export interface Sealer {
   encrypt(text: string): Promise<Buffer>;
   /** `stale` means the keychain key changed: write the value again so it is sealed with the new key. */
   decrypt(data: Buffer): Promise<{ text: string; stale: boolean }>;
+  /**
+   * What clink.19 and before kept on a computer without a keychain (sealed under Linux `basic_text`, or plain), read
+   * but never written again. Null when there is a keychain, or it isn't such a value.
+   */
+  openOld?(data: Buffer): Promise<string | null>;
 }
 
 /**
@@ -77,6 +82,13 @@ export const keychain: Sealer = {
       if (text === null) throw error;
       return { text, stale: true };
     }
+  },
+  openOld: async (data) => {
+    if (await keychainSecure()) return null;
+    if (await safeStorage.isAsyncEncryptionAvailable()) return safeStorage.decryptStringAsync(data).then((r) => r.result, () => null);
+    const text = data.toString("utf8");
+    // Sealed bytes (a keychain that is only locked just now) aren't text.
+    return /^[\t\n\r\x20-\x7e]+$/.test(text) && !/^v1[01]/.test(text) ? text : null;
   },
 };
 

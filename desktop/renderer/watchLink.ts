@@ -12,6 +12,8 @@ export interface WatchStatus {
   available: boolean;
   bluetooth: string;
   keySaved: boolean;
+  /** False where this computer has no keychain: the key is kept in memory only, until the app quits. */
+  keychain: boolean;
   account: string | null;
   /** The saved key's details (none of it secret): when it was saved, its key ID, the last watch that took it. */
   key: { savedAt: string; id: string | null; lastUsed: { at: string; watch: string } | null } | null;

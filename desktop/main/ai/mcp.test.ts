@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -303,5 +303,14 @@ describe("MCP sign-ins", () => {
     expect((await hub.callServerTool(id, "ping", {})).text).toBe("pong");
     expect(fake.seen.sessions).toBe(2);
     expect((await hub.status()).servers.find((s) => s.id === id)?.state).toBe("connected");
+  });
+
+  it("without a keychain keep an AI key in memory only, without an error", async () => {
+    const none = async (): Promise<never> => { throw Object.assign(new Error("No OS keychain."), { name: "KeychainUnavailableError" }); };
+    const { folder } = setup();
+    const vault = new AIVault(folder, { encrypt: none, decrypt: none });
+    await vault.setSecret("anthropic" as never, "sk-1");
+    expect(await vault.secret("anthropic" as never)).toBe("sk-1");
+    expect(existsSync(path.join(folder, "ai-secrets.bin"))).toBe(false);
   });
 });

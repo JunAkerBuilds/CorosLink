@@ -8,6 +8,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Sealer } from "../secrets";
+import { sealOrNull } from "../setAside";
 import { t } from "@/lib/i18n";
 
 const STYLES: Record<string, string> = { light: "light_all", dark: "dark_all" };
@@ -102,6 +103,8 @@ export class Carto {
   private async savedKey(): Promise<string | null> {
     if (this.key !== undefined) return this.key;
     if (!existsSync(this.keyFile)) return (this.key = null);
+    const old = await this.host.sealer.openOld?.(await readFile(this.keyFile)).catch(() => null);
+    if (old) return (this.key = old || null);
     try {
       const { text, stale } = await this.host.sealer.decrypt(await readFile(this.keyFile));
       if (stale) await writeFile(this.keyFile, await this.host.sealer.encrypt(text), { mode: 0o600 });
@@ -112,7 +115,9 @@ export class Carto {
   }
 
   private async setKey(key: string | null): Promise<void> {
-    if (key) await writeFile(this.keyFile, await this.host.sealer.encrypt(key), { mode: 0o600 });
+    // Without a keychain the key is kept in memory only, and an older one on disk goes.
+    const sealed = key ? await sealOrNull(this.host.sealer, key) : null;
+    if (sealed) await writeFile(this.keyFile, sealed, { mode: 0o600 });
     else await rm(this.keyFile, { force: true });
     this.key = key;
   }
