@@ -1,6 +1,8 @@
 {
   "Checking COROS…": "正在检查 COROS…",
   "From the watch, in Local mode": "来自手表（本地模式）",
+  "COROS import is paused in Local mode.": "本地模式下，COROS 导入已暂停。",
+  "Switch to Connected": "切换到“已连接”",
   "Not checked yet": "尚未检查",
   "Checked {when}, {n} new": "{when}已检查，新增 {n} 条",
   "Checked {when}": "{when}已检查",

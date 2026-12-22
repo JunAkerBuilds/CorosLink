@@ -5,6 +5,8 @@
   "Route Studio: trim a route's start or end, or cut a part out": "Estudio de rutas: recorta el principio o el final de una ruta, o quita una parte",
   "Studio: open a watch face from a COROS share link": "Studio: abre una esfera desde un enlace compartido de COROS",
   "Best efforts are timed by the watch's clock, stops included, and treadmill runs no longer set personal bests": "Los mejores esfuerzos se miden con el tiempo del reloj, paradas incluidas, y las carreras en cinta ya no marcan récords personales",
+  "Watch: a sync with many new workouts no longer freezes the app": "Reloj: una sincronización con muchos entrenamientos nuevos ya no bloquea la app",
+  "Local mode: when the watch can't be reached, C-LINK says the COROS import is paused and lets you switch to Connected": "Modo local: si no se puede conectar con el reloj, C-LINK avisa de que la importación de COROS está en pausa y te deja cambiar a Conectado",
   "Watch: pairing says what went wrong, and Cancel stops it": "Reloj: al emparejar se indica qué ha fallado, y Cancelar lo detiene",
   "Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK, and Reach from anywhere isn't available": "Linux: sin un llavero como GNOME Keyring o KWallet, los inicios de sesión y las claves se guardan solo hasta que cierras C-LINK, y Acceso desde cualquier lugar no está disponible",
   "Strength workouts sent to COROS carry their muscle map": "Los entrenamientos de fuerza enviados a COROS llevan su mapa muscular",

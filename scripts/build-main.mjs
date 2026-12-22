@@ -48,6 +48,8 @@ const entries = [
   { entryPoints: [path.join(root, "desktop/watchface/compiler/fitWorker.ts")], outfile: path.join(root, "dist/main/watchfaceFit.cjs") },
   // An imported activity's detail from its FIT file (desktop/main/activities/corosImport.ts).
   { entryPoints: [path.join(root, "desktop/main/activities/fitWorker.ts")], outfile: path.join(root, "dist/main/activityFit.cjs") },
+  // A watch sync's workouts: their FIT files and details (desktop/main/watch/engine/workoutsJob.ts).
+  { entryPoints: [path.join(root, "desktop/main/watch/engine/workoutsWorker.ts")], outfile: path.join(root, "dist/main/watchWorkouts.cjs") },
   { entryPoints: [path.join(root, "desktop/main/maps/gpxWorker.ts")], outfile: path.join(root, "dist/main/routeGpx.cjs") },
   // Activity files for export: FIT, GPX, TCX, KML, CSV (desktop/main/activities/exporter.ts).
   { entryPoints: [path.join(root, "desktop/main/activities/exportWorker.ts")], outfile: path.join(root, "dist/main/activityExport.cjs") },

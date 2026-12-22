@@ -1,6 +1,8 @@
 {
   "Checking COROS…": "Consultando COROS…",
   "From the watch, in Local mode": "Desde el reloj, en modo local",
+  "COROS import is paused in Local mode.": "La importación de COROS está en pausa en modo local.",
+  "Switch to Connected": "Cambiar a Conectado",
   "Not checked yet": "Aún sin consultar",
   "Checked {when}, {n} new": "Consultado {when}, {n} nuevas",
   "Checked {when}": "Consultado {when}",

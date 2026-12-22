@@ -559,4 +559,18 @@ group("workout items (Syncer.workouts)", () => {
     // A file that isn't one gives nothing, and keeps what was sent.
     expect(workoutItems(new Uint8Array(4096), kept.kept(["a"]))).toEqual({ items: [], count: 0, details: ["a"] });
   });
+
+  it("goes on past a workout that can't be read, without counting its detail as sent", () => {
+    const file = Buffer.concat([fixture("sport-record-synthetic.bin"), fixture("sport-record-gear.bin")]);
+    const all = workoutItems(file, store().kept());
+    expect(all.details.length).toBeGreaterThan(1);
+    const [bad, ...rest] = all.details;
+    const kept = store().kept();
+    let told = 0;
+    const made = workoutItems(file, { ...kept, readFit: (id) => { if (id === bad) throw new Error("damaged"); return kept.readFit(id); } }, undefined, () => { told += 1; });
+    expect(made.count).toBe(all.count);
+    expect(told).toBe(all.count);
+    expect(made.details).toEqual(rest);
+    expect(made.items).toEqual(all.items.filter((i) => !(i.collection === "activity.detail" && i.id === bad)));
+  });
 });

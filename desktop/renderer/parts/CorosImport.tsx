@@ -4,19 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui";
 import { syncNow } from "@/data/sync";
 import { t } from "@/lib/i18n";
+import { askImport as ask, type ImportStatus as Status } from "./corosImportStatus";
+import { ImportPaused } from "./ImportPaused";
 import "./corosImport.css";
-
-interface Status { state: "idle" | "running" | "localMode" | "signedOut" | "failed"; lastRun?: string; added: number; problem?: string }
-
-const ENDPOINT = "/api/desktop/coros-import";
-
-async function ask(init?: RequestInit): Promise<Status> {
-  const headers = new Headers(init?.headers);
-  if (init?.method && init.method.toUpperCase() !== "GET") headers.set("X-Clink-Hub", "1");
-  const answer = await fetch(ENDPOINT, { cache: "no-store", ...init, headers });
-  if (!answer.ok) throw new Error(t("That didn't work."));
-  return (await answer.json()) as Status;
-}
 
 function checked(status: Status): string {
   if (status.state === "running") return t("Checking COROS…");
@@ -61,6 +51,7 @@ export function CorosImportRow() {
           </dd>
         </div>
       </dl>
+      {status.state === "localMode" ? <ImportPaused onSwitched={() => void read()} /> : null}
       {shown ? <p role="alert" className="cn-problem">{shown}</p> : null}
     </>
   );

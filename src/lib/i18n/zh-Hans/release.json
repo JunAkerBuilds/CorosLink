@@ -5,6 +5,8 @@
   "Route Studio: trim a route's start or end, or cut a part out": "路线工作室：可裁掉路线的开头、结尾或中间一段",
   "Studio: open a watch face from a COROS share link": "Studio：可通过 COROS 分享链接打开表盘",
   "Best efforts are timed by the watch's clock, stops included, and treadmill runs no longer set personal bests": "最佳成绩按手表时钟计时（含停顿），跑步机跑步不再计入个人最佳",
+  "Watch: a sync with many new workouts no longer freezes the app": "手表：同步大量新训练时，应用不再卡住",
+  "Local mode: when the watch can't be reached, C-LINK says the COROS import is paused and lets you switch to Connected": "本地模式：无法连接手表时，C-LINK 会提示 COROS 导入已暂停，并可切换到“已连接”",
   "Watch: pairing says what went wrong, and Cancel stops it": "手表：配对失败时会说明原因，点“取消”即可停止",
   "Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK, and Reach from anywhere isn't available": "Linux：如果没有 GNOME Keyring 或 KWallet 等密钥环，登录信息和密钥只保留到退出 C-LINK 为止，且无法使用随处连接",
   "Strength workouts sent to COROS carry their muscle map": "发送到 COROS 的力量训练会附带肌肉图",

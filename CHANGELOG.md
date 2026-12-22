@@ -3,7 +3,7 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
-## [0.2.0-clink.20] - Unreleased
+## [0.2.0-clink.20] - 2026-12-22
 
 ### New
 - Activities: trim a recorded activity's start or end, or cut a part out of the middle, with Trim activity on its map.
@@ -33,6 +33,11 @@ C-LINK betas, and to anyone who downloads them from the release page. Each secti
   answer.
 - Coach: workouts added to a plan keep their distance, and swim bests show on the best efforts card.
 - Watch: pairing says what went wrong instead of "The watch is busy", and Cancel stops it.
+- Watch: a sync with many new workouts no longer freezes the app.
+- Local mode: when the watch can't be reached, C-LINK says the COROS import is paused, with a button that switches to
+  Connected and brings your activities in.
+- Media: Error logs note when a music sign-in page fails to load or keeps reloading, so a report shows what happened.
+  Only the site's name and an error code are kept.
 - Resting heart rate, training load and recovery update from COROS again. COROS moved them to new tools on
   17 December.
 - COROS health reads the COROS server that holds your account, so European accounts get resting heart rate and

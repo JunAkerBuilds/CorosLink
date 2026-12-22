@@ -22,7 +22,7 @@ import { decodeHealth, defaultSleepProfile, encodeHealth, newWatchHealth, parseP
 import { applyChanges, type PendingChange } from "./watchSettings";
 import { BATTERY_HISTORY_DAYS, thinned, watchStateBody, type WatchState } from "./watchState";
 import { sendWeatherIfDue, type WeatherPlace } from "./weather";
-import { workoutItems } from "./workouts";
+import { readWorkouts, type MakeWorkouts, type WorkoutsResult } from "./workoutsJob";
 
 export interface SyncItemOut { collection: string; id: string; body: string }
 export interface SyncResult {
@@ -46,6 +46,8 @@ export interface SyncHost {
   describe: (info: DeviceInfo) => Record<string, unknown>;
   emit: (event: Record<string, unknown>) => void;
   now?: () => Date;
+  /** Turns the sport-record file into items; in a worker when the app runs. */
+  makeWorkouts?: MakeWorkouts;
 }
 
 const item = (collection: string, id: string, body: unknown): SyncItemOut => ({ collection, id, body: canonical(body) });
@@ -123,7 +125,7 @@ export async function sync(host: SyncHost, request: SyncRequest): Promise<SyncRe
 
   // Workouts: read only, never acknowledged, so the COROS app could still take every one later.
   const items: SyncItemOut[] = [];
-  let workoutCount = 0;
+  let made: WorkoutsResult | undefined;
   if (supports(info, "workouts")) {
     const stored = kept.read(kept.sportRecords);
     const file = await attempt("workouts", () => readSyncFile(session, SPORT_RECORDS, stored, (read, total) => {
@@ -131,15 +133,15 @@ export async function sync(host: SyncHost, request: SyncRequest): Promise<SyncRe
     }));
     if (file) {
       if (!stored || !stored.equals(file)) kept.write(kept.sportRecords, file);
-      const made = workoutItems(file, {
-        hasFit: (id) => kept.hasFit(id),
-        readFit: (id) => kept.read(kept.fitFile(id)),
-        writeFit: (id, bytes) => { try { kept.write(kept.fitFile(id), bytes); } catch { /* made again next time */ } },
-        details: kept.details(),
-      }, health.insights.fitness?.thresholdHR);
-      items.push(...made.items.map((i) => item(i.collection, i.id, i.body)));
-      try { kept.saveDetails(new Set(made.details)); } catch { /* sent again next time */ }
-      workoutCount = made.count;
+      const makeWorkouts = host.makeWorkouts ?? (async (r) => readWorkouts(r));
+      try {
+        made = await makeWorkouts({ file, folder: kept.folder, thresholdHR: health.insights.fitness?.thresholdHR }, host.isConnected);
+        items.push(...made.items);
+      } catch (error) {
+        problems.push(`workouts: ${message(error)}`);
+      }
+      // The watch can go while they are made; the FIT files made so far are kept for the next sync.
+      if (!host.isConnected()) throw new CorosError("The watch disconnected. Keep it nearby and reconnect.");
     }
   }
 
@@ -187,9 +189,11 @@ export async function sync(host: SyncHost, request: SyncRequest): Promise<SyncRe
   const training = watchTraining(health);
   items.push(item("watch.state", "me", { ...watchStateBody(state, now()), via: "computer", ...(training ? { training } : {}) }));
 
+  // Only now, with the items about to be handed back: a sync that failed on the way sends the details again.
+  if (made) { try { kept.saveDetails(new Set(made.details)); } catch { /* sent again next time */ } }
   return {
     items, applied: applied.applied, refused: applied.refused, problems,
-    watch: host.describe(info), workouts: workoutCount,
+    watch: host.describe(info), workouts: made?.count ?? 0,
     healthDays: health.insights.days.length, nights: health.insights.nights.length, weatherSent,
     satelliteFiles: assist?.files ?? 0, ...(assist?.coveredUntil !== undefined ? { satelliteUntil: assist.coveredUntil } : {}),
   };

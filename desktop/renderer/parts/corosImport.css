@@ -1,2 +1,4 @@
 /* Connections → COROS: the activities row (CorosImport.tsx). */
 .ci-sync { margin-left: 8px; height: 28px; }
+/* The import paused by Local mode, on Watch and Connections (ImportPaused.tsx). */
+.ci-paused { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; font-size: 13px; line-height: 19px; color: var(--soft); }

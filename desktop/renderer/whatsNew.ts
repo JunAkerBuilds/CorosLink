@@ -89,6 +89,8 @@ export const FIXES: string[] = [
   msg("Coach: OpenCode can be picked in setup"),
   msg("Strength workouts sent to COROS carry their muscle map"),
   msg("Watch: pairing says what went wrong, and Cancel stops it"),
+  msg("Watch: a sync with many new workouts no longer freezes the app"),
+  msg("Local mode: when the watch can't be reached, C-LINK says the COROS import is paused and lets you switch to Connected"),
   msg("Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK, and Reach from anywhere isn't available"),
 ];
 

@@ -10,6 +10,7 @@ import {
   AUTO_SYNC, autoSyncLabel, backUpWatchKey, cancelWatch, cancelWatchKeyRestore, chooseWatchKeyBackup, disconnectWatch, forgetWatchKey, restoreWatchKey, pairWatch, ringWatch, scanWatches, setAutoSync, stepLabel, syncWatch, unpairWatch,
   useMinute, useWatchLink, watchSignIn, whenSynced, WatchLinkProblem, type KeyFacts, type Region, type WatchStatus,
 } from "../watchLink";
+import { ImportPaused } from "./ImportPaused";
 import { LocalWatchSettings, WatchFacesCard, WeatherRow } from "./LocalWatchSettings";
 import { locale, msg, t, tx } from "@/lib/i18n";
 import "../pages/settings.css";
@@ -106,6 +107,7 @@ function LinkedPanel({ status }: { status: WatchStatus }) {
         </span>
       </div>
       {problem || status.problem ? <p className="lm-problem" role="alert">{problem ?? status.problem}</p> : null}
+      <ImportPaused />
       {signingIn ? <PairDialog keyOnly onClose={() => { setSigningIn(false); }} onKey={() => { setSigningIn(false); run(syncWatch); }} /> : null}
     </div>
   );

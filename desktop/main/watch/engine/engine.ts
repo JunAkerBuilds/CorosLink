@@ -15,6 +15,7 @@ import { mapReady, mapRemove, mapStart, mapTasks, storageCommand } from "./maps"
 import { readRoutesCommand, routeCancel, syncRouteCommand } from "./routes";
 import { sync } from "./sync";
 import { ringWatch } from "./watchData";
+import type { MakeWorkouts } from "./workoutsJob";
 import { applyChanges, settingsRead, setProfile, setSleep, setSwitch, type PendingChange } from "./watchSettings";
 import { sendWeatherIfDue, weatherPlace } from "./weather";
 
@@ -28,7 +29,8 @@ export class WatchEngine implements WatchDriver {
   /** Whether the watch's USB prompt is up: it sends usb-access-request every 5 s while it is, usb-access-closed when it goes. */
   private usbAsking = false;
 
-  constructor(start: BleSpawner, private readonly onEvent: (e: HelperEvent) => void, private readonly onLog: (line: string) => void = () => {}) {
+  constructor(start: BleSpawner, private readonly onEvent: (e: HelperEvent) => void, private readonly onLog: (line: string) => void = () => {},
+    private readonly makeWorkouts?: MakeWorkouts) {
     this.link = new BleLink(start, (line) => this.onLog(`clink-ble: ${line}`));
     this.link.onEvent = (e) => {
       if (e.event === "usb-access-request" || e.event === "usb-access-closed") {
@@ -105,7 +107,7 @@ export class WatchEngine implements WatchDriver {
         if (typeof fields.folder !== "string") throw new CorosError("No folder to keep the watch's files in.");
         const session = this.requireSession();
         return sync({
-          session, info: () => this.link.info, isConnected: () => this.link.isConnected, describe, emit: this.emit,
+          session, info: () => this.link.info, isConnected: () => this.link.isConnected, describe, emit: this.emit, makeWorkouts: this.makeWorkouts,
         }, {
           kept: new Kept(fields.folder),
           changes: Array.isArray(fields.changes) ? fields.changes as PendingChange[] : [],

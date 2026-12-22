@@ -24,8 +24,11 @@ export interface WorkoutItems {
   details: string[];
 }
 
-/** The `activity` and `activity.detail` items for the sport-record file `file`. A file that isn't one gives none. */
-export function workoutItems(file: Uint8Array, kept: KeptWorkouts, thresholdHR?: number): WorkoutItems {
+/**
+ * The `activity` and `activity.detail` items for the sport-record file `file`. A file that isn't one gives none. Slow
+ * for many new workouts, so the app runs it in a worker (workoutsJob.ts); `each` is called after each workout.
+ */
+export function workoutItems(file: Uint8Array, kept: KeptWorkouts, thresholdHR?: number, each?: () => void): WorkoutItems {
   const details = new Set(kept.details);
   let decoded: SportRecordFile;
   try {
@@ -36,25 +39,24 @@ export function workoutItems(file: Uint8Array, kept: KeptWorkouts, thresholdHR?:
   const detailItems: SyncItemBody[] = [];
   const summaries: ActivitySummary[] = [];
   for (const session of decoded.sessions) {
-    const summary = summaryActivity(workoutSummary(session));
-    summaries.push(summary);
-    // Already sent its detail and its FIT file is already on disk: no need to read the FIT file into memory.
-    if (details.has(summary.id) && kept.hasFit?.(session.watchActivityId)) continue;
-    let fit = kept.readFit(session.watchActivityId);
-    if (!fit) {
-      try {
-        const made = writeFit(session);
-        try { kept.writeFit(session.watchActivityId, made); } catch { /* kept next time, as the helper's try? */ }
-        fit = made;
-      } catch {
-        fit = null;
+    try {
+      const summary = summaryActivity(workoutSummary(session));
+      summaries.push(summary);
+      // Already sent its detail and its FIT file is already on disk: no need to read the FIT file into memory.
+      if (details.has(summary.id) && kept.hasFit?.(session.watchActivityId)) continue;
+      let fit = kept.readFit(session.watchActivityId);
+      if (!fit) {
+        fit = writeFit(session);
+        try { kept.writeFit(session.watchActivityId, fit); } catch { /* kept next time, as the helper's try? */ }
       }
+      if (details.has(summary.id)) continue;
+      const recording = recordingFromFit(fit);
+      if (!recording) continue;
+      detailItems.push({ collection: COLLECTION_ACTIVITY_DETAIL, id: summary.id, body: activityDetailBody(recording, summary.sport, thresholdHR) });
+      details.add(summary.id);
+    } catch { /* a session that can't be read leaves out its own detail only, and is tried again next time */ } finally {
+      each?.();
     }
-    if (details.has(summary.id) || !fit) continue;
-    const recording = recordingFromFit(fit);
-    if (!recording) continue;
-    detailItems.push({ collection: COLLECTION_ACTIVITY_DETAIL, id: summary.id, body: activityDetailBody(recording, summary.sport, thresholdHR) });
-    details.add(summary.id);
   }
   return { items: [...activityItems(summaries), ...detailItems], count: summaries.length, details: [...details].sort() };
 }

@@ -1,6 +1,8 @@
 {
   "Checking COROS…": "COROS wird geprüft…",
   "From the watch, in Local mode": "Von der Uhr, im lokalen Modus",
+  "COROS import is paused in Local mode.": "Der COROS-Import ist im lokalen Modus pausiert.",
+  "Switch to Connected": "Zu „Verbunden“ wechseln",
   "Not checked yet": "Noch nicht geprüft",
   "Checked {when}, {n} new": "Geprüft {when}, {n} neu",
   "Checked {when}": "Geprüft {when}",

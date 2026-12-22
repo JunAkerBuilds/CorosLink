@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { BrowserWindow, session, WebContentsView } from "electron";
 import { BUTTON_CSS, BUTTON_WORLD, buttonsScript, readClick } from "./youtubeButtons";
+import { followSignIn, isGoogleAccountPage, SignInLog } from "./signInLog";
 import type { Browse, Browser, BrowserView, SignIn, WebHost } from "./webHost";
 import { t } from "@/lib/i18n";
 
@@ -65,7 +66,7 @@ function followAgent(wc: Electron.WebContents) {
 /** How long YouTube stays open out of sight before it's closed. */
 const HIDDEN_FOR = 30_000;
 
-function browse(o: Browse, parent: () => BrowserWindow | null): Browser {
+function browse(o: Browse, parent: () => BrowserWindow | null, log: (line: string) => void): Browser {
   const host = parent();
   if (!host || host.isDestroyed()) throw new Error(t("The app's window isn't open."));
   const ses = sessionOf(o.partition);
@@ -127,6 +128,7 @@ function browse(o: Browse, parent: () => BrowserWindow | null): Browser {
   host.webContents.on("did-start-navigation", pageLeft);
   host.once("closed", close);
   followAgent(wc);
+  followSignIn(wc, new SignInLog(nameOf(o.partition), log, isGoogleAccountPage));
   void wc.loadURL(o.url, { userAgent: agentFor(o.url) });
   // Out of sight, YouTube stops: its video pauses and it's muted at once, and after a while it's closed altogether
   // (the YouTube tab opens it again where it was).
@@ -167,7 +169,11 @@ function browse(o: Browse, parent: () => BrowserWindow | null): Browser {
   };
 }
 
-export function electronWeb(parent: () => BrowserWindow | null): WebHost {
+/** What a session is called in Error logs: "persist:clink-ytmusic" is "ytmusic". */
+const nameOf = (partition: string) => partition.replace(/^persist:(clink-)?/, "");
+
+/** `log`: what the sign-in pages did, for Error logs (signInLog.ts). */
+export function electronWeb(parent: () => BrowserWindow | null, log: (line: string) => void = () => {}): WebHost {
   return {
     signIn: (o: SignIn) => new Promise((resolve) => {
       const ses = sessionOf(o.partition);
@@ -191,13 +197,15 @@ export function electronWeb(parent: () => BrowserWindow | null): WebHost {
       win.webContents.on("did-navigate", (_e, url) => { if (o.done?.(url)) finish(url); });
       win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       if (o.headers) hookHeaders(ses, { ...o.headers, then: () => finish("headers") });
-      win.on("closed", () => finish(null));
+      const pages = new SignInLog(nameOf(o.partition), log);
+      win.on("closed", () => { if (!settled) pages.closed(); finish(null); });
       followAgent(win.webContents);
+      followSignIn(win.webContents, pages);
       void win.loadURL(o.url, { userAgent: agentFor(o.url) });
     }),
     fetch: (partition, url, init) => sessionOf(partition).fetch(url, init),
     cookies: async (partition, url) => (await sessionOf(partition).cookies.get({ url })).map((c) => ({ name: c.name, value: c.value })),
-    browse: (o) => browse(o, parent),
+    browse: (o) => browse(o, parent, log),
     clear: async (partition) => {
       const s = sessionOf(partition);
       await s.clearStorageData();

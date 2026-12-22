@@ -65,6 +65,7 @@ import { applyLanguage } from "./language";
 import { t } from "@/lib/i18n";
 import { FirstRun } from "./setup";
 import { WatchEngine } from "./watch/engine/engine";
+import { workoutsInWorker } from "./watch/engine/workoutsJob";
 import { spawnBle } from "./watch/engine/transport";
 import { MapsService } from "./maps/service";
 import { LocalWatch } from "./watch/service";
@@ -616,7 +617,7 @@ void app.whenReady().then(async () => {
     sealer: keychain,
     secure: keychainSecure,
     localMode: () => settings.guard.localOnly(),
-    engine: existsSync(bleBinary) ? (onEvent, onLog) => new WatchEngine(spawnBle(bleBinary), onEvent, onLog) : null,
+    engine: existsSync(bleBinary) ? (onEvent, onLog) => new WatchEngine(spawnBle(bleBinary), onEvent, onLog, workoutsInWorker(path.join(__dirname, "watchWorkouts.cjs"))) : null,
     log: (line) => errors.add("app", line),
     // The watch asks this when it's plugged into a computer, as the COROS app's "Connect device to computer" does.
     usbAccess: async (signal) => {
@@ -760,7 +761,7 @@ void app.whenReady().then(async () => {
   });
   // Media: the music library on this computer and the watch as a USB drive (media/service.ts).
   const media = new MediaService(data, undefined, (line) => errors.add("app", line), {
-    web: electronWeb(() => window), sealer: keychain, appPath: app.getAppPath(), reveal: (file) => shell.showItemInFolder(file),
+    web: electronWeb(() => window, (line) => errors.add("app", line)), sealer: keychain, appPath: app.getAppPath(), reveal: (file) => shell.showItemInFolder(file),
     chooseFiles: async (extensions) => {
       const options = { title: t("Choose an audiobook"), buttonLabel: t("Choose"), properties: ["openFile" as const, "multiSelections" as const], filters: [{ name: t("Audiobooks"), extensions: [...extensions] }] };
       const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
