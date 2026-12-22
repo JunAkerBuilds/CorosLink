@@ -28,6 +28,14 @@ export type AgentDriver = (ask: AgentAsk) => Promise<AgentDone>;
 /** Calls that arrive this close together are handed to Coach as one round. */
 const SETTLE_MS = 120;
 
+/**
+ * Rounds an agent gets for one answer. Coach's look-ups are listed as read-only, so an agent that honours MCP's
+ * `readOnlyHint` (Claude Code) sends independent ones together, as one round. One that doesn't waits for each call's
+ * answer before its next, and every look-up is a round: Coach's usual 12 would leave too few to read and then put a
+ * card up. As many as an ACP agent may call tools before it is stopped (acp.ts MAX_TOOL_CALLS).
+ */
+export const AGENT_ROUNDS = 24;
+
 /** The conversation so far as one prompt: an agent starts fresh for every question. */
 export function promptFrom(messages: readonly ModelMessage[]): { prompt: string; files: CoachFile[] } {
   const last = messages[messages.length - 1];
@@ -70,7 +78,7 @@ export function agentModel(driver: AgentDriver): CoachModel {
       if (abort.signal.aborted) return Promise.resolve({ text: "Error: cancelled.", isError: true });
       if (state.noMoreTools) return Promise.resolve({ text: "Error: no more look-ups for this answer. Answer the athlete now with what you have.", isError: true });
       return new Promise((reply) => { state.held.push({ call: { id: `agent_${++n}`, name, input }, reply, handed: false }); state.wake(); });
-    });
+    }, undefined, request.lookUps);
     if (request.signal?.aborted) {
       state.bridge.close();
       throw new CoachModelError("unreachable", t("Stopped."));
@@ -95,6 +103,7 @@ export function agentModel(driver: AgentDriver): CoachModel {
   }
 
   return {
+    rounds: AGENT_ROUNDS,
     async turn(request: ModelRequest): Promise<ModelTurn> {
       if (request.signal?.aborted) { run?.cancel(); run = null; throw new CoachModelError("unreachable", t("Stopped.")); }
       const last = request.messages[request.messages.length - 1];

@@ -5,7 +5,7 @@ import { mockModel } from "@/server/coach/mockModel";
 import { workout as checkHubWorkout } from "@/server/hub/validate";
 import { fuelCard, kmSplits, planCheckCard, recapCard, routePath, todayCard, trendCard } from "./cards";
 import { athleteItems, dayLabel, familyOf, localParts, mondayOfDay, quoted, shiftDay, today, type Clock } from "./items";
-import { runCoach, type CoachEvent, type CoachModel, type ModelTurn } from "./loop";
+import { LAST_TOOLS_NOTE, runCoach, type CoachEvent, type CoachModel, type ModelTurn } from "./loop";
 import { parsePlanChange, planCard } from "./plan";
 import { blockNote, contextText, historyTurns, RULES, suggestionsFor } from "./prompt";
 import { MAX_STREAM_ROWS, trackOf, planEntries, profileText, readActivities, readActivity, readCalendar, readFuel, readHealth, readStreams, readStrength, readTraining, usualRange } from "./read";
@@ -607,6 +607,37 @@ describe("one answer, end to end with a scripted model", () => {
     expect(outcome.blocks).toEqual([{ kind: "text", text: "Here is what I have." }]);
     expect(outcome.tokens).toBe(180);
     expect(events.filter((e) => e.t === "text")).toHaveLength(0);
+  });
+  it("tells the model which tools only look things up: Coach's reads and lists and the host's own, not its cards", async () => {
+    let lookUps: ReadonlySet<string> | undefined;
+    const once: CoachModel = { async turn(request): Promise<ModelTurn> { lookUps = request.lookUps; return { content: [], text: "Fine.", calls: [], stop: "end", inputTokens: 0, outputTokens: 0 }; } };
+    const extra = { defs: [{ name: "queryPersonalRecords", description: "COROS", input_schema: { type: "object" as const, properties: {} } }], run: async () => ({ text: "" }) };
+    await runCoach({ model: once, rules: RULES, context: "", tools: ctx(), extra, emit: () => {}, history: historyTurns([{ id: "q", from: "you", text: "Hi" }]) });
+    expect(lookUps?.has("read_profile")).toBe(true);
+    expect(lookUps?.has("show_workout_recap")).toBe(false);
+    expect(lookUps?.has("queryPersonalRecords")).toBe(true);
+    expect(TOOLS.filter((d) => lookUps?.has(d.name)).every((d) => /^(read|list)_/.test(d.name))).toBe(true);
+    expect(TOOLS.filter((d) => /^(read|list)_/.test(d.name)).every((d) => lookUps?.has(d.name))).toBe(true);
+  });
+
+  it("gives a model the rounds it asks for, and says before its last turn with tools that it is the last", async () => {
+    // An agent hands Coach one look-up at a time: each is a round, so it asks for more than the usual 12.
+    let turns = 0;
+    const noted: number[] = [];
+    const agentLike: CoachModel = {
+      rounds: 24,
+      async turn(request): Promise<ModelTurn> {
+        turns += 1;
+        const last = request.messages[request.messages.length - 1];
+        if (Array.isArray(last.content) && JSON.stringify(last.content).includes(LAST_TOOLS_NOTE.slice(0, 40))) noted.push(turns);
+        const calls = request.allowTools ? [{ id: `c${turns}`, name: "read_profile", input: {} }] : [];
+        return { content: [], text: request.allowTools ? "" : "Here is what I have.", calls, stop: calls.length ? "tools" : "end", inputTokens: 0, outputTokens: 0 };
+      },
+    };
+    await ask("Loop", agentLike);
+    expect(turns).toBe(24);
+    // Told once, with the results it gets on turn 23: the last turn that can still call tools (24 has none).
+    expect(noted).toEqual([23]);
   });
   it("puts a failed card in the thread when a card never got made, and never runs a cut-off call", async () => {
     const stubborn: CoachModel = {

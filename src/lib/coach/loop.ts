@@ -29,13 +29,25 @@ export interface ModelRequest {
   tools: readonly ToolDef[];
   /** False on the last round: the model must answer in words. */
   allowTools: boolean;
+  /** The tools that only look things up (no card): an agent's bridge lists them as read-only, so it runs them together. */
+  lookUps?: ReadonlySet<string>;
   onText: (delta: string) => void;
   /** The model is reasoning before it writes (agents that say so: Antigravity, Gemini CLI, OpenCode). */
   onThinking?: () => void;
   signal?: AbortSignal;
 }
 
-export interface CoachModel { turn(request: ModelRequest): Promise<ModelTurn> }
+export interface CoachModel {
+  turn(request: ModelRequest): Promise<ModelTurn>;
+  /**
+   * Rounds this model gets for one answer when the run sets none (12). A round is what the model asks for at once;
+   * an agent (agent.ts) asks for more, in case it runs look-ups one after another even when they're marked read-only.
+   */
+  rounds?: number;
+}
+
+/** Added to the look-ups' results before the model's last turn that can call tools, so a card isn't left unmade. */
+export const LAST_TOOLS_NOTE = "(Coach: your next turn is the last one in this answer that can use tools; after it, every tool is refused. If you're making a card, make it in that turn.)";
 
 /** Tools a host app adds next to Coach's own (the desktop's MCP servers). Look-ups only: they make no cards. */
 export interface ExtraTools {
@@ -80,11 +92,12 @@ const paragraphs = (text: string): CoachBlock[] => text.split(/\n\s*\n/).map((p)
 const SHOWS = (name: string) => !name.startsWith("read_") && !name.startsWith("list_");
 
 export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
-  const maxRounds = run.maxRounds ?? 12, cap = run.tokenCap ?? 400_000;
+  const maxRounds = run.maxRounds ?? run.model.rounds ?? 12, cap = run.tokenCap ?? 400_000;
   const extraNames = new Set(run.extra?.defs.map((d) => d.name) ?? []);
   const offered = extraNames.size ? [...TOOLS, ...run.extra!.defs.filter((d) => !TOOLS.some((t) => t.name === d.name))] : TOOLS;
   const shows = (name: string) => !extraNames.has(name) && SHOWS(name);
   const words = (name: string) => { const w = TOOL_WORDS[name] ?? run.extra?.words?.[name]; return w === undefined ? undefined : t(w); };
+  const lookUps: ReadonlySet<string> = new Set(offered.filter((d) => !shows(d.name)).map((d) => d.name));
   const messages: ModelMessage[] = run.history.map((h) => ({ role: h.role, content: h.content }));
   const newest = messages[messages.length - 1];
   if (run.files?.length && newest?.role === "user" && typeof newest.content === "string") newest.content = withFiles(newest.content, run.files);
@@ -102,7 +115,7 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
     let streamed = false;
     reasoning = false;
     const turn = await run.model.turn({
-      rules: run.rules, context: run.context, messages, tools: offered, allowTools: !last, signal: run.signal,
+      rules: run.rules, context: run.context, messages, tools: offered, allowTools: !last, lookUps, signal: run.signal,
       onText: (delta) => { if (delta) { streamed = true; run.emit({ t: "text", delta }); } },
       onThinking: () => { if (!reasoning) { reasoning = true; working(true); } },
     });
@@ -152,6 +165,11 @@ export async function runCoach(run: CoachRun): Promise<CoachOutcome> {
       if ("source" in result && result.source && !sources.some((s) => s.title === result.source!.title && s.detail === result.source!.detail)) sources.push(result.source);
     }
     if (run.signal?.aborted) break;
+    // The next round is the last that can call tools: say so with these results.
+    if (round + 2 === maxRounds - 1 && results.length) {
+      const final = results[results.length - 1];
+      final.content = `${final.content}\n\n${LAST_TOOLS_NOTE}`;
+    }
     messages.push({ role: "user", content: results });
     working(true);
   }
