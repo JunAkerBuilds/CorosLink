@@ -152,6 +152,14 @@ describe("reading the schedule", () => {
     expect(toPlanned(blank)).toMatchObject({ totals: null, load: null });
   });
 
+  it("names COROS's own workouts on the calendar and in the library as COROS's apps do, not by their codes", () => {
+    const program = { ...buildProgram(tempo), idInPlan: "7", name: "W30041", overview: "W30181" };
+    const [entry] = parseSchedule({ entities: [{ happenDay: "20261118", idInPlan: "7" }], programs: [program] });
+    expect(entry.name).toBe("5K Pace Intervals (Intermediate)");
+    expect(toPlanned(entry).workout?.description).toMatch(/^This workout will help focus on your VO2 Max/);
+    expect(toSaved({ id: "9", name: "W30140", sportType: 4 })?.name).toBe("Upper Body (Dumbbells)");
+  });
+
   it("asks COROS for the range as YYYYMMDD", async () => {
     const fake = calendar();
     const found = await scheduled(fake.hub(), session, monday, friday);
