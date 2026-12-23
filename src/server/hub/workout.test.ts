@@ -4,7 +4,7 @@ import type { HubWorkout } from "@/data/hub";
 import { HubProblem } from "./errors";
 import type { Json, JsonObject } from "./json";
 import { hubTotals, hubWorkoutProblem } from "./rules";
-import { attachSources, buildProgram, readCatalog, readCatalogAnatomy, readProgram, toWeb } from "./workout";
+import { attachSources, buildProgram, corosWorkoutText, readCatalog, readCatalogAnatomy, readProgram, toWeb } from "./workout";
 
 const intervals: HubWorkout = {
   name: "6 × 800 m", sport: "run", description: "Track session", blocks: [
@@ -396,6 +396,27 @@ describe("writing a COROS program", () => {
     const program = buildProgram(heavy);
     Object.assign(rows(program)[0], { intensityValue: 120, intensityValueExtend: 120 });
     expect(readProgram(program)?.blocks[0].steps[0].intensity).toEqual({ kind: "weight", low: 120 });
+  });
+});
+
+describe("COROS's own workouts", () => {
+  // A copy of COROS's "Cadence Drills" in an athlete's library, as Training Hub lists it: its name and description are codes.
+  const official: JsonObject = { ...buildProgram(intervals), name: "W30074", overview: "W30212" };
+
+  it("read as the English text COROS's apps show, not as codes", () => {
+    const read = readProgram(official)!;
+    expect(read.name).toBe("Cadence Drills");
+    expect(read.description).toMatch(/^These drills can be performed before starting your run/);
+    // A code COROS has no text for, and a name that only has a code in it, stay as they are.
+    expect(corosWorkoutText("W99999")).toBe("W99999");
+    expect(corosWorkoutText("My W30074 run")).toBe("My W30074 run");
+  });
+
+  it("keep their codes when saved unchanged, and take the athlete's own words when changed", () => {
+    // Kept, COROS's apps go on showing the workout in the athlete's language.
+    expect(buildProgram(attachSources(roundTrip(official), official), official)).toMatchObject({ name: "W30074", overview: "W30212" });
+    const renamed = buildProgram(attachSources({ ...roundTrip(official), name: "My cadence drills" }, official), official);
+    expect(renamed).toMatchObject({ name: "My cadence drills", overview: "W30212" });
   });
 });
 
