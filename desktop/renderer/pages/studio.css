@@ -188,6 +188,8 @@
 
 /* ───────────── Editor frame ───────────── */
 .st-editor { height: 100vh; box-sizing: border-box; padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* Windows and Linux: the window buttons sit over the top-right corner; the editor starts below them, like .page. */
+[data-titlebar="overlay"] .st-editor { padding-top: 44px; }
 /* backdrop-filter makes the bar its own layer; without a z-index the panels below paint over its Download menu. */
 .st-top {
   position: relative; z-index: 30;
