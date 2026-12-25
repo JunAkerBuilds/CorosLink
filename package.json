@@ -1,6 +1,7 @@
 {
   "name": "clink-desktop",
   "productName": "C-LINK",
+  "desktopName": "clink.desktop",
   "version": "0.1.0",
   "private": true,
   "description": "C-LINK for the desktop: a local Electron app for COROS watches. Your data stays on this computer and your phone syncs straight to it.",
@@ -161,6 +162,10 @@
       "synopsis": "C-LINK: a local companion app for COROS watches",
       "syncDesktopName": true,
       "extraResources": [
+        {
+          "from": "build/icon.png",
+          "to": "icon.png"
+        },
         {
           "from": "native/ble/target/release/clink-ble",
           "to": "clink-ble"
