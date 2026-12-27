@@ -6,5 +6,7 @@
   "Checked {when}": "Đã kiểm tra {when}",
   "COROS signed you out. Sign in again on Connections.": "COROS đã đăng xuất bạn. Hãy đăng nhập lại ở mục Kết nối.",
   "Not allowed.": "Không được phép.",
-  "COROS didn't give a file for this activity.": "COROS không cung cấp file cho hoạt động này."
+  "COROS didn't give a file for this activity.": "COROS không cung cấp file cho hoạt động này.",
+  "COROS import is paused in Local mode.": "Nhập từ COROS đang tạm dừng ở Chế độ cục bộ.",
+  "Switch to Connected": "Chuyển sang chế độ Đã kết nối"
 }

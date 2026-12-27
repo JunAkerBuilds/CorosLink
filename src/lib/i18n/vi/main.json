@@ -713,5 +713,6 @@
   "That address redirected too many times.": "Địa chỉ đó chuyển hướng quá nhiều lần.",
   "That feed is too big.": "Feed đó quá lớn.",
   "A phone wants to connect": "Một điện thoại muốn kết nối",
-  "A phone signed in to your coroslink.com account is asking to reach this computer. Allow it on the Connections page if it's yours.": "Một điện thoại đã đăng nhập tài khoản coroslink.com của bạn đang yêu cầu truy cập máy tính này. Nếu đó là điện thoại của bạn, hãy cho phép ở trang Kết nối."
+  "A phone signed in to your coroslink.com account is asking to reach this computer. Allow it on the Connections page if it's yours.": "Một điện thoại đã đăng nhập tài khoản coroslink.com của bạn đang yêu cầu truy cập máy tính này. Nếu đó là điện thoại của bạn, hãy cho phép ở trang Kết nối.",
+  "{server} doesn't accept C-LINK yet, so it can't be connected.": "{server} chưa chấp nhận C-LINK nên không thể kết nối."
 }

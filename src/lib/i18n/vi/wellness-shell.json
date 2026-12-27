@@ -803,5 +803,7 @@
   "clock|Time": "Giờ",
   "body|Weight": "Cân nặng",
   "body|Height": "Chiều cao",
-  "Your password is hashed in this browser and sent to COROS through this app’s server. The hash stays on this computer, sealed with its keychain, so C-LINK can sign in again when COROS ends the session.": "Mật khẩu của bạn được băm trong trình duyệt này và gửi đến COROS qua máy chủ của ứng dụng. Giá trị băm được giữ trên máy tính này, bảo vệ bằng chuỗi khoá (keychain), để C-LINK có thể đăng nhập lại khi COROS kết thúc phiên."
+  "Your password is hashed in this browser and sent to COROS through this app’s server. The hash stays on this computer, sealed with its keychain, so C-LINK can sign in again when COROS ends the session.": "Mật khẩu của bạn được băm trong trình duyệt này và gửi đến COROS qua máy chủ của ứng dụng. Giá trị băm được giữ trên máy tính này, bảo vệ bằng chuỗi khoá (keychain), để C-LINK có thể đăng nhập lại khi COROS kết thúc phiên.",
+  "Latest night": "Đêm gần nhất",
+  "Latest night, {day}": "Đêm gần nhất, {day}"
 }
