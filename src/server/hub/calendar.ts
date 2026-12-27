@@ -5,7 +5,7 @@ import type { HubSession, TrainingHub } from "./client";
 import { HubMoveFailed, HubProblem, HubRefused } from "./errors";
 import { at, int, isObject, list, num, text, word, type Json, type JsonObject } from "./json";
 import { hubTotals, isClimb, sportOfCode, usesExercises } from "./rules";
-import { attachSources, buildProgram, readCatalog, readCatalogAnatomy, readProgram, toWeb, type Catalog, type SourcedWorkout, type Units } from "./workout";
+import { attachSources, buildProgram, corosWorkoutText, readCatalog, readCatalogAnatomy, readProgram, toWeb, type Catalog, type SourcedWorkout, type Units } from "./workout";
 import { t } from "@/lib/i18n";
 
 /** A workout on the COROS calendar as Training Hub lists it: the entry (`entity`) and its program. */
@@ -50,7 +50,7 @@ export function parseSchedule(raw: Json): ScheduledEntry[] {
     const program = isObject(found) ? found : {};
     result.push({
       planId: text(entity.planId) ?? "", idInPlan, planProgramId, day,
-      name: word(program.name) ?? word(entity.name) ?? "",
+      name: corosWorkoutText(word(program.name) ?? word(entity.name)) ?? "",
       sportCode: int(program.sportType ?? entity.sportType) ?? null, entity, program,
     });
   });
@@ -344,7 +344,7 @@ export function toSaved(program: Json): HubSavedWorkout | null {
   const { seconds, meters, sets } = programTotals(program);
   const summary = { seconds, meters, sets };
   return {
-    id, name: word(at(program, "name")) ?? "Workout", sportCode, sport: sportOfCode(sportCode ?? undefined),
+    id, name: corosWorkoutText(word(at(program, "name"))) ?? "Workout", sportCode, sport: sportOfCode(sportCode ?? undefined),
     hasSteps, workout, totals: workout ? hubTotals(workout) : summary,
   };
 }

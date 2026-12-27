@@ -8,6 +8,7 @@ import type {
   HubClimbSystem, HubExercise, HubHeartBasis, HubIntensity, HubSport, HubStepKind, HubStepTarget, HubStroke, HubWorkout, HubWorkoutBlock, HubWorkoutStep,
 } from "@/data/hub";
 import COROS_EXERCISES from "@/lib/corosExercises.json";
+import COROS_WORKOUTS from "@/lib/corosWorkouts.json";
 import { HubProblem } from "./errors";
 import { at, int, isObject, list, num, round, word, type Json, type JsonObject } from "./json";
 import {
@@ -218,7 +219,12 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
     program.poolLength = imperial ? 2286 : 2500;
     program.poolLengthUnit = imperial ? 4 : 2;
   }
-  program.name = prefixBytes(workout.name.trim(), 90);
+  // A name or description still as COROS's code reads keeps the code, so COROS's apps go on showing it in their language.
+  const kept = (key: "name" | "overview", shown: string): string | undefined => {
+    const own = word(source?.[key]);
+    return own !== undefined && corosWorkoutText(own) !== own && corosWorkoutText(own)?.trim() === shown ? own : undefined;
+  };
+  program.name = kept("name", workout.name.trim()) ?? prefixBytes(workout.name.trim(), 90);
   program.unit = imperial ? 1 : 0;
   program.sportType = SPORT_CODE[sport];
   program.pbVersion = pbVersion;
@@ -229,7 +235,7 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
   program.estimatedType = byDistance ? 6 : 0;
   program.targetType = byDistance ? 5 : 2;
   program.targetValue = byDistance ? totalDistance : totalTime;
-  program.overview = prefix(workout.description.trim(), 300);
+  program.overview = kept("overview", workout.description.trim()) ?? prefix(workout.description.trim(), 300);
   program.exerciseNum = exercises.length;
   program.totalSets = exercises.length;
   program.exercises = exercises;
@@ -508,7 +514,7 @@ export function readProgram(program: Json | undefined): SourcedWorkout | null {
   if (ordered.length === 0) return null;
   const pool = sport === "swim" ? num(at(program, "poolLength")) : undefined;
   return {
-    name: word(at(program, "name")) ?? "", sport, description: word(at(program, "overview")) ?? "",
+    name: corosWorkoutText(word(at(program, "name"))) ?? "", sport, description: corosWorkoutText(word(at(program, "overview"))) ?? "",
     blocks: ordered.map((entry) => entry.block), ...(system ? { gradeSystem: system } : {}),
     ...(pool !== undefined && pool > 0 ? { poolLength: pool / 100 } : {}),
   };
@@ -630,6 +636,16 @@ export function decodeIntensity(exercise: JsonObject, system: HubClimbSystem = "
 
 export function isCatalogCode(name: string): boolean {
   return /^[TS]\d+$/i.test(name);
+}
+
+/**
+ * A workout name or description as COROS's apps show it. COROS's own workouts are named and described by codes
+ * ("W30074", "W30212") its apps look up in their language table, and copies in an athlete's library or calendar keep
+ * them; a known code gives its English text, anything else is the value as it is.
+ */
+export function corosWorkoutText(value: string | undefined): string | undefined {
+  const code = value?.trim();
+  return code !== undefined && /^W\d+$/.test(code) ? (COROS_WORKOUTS as Record<string, string | undefined>)[code] ?? value : value;
 }
 
 /** The English name of a COROS library code ("T1016" → "Seated Dumbbell Shoulder Press"), as COROS's apps show it. */
