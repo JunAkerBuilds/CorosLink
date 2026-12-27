@@ -221,8 +221,8 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
   }
   // A name or description still as COROS's code reads keeps the code, so COROS's apps go on showing it in their language.
   const kept = (key: "name" | "overview", shown: string): string | undefined => {
-    const own = word(source?.[key]);
-    return own !== undefined && corosWorkoutText(own) !== own && corosWorkoutText(own)?.trim() === shown ? own : undefined;
+    const own = word(source?.[key]), read = key === "name" ? corosWorkoutText(own) : corosWorkoutNotes(own);
+    return own !== undefined && read !== own && read?.trim() === shown ? own : undefined;
   };
   program.name = kept("name", workout.name.trim()) ?? prefixBytes(workout.name.trim(), 90);
   program.unit = imperial ? 1 : 0;
@@ -235,7 +235,7 @@ export function buildProgram(workout: SourcedWorkout, source: JsonObject | null 
   program.estimatedType = byDistance ? 6 : 0;
   program.targetType = byDistance ? 5 : 2;
   program.targetValue = byDistance ? totalDistance : totalTime;
-  program.overview = kept("overview", workout.description.trim()) ?? prefix(workout.description.trim(), 300);
+  program.overview = kept("overview", workout.description.trim()) ?? prefix(workout.description.trim(), NOTES_MAX);
   program.exerciseNum = exercises.length;
   program.totalSets = exercises.length;
   program.exercises = exercises;
@@ -514,7 +514,7 @@ export function readProgram(program: Json | undefined): SourcedWorkout | null {
   if (ordered.length === 0) return null;
   const pool = sport === "swim" ? num(at(program, "poolLength")) : undefined;
   return {
-    name: corosWorkoutText(word(at(program, "name"))) ?? "", sport, description: corosWorkoutText(word(at(program, "overview"))) ?? "",
+    name: corosWorkoutText(word(at(program, "name"))) ?? "", sport, description: corosWorkoutNotes(word(at(program, "overview"))) ?? "",
     blocks: ordered.map((entry) => entry.block), ...(system ? { gradeSystem: system } : {}),
     ...(pool !== undefined && pool > 0 ? { poolLength: pool / 100 } : {}),
   };
@@ -646,6 +646,18 @@ export function isCatalogCode(name: string): boolean {
 export function corosWorkoutText(value: string | undefined): string | undefined {
   const code = value?.trim();
   return code !== undefined && /^W\d+$/.test(code) ? (COROS_WORKOUTS as Record<string, string | undefined>)[code] ?? value : value;
+}
+
+/** The longest description COROS takes from Training Hub. */
+const NOTES_MAX = 300;
+
+/**
+ * A workout's description as `corosWorkoutText` reads it, cut to what COROS takes. Some of COROS's own run past that,
+ * and the editors refuse to save a longer one, so opening such a workout would block saving it.
+ */
+function corosWorkoutNotes(value: string | undefined): string | undefined {
+  const full = corosWorkoutText(value);
+  return full === undefined || full === value || full.length <= NOTES_MAX ? full : prefix(full, NOTES_MAX - 1).trimEnd() + "…";
 }
 
 /** The English name of a COROS library code ("T1016" → "Seated Dumbbell Shoulder Press"), as COROS's apps show it. */

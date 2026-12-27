@@ -418,6 +418,15 @@ describe("COROS's own workouts", () => {
     const renamed = buildProgram(attachSources({ ...roundTrip(official), name: "My cadence drills" }, official), official);
     expect(renamed).toMatchObject({ name: "My cadence drills", overview: "W30212" });
   });
+
+  it("read a description longer than COROS takes cut to fit, so the workout can still be saved, and keep its code", () => {
+    const long = { ...official, overview: "W30282" };
+    expect(corosWorkoutText("W30282")!.length).toBeGreaterThan(300);
+    const read = readProgram(long)!;
+    expect(read.description.length).toBeLessThanOrEqual(300);
+    expect(read.description).toMatch(/^A proper warm-up .*…$/s);
+    expect(buildProgram(attachSources(roundTrip(long), long), long)).toMatchObject({ overview: "W30282" });
+  });
 });
 
 describe("the exercise catalog", () => {
