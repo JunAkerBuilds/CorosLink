@@ -35,6 +35,7 @@ const SHOWN: Record<string, { mono: string; hue: string; line: string; note: str
   gemini: { mono: "GE", hue: "blue", line: msg("Your own Gemini key"), note: "" },
   deepseek: { mono: "DS", hue: "blue", line: msg("Your own DeepSeek key"), note: "" },
   openrouter: { mono: "OR", hue: "iris", line: msg("Your own key, any model"), note: msg("Pick a model with tool calling.") },
+  trustedrouter: { mono: "TR", hue: "blue", line: msg("Your own key, any model"), note: msg("Pick a model with tool calling.") },
   qwen: { mono: "QW", hue: "iris", line: msg("Your own Qwen key"), note: "" },
   "qwen-cn": { mono: "QC", hue: "iris", line: msg("Your own Qwen key, China region"), note: "" },
   mimo: { mono: "MI", hue: "coral", line: msg("Your own Xiaomi MiMo key"), note: "" },

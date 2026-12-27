@@ -24,7 +24,7 @@ const CHECK = <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24"
 /** Each AI's tile colour in the menu. */
 const TONE: Record<string, string> = {
   chatgpt: "mint", openai: "mint", "claude-code": "orange", anthropic: "orange", "gemini-cli": "cyan", gemini: "cyan", antigravity: "cyan",
-  opencode: "violet", openrouter: "violet", deepseek: "cyan", local: "honey",
+  opencode: "violet", openrouter: "violet", trustedrouter: "cyan", deepseek: "cyan", local: "honey",
 };
 const Tile = ({ p }: { p: ProviderView }) => (
   <span aria-hidden="true" className="cai-tile" style={{ background: `color-mix(in srgb, var(--h-${TONE[p.id] ?? "mint"}) 16%, transparent)`, color: `var(--h-${TONE[p.id] ?? "mint"}-ink)` }}>

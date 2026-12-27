@@ -5,7 +5,7 @@ import { msg } from "@/lib/i18n";
 
 export type ProviderId =
   | "chatgpt" | "claude-code" | "gemini-cli" | "antigravity" | "opencode"
-  | "openai" | "anthropic" | "gemini" | "deepseek" | "openrouter" | "qwen" | "qwen-cn" | "mimo"
+  | "openai" | "anthropic" | "gemini" | "deepseek" | "openrouter" | "trustedrouter" | "qwen" | "qwen-cn" | "mimo"
   | "local";
 
 /** How the athlete gets in: an account sign-in, a pasted key, or a server on their own network. */
@@ -45,6 +45,7 @@ export const PROVIDERS: readonly Provider[] = [
   { id: "gemini", name: "Gemini", group: "key", keyHint: "AIza…", keyPage: "https://aistudio.google.com/apikey", preferred: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"] },
   { id: "deepseek", name: "DeepSeek", group: "key", base: "https://api.deepseek.com", keyHint: "sk-…", keyPage: "https://platform.deepseek.com/api_keys", preferred: ["deepseek-flash", "deepseek-v4-flash", "deepseek-chat"], usage: STREAM_USAGE },
   { id: "openrouter", name: "OpenRouter", group: "key", base: "https://openrouter.ai/api/v1", keyHint: "sk-or-…", keyPage: "https://openrouter.ai/keys", preferred: ["openrouter/auto"], usage: { usage: { include: true } } },
+  { id: "trustedrouter", name: "TrustedRouter", group: "key", base: "https://api.trustedrouter.com/v1", keyHint: "sk-tr-…", keyPage: "https://trustedrouter.com/console/api-keys?utm_source=c-link", preferred: ["trustedrouter/auto"], usage: STREAM_USAGE },
   { id: "qwen", name: "Qwen", group: "key", base: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", keyHint: "sk-…", preferred: ["qwen-plus"], usage: STREAM_USAGE },
   { id: "qwen-cn", name: "Qwen (China)", group: "key", base: "https://dashscope.aliyuncs.com/compatible-mode/v1", keyHint: "sk-…", preferred: ["qwen-plus"], usage: STREAM_USAGE },
   { id: "mimo", name: "Xiaomi MiMo", group: "key", base: "https://api.xiaomimimo.com/v1", keyHint: "sk-…", preferred: ["mimo-v2.5-pro"], usage: STREAM_USAGE },

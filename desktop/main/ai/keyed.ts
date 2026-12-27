@@ -1,6 +1,6 @@
-// The providers reached with a pasted key (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, Qwen, MiMo) or a
-// server on this computer (Ollama, LM Studio, anything OpenAI-compatible): their model lists, their Coach model,
-// and the check that a key really answers.
+// The providers reached with a pasted key (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, TrustedRouter, Qwen,
+// MiMo) or a server on this computer (Ollama, LM Studio, anything OpenAI-compatible): their model lists, their
+// Coach model, and the check that a key really answers.
 import Anthropic from "@anthropic-ai/sdk";
 import type { CoachModel } from "@/lib/coach/loop";
 import { answerOnce } from "@/server/ai/host";
@@ -51,10 +51,11 @@ export async function listModels(p: Provider, reach: Reach, fetchImpl: Fetch = (
     if (gemini) { let detail = ""; try { detail = String(((await response.json()) as { error?: { message?: string } }).error?.message ?? ""); } catch { /* none */ } throw geminiError(response.status, detail); }
     throw httpError(p, response.status);
   }
-  const body = (await response.json().catch(() => null)) as { data?: { id?: unknown }[]; models?: { name?: unknown; supportedGenerationMethods?: unknown }[] } | null;
+  const body = (await response.json().catch(() => null)) as { data?: { id?: unknown; architecture?: { output_modalities?: unknown } }[]; models?: { name?: unknown; supportedGenerationMethods?: unknown }[] } | null;
   const ids = gemini
     ? (body?.models ?? []).filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent")).map((m) => String(m.name ?? "").replace(/^models\//, "")).filter((id) => id && !retiredGemini(id))
-    : (body?.data ?? []).map((m) => (typeof m.id === "string" ? m.id : "")).filter(Boolean);
+    // A gateway's list says what each model answers with; picture, speech and embedding models are left out.
+    : (body?.data ?? []).filter((m) => { const out = m.architecture?.output_modalities; return !Array.isArray(out) || out.includes("text"); }).map((m) => (typeof m.id === "string" ? m.id : "")).filter(Boolean);
   return [...new Set(ids.filter(writesText))].sort();
 }
 
@@ -64,7 +65,7 @@ export function keyedModel(p: Provider, reach: Reach, model: string): CoachModel
   if (p.id === "gemini") return geminiModel(reach.key ?? "", model);
   return chatCompletionsModel({
     url: `${baseOf(p, reach)}/chat/completions`, key: reach.key, model, name: p.name,
-    tokensField: p.tokensField, extra: p.usage, ...(p.id === "openrouter" ? { headers: { "X-Title": "C-LINK" } } : {}),
+    tokensField: p.tokensField, extra: p.usage, ...(p.id === "openrouter" || p.id === "trustedrouter" ? { headers: { "X-Title": "C-LINK" } } : {}),
   });
 }
 

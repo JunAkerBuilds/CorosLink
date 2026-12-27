@@ -51,8 +51,8 @@ titles. The main process (`desktop/main/ai/service.ts`) is `hostAI` (`src/server
 `src/app/api` asks the picked provider; there is no other AI. Keys and sign-in tokens are kept encrypted with the OS keychain
 (`ai-secrets.bin`); the page never sees them.
 
-- **API key**: OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, Qwen, Xiaomi MiMo (`ai/keyed.ts`, `ai/gemini.ts`).
-  A key is checked by listing the models and getting one short answer.
+- **API key**: OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, TrustedRouter, Qwen, Xiaomi MiMo
+  (`ai/keyed.ts`, `ai/gemini.ts`). A key is checked by listing the models and getting one short answer.
 - **On this computer**: Ollama, LM Studio or any OpenAI-compatible server; plain http only on this computer or the
   local network.
 - **Sign in**: ChatGPT (the Codex sign-in, `ai/chatgpt.ts`), and programs the athlete installed and signed in to:
