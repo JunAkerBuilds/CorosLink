@@ -2,6 +2,7 @@
 // the top edge and the minimise, maximise and close buttons sit over it (titleBarOverlay), clear so the page's ground
 // shows through. The page tells this side its look, so the buttons stay readable, and asks for the app menu from the
 // ≡ button at the top of the sidebar. Answered at /api/desktop/window.
+import path from "node:path";
 import { Menu, type BrowserWindow, type BrowserWindowConstructorOptions } from "electron";
 
 /** The height of the strip the window buttons take; desktop.css keeps the page's drag strip the same. */
@@ -11,6 +12,12 @@ export const TITLEBAR_HEIGHT = 40;
 export const overlayFor = (dark: boolean) => ({ color: "#00000000", symbolColor: dark ? "#e9eeec" : "#1b2220", height: TITLEBAR_HEIGHT });
 
 export const windowBackground = (dark: boolean) => (dark ? "#151515" : "#f8f9f8");
+
+/** The window icon on Linux: the copy shipped beside the app's resources, or build/icon.png in development. */
+export function windowIcon(platform: NodeJS.Platform, packaged: boolean, resources: string, appPath: string): string | undefined {
+  if (platform !== "linux") return undefined;
+  return path.join(packaged ? resources : path.join(appPath, "build"), "icon.png");
+}
 
 /** The frame options for this platform: the Mac's inset buttons, or the overlay elsewhere. */
 export function frameOptions(platform: NodeJS.Platform, dark: boolean): BrowserWindowConstructorOptions {

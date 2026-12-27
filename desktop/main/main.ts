@@ -81,7 +81,7 @@ import { ActivityExport } from "./activities/exporter";
 import { formatInfo } from "./activities/exportFormats";
 import { smokeWatchmakerEngine } from "./smokeStudioWatchmaker";
 import { simulatedPacePro } from "./smokeActivityScreens";
-import { answerWindow, frameOptions, windowBackground } from "./windowChrome";
+import { answerWindow, frameOptions, windowBackground, windowIcon } from "./windowChrome";
 import { opensWindowOnActivate } from "./reopen";
 
 const ORIGIN = "clink://app";
@@ -226,6 +226,7 @@ async function serveFromDevServer(request: Request, pathname: string): Promise<R
 }
 
 function createWindow(): void {
+  const icon = windowIcon(process.platform, app.isPackaged, process.resourcesPath, app.getAppPath());
   window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -233,6 +234,8 @@ function createWindow(): void {
     minHeight: 640,
     show: false,
     backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
+    // Linux: the window's own icon (package.json desktopName ties the window to clink.desktop for the dock's icon).
+    ...(icon ? { icon } : {}),
     // The content runs up to the top edge: on a Mac with the window buttons inside the sidebar, elsewhere with them
     // over the page's top-right corner and no menu strip (windowChrome.ts; desktop.css makes the top strip draggable).
     ...frameOptions(process.platform, nativeTheme.shouldUseDarkColors),

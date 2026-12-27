@@ -22,6 +22,8 @@
 }
 [data-titlebar="overlay"] :is(a, button, input, select, textarea, [role="button"], [role="switch"], kbd) { -webkit-app-region: no-drag; app-region: no-drag; }
 [data-titlebar="overlay"] .page { padding-top: 44px; }
+/* Coach's columns fill the window: keep their top clear of the window buttons as well. */
+@media (min-width: 861px) { [data-titlebar="overlay"] .co-wrap { padding-top: 44px; } }
 @media (max-width: 860px) { [data-titlebar="overlay"] .rail { margin-top: 44px; } }
 
 /* Sample data on: a bright button at the top right, on every screen, that leaves sample view. It sits in the top
