@@ -1,0 +1,20 @@
+{
+  "{n} rides": "{n} bài đạp xe",
+  "{n} swims": "{n} buổi bơi",
+  "Same route": "Cùng lộ trình",
+  "Similar distance": "Quãng đường tương tự",
+  "{name} over time": "{name} theo thời gian",
+  "{n} times from {first} to {last}, faster higher": "{n} lần từ {first} đến {last}, càng cao càng nhanh",
+  "{value} m/beat": "{value} m/nhịp",
+  "Compare my {after} with the one on {before} on this route.": "So sánh buổi {after} của tôi với buổi ngày {before} trên lộ trình này.",
+  "Compare two": "So sánh hai",
+  "{hr} bpm": "{hr} bpm",
+  "this one": "buổi này",
+  "{chart}. Left and right arrows move the reading.": "{chart}. Dùng phím mũi tên trái và phải để di chuyển điểm đọc.",
+  "Metres per heartbeat, higher is better": "Số mét mỗi nhịp tim, càng cao càng tốt",
+  "Faster is higher": "Càng cao càng nhanh",
+  "The ones that matter": "Những chỉ số quan trọng",
+  "best": "tốt nhất",
+  "Charting the route": "Đang vẽ lộ trình",
+  "Same route over time": "Cùng lộ trình theo thời gian"
+}
