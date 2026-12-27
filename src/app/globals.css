@@ -741,7 +741,9 @@ textarea.field { height: auto; padding: 10px; font-weight: 500; resize: vertical
 @keyframes cl-bar-up { from { transform: scaleY(0); } }
 
 .rail { animation: cl-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-main > * { animation: cl-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* Not a <dialog>: the rise's `both` leaves a transform on it, which makes it the containing block of the fixed drop-down
+   menus inside, so they open off to the side, the dialog scrolls, and the scroll closes them. */
+main > :not(dialog) { animation: cl-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 main > :nth-child(1) { animation-delay: 0.08s; }
 main > :nth-child(2) { animation-delay: 0.16s; }
 main > :nth-child(3) { animation-delay: 0.24s; }
