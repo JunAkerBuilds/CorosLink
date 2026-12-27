@@ -248,22 +248,35 @@ struct Identity {
     serial: Option<String>,
 }
 
-/// Whether a subscribe failed the way a Windows request to an unpaired watch does (the Python helper's
+/// Whether a subscribe failed the way a request to an unpaired watch does (the Python helper's
 /// PAIRING_REQUIRED_CODES or "Access Denied"). btleplug reports the GATT status only, not the ATT code, so a
-/// protocol error counts too; Windows pairs only when it lists the watch as unpaired.
-#[cfg(target_os = "windows")]
+/// protocol error counts too; Windows and Linux pair only when the unpaired request asks for it.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn pairing_required(error: &btleplug::Error) -> bool {
     match error {
         btleplug::Error::PermissionDenied => true,
         btleplug::Error::NotSupported(text) => text == "ProtocolError",
-        btleplug::Error::Other(e) => pairing_refusal(&e.to_string()),
+        btleplug::Error::Other(e) => {
+            let text = e.to_string();
+            pairing_refusal(&text) || bluez_pairing_refusal(&text)
+        }
         _ => false,
     }
 }
 /// btleplug's WinRT subscribe failure text: `GattCommunicationStatus(2)` protocol error, `(3)` access denied.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 fn pairing_refusal(text: &str) -> bool {
     text.ends_with("GattCommunicationStatus(2)") || text.ends_with("GattCommunicationStatus(3)")
+}
+/// BlueZ reports an unpaired request that needs encryption as an ATT error (0x05 insufficient authentication,
+/// 0x0e insufficient authorization, 0x0f insufficient encryption) or as AuthenticationFailed / NotPermitted.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn bluez_pairing_refusal(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    ["authenticationfailed", "authentication failed", "insufficient authentication", "insufficient authorization",
+     "insufficient encryption", "not permitted", "notpermitted", "not authorized", "notauthorized",
+     "att error: 0x05", "att error: 0x0e", "att error: 0x0f"]
+        .iter().any(|needle| text.contains(needle))
 }
 
 /// Early return with an End.
@@ -294,8 +307,8 @@ pub struct Worker {
     interactive: InteractiveReceiver,
     /// Where a connect is (scan, connect, subscribe, pair, unpair), reported in a failed connect's `detail.step`.
     step: &'static str,
-    /// The last subscribe failed the way an unpaired request does (Windows pairs then).
-    #[cfg(target_os = "windows")]
+    /// The last subscribe failed the way an unpaired request does (Windows and Linux pair then).
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     pairing_required: bool,
     /// This connect removed a Windows pairing the watch no longer honours.
     stale_pairing_cleared: bool,
@@ -335,7 +348,7 @@ impl Worker {
             queued: 0,
             interactive: InteractiveReceiver::default(),
             step: "",
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             pairing_required: false,
             stale_pairing_cleared: false,
         }
@@ -933,29 +946,13 @@ impl Worker {
         done()
     }
 
-    /// One connection attempt: the link, its services, then `prepare`. BlueZ pairs first (as the Python helper's
-    /// bleak does with pair=True); Windows connects unpaired, like macOS, and pairs only when the watch refuses an
-    /// unpaired request.
+    /// One connection attempt: the link, its services, then `prepare`. Connects unpaired on every platform;
+    /// Windows and Linux pair only when the watch refuses an unpaired request (Linux through BlueZ's Device1.Pair).
     async fn open(&mut self, p: &Peripheral, deadline: Instant, identity: &Identity) -> Result<(), End> {
         self.step = "connect";
         self.notes = None;
-        #[cfg(target_os = "linux")]
-        {
-            self.step = "pair";
-            let path = format!("/org/bluez/{}", p.id());
-            let left = deadline.saturating_duration_since(Instant::now());
-            match tokio::time::timeout(left, tokio::task::spawn_blocking(move || pairing::pair(&path, left))).await {
-                Ok(Ok(Ok(()))) => {}
-                Ok(Ok(Err(reason))) => return Err(pairing_failed(text::PAIR_FAILED, site!(), "pairing", reason)),
-                _ => {
-                    debug("pairing timed out");
-                    return Err(timed_out(text::PAIR_FAILED, site!()));
-                }
-            }
-            self.step = "connect";
-        }
-        // On Linux always: btleplug's connect is what waits for BlueZ to resolve the services (Pair connects too,
-        // and BlueZ answers Connect on a connected, resolved device at once).
+        // On Linux always: btleplug's connect is what waits for BlueZ to resolve the services (BlueZ answers
+        // Connect on a connected, resolved device at once).
         if cfg!(target_os = "linux") || !p.is_connected().await.unwrap_or(false) {
             let left = deadline.saturating_duration_since(Instant::now());
             match tokio::time::timeout(left, p.connect()).await {
@@ -989,14 +986,25 @@ impl Worker {
             }
             return self.prepare(p, Instant::now() + Duration::from_secs(60), identity, false).await;
         }
+        #[cfg(target_os = "linux")]
+        if first.is_err() && self.pairing_required {
+            self.step = "pair";
+            let path = format!("/org/bluez/{}", p.id());
+            match tokio::time::timeout(Duration::from_secs(60), tokio::task::spawn_blocking(move || pairing::pair(&path, Duration::from_secs(60)))).await {
+                Ok(Ok(Ok(()))) => {}
+                Ok(Ok(Err(reason))) => return Err(pairing_failed(text::PAIR_FAILED, site!(), "pairing", reason)),
+                _ => return Err(timed_out(text::PAIR_FAILED, site!())),
+            }
+            return self.prepare(p, Instant::now() + Duration::from_secs(60), identity, false).await;
+        }
         first
     }
 
     /// Device Information, the identity check, and notifications on every channel. Repeated after pairing on
-    /// Windows, so channels already subscribed are left as they are.
+    /// Windows and Linux, so channels already subscribed are left as they are.
     async fn prepare(&mut self, p: &Peripheral, deadline: Instant, identity: &Identity, fresh: bool) -> Result<(), End> {
         self.step = "subscribe";
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
             self.pairing_required = false;
         }
@@ -1062,7 +1070,7 @@ impl Worker {
             match tokio::time::timeout(left, p.subscribe(&c)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => {
-                    #[cfg(target_os = "windows")]
+                    #[cfg(any(target_os = "windows", target_os = "linux"))]
                     {
                         self.pairing_required = pairing_required(&e);
                     }
@@ -1665,6 +1673,24 @@ mod tests {
         assert!(pairing_refusal("Windows UWP threw error on subscribe: GattCommunicationStatus(3)"), "access denied");
         assert!(pairing_refusal("Windows UWP threw error on subscribe: GattCommunicationStatus(2)"), "protocol error");
         assert!(!pairing_refusal("Windows UWP threw error on subscribe: GattCommunicationStatus(1)"), "unreachable");
+    }
+
+    #[test]
+    fn bluez_pairing_refusals() {
+        assert!(bluez_pairing_refusal("org.bluez.Error.AuthenticationFailed"), "BlueZ pairing error");
+        assert!(bluez_pairing_refusal("Operation failed with ATT error: 0x05 (Insufficient Authentication)"), "ATT auth");
+        assert!(bluez_pairing_refusal("Operation failed with ATT error: 0x0e (Insufficient Authorization)"), "ATT authz");
+        assert!(bluez_pairing_refusal("Operation failed with ATT error: 0x0f (Insufficient Encryption)"), "ATT encryption");
+        assert!(bluez_pairing_refusal("NotPermitted"), "BlueZ not permitted");
+        assert!(!bluez_pairing_refusal("le-connection-abort-by-local"), "connection aborted");
+        assert!(!bluez_pairing_refusal("Software caused connection abort"), "connection aborted");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_pairing_required_errors() {
+        assert!(pairing_required(&btleplug::Error::Other("Operation failed with ATT error: 0x05 (Insufficient Authentication)".into())));
+        assert!(!pairing_required(&btleplug::Error::NotConnected));
     }
 
     #[test]

@@ -34,7 +34,7 @@ three. CorosLink's users on every platform move to it through their normal updat
 | Operation | What it does |
 |---|---|
 | `scan` | 8 s scan, COROS watches only (`discoveredDevices`) |
-| `connect` | already-connected watch, then the remembered identity, then a scan; a same-named watch with another identity only with a matching serial number; Device Information + battery; notifications on all three channels. Linux: BlueZ pairs first (Device1.Pair, the desktop's agent). Windows: pairs (WinRT, Just Works) only when a subscribe is refused unpaired, and removes a Windows pairing the watch no longer honours, then retries once (`{"event":"stale bond cleared"}`, `detail.staleBondCleared`); a failed connect names its `detail.step` |
+| `connect` | already-connected watch, then the remembered identity, then a scan; a same-named watch with another identity only with a matching serial number; Device Information + battery; notifications on all three channels. Linux: connects unpaired first and pairs through BlueZ (Device1.Pair, the desktop's agent) only when a subscribe is refused unpaired. Windows: pairs (WinRT, Just Works) only when a subscribe is refused unpaired, and removes a Windows pairing the watch no longer honours, then retries once (`{"event":"stale bond cleared"}`, `detail.staleBondCleared`); a failed connect names its `detail.step` |
 | `status`, `refresh` | signal strength; battery |
 | `exchange` | one control request and its reply (SUM-checked, ≤ 4 KB) |
 | `exchangeFrames` | control frames written exactly as given (≤ 32, each ≤ the write size) and the SUM-checked reply for `opcode`; `timeoutMs` 60 s by default, at most 120 s (find-my-watch rings until a button is pressed) |
@@ -68,8 +68,9 @@ script spawns the helper. `CLINK_BLE_DEBUG=1` prints how many advertisers a scan
    the blocking connect bug fixed in 5f32137. Not yet tried: routes, music list/delete, phone notifications.
 2. **clink-ble on Windows and Linux** — written 2026-11-25, **never run**: Windows pairs (WinRT `DeviceInformation.Pairing`,
    `windows` crate) only when a subscribe is refused unpaired, and removes a Windows pairing the watch no longer
-   honours, then retries once (as `scripts/coros-system-ble.py`); Linux pairs through BlueZ (Device1.Pair) before
-   connecting, with the desktop's own pairing agent. Clippy is clean for both targets (Linux checked against a
+   honours, then retries once (as `scripts/coros-system-ble.py`); Linux connects unpaired first too, and falls back
+   to BlueZ pairing (Device1.Pair, with the desktop's own pairing agent) when a subscribe is refused unpaired.
+   Clippy is clean for both targets (Linux checked against a
    stub dbus, so linking is untried). btleplug only says "protocol error"/"access denied", not the ATT code, so
    Windows' "needs pairing" test is broader than the Python's. Next: the same real-watch run on each; CI builds the
    helper on each platform.
