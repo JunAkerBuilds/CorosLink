@@ -2,6 +2,7 @@
 // section optionally cut out. Pure, and the recorded items are never changed: a trim is an item of its own
 // (`activity.trim`, only the range), laid over the recording wherever it's read (the screens' view in engine.ts, Coach,
 // calendar sync, export). Removing that item gives the whole recording back.
+import { sampleClock, workoutClock } from "@/lib/recordingClock";
 import type { ActivityDetailBody, ActivityTrimBody, NativeActivity } from "./native";
 
 /** Portions to keep, as fractions (0–1) of the recording's own axis (distance or time), with an optional middle cut. */
@@ -61,7 +62,7 @@ function metresBetween(a: [number, number], b: [number, number]): number {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-function parseStreams(input: ActivityDetailBody["streams"] | undefined): StreamSet | null {
+function parseStreams(input: ActivityDetailBody["streams"] | undefined, durationS?: number): StreamSet | null {
   if (!input || !Array.isArray(input.x)) return null;
   const x = input.x;
   if (x.length < 2 || !x.every(finite) || !(x[x.length - 1] > x[0])) return null;
@@ -69,9 +70,14 @@ function parseStreams(input: ActivityDetailBody["streams"] | undefined): StreamS
   const axis: ActivityTrimAxis = input.axis === "time" ? "time" : "distance";
   const values: Record<string, (number | null)[]> = {};
   for (const [key, raw] of Object.entries(input as unknown as Record<string, unknown>)) {
-    if (key === "axis" || key === "x" || !Array.isArray(raw) || raw.length < x.length) continue;
+    if (key === "axis" || key === "x" || key === "elapsedS" || key === "timerS" || !Array.isArray(raw) || raw.length < x.length) continue;
     values[key] = raw.slice(0, x.length).map((v) => (finite(v) ? v : null));
   }
+  const elapsed = sampleClock(input.elapsedS, x.length);
+  if (elapsed) values.elapsedS = elapsed;
+  // Resolve any pause on the original timeline, before cutting out the evidence for it.
+  const timer = axis === "distance" ? workoutClock(input, x.length, durationS) : null;
+  if (timer) values.timerS = timer;
   return { axis, x: [...x], values };
 }
 
@@ -183,21 +189,23 @@ function trimStreams(streams: StreamSet, fractions: Fractions): StreamSet | null
     offset += v - u;
   }
   if (outX.length < 2 || !(outX[outX.length - 1] > outX[0])) return null;
-  if (outValues.elapsedS) outValues.elapsedS = closedClock(streams, fractions);
+  for (const key of ["elapsedS", "timerS"]) {
+    if (outValues[key]) outValues[key] = closedClock(streams, fractions, key);
+  }
   return { axis: streams.axis, x: outX, values: outValues };
 }
 
 /** The watch's clock over the kept parts, from 0 and closed up over a cut as the axis is; stops inside a part stay. */
-function closedClock(streams: StreamSet, fractions: Fractions): (number | null)[] {
-  const x = streams.x, x0 = x[0], span = x[x.length - 1] - x0, clock = streams.values.elapsedS;
+function closedClock(streams: StreamSet, fractions: Fractions, key: string): (number | null)[] {
+  const x = streams.x, x0 = x[0], span = x[x.length - 1] - x0, clock = streams.values[key];
   const interior = Math.max(EPS, span * 1e-10);
   const out: (number | null)[] = [];
   let offset = 0;
   for (const [fa, fb] of fractions.segments) {
     const u = x0 + span * fa, v = x0 + span * fb;
     if (!(v - u > EPS)) continue;
-    const begin = valueAt(streams, "elapsedS", u) ?? 0, end = valueAt(streams, "elapsedS", v) ?? begin;
-    const push = (value: number | null) => { out.push(value == null ? null : roundTo(offset + value - begin, 1)); };
+    const begin = valueAt(streams, key, u) ?? 0, end = valueAt(streams, key, v) ?? begin;
+    const push = (value: number | null) => { out.push(value == null ? null : roundTo(offset + value - begin, 6)); };
     push(begin);
     for (let i = 0; i < x.length; i++) if (x[i] > u + interior && x[i] < v - interior) push(clock[i] ?? null);
     push(end);
@@ -217,7 +225,9 @@ function filledSeries(values: readonly (number | null)[] | undefined, positiveOn
 }
 
 /** Time weight of each interval (sample i-1 → i) along the recording, in arbitrary units scaled later. */
-function timeWeights(x: readonly number[], speed: readonly (number | null)[] | undefined, axis: ActivityTrimAxis): number[] {
+function timeWeights({ x, values, axis }: StreamSet): number[] {
+  const { timerS, speedMps: speed } = values;
+  if (timerS) return timerS.map((t, i) => i ? Math.max(0, t! - timerS[i - 1]!) : 0);
   const out = new Array<number>(x.length).fill(0);
   if (axis === "time") {
     for (let i = 1; i < x.length; i++) out[i] = Math.max(0, x[i] - x[i - 1]);
@@ -322,7 +332,7 @@ function trimRoute(line: RouteLine, fractions: Fractions, axis: ActivityTrimAxis
 type LapRow = NonNullable<ActivityDetailBody["laps"]>[number];
 
 /** Clips a lap or step table to the kept parts of the recording and numbers the kept rows afresh. */
-function trimLaps(rows: readonly LapRow[] | undefined, axis: ActivityTrimAxis, fractions: Fractions): LapRow[] | undefined {
+function trimLaps(rows: readonly LapRow[] | undefined, axis: ActivityTrimAxis, fractions: Fractions, timerAt?: (f: number) => number): LapRow[] | undefined {
   if (!Array.isArray(rows)) return undefined;
   const usable = rows.filter((r): r is LapRow => r != null && finite(r.durationS));
   const sumOf = (key: "distanceM" | "durationS") => usable.reduce((s, r) => s + (finite(r[key]) && (r[key] as number) > 0 ? (r[key] as number) : 0), 0);
@@ -345,7 +355,11 @@ function trimLaps(rows: readonly LapRow[] | undefined, axis: ActivityTrimAxis, f
       if (!(part > 0)) continue;
       const next: LapRow = { ...row, n: out.length + 1 };
       if (finite(row.distanceM) && row.distanceM > 0) next.distanceM = round2(row.distanceM * part);
-      if (finite(row.durationS) && row.durationS > 0) next.durationS = round2(row.durationS * part);
+      if (finite(row.durationS) && row.durationS > 0) {
+        const full = timerAt ? timerAt(hi) - timerAt(lo) : 0;
+        const share = timerAt && full > 0 ? (timerAt(b) - timerAt(a)) / full : part;
+        next.durationS = round2(row.durationS * share);
+      }
       if (finite(row.elevationM)) next.elevationM = round2(row.elevationM * part);
       if (next.durationS > 0 || (next.distanceM != null && next.distanceM > 0)) out.push(next);
     }
@@ -472,12 +486,12 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
   const fractions = normalizeActivityTrim(trim);
   if (!fractions) return null;
 
-  const originalStreams = parseStreams(detail.streams);
+  const originalStreams = parseStreams(detail.streams, activity.durationSeconds);
   const originalRoute = parseRoute(detail.route);
   if (Array.isArray(detail.route) && detail.route.length > 0 && !originalRoute) return null;
   if (!originalStreams && !originalRoute) return null;
 
-  const origDuration = positive(activity.durationSeconds);
+  const origDuration = positive(originalStreams?.values.timerS?.at(-1)) ?? positive(activity.durationSeconds);
   const origDistance = positive(activity.distanceMeters);
   const durationRatio = (newDuration: number): number => (origDuration && origDuration > 0 ? newDuration / origDuration : 1);
   const distanceRatio = (newDistance: number | null): number => (origDistance && origDistance > 0 && newDistance != null ? newDistance / origDistance : 1);
@@ -500,7 +514,7 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
     const keptSpan = span * keptFraction;
     if (!(keptSpan > EPS)) return null;
 
-    const timeCurve = timeWeights(x, originalStreams.values.speedMps, streamAxis);
+    const timeCurve = timeWeights(originalStreams);
     const timeCum = cumulativeOf(timeCurve);
     const fullTimeWeight = timeCum[timeCum.length - 1];
     if (fullTimeWeight > 0) headShare = cumulativeAt(x, timeCum, x0 + span * headShare) / fullTimeWeight;
@@ -560,8 +574,11 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
   if (trimmedStreams && originalStreams) {
     const { x } = originalStreams;
     const clockAt = (fraction: number) => valueAt(originalStreams, "elapsedS", x[0] + (x[x.length - 1] - x[0]) * fraction);
+    const timerAt = originalStreams.values.timerS
+      ? (fraction: number) => valueAt(originalStreams, "timerS", x[0] + (x[x.length - 1] - x[0]) * fraction)!
+      : undefined;
     const values = trimmedStreams.values;
-    const rawWeights = timeWeights(trimmedStreams.x, values.speedMps, trimmedStreams.axis);
+    const rawWeights = timeWeights(trimmedStreams);
     const rawTotal = rawWeights.reduce((s, v) => s + v, 0);
     const intervals = Math.max(1, trimmedStreams.x.length - 1);
     const dt = rawWeights.map((w) => (rawTotal > 0 ? (w / rawTotal) * newDuration : newDuration / intervals));
@@ -600,8 +617,8 @@ export function trimActivity(activity: NativeActivity, detail: ActivityDetailBod
       ...detail,
       streams: streamsBody(trimmedStreams),
       ...(Array.isArray(detail.zones) ? { zones: trimZones(detail.zones, values.hr, dt, newDuration, origDuration) } : {}),
-      ...(Array.isArray(detail.laps) ? { laps: trimLaps(detail.laps, axis, fractions) } : {}),
-      ...(Array.isArray(detail.steps) ? { steps: trimLaps(detail.steps, axis, fractions) } : {}),
+      ...(Array.isArray(detail.laps) ? { laps: trimLaps(detail.laps, axis, fractions, timerAt) } : {}),
+      ...(Array.isArray(detail.steps) ? { steps: trimLaps(detail.steps, axis, fractions, timerAt) } : {}),
       ...(Array.isArray(detail.lengths) ? { lengths: trimLengths(detail.lengths, axis, fractions, origDuration, clockAt) } : {}),
       ...(nextRoute ? { route: nextRoute } : {}),
     };
@@ -649,7 +666,7 @@ export function readTrim(body: unknown): ActivityTrimBody | null {
 function rangeOn(streams: StreamSet | null, trim: ActivityTrimBody): ActivityTrimRange {
   if (!streams || streams.axis === trim.axis) return trim;
   const { x, values, axis } = streams;
-  const covered = cumulativeOf(axis === "distance" ? timeWeights(x, values.speedMps, axis) : distanceWeights(x, values.speedMps));
+  const covered = cumulativeOf(axis === "distance" ? timeWeights(streams) : distanceWeights(x, values.speedMps));
   const total = covered[covered.length - 1], span = x[x.length - 1] - x[0];
   if (!(total > 0)) return trim;
   const place = (f: number): number => {
@@ -684,7 +701,7 @@ export function withTrim(activity: NativeActivity, detail: ActivityDetailBody | 
   const had = shown.get(body);
   if (had && had.activity === activity && had.detail === detail) return had.out;
   const trim = readTrim(body);
-  const made = trim ? trimActivity(activity, detail, rangeOn(parseStreams(detail.streams), trim)) : null;
+  const made = trim ? trimActivity(activity, detail, rangeOn(parseStreams(detail.streams, activity.durationSeconds), trim)) : null;
   // Below every version the store gives out.
   const out = made ? { activity: made.activity, detail: made.detail, version: -(++stamp) } : null;
   if (out) recordings.set(out.activity, activity);

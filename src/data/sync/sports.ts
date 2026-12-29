@@ -1,6 +1,7 @@
 // Synced items → the Sports hub and each sport's page. Pure: plain bodies and `now` in, the
 // screens' types out. Headlines and section names follow the phone (SportFindings.swift, SwimFindings.swift,
 // SportPages.swift); the numbers come from src/lib/sports.ts.
+import { workoutClock } from "@/lib/recordingClock";
 import { climbOf, supportsElevation } from "@/lib/activityElevation";
 import type {
   Bar, BarChart, Chip, Figure, HoursWeek, HubCard, HubRing, LineChart, Missing, PowerTile, RecentSession, RidePage, RunPage, SplitShare, SportPage, Sports, SportsHub, Standout, SwimPage, Tile,
@@ -117,7 +118,7 @@ export function actFromNative(n: NativeActivity): SportAct | null {
 }
 
 /**
- * An activity's recording over time. One recorded along distance gets its seconds from its speed, or spread evenly
+ * An activity's recording over time. A distance recording without a clock gets its seconds from its speed, or spread evenly
  * over the activity's time when it has none.
  */
 export function recordingFrom(act: SportAct, body: ActivityDetailBody): Recording | null {
@@ -126,8 +127,9 @@ export function recordingFrom(act: SportAct, body: ActivityDetailBody): Recordin
   const n = s.x.length;
   const same = (v: number[] | undefined) => (Array.isArray(v) && v.length === n ? v : undefined);
   const speed = same(s.speedMps);
+  const clock = s.axis === "time" ? s.x : workoutClock(s, n, act.seconds);
   let t: number[];
-  if (s.axis === "time") t = s.x;
+  if (clock) t = clock;
   else if (speed) {
     t = [0];
     for (let i = 1; i < n; i++) {

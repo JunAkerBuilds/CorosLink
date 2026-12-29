@@ -1,5 +1,6 @@
 // The maths of Compare: two to four activities side by side. Pure: activities, tracks and sets in, numbers out.
 // The screen (components/activities/compare) only draws what comes from here.
+import { timeAtDistance } from "@/lib/recordingClock";
 import type { StrengthExercise, StrengthSet } from "@/data/activities";
 import { parseStart } from "@/lib/activities";
 import { exerciseOneRepMax, flatMetres, gradeFactor, setVolume, topSetIndex, valueAt, type SwimSet } from "@/lib/activityDetail";
@@ -92,7 +93,7 @@ export function within(a: number | null | undefined, b: number | null | undefine
  */
 export function flatPace(c: Course, elevation: readonly number[] | null | undefined, fromM: number, toM: number): number | null {
   if (!(toM > fromM)) return null;
-  const time = valueAt(c.dist, c.time, toM) - valueAt(c.dist, c.time, fromM);
+  const time = timeAtDistance(c.dist, c.time, toM) - timeAtDistance(c.dist, c.time, fromM);
   const metres = elevation && elevation.length === c.dist.length ? flatMetres(c.dist, elevation, fromM, toM) : toM - fromM;
   return time > 0 && metres > 0 ? time / metres : null;
 }
@@ -123,7 +124,7 @@ export function meanByPart(c: Course, values: readonly number[], parts: number):
 /** How much slower the second half was than the first, on the moving clock: 0.108 is 10.8% slower. */
 export function secondHalfFade(c: Course): number | null {
   const half = lastOf(c.dist) / 2;
-  const first = valueAt(c.dist, c.time, half), second = lastOf(c.time) - first;
+  const first = timeAtDistance(c.dist, c.time, half), second = lastOf(c.time) - first;
   return half > 0 && first > 0 && second > 0 ? second / first - 1 : null;
 }
 
@@ -212,7 +213,7 @@ export function aheadBehind(now: Course, was: Course, points = 121): { at: numbe
   for (let k = 0; k < points; k++) {
     const d = (end * k) / (points - 1);
     at.push(d);
-    gap.push(valueAt(was.dist, was.time, d) - valueAt(now.dist, now.time, d));
+    gap.push(timeAtDistance(was.dist, was.time, d) - timeAtDistance(now.dist, now.time, d));
   }
   return { at, gap };
 }
@@ -224,7 +225,7 @@ export function raceAt(now: Course, was: Course, seconds: number): { now: number
 }
 
 /** The seconds the stretch from `fromM` to `toM` took. */
-export const spanSeconds = (c: Course, fromM: number, toM: number): number => valueAt(c.dist, c.time, toM) - valueAt(c.dist, c.time, fromM);
+export const spanSeconds = (c: Course, fromM: number, toM: number): number => timeAtDistance(c.dist, c.time, toM) - timeAtDistance(c.dist, c.time, fromM);
 
 /* ───────────── Best power ───────────── */
 

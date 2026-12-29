@@ -6,7 +6,7 @@
 // MARK: FIT decoding
 
 /** FIT's message numbers read here. */
-export const FIT_RECORD = 20, FIT_LAP = 19, FIT_SESSION = 18, FIT_LENGTH = 101, FIT_SET = 225, FIT_WORKOUT_STEP = 27;
+export const FIT_RECORD = 20, FIT_EVENT = 21, FIT_LAP = 19, FIT_SESSION = 18, FIT_LENGTH = 101, FIT_SET = 225, FIT_WORKOUT_STEP = 27;
 
 export interface FitMessage {
   global: number;
@@ -148,6 +148,8 @@ export function fitMessages(data: Uint8Array, types: Set<number>): FitMessage[] 
 export interface RecordingSample {
   /** Seconds since the first sample, pauses included. */
   elapsed: number;
+  /** Time on the running timer, when the FIT contains pauses. */
+  timer?: number;
   /** Metres from the start, as the watch measured it. */
   distance?: number;
   latitude?: number;
@@ -283,9 +285,46 @@ function firstLengthStart(messages: FitMessage[]): number | undefined {
   return starts.length ? Math.min(...starts) : undefined;
 }
 
+/** Resolve timer events before thinning the recording. A stationary sample alone is not a pause.
+ * FIT timestamps are whole seconds; the session total keeps the fractional timer seconds. */
+function readTimer(messages: FitMessage[], samples: RecordingSample[], first: number, lastLap?: RecordingLap): void {
+  if (samples.length < 2) return;
+  const events = messages.filter((m) => m.global === FIT_EVENT && m.fields.get(0) === 0 && m.timestamp !== undefined)
+    .sort((a, b) => a.timestamp! - b.timestamp!);
+  const elapsed = samples[samples.length - 1].elapsed;
+  const sessions = messages.filter((m) => m.global === FIT_SESSION);
+  const total = sessions.length === 1 ? (sessions[0].fields.get(8) ?? 0) / 1000 : 0;
+  let pausedAt: number | undefined, paused = 0, index = 0;
+  const timer = samples.map(({ elapsed: t }) => {
+    while (index < events.length && events[index].timestamp! <= first + t) {
+      const event = events[index++], at = Math.max(0, event.timestamp! - first), type = event.fields.get(1);
+      if (type === 0 && pausedAt !== undefined) {
+        paused += at - pausedAt;
+        pausedAt = undefined;
+      } else if (type === 1 || type === 4 || type === 8 || type === 9) pausedAt ??= at;
+    }
+    return (pausedAt ?? t) - paused;
+  });
+  const end = timer[timer.length - 1];
+  if (!(end > 0)) return;
+  if (end === elapsed) {
+    // Some structured workouts keep recording after the last timed lap. Only clip that tail when
+    // both the lap end and the session timer place the finish there.
+    if (total > 0 && total < elapsed && lastLap && Math.abs(lastLap.start + (lastLap.elapsed ?? lastLap.seconds) - total) <= 1) {
+      for (const s of samples) s.timer = Math.min(s.elapsed, total);
+    }
+    return;
+  }
+  // Recover the session's fractional seconds within the rounding error of the event timestamps.
+  // Shorten the pauses for a longer timer, or the running intervals for a shorter timer.
+  const target = total > 0 && total <= elapsed && Math.abs(total - end) <= events.length ? total : end;
+  const running = Math.min(1, target / end), stopped = Math.max(0, (target - end) / (elapsed - end));
+  for (let i = 0; i < samples.length; i++) samples[i].timer = timer[i] * running + (samples[i].elapsed - timer[i]) * stopped;
+}
+
 /** From a FIT activity file; null when it holds no samples. */
 export function recordingFromFit(data: Uint8Array): ActivityRecording | null {
-  const messages = fitMessages(data, new Set([FIT_RECORD, FIT_LAP, FIT_SESSION, FIT_LENGTH, FIT_SET, FIT_WORKOUT_STEP]));
+  const messages = fitMessages(data, new Set([FIT_RECORD, FIT_EVENT, FIT_LAP, FIT_SESSION, FIT_LENGTH, FIT_SET, FIT_WORKOUT_STEP]));
   const records = messages.filter((m) => m.global === FIT_RECORD && m.timestamp !== undefined);
   const first = records[0]?.timestamp ?? firstLengthStart(messages);
   if (first === undefined) return null;
@@ -325,6 +364,7 @@ export function recordingFromFit(data: Uint8Array): ActivityRecording | null {
       verticalOscillation: double(f(77), 10), groundContact: double(f(79), 10), stepLength: double(f(120), 10),
     }];
   });
+  readTimer(messages, samples, first, laps.at(-1));
   const recording = makeRecording(samples, laps);
   const sets = setsFrom(messages, first);
   if (sets.length) recording.sets = sets;

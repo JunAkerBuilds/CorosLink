@@ -5,7 +5,7 @@
 // one stored stream (≤ 600 samples) per activity once, so a call over thousands of activities stays cheap.
 // Names the athlete typed go through `quoted`.
 import { climbOf } from "@/lib/activityElevation";
-import type { NativeActivity } from "@/data/sync/native";
+import type { ActivityDetailBody, NativeActivity } from "@/data/sync/native";
 import { clock as clockText } from "@/lib/format";
 import { metresBetween as metres, overlapWith, routeOverlap } from "@/lib/routeMatch";
 import { activityRange, findActivity, metricSeries, speedWords, trackOf, type HealthMetric, type Track } from "./read";
@@ -126,6 +126,21 @@ export function decoupling(t: Track, usePower: boolean, minSpeed: number): { pct
 
 interface Split { end: number; metres: number; seconds: number; hr: number }
 
+/** Watch laps only stand in for splits when the lap length matches the requested unit. */
+export function recordedSplits(laps: ActivityDetailBody["laps"], every: number): Split[] | null {
+  if (!laps?.length || !(every > 0)) return null;
+  const whole = (m: number) => Math.abs(m - every) <= Math.min(50, every * 0.05);
+  const out: Split[] = [];
+  for (const [i, lap] of laps.entries()) {
+    const m = lap.distanceM;
+    if (!finite(m) || !finite(lap.durationS) || !(lap.durationS > 0)) return null;
+    if (whole(m)) out.push({ end: (i + 1) * every, metres: every, seconds: lap.durationS, hr: lap.avgHr ?? NaN });
+    else if (!i || i !== laps.length - 1 || m > every) return null;
+    else if (m >= every * 0.3) out.push({ end: i * every + m, metres: m, seconds: lap.durationS, hr: lap.avgHr ?? NaN });
+  }
+  return out;
+}
+
 /** Time and heart rate for every `every` metres along a track; a last part of at least 30% of `every` is kept. */
 export function splitsOf(t: Track, every: number): Split[] {
   const out: Split[] = [];
@@ -220,7 +235,11 @@ export function readComparison(items: AthleteItems, clock: Clock, ids: unknown, 
   }
 
   const every = Math.max(0.05, finite(input.split_km) ? input.split_km : SPLIT_KM[fam]) * 1000;
-  const splits = tracks.map((t) => (t ? splitsOf(t, every) : null));
+  const splits = tracks.map((t, i) => {
+    const recorded = recordedSplits(items.details[list[i].id]?.laps, every);
+    const estimated = t ? splitsOf(t, every) : null;
+    return recorded?.map((row, j) => finite(row.hr) ? row : { ...row, hr: estimated?.[j]?.hr ?? NaN }) ?? estimated;
+  });
   const rows = Math.max(0, ...splits.map((s) => s?.length ?? 0));
   const noStreams = list.map((_, i) => (splits[i]?.length ? "" : LETTERS[i])).filter(Boolean);
   if (!rows) out.push("None of them has stored streams, so there are no splits; read_training activity gives each one's laps.");
@@ -619,10 +638,10 @@ export function effortsIn(items: AthleteItems, list: readonly NativeActivity[], 
   let searched = 0, powered = false, spacing = 0;
   for (const a of list) {
     // Timed by the watch's clock, stops included, as COROS and Strava time a best effort.
-    const t = trackOf(items, a, true);
+    const t = trackOf(items, a, "elapsed");
     if (!t) continue;
     // Power is over moving time: across a stop the clock would stretch one reading over the whole wait.
-    const riding = t.power ? trackOf(items, a) ?? t : t, power = prefixes(riding);
+    const riding = t.power ? trackOf(items, a, "moving") ?? t : t, power = prefixes(riding);
     const pre = { ...prefixes(t), pwOf: power.pwOf };
     if (pre.m < 2) continue;
     searched++;

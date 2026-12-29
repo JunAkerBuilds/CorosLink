@@ -1,6 +1,7 @@
 "use client";
 // Compare on foot (runs, walks, hikes): ahead or behind, racing the earlier one round the route, splits, the charts,
 // the zones and running form. The charts and zones are shared with rides.
+import { timeAtDistance } from "@/lib/recordingClock";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui";
 import type { ActivityDetail, RoutePoint, Streams, ZoneTime } from "@/data/activities";
@@ -249,7 +250,7 @@ export function ChartsCard({ p, ca, cb, title, elevation, style }: { p: Pair; ca
   const [index, setIndex] = useState(Math.round(K * 0.65));
   if (!axis || rows.length === 0) return null;
   const x = axis.at[index] ?? 0;
-  const gap = axis.by === "distance" && ca && cb ? valueAt(cb.dist, cb.time, x) - valueAt(ca.dist, ca.time, x) : null;
+  const gap = axis.by === "distance" && ca && cb ? timeAtDistance(cb.dist, cb.time, x) - timeAtDistance(ca.dist, ca.time, x) : null;
   const where = axis.by === "distance" ? placeText(x) : clock(Math.round(x));
   const end = lastValue(axis.at);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => (axis.by === "distance" ? distanceIn(end * f).toFixed(f === 0 ? 0 : 1) : clock(Math.round(end * f))));

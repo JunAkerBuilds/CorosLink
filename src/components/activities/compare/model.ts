@@ -57,9 +57,8 @@ export const secondsText = (s: number): string => (Math.abs(s) < 59.5 ? `${Math.
 export type CourseTrack = Track & Course & { dist: number[] };
 
 /**
- * A track to race, split and chart by, with the distance it covered; null without distance. Its clock is moving time
- * (stops at lights and auto-pauses count nothing) ending on the activity's own time, so the splits, the race and the
- * gap add up to the time the headline shows. A distance recording's clock already is.
+ * A track to race, split and chart by, with the distance it covered; null without distance. Distance recordings already
+ * have the workout clock. Only convert a time-axis recording to moving time here.
  */
 export function courseOf(detail: ActivityDetail): CourseTrack | null {
   const { streams, activity: a } = detail;

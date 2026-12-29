@@ -222,6 +222,8 @@ export interface ActivityDetailBody {
      * the FIT files read on this computer (phones don't send it yet). Best efforts are timed by it, as COROS times them.
      */
     elapsedS?: number[];
+    /** Workout seconds at each distance sample when the FIT file distinguishes the timer from elapsed time. */
+    timerS?: number[];
   };
   /** `[latitude, longitude]` pairs. */
   route?: [number, number][];

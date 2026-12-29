@@ -9,7 +9,7 @@ import { calendarDayKey } from "@/data/sync/native";
 import { swimFromBody } from "@/data/sync/activities";
 import { SWIM_REST_S, swimNumbers, swimSets, type SwimSet } from "@/lib/activityDetail";
 import type { SavedWorkout } from "@/data/workouts";
-import { clockAlong } from "@/lib/bestEfforts";
+import { sampleClock, workoutClock } from "@/lib/recordingClock";
 import { clock as clockText } from "@/lib/format";
 import { timesFromDistance } from "@/lib/bestEfforts";
 import type { Sport } from "@/lib/workout";
@@ -255,12 +255,8 @@ export interface Track {
   speed?: number[]; hr?: number[]; cadence?: number[]; power?: number[]; elevation?: number[];
 }
 
-/**
- * The track an activity's stored streams give, or null with fewer than two samples. Time along a distance axis is the
- * moving time the speed gives; with `clock`, the watch's own clock where the recording carries it (`elapsedS`, stops
- * included), as best efforts are timed.
- */
-export function trackOf(items: AthleteItems, activity: NativeActivity, clock = false): Track | null {
+/** Workout time for analysis, elapsed time for distance records, moving time for best power. */
+export function trackOf(items: AthleteItems, activity: NativeActivity, clock: "workout" | "elapsed" | "moving" = "workout"): Track | null {
   const s = items.details[activity.id]?.streams;
   const n = s?.x?.length ?? 0;
   if (!s || n < 2) return null;
@@ -268,13 +264,18 @@ export function trackOf(items: AthleteItems, activity: NativeActivity, clock = f
   const dist: number[] = new Array(n), time: number[] = new Array(n);
   dist[0] = s.axis === "distance" ? s.x[0] : 0;
   time[0] = s.axis === "time" ? s.x[0] : 0;
-  // Distance recordings derive time from speed; a stopped sample keeps the last moving speed instead of NaN forever.
-  const movingTimes = s.axis === "distance" && s.speedMps ? timesFromDistance(s.x, s.speedMps, 0.2) : null;
+  let times: number[] | null = null;
+  if (s.axis === "distance") {
+    if (clock === "elapsed") times = sampleClock(s.elapsedS, n);
+    if (clock === "workout") times = workoutClock(s, n, activity.durationSeconds);
+    // Keep best power on moving time, so one reading cannot stand for a long stationary rest.
+    if (!times && s.speedMps) times = timesFromDistance(s.x, s.speedMps, 0.2);
+  }
   for (let i = 1; i < n; i++) {
     const dx = s.x[i] - s.x[i - 1];
     if (s.axis === "distance") {
       dist[i] = s.x[i];
-      time[i] = movingTimes ? movingTimes[i] : NaN;
+      time[i] = times?.[i] ?? NaN;
     } else {
       const v0 = at(s.speedMps, i - 1), v1 = at(s.speedMps, i);
       const v = v0 !== undefined && v1 !== undefined ? (v0 + v1) / 2 : v1 ?? v0;
@@ -282,8 +283,6 @@ export function trackOf(items: AthleteItems, activity: NativeActivity, clock = f
       dist[i] = dist[i - 1] + (v !== undefined ? v * dx : NaN);
     }
   }
-  const watchClock = clock && s.axis === "distance" ? clockAlong(s.x, s.elapsedS, undefined) : null;
-  if (watchClock) for (let i = 0; i < n; i++) time[i] = watchClock[i] - watchClock[0];
   return { n, axis: s.axis, dist, time, speed: s.speedMps, hr: s.hr, cadence: s.cadence, power: s.powerW, elevation: supportsElevation(activity) ? s.elevationM : undefined };
 }
 
@@ -319,7 +318,7 @@ export function readStreams(items: AthleteItems, clock: Clock, id: unknown, inpu
     const parts = finite(dist[i1]) ? [`km ${round(dist[i1] / 1000, 2).toFixed(2)}`] : [];
     if (finite(time[i1])) parts.push(clockText(time[i1]));
     const dd = dist[i1] - dist[i0], dt = time[i1] - time[i0];
-    if (s.speedMps && finite(dd) && finite(dt) && dt > 0 && dd > 0) parts.push(speedWords(fam, dd / dt));
+    if (finite(dd) && finite(dt) && dt > 0 && dd > 0) parts.push(speedWords(fam, dd / dt));
     const mean = (v: number[] | undefined, unit: string, places: number) => {
       let sum = 0, count = 0;
       for (let i = i0 + 1; i <= i1; i++) { const x = at(v, i); if (x !== undefined) { sum += x; count++; } }

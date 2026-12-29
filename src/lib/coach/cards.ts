@@ -8,7 +8,8 @@ import { calendarDayKey, type ActivityDetailBody, type NativeActivity } from "@/
 import { clock as clockText, signed } from "@/lib/format";
 import { msg, t, tx } from "@/lib/i18n";
 import { distanceIn, distanceStep, distanceUnit, imperial, paceIn, paceUnitLabel, speedIn, speedUnit, swimUnit, YARD_M } from "@/lib/units";
-import { CARD_TRENDS, trendSeries, type CardTrend, type TrendSeries } from "./analysis";
+import { workoutClock, timeAtDistance } from "@/lib/recordingClock";
+import { CARD_TRENDS, recordedSplits, trendSeries, type CardTrend, type TrendSeries } from "./analysis";
 import {
   dayLabel, dayOfRef, familyOf, finite, localParts, mondayOfDay, quoted, refMs, shiftDay, shownDay, shownDayMonth, shownMonthYear, shownSport, shownWeekday, timeLabel, today,
   type AthleteItems, type Clock,
@@ -31,17 +32,22 @@ function thin(values: readonly (number | null)[], count = SAMPLES): number[] {
 
 /**
  * Seconds for each whole kilometre (or each `step` metres: a mile in imperial), from laps of that length when the
- * watch cut them, else from the speed stream.
+ * watch cut them, else from the workout timer. Only estimate from speed when the clock is missing.
  */
 export function kmSplits(a: NativeActivity, d: ActivityDetailBody | undefined, step = 1000): number[] {
-  const laps = d?.laps ?? [];
-  if (laps.length >= 2 && laps.slice(0, -1).every((l) => finite(l.distanceM) && Math.abs(l.distanceM - step) <= 50)) {
-    const last = laps[laps.length - 1];
-    const whole = finite(last.distanceM) && Math.abs(last.distanceM - step) <= 50 ? laps : laps.slice(0, -1);
-    return whole.map((l) => l.durationS);
-  }
+  const recorded = recordedSplits(d?.laps, step);
+  if (recorded) return recorded.filter((s) => s.metres === step).map((s) => s.seconds);
   const s = d?.streams;
-  if (!s?.speedMps || s.x.length < 2 || s.speedMps.length !== s.x.length) return [];
+  if (!s || s.x.length < 2 || !(step > 0)) return [];
+  const timer = s.axis === "distance" ? workoutClock(s, s.x.length, a.durationSeconds) : null;
+  if (timer) {
+    const count = Math.min(120, Math.floor(s.x[s.x.length - 1] / step));
+    return Array.from({ length: count }, (_, i) => {
+      const dt = timeAtDistance(s.x, timer, (i + 1) * step) - timeAtDistance(s.x, timer, i * step);
+      return Math.round(dt * 100) / 100;
+    });
+  }
+  if (!s.speedMps || s.speedMps.length !== s.x.length) return [];
   const out: number[] = [];
   let dist = 0, time = 0, mark = 0;
   for (let i = 1; i < s.x.length; i++) {

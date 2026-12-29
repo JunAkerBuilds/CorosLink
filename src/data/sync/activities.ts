@@ -6,6 +6,7 @@ import type {
 } from "@/data/activities";
 import { formatDistance, paceUnit, recordPace, scalesFor } from "@/lib/activities";
 import { hrZonesFromWatch, maxHrFor, muscleWork, relativeEffort, weekShare } from "@/lib/activityDetail";
+import { sampleClock, sampleTimer } from "@/lib/recordingClock";
 import { bestEfforts, clockAlong } from "@/lib/bestEfforts";
 import { clock } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
@@ -150,12 +151,17 @@ function streamsFrom(activity: Activity, body: ActivityDetailBody["streams"]): S
     cadence: stream(body.cadence),
     power: stream(body.powerW),
   };
+  if (axis === "distance") {
+    const elapsed = sampleClock(body.elapsedS, n), timer = sampleTimer(body, n, elapsed);
+    if (elapsed) streams.elapsedS = elapsed;
+    if (timer) streams.timerS = timer;
+  }
   // Running dynamics, in the units the page charts them in; left off when not recorded.
   const groundContact = stream(body.groundContactMs), verticalOsc = stream(body.verticalOscillationCm), stride = stream(body.strideM);
   if (groundContact) streams.groundContact = groundContact;
   if (verticalOsc) streams.verticalOsc = verticalOsc;
   if (stride) streams.stride = stride;
-  if (!streams.pace && !streams.hr && !streams.elevation && !streams.power && !streams.cadence && !groundContact && !verticalOsc && !stride) return null;
+  if (!streams.elapsedS && !streams.timerS && !streams.pace && !streams.hr && !streams.elevation && !streams.power && !streams.cadence && !groundContact && !verticalOsc && !stride) return null;
   if (axis === "time" && speed) streams.distance = distanceFromSpeed(body.x, speed, activity.distanceM);
   return streams;
 }
@@ -514,6 +520,12 @@ export function watchGymWorkouts(
  */
 export function detailFromBody(activity: Activity, body: ActivityDetailBody | undefined, context: DetailContext = {}): ActivityDetail {
   const detail = recordingFromBody(activity, body);
+  // A phone summary can hold wall time. Use the FIT timer for the page's totals as well as its rows.
+  const timer = detail.streams?.timerS?.at(-1);
+  if (timer != null && timer !== activity.durationS) {
+    activity = { ...activity, durationS: timer };
+    detail.activity = activity;
+  }
   const thresholds = thresholdsFrom(context.training);
   if (Object.keys(thresholds).length > 0) detail.thresholds = thresholds;
   const watchZones = hrZonesFromWatch(context.training?.hrZones?.zones);
@@ -521,6 +533,8 @@ export function detailFromBody(activity: Activity, body: ActivityDetailBody | un
   const week = context.all ? weekShare(activity, context.all) : null;
   if (week) detail.week = week;
   const extras: ActivityExtras = {};
+  const elapsed = detail.streams?.elapsedS?.at(-1);
+  if (elapsed != null && elapsed > activity.durationS) extras.elapsedS = elapsed;
   const efforts = effortsFor(activity, body, detail.streams, context.training);
   const records = efforts.length > 0 ? efforts : recordsFor(activity.id, context.training);
   if (records.length > 0) extras.records = records;
