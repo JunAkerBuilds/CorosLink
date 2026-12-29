@@ -118,15 +118,26 @@ describe("nightly readings", () => {
     ];
     const { signals, stats } = signalsAndStats(list, { vo2max: 54.3 }, "2026-11-20");
     expect(signals).toEqual([
-      { name: "Resting heart rate", hue: "rose", values: [50, 48, 49], detail: "49 bpm · Usual 49", pill: "Usual" },
-      { name: "HRV", hue: "cyan", values: [56, 60, 61.5], detail: "61.5 ms · Usual 58", pill: "+4 ms" }, // 61.5 − 58 = 3.5 → 4
+      { name: "Resting heart rate", hue: "rose", values: [50, 48, 49], detail: "49 bpm · Usual 49 · 19 Nov", pill: "Usual" },
+      { name: "HRV", hue: "cyan", values: [56, 60, 61.5], detail: "61.5 ms · Usual 58 · 19 Nov", pill: "+4 ms" }, // 61.5 − 58 = 3.5 → 4
     ]);
     expect(stats).toEqual([
-      { name: "Resting HR", value: "49", unit: "bpm", hue: "rose", values: [50, 48, 49], note: "−1 in 30 days" },
-      { name: "HRV", value: "61.5", unit: "ms", hue: "cyan", values: [56, 60, 61.5], note: "+6 in 30 days" }, // 5.5 → 6
+      { name: "Resting HR", value: "49", unit: "bpm", hue: "rose", values: [50, 48, 49], note: "−1 in 30 days · 19 Nov" },
+      { name: "HRV", value: "61.5", unit: "ms", hue: "cyan", values: [56, 60, 61.5], note: "+6 in 30 days · 19 Nov" }, // 5.5 → 6
       { name: "VO2max", value: "54.3", unit: "ml/kg/min", note: "", hue: "blue", values: [] },
     ]);
     expect(signalsAndStats([], undefined, "2026-11-20")).toEqual({ signals: [], stats: [] });
+  });
+  it("says the day of a reading that isn't today's, each number by its own", () => {
+    const list: NativeDayVitals[] = [
+      { day: { year: 2026, month: 1, day: 1 }, restingHR: 65 },
+      { day: { year: 2026, month: 1, day: 2 }, hrv: 61.5 },
+    ];
+    const { signals, stats } = signalsAndStats(list, undefined, "2026-01-02");
+    expect(signals.map((s) => [s.detail, s.pill])).toEqual([["65 bpm · 1 Jan", ""], ["61.5 ms", ""]]);
+    expect(stats.map((s) => [s.value, s.note])).toEqual([["65", "1 Jan"], ["61.5", ""]]);
+    // From another year, with the year.
+    expect(signalsAndStats(list, undefined, "2027-01-02").stats[0].note).toBe("1 Jan 2026");
   });
 });
 

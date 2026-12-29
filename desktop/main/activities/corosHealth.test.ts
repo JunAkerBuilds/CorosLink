@@ -169,7 +169,7 @@ describe("COROS's tools since 17 December 2026", () => {
   const DAILY = "Daily Health Data — Last 28 days | Resting HR (current): 52 bpm\n\n--- 20261021 ---\nSteps: 205\nAverage Stress: 13\nHeart Rate: Avg 49 bpm | Min 43 bpm | Max 67 bpm\n\n--- 20261020 ---\nSteps: 9,313\nTest RHR: 47 bpm";
   const newAnswer = (tool: string, args: Body) => ({ text: tool === "queryDailyHealthData" ? DAILY : args.section === "recovery" ? RECOVERY : LOAD, isError: false });
   const expectRead = (store: FakeStore) => {
-    expect(store.get("health.day", "2026-10-21")).toEqual({ day: { year: 2026, month: 10, day: 21 }, steps: 205, stress: 13, averageHR: 49, restingHR: 52 });
+    expect(store.get("health.day", "2026-10-21")).toEqual({ day: { year: 2026, month: 10, day: 21 }, steps: 205, stress: 13, averageHR: 49 });
     expect(store.get("health.day", "2026-10-20")).toEqual({ day: { year: 2026, month: 10, day: 20 }, steps: 9313, restingHR: 47, acuteLoad: 52, chronicLoad: 48, loadRatio: 1.08, loadComment: "Optimized" });
     expect(store.get("health.status", "me")).toMatchObject({ recovery: { percent: 86, status: "Heavy training allowed", fullRecoveryHours: 7 } });
   };
@@ -188,6 +188,16 @@ describe("COROS's tools since 17 December 2026", () => {
     calls.length = 0;
     await make().run();
     expect(calls).toEqual(asked);
+  });
+
+  it("leave today without a resting heart rate until COROS dates one", async () => {
+    let daily = DAILY;
+    const { health, make, store } = setup({ tools: NEW, answer: (tool, args) => (tool === "queryDailyHealthData" ? { text: daily, isError: false } : newAnswer(tool, args)) });
+    await health.run();
+    expect(store.get("health.day", "2026-10-21")).not.toHaveProperty("restingHR");
+    daily = DAILY.replace("Average Stress: 13", "Average Stress: 13\nTest RHR: 50 bpm");
+    await make().run();
+    expect(store.get("health.day", "2026-10-21")).toMatchObject({ steps: 205, restingHR: 50 });
   });
 
   it("prefer the new tools when an account lists both", async () => {

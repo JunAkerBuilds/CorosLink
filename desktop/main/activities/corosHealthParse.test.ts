@@ -149,10 +149,8 @@ describe("COROS sleep HRV, resting heart rate and daily figures", () => {
       "Steps: 0 | Calories: 0 kcal | Exercise: 0 min",
     ].join("\n");
     const parsed = parseHealthAnswers([{ kind: "daily", text: JSON.stringify(text) }]);
-    // The header's resting heart rate is the current one: the newest day's.
     expect(parsed.days).toEqual({
       "2026-10-20": { day: { year: 2026, month: 10, day: 20 }, steps: 8512, calories: 540, exerciseMinutes: 35, stress: 31 },
-      "2026-10-21": { day: { year: 2026, month: 10, day: 21 }, restingHR: 50 },
     });
     expect(parsed.unread).toEqual([]);
     // With the overview's night, the summary's exact stage minutes and heart rate replace the ones worked out from shares.
@@ -191,14 +189,21 @@ describe("COROS sleep HRV, resting heart rate and daily figures", () => {
     const { days, unread } = parseHealthAnswers([{ kind: "daily", text: JSON.stringify(text) }]);
     expect(unread).toEqual([]);
     expect(days).toEqual({
-      "2026-10-15": { day: { year: 2026, month: 10, day: 15 }, steps: 205, calories: 24, averageHR: 49, stress: 13, restingHR: 52 },
+      "2026-10-15": { day: { year: 2026, month: 10, day: 15 }, steps: 205, calories: 24, averageHR: 49, stress: 13 },
       "2026-10-14": { day: { year: 2026, month: 10, day: 14 }, steps: 9313, calories: 473, exerciseMinutes: 15, averageHR: 60, stress: 25, restingHR: 47 },
       "2026-10-13": { day: { year: 2026, month: 10, day: 13 }, steps: 8100, calories: 410, averageHR: 58 },
     });
-    // The old tool's own figure for the day stands over the header's, whichever is read first; an older week's header says nothing.
-    const older = "Daily Health Data | Resting HR (current): 52 bpm\n--- 20261008 ---\nSteps: 10";
-    const both = parseHealthAnswers([{ kind: "daily", text }, { kind: "daily", text: older }, { kind: "restingHR", text: "2026-10-15: 48 bpm" }]).days;
-    expect([both["2026-10-15"].restingHR, both["2026-10-08"].restingHR]).toEqual([48, undefined]);
+    // The old tool's figure has a date, so it counts.
+    const both = parseHealthAnswers([{ kind: "daily", text }, { kind: "restingHR", text: "2026-10-15: 48 bpm" }]).days;
+    expect(both["2026-10-15"].restingHR).toBe(48);
+  });
+
+  it("never put the header's undated resting heart rate on a day", () => {
+    // After midnight, before the next sleep: the newest day has no resting heart rate yet.
+    const answer = (today: string) => ["Daily Health Data — Last 28 days | Resting HR (current): 48 bpm", "", "--- 20260102 ---", today, "", "--- 20260101 ---", "Test RHR: 65 bpm"].join("\n");
+    const first = { day: { year: 2026, month: 1, day: 1 }, restingHR: 65 };
+    expect(parseHealthAnswers([{ kind: "daily", text: answer("Test RHR: No data") }]).days).toEqual({ "2026-01-01": first });
+    expect(parseHealthAnswers([{ kind: "daily", text: answer("Steps: 117") }]).days).toEqual({ "2026-01-01": first, "2026-01-02": { day: { year: 2026, month: 1, day: 2 }, steps: 117 } });
   });
 
   it("read the day's average heart rate and training load", () => {

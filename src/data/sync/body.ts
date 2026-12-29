@@ -6,6 +6,8 @@ import {
   calendarDayKey, dateToRef, refToDate,
   type BodyGoalsBody, type BodyMeasurementBody, type NativeDayVitals, type NativeFuelProfile, type RefDate, type ViewBodyBody, type ViewTrainingBody,
 } from "./native";
+import { parseDay } from "@/lib/format";
+import { dayMonth } from "@/lib/health";
 import { msg, t } from "@/lib/i18n";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -175,22 +177,26 @@ const NIGHTLY = [
   { name: "HRV", short: "HRV", unit: "ms", hue: "cyan", pick: (v: NativeDayVitals) => v.hrv },
 ] as const;
 
-/** Resting heart rate and HRV against the usual, and VO2max. Breathing has no synced source. */
+/** Resting heart rate and HRV against the usual, and VO2max; a latest reading older than today says its day. Breathing has no synced source. */
 export function signalsAndStats(days: readonly NativeDayVitals[], training: ViewTrainingBody | undefined, today: string): { signals: Signal[]; stats: WatchStat[] } {
   const signals: Signal[] = [], stats: WatchStat[] = [];
   for (const n of NIGHTLY) {
-    const a = against(readings(days, n.pick, today));
+    const list = readings(days, n.pick, today);
+    const a = against(list);
     if (!a) continue;
+    const day = list[list.length - 1].day;
+    const on = day < today ? dayMonth(parseDay(day), day.slice(0, 4) !== today.slice(0, 4)) : "";
+    const dated = (text: string) => [text, on].filter(Boolean).join(" · ");
     const diff = a.usual == null ? null : Math.round(a.latest - a.usual);
     signals.push({
       name: t(n.name), hue: n.hue, values: a.values,
-      detail: a.usual == null ? `${plain(a.latest)} ${n.unit}` : t("{value} {unit} · Usual {usual}", { value: plain(a.latest), unit: n.unit, usual: whole(a.usual) }),
+      detail: dated(a.usual == null ? `${plain(a.latest)} ${n.unit}` : t("{value} {unit} · Usual {usual}", { value: plain(a.latest), unit: n.unit, usual: whole(a.usual) })),
       pill: diff == null ? "" : diff === 0 ? t("Usual") : `${signedWhole(diff)} ${n.unit}`,
     });
     const change = a.change30 == null ? null : Math.round(a.change30);
     stats.push({
       name: t(n.short), value: plain(a.latest), unit: n.unit, hue: n.hue, values: a.values,
-      note: change == null ? "" : change === 0 ? t("Steady") : t("{change} in 30 days", { change: signedWhole(change) }),
+      note: dated(change == null ? "" : change === 0 ? t("Steady") : t("{change} in 30 days", { change: signedWhole(change) })),
     });
   }
   if (real(training?.vo2max) && training.vo2max > 0) stats.push({ name: "VO2max", value: plain(training.vo2max), unit: "ml/kg/min", note: "", hue: "blue", values: [] });

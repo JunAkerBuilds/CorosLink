@@ -12,7 +12,7 @@
 // - Sleep HRV (querySleepHrv): each night's average, on the day it ended. Never a health check's HRV or a timed sample.
 // - The day's resting and average heart rate, steps, exercise minutes, average stress and the night's heart rate
 //   (queryDailyHealthData). COROS's daily "Calories" are active calories, matching health.day.calories from the watch.
-//   Its header's `Resting HR (current)` is the newest day's when that day has none; a day's or a night's average never is.
+//   Its header's `Resting HR (current)` has no date, so it is never a day's; nor is a day's or a night's average.
 // - Training load (queryEvoLab's trainingLoad section).
 // - For readiness (`health.status`, as CorosKit's TrainingInsights reads them): recovery now (queryEvoLab's recovery
 //   section: `Recovery: 82%`, `Level: …`, `Estimated Full Recovery: 9h`, no date), and the latest night's HRV with COROS's
@@ -382,13 +382,6 @@ function nightPart(rec: Rec): Partial<NativeSleepNight> {
   };
 }
 
-/** The resting heart rate now, from the daily answer's undated header, on the newest day it lists. */
-function currentResting(records: readonly Rec[]): { day: string; restingHR: number } | undefined {
-  const day = records.flatMap((r) => (r.date && ISO.test(r.date) ? [r.date] : [])).sort().at(-1);
-  const bpm = records.filter((r) => !r.date && !timed(r)).map((r) => num(first(r, "restinghrcurrent", "restinghr", "restingheartrate", "rhr"))).find((n) => n !== undefined);
-  return day && bpm !== undefined && bpm >= 25 && bpm <= 130 ? { day, restingHR: bpm } : undefined;
-}
-
 const nonNegative = (n: number | undefined) => (n !== undefined && n >= 0 ? n : undefined);
 /** `Avg 32`, `Avg 59 bpm` or a plain number. */
 const average = (raw: string | undefined) => (raw === undefined ? undefined : num(raw.replace(/^\s*avg\.?\s*/i, "")));
@@ -400,8 +393,6 @@ const saysEmpty = (prose: readonly string[]) => prose.some((line) => /\bno\b.*\b
 export function parseHealthAnswers(answers: readonly HealthAnswer[]): ParsedHealth {
   const out: ParsedHealth = { nights: {}, days: {}, status: {}, unread: [], refused: false };
   let hrvStatus: ReturnType<typeof hrvStatusOf>;
-  let resting: ReturnType<typeof currentResting>;
-  let dailyRead = false;
   const exact: Record<string, Partial<NativeSleepNight>> = {};
   const dayBody = (day: string): NativeDayVitals => {
     const [y, m, d] = day.split("-").map(Number);
@@ -424,8 +415,6 @@ export function parseHealthAnswers(answers: readonly HealthAnswer[]): ParsedHeal
       const status = hrvStatusOf(records);
       if (status && (!hrvStatus || status.date > hrvStatus.date)) hrvStatus = status;
     }
-    // The newest window's only (they are asked newest first): "current" says nothing about an older week.
-    if (kind === "daily" && !dailyRead) { dailyRead = true; resting = currentResting(records); }
     let used = false;
     for (const rec of dated) {
       if (kind === "sleep") {
@@ -449,8 +438,6 @@ export function parseHealthAnswers(answers: readonly HealthAnswer[]): ParsedHeal
     // all unmeasured are an empty answer.)
     if (!used && !dated.length && !saysEmpty(prose) && (records.length > 0 || prose.length > 0)) out.unread.push(kind);
   }
-  // After every answer, so a day's own figure stands.
-  if (resting) fill(dayBody(resting.day) as unknown as Record<string, unknown>, { restingHR: resting.restingHR });
   // The daily answer's stage minutes are exact; the overview's come from rounded shares. Only for nights the overview has.
   for (const [day, part] of Object.entries(exact)) {
     const n = out.nights[day] as unknown as Record<string, unknown> | undefined;
