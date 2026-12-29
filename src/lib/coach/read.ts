@@ -9,7 +9,7 @@ import { calendarDayKey } from "@/data/sync/native";
 import { swimFromBody } from "@/data/sync/activities";
 import { SWIM_REST_S, swimNumbers, swimSets, type SwimSet } from "@/lib/activityDetail";
 import type { SavedWorkout } from "@/data/workouts";
-import { sampleClock, workoutClock } from "@/lib/recordingClock";
+import { movingTimer, sampleClock, workoutClock } from "@/lib/recordingClock";
 import { clock as clockText } from "@/lib/format";
 import { timesFromDistance } from "@/lib/bestEfforts";
 import type { Sport } from "@/lib/workout";
@@ -266,10 +266,9 @@ export function trackOf(items: AthleteItems, activity: NativeActivity, clock: "w
   time[0] = s.axis === "time" ? s.x[0] : 0;
   let times: number[] | null = null;
   if (s.axis === "distance") {
-    if (clock === "elapsed") times = sampleClock(s.elapsedS, n);
-    if (clock === "workout") times = workoutClock(s, n, activity.durationSeconds);
-    // Keep best power on moving time, so one reading cannot stand for a long stationary rest.
+    times = clock === "elapsed" ? sampleClock(s.elapsedS, n) : workoutClock(s, n, activity.durationSeconds);
     if (!times && s.speedMps) times = timesFromDistance(s.x, s.speedMps, 0.2);
+    if (clock === "moving" && times) times = movingTimer(s.x, times);
   }
   for (let i = 1; i < n; i++) {
     const dx = s.x[i] - s.x[i - 1];

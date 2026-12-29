@@ -147,7 +147,7 @@ export function recordingFrom(act: SportAct, body: ActivityDetailBody): Recordin
     dist = [0];
     for (let i = 1; i < n; i++) dist.push(dist[i - 1] + ((Math.max(0, speed[i - 1]) + Math.max(0, speed[i])) / 2) * Math.max(0, t[i] - t[i - 1]));
   }
-  return { id: act.id, at: act.at, t, hr: same(s.hr), power: same(s.powerW), speed, dist, elev: act.supportsElevation === false ? undefined : same(s.elevationM) };
+  return { id: act.id, at: act.at, t, ...(s.axis === "distance" && clock ? { timed: true } : {}), hr: same(s.hr), power: same(s.powerW), speed, dist, elev: act.supportsElevation === false ? undefined : same(s.elevationM) };
 }
 
 /** A pool swim's lengths, when its detail has them. The pool is the file's, or the swim's distance over its lengths. */

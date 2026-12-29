@@ -1,6 +1,7 @@
 // The maths of the Sports pages, ported from the phone app (CorosKit: SportsProfile.swift, SportSections.swift,
 // TrainingTrends.swift, RideFindings.swift, SwimHistory.swift). Pure: activities and recordings in, readings out.
 // Weeks run Monday to Sunday, as everywhere on the web.
+import { movingTimer } from "./recordingClock";
 import { language, locale, msg, t } from "@/lib/i18n";
 import { distanceIn, distanceUnit } from "@/lib/units";
 
@@ -33,6 +34,8 @@ export interface Recording {
   id: string;
   at: Date;
   t: number[];
+  /** A validated workout clock already excludes timer pauses, even for sparse recordings. */
+  timed?: boolean;
   hr?: number[];
   power?: number[];
   speed?: number[];
@@ -238,13 +241,13 @@ export interface IntensityBalance extends IntensitySeconds {
 export const bandOf = (percentOfThreshold: number): keyof IntensitySeconds => (percentOfThreshold < 90 ? "low" : percentOfThreshold < 100 ? "moderate" : "high");
 
 /** Seconds in each band across a recording's heart rate. Null without one. */
-export function intensityOf(rec: Pick<Recording, "t" | "hr">, thresholdHr: number): IntensitySeconds | null {
+export function intensityOf(rec: Pick<Recording, "t" | "timed" | "hr">, thresholdHr: number): IntensitySeconds | null {
   if (!rec.hr || rec.t.length < 2 || !(thresholdHr > 0)) return null;
   const out = { low: 0, moderate: 0, high: 0 };
   for (let i = 1; i < rec.t.length; i++) {
     const dt = rec.t[i] - rec.t[i - 1], hr = rec.hr[i];
-    // A gap of more than 30 s is a pause, not time at that heart rate.
-    if (!(dt > 0) || dt > 30 || !(hr > 0)) continue;
+    // Only infer pauses from long gaps when no workout clock was recorded.
+    if (!(dt > 0) || (!rec.timed && dt > 30) || !(hr > 0)) continue;
     out[bandOf((hr / thresholdHr) * 100)] += dt;
   }
   return out.low + out.moderate + out.high > 0 ? out : null;
@@ -380,13 +383,13 @@ export function efficiencyTrend(allRuns: readonly SportAct[], thresholdHr: numbe
  * Aerobic decoupling: how far speed per heartbeat fell between the first half and the second, percent.
  * Null without speed and heart rate through both halves.
  */
-export function decoupling(rec: Pick<Recording, "t" | "hr" | "speed">): number | null {
+export function decoupling(rec: Pick<Recording, "t" | "timed" | "hr" | "speed">): number | null {
   if (!rec.hr || !rec.speed || rec.t.length < 20) return null;
   const half = (rec.t[0] + rec.t[rec.t.length - 1]) / 2;
   const sides = [{ speed: 0, hr: 0, dt: 0 }, { speed: 0, hr: 0, dt: 0 }];
   for (let i = 1; i < rec.t.length; i++) {
     const dt = rec.t[i] - rec.t[i - 1];
-    if (!(dt > 0) || dt > 30 || !(rec.hr[i] > 0) || !(rec.speed[i] > 0.5)) continue;
+    if (!(dt > 0) || (!rec.timed && dt > 30) || !(rec.hr[i] > 0) || !(rec.speed[i] > 0.5)) continue;
     const side = sides[rec.t[i] <= half ? 0 : 1];
     side.speed += rec.speed[i] * dt; side.hr += rec.hr[i] * dt; side.dt += dt;
   }
@@ -518,12 +521,13 @@ export function biggestClimb(rides: readonly Recording[], now: Date, days = 28):
 export const POWER_DURATIONS = [5, 60, 300, 1200, 3600] as const;
 
 /** The highest average power held for `seconds` in a recording. Null when it is shorter than that. */
-export function bestPower(rec: Pick<Recording, "t" | "power">, seconds: number): number | null {
-  const { t, power } = rec;
+export function bestPower(rec: Pick<Recording, "t" | "timed" | "power" | "dist">, seconds: number): number | null {
+  const { power } = rec;
+  const t = rec.timed && rec.dist ? movingTimer(rec.dist, rec.t) : rec.t;
   if (!power || t.length < 2 || t[t.length - 1] - t[0] < seconds) return null;
-  // Work done up to each sample. A gap of more than 30 s is a stop: no work in it.
+  // Work done up to each sample. Only infer pauses for legacy recordings.
   const work = new Float64Array(t.length);
-  for (let i = 1; i < t.length; i++) { const dt = t[i] - t[i - 1]; work[i] = work[i - 1] + (dt > 0 && dt <= 30 ? Math.max(0, power[i - 1] || 0) * dt : 0); }
+  for (let i = 1; i < t.length; i++) { const dt = t[i] - t[i - 1]; work[i] = work[i - 1] + (dt > 0 && (rec.timed || dt <= 30) ? Math.max(0, power[i - 1] || 0) * dt : 0); }
   let best: number | null = null, j = 0;
   for (let i = 0; i < t.length; i++) {
     if (j < i) j = i;
@@ -604,7 +608,7 @@ export function powerZoneSeconds(rides: readonly Recording[], ftp: number, now: 
     if (!r.power || r.at.getTime() < now.getTime() - days * DAY || r.at.getTime() > now.getTime()) continue;
     for (let i = 1; i < r.t.length; i++) {
       const dt = r.t[i] - r.t[i - 1];
-      if (!(dt > 0) || dt > 30) continue;
+      if (!(dt > 0) || (!r.timed && dt > 30)) continue;
       const watts = Math.max(0, r.power[i] || 0);
       out[tops.findIndex((top) => watts <= top)] += dt;
     }
@@ -627,7 +631,7 @@ export function wattsPerBeat(rides: readonly Recording[], now: Date, days = 180)
     let work = 0, beats = 0, time = 0;
     for (let i = 1; i < r.t.length; i++) {
       const dt = r.t[i] - r.t[i - 1];
-      if (!(dt > 0) || dt > 30 || !(r.hr[i] > 0)) continue;
+      if (!(dt > 0) || (!r.timed && dt > 30) || !(r.hr[i] > 0)) continue;
       work += Math.max(0, r.power[i] || 0) * dt; beats += r.hr[i] * dt; time += dt;
     }
     if (time >= 1800 && beats > 0 && work > 0) out.push({ id: r.id, at: r.at, value: work / beats });

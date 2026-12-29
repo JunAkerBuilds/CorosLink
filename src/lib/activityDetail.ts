@@ -1,7 +1,7 @@
 // The maths behind one activity's page. The rules follow the phone app (ActivityAnalysis, ActivityFindings,
 // TrainingAnalysis, TrainingEffort, RideFindings, SwimAnalysis, StrengthAnalysis, MuscleLoad) so both read alike.
-import type { Activity, Lap, MuscleWork, Sport, Streams, StrengthExercise, StrengthSet, SwimData, SwimLength, Stroke, WeekShare, ZoneTime } from "@/data/activities";
-import { timeAtDistance, workoutClock } from "./recordingClock";
+import type { Activity, ActivityDetail, Lap, MuscleWork, Sport, Streams, StrengthExercise, StrengthSet, SwimData, SwimLength, Stroke, WeekShare, ZoneTime } from "@/data/activities";
+import { lapsMatchStep, timeAtDistance, workoutClock } from "./recordingClock";
 import { paceOver, paceUnit, weekKey } from "@/lib/activities";
 import { clock } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
@@ -319,7 +319,8 @@ const mean = (values: readonly number[] | null | undefined, w: readonly number[]
 export function stretch(track: Track, streams: Streams, sport: Sport, fromM: number, toM: number, label: string, unitM: number): SplitRow | null {
   const { dist, time, dt } = track;
   if (!dist || toM <= fromM) return null;
-  const inside = (i: number) => dist[i] >= fromM && dist[i] <= toM;
+  const start = timeAtDistance(dist, time, fromM), end = timeAtDistance(dist, time, toM);
+  const inside = (i: number) => dist[i] >= fromM && dist[i] <= toM && time[i] >= start && time[i] <= end;
   let a = dist.findIndex((d) => d >= fromM), b = -1;
   for (let i = dist.length - 1; i >= 0; i--) if (dist[i] <= toM) { b = i; break; }
   if (a < 0) a = dist.length - 1;
@@ -330,7 +331,7 @@ export function stretch(track: Track, streams: Streams, sport: Sport, fromM: num
     for (let i = a; i <= b; i++) if (inside(i) && values[i] > m) m = values[i];
     return Number.isFinite(m) ? m : null;
   };
-  const durationS = timeAtDistance(dist, time, toM) - timeAtDistance(dist, time, fromM);
+  const durationS = end - start;
   const distanceM = toM - fromM;
   let ascentM: number | null = null, descentM: number | null = null;
   if (streams.elevation) {
@@ -376,6 +377,15 @@ export function lapsAreAutomatic(laps: readonly Lap[]): boolean {
   if (laps.length === 0) return true;
   const auto = (m: number | null) => m != null && (Math.abs(m - 1000) <= 20 || Math.abs(m - 1609.344) <= 30);
   return laps.slice(0, -1).every((l) => auto(l.distanceM)) && (laps.length > 1 || auto(laps[0].distanceM));
+}
+
+/** One source for the activity page and both Compare layouts, in the selected kilometre or mile. */
+export function activitySplits(detail: ActivityDetail, track: Track | null, step = distanceStep()): SplitRow[] {
+  const { activity, laps, streams } = detail;
+  if (lapsMatchStep(laps, step) || (!track?.dist && laps.length && lapsAreAutomatic(laps))) {
+    return rowsFromLaps(laps, track, streams, activity.sport, step);
+  }
+  return track?.dist && streams ? splitsFromTrack(track, streams, activity.sport, step) : [];
 }
 
 const pickNum = (...v: (number | null | undefined)[]): number | null => {

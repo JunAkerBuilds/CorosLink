@@ -10,9 +10,9 @@ import { useLoaded, type Origin } from "@/data/core";
 import { useHubSession } from "@/data/hub";
 import { axisTicks, formatDayTime, formatDistance, formatPaceValue, nearestSample, paceOver, paceUnit, parseStart, shareableUrl } from "@/lib/activities";
 import {
-  decoupling, decouplingNote, EFFORT_LEVELS, effortIndex, exact, findClimbs, hrZoneOf, hrZoneRange, hrZoneStyle, hrZonesFromThreshold, intensityLabel,
+  activitySplits, decoupling, decouplingNote, EFFORT_LEVELS, effortIndex, exact, findClimbs, hrZoneOf, hrZoneRange, hrZoneStyle, hrZonesFromThreshold, intensityLabel,
   lapsAreAutomatic, pacingFinding, pacingSplit, paceZoneOf, paceZoneRange, powerNumbers, powerZoneOf, POWER_ZONE_NAMES, powerZoneRange,
-  muscleLevel, rowsFromLaps, setTimings, splitsFromTrack, swimNumbers, thresholdPaceFigures, thresholdPaceSentence, thresholdPercent, timeInZones, totalRow, trackOf,
+  muscleLevel, rowsFromLaps, setTimings, swimNumbers, thresholdPaceFigures, thresholdPaceSentence, thresholdPercent, timeInZones, totalRow, trackOf,
   variabilityLabel, WATCH_ZONES, watchPaceZoneOf, watchPaceZoneRange, workoutKind, ZONE_HUES, zoneShares, type Climb, type SplitRow, type Track,
 } from "@/lib/activityDetail";
 import { extent } from "@/lib/chart";
@@ -22,7 +22,7 @@ import { t, tx } from "@/lib/i18n";
 import { platformSlots } from "@/lib/platform";
 import { tr } from "@/lib/i18n/react";
 import {
-  bodyHeightIn, bodyHeightUnit, distanceIn, distanceStep, distanceUnit, height, heightIn, heightUnit, imperial, paceGap, paceIn, paceUnitLabel, speedIn, speedText, speedUnit,
+  bodyHeightIn, bodyHeightUnit, distanceIn, distanceStep, distanceUnit, height, heightIn, heightUnit, paceGap, paceIn, paceUnitLabel, speedIn, speedText, speedUnit,
   swimIn, swimPaceIn, swimPaceUnitLabel, swimUnit, weightIn, weightUnit,
   temp, tempIn,
 } from "@/lib/units";
@@ -579,12 +579,7 @@ function PaceLayout({ m }: { m: Model }) {
 
   const view = useMemo(() => {
     const step = distanceStep();
-    // The watch's automatic laps stand in for splits when they are in the shown unit (or nothing else is recorded).
-    const auto = detail.laps.length > 0 && lapsAreAutomatic(detail.laps)
-      && (!imperial() || !track?.dist || Math.abs((detail.laps[0].distanceM ?? 0) - step) <= 30 || detail.laps.length === 1);
-    const base: SplitRow[] = !paceUnit(a.sport) ? []
-      : auto ? rowsFromLaps(detail.laps, track, streams, a.sport, step)
-      : track?.dist && streams ? splitsFromTrack(track, streams, a.sport, step) : [];
+    const base: SplitRow[] = paceUnit(a.sport) ? activitySplits(detail, track, step) : [];
     const lapRows = laps ? rowsFromLaps(laps, track, streams, a.sport, step) : null;
     const whole = base.length ? totalRow(base, "Total") : null;
     const climbs = ride && track && streams ? findClimbs(track, streams) : [];

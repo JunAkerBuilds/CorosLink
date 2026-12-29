@@ -6,11 +6,11 @@ import { Card } from "@/components/ui";
 import type { CompareSide } from "@/data/compare";
 import type { Origin } from "@/data/core";
 import { formatDay, paceOver } from "@/lib/activities";
-import { exact, splitsFromTrack } from "@/lib/activityDetail";
+import { activitySplits, exact } from "@/lib/activityDetail";
 import { bestIndex, betterEachTime, daysBetween, metresPerBeat, type Better } from "@/lib/compare";
 import { clock } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { distanceStep, distanceUnit, paceIn, paceUnitLabel, speedIn, speedUnit, swimPaceIn, swimPaceUnitLabel, temp } from "@/lib/units";
+import { distanceUnit, paceIn, paceUnitLabel, speedIn, speedUnit, swimPaceIn, swimPaceUnitLabel, temp } from "@/lib/units";
 import { activityOf, courseOf, FOOT, secondsText, type FindingFigure } from "./model";
 import { CoachTake, Section } from "./parts";
 
@@ -157,9 +157,8 @@ function TimeLine({ cols }: { cols: readonly Col[] }) {
 /** Each one's pace for each whole kilometre (or mile), as steps: faster is higher. */
 function PaceByKm({ cols }: { cols: readonly Col[] }) {
   const splits = useMemo(() => cols.map((c) => {
-    const course = courseOf(c.side.detail);
-    const s = c.side.detail.streams;
-    return course && s ? splitsFromTrack(course, s, c.side.detail.activity.sport, distanceStep()).filter((r) => !r.partial).map((r) => (r.durationS / r.distanceM) * 1000) : [];
+    const detail = c.side.detail;
+    return activitySplits(detail, courseOf(detail)).filter((r) => !r.partial).map((r) => (r.durationS / r.distanceM) * 1000);
   }), [cols]);
   const n = Math.max(0, ...splits.map((s) => s.length));
   if (n < 2 || splits.filter((s) => s.length >= 2).length < 2) return null;

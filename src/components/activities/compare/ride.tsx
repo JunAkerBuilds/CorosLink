@@ -14,7 +14,7 @@ import { ChangeChip, MiddleBar, Swatch, ZonePairsCard } from "./parts";
 const durationText = (s: number) => (s < 60 ? `${s} s` : s < 3600 ? t("{n} min", { n: s / 60 }) : `${s / 3600} h`);
 
 /** Each side's track and power, when it has both. */
-const powered = (c: CourseTrack | null, power: readonly number[] | null | undefined) => (c && power && power.length >= 8 ? { time: c.time, power } : null);
+const powered = (c: CourseTrack | null, power: readonly number[] | null | undefined) => (c && power && power.length >= 8 ? { time: c.powerTime, power } : null);
 
 export function BestPowerCard({ p, a, b, style }: { p: Pair; a: CourseTrack | null; b: CourseTrack | null; style?: React.CSSProperties }) {
   const pa = powered(a, p.a.detail.streams?.power), pb = powered(b, p.b.detail.streams?.power);

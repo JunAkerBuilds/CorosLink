@@ -150,3 +150,26 @@ it("shows a trimmed activity trimmed everywhere, keeps the recording, and gives 
   sync.remove("activity.trim", "R");
   expect((await sync.syncView())!.get("activity", "R")).toEqual(activity);
 });
+
+it("updates summary readers when a recorded timer arrives or disappears", async () => {
+  const sync = await start(async () => Response.json({ results: [] }));
+  let cursor = 2;
+  let items: import("./state").ServerItem[] = [
+    { collection: "activity", id: "R", version: 1, body: { name: "Run", sport: "run", id: "R", start: 800_000_000, durationSeconds: 760 } },
+    { collection: "activity.detail", id: "R", version: 2, body: { streams: {
+      axis: "distance", x: [0, 1000, 2000], timerS: [0, 400, 700], elapsedS: [0, 460, 760],
+    } } },
+  ];
+  vi.stubGlobal("fetch", async (url: string) => url.endsWith("status")
+    ? Response.json({ cursor, items: items.length })
+    : Response.json({ cursor, items, more: false }));
+  await sync.syncNow();
+  expect(sync.peekItems("activity")[0].body.durationSeconds).toBe(700);
+  expect(sync.recordedActivity("R")?.activity.durationSeconds).toBe(700);
+  const previous = sync.syncRevision(["activity"]);
+  cursor = 3;
+  items = [{ collection: "activity.detail", id: "R", version: 3, deleted: true }];
+  await sync.syncNow();
+  expect(sync.syncRevision(["activity"])).toBeGreaterThan(previous);
+  expect(sync.peekItems("activity")[0].body.durationSeconds).toBe(760);
+});

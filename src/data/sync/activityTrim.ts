@@ -2,7 +2,7 @@
 // section optionally cut out. Pure, and the recorded items are never changed: a trim is an item of its own
 // (`activity.trim`, only the range), laid over the recording wherever it's read (the screens' view in engine.ts, Coach,
 // calendar sync, export). Removing that item gives the whole recording back.
-import { sampleClock, workoutClock } from "@/lib/recordingClock";
+import { sampleClock, sampleTimer, workoutClock } from "@/lib/recordingClock";
 import type { ActivityDetailBody, ActivityTrimBody, NativeActivity } from "./native";
 
 /** Portions to keep, as fractions (0–1) of the recording's own axis (distance or time), with an optional middle cut. */
@@ -176,42 +176,31 @@ function trimStreams(streams: StreamSet, fractions: Fractions): StreamSet | null
     const u = x0 + span * fa, v = x0 + span * fb;
     if (!(v - u > EPS)) continue;
     const interior = Math.max(EPS, span * 1e-10);
+    const first = outX.length;
     outX.push(roundTo(offset, 6));
     for (const key of keys) outValues[key].push(valueAt(streams, key, u));
-    for (let i = 0; i < x.length; i++) {
-      if (x[i] > u + interior && x[i] < v - interior) {
+    for (let i = 1; i < x.length - 1; i++) {
+      // Keep every reading after the first crossing of the start, including a stationary rest.
+      // At the finish keep the whole recording, including any rest at the final distance.
+      const afterStart = x[i] > u + interior || (Math.abs(x[i] - u) <= interior && x[i - 1] === x[i]);
+      if (afterStart && (x[i] < v - interior || fb === 1)) {
         outX.push(roundTo(offset + (x[i] - u), 6));
         for (const key of keys) outValues[key].push(streams.values[key][i] ?? null);
       }
     }
     outX.push(roundTo(offset + (v - u), 6));
     for (const key of keys) outValues[key].push(valueAt(streams, key, v));
+    // Close the cut on both clocks using exactly the samples kept above.
+    for (const key of ["elapsedS", "timerS"]) {
+      const clock = outValues[key];
+      if (!clock) continue;
+      const shift = (clock[first - 1] ?? 0) - clock[first]!;
+      for (let i = first; i < clock.length; i++) clock[i] = roundTo(clock[i]! + shift, 6);
+    }
     offset += v - u;
   }
   if (outX.length < 2 || !(outX[outX.length - 1] > outX[0])) return null;
-  for (const key of ["elapsedS", "timerS"]) {
-    if (outValues[key]) outValues[key] = closedClock(streams, fractions, key);
-  }
   return { axis: streams.axis, x: outX, values: outValues };
-}
-
-/** The watch's clock over the kept parts, from 0 and closed up over a cut as the axis is; stops inside a part stay. */
-function closedClock(streams: StreamSet, fractions: Fractions, key: string): (number | null)[] {
-  const x = streams.x, x0 = x[0], span = x[x.length - 1] - x0, clock = streams.values[key];
-  const interior = Math.max(EPS, span * 1e-10);
-  const out: (number | null)[] = [];
-  let offset = 0;
-  for (const [fa, fb] of fractions.segments) {
-    const u = x0 + span * fa, v = x0 + span * fb;
-    if (!(v - u > EPS)) continue;
-    const begin = valueAt(streams, key, u) ?? 0, end = valueAt(streams, key, v) ?? begin;
-    const push = (value: number | null) => { out.push(value == null ? null : roundTo(offset + value - begin, 6)); };
-    push(begin);
-    for (let i = 0; i < x.length; i++) if (x[i] > u + interior && x[i] < v - interior) push(clock[i] ?? null);
-    push(end);
-    offset += end - begin;
-  }
-  return out;
 }
 
 /** A numeric stream with gaps filled from the reading before (and the first reading before that), as the page does. */
@@ -695,6 +684,23 @@ export const recordingOf = (activity: object): NativeActivity | null => recordin
 const shown = new WeakMap<object, { activity: NativeActivity; detail: ActivityDetailBody; out: ShownActivity | null }>();
 let stamp = 0;
 
+// A phone summary can contain elapsed time. Apply the FIT timer to all readers without changing
+// either synced item. Keep the same version while the same immutable pair of items is visible.
+type TimedSummary = { body: NativeActivity; version: number };
+const timed = new WeakMap<NativeActivity, { detail: ActivityDetailBody; out: TimedSummary | null }>();
+
+export function timerSummary(activity: NativeActivity, detail: ActivityDetailBody | undefined): TimedSummary | null {
+  const streams = detail?.streams;
+  if (!detail || streams?.axis !== "distance" || !Array.isArray(streams.timerS) || !Array.isArray(streams.x)) return null;
+  const cached = timed.get(activity);
+  if (cached?.detail === detail) return cached.out;
+  const seconds = sampleTimer(streams, streams.x.length)?.at(-1);
+  const out = seconds != null && seconds !== activity.durationSeconds
+    ? { body: { ...activity, durationSeconds: seconds }, version: -(++stamp) } : null;
+  timed.set(activity, { detail, out });
+  return out;
+}
+
 /** The recording with a stored trim laid over it; null when there's nothing to lay over (it then shows whole). */
 export function withTrim(activity: NativeActivity, detail: ActivityDetailBody | undefined, body: unknown): ShownActivity | null {
   if (!detail || typeof body !== "object" || body === null) return null;
@@ -709,16 +715,22 @@ export function withTrim(activity: NativeActivity, detail: ActivityDetailBody | 
   return out;
 }
 
-/** Raw store rows as the athlete sees them: trims laid over their recordings and left out themselves. */
+/** Store rows as the athlete sees them, with workout time and any trim applied. */
 export function trimmedRows<R extends { collection: string; id: string; version?: number; body?: unknown }>(rows: readonly R[]): R[] {
   const trims = new Map(rows.filter((r) => r.collection === "activity.trim").map((r) => [r.id, r.body]));
-  if (!trims.size) return [...rows];
-  const of = (collection: string) => new Map(rows.filter((r) => r.collection === collection && trims.has(r.id)).map((r) => [r.id, r.body]));
-  const activities = of("activity"), details = of("activity.detail");
+  const activities = new Map<string, NativeActivity>(), details = new Map<string, ActivityDetailBody>();
+  for (const r of rows) {
+    if (!r.body || typeof r.body !== "object") continue;
+    if (r.collection === "activity") activities.set(r.id, r.body as NativeActivity);
+    if (r.collection === "activity.detail") details.set(r.id, r.body as ActivityDetailBody);
+  }
   return rows.filter((r) => r.collection !== "activity.trim").map((r) => {
-    if ((r.collection !== "activity" && r.collection !== "activity.detail") || !trims.has(r.id) || !activities.get(r.id)) return r;
-    const made = withTrim(activities.get(r.id) as NativeActivity, details.get(r.id) as ActivityDetailBody | undefined, trims.get(r.id));
-    if (!made) return r;
-    return { ...r, body: r.collection === "activity" ? made.activity : made.detail, ...(r.version === undefined ? {} : { version: made.version }) };
+    if (r.collection !== "activity" && r.collection !== "activity.detail") return r;
+    const activity = activities.get(r.id), detail = details.get(r.id);
+    if (!activity || !detail) return r;
+    const trim = withTrim(activity, detail, trims.get(r.id));
+    const view = trim ? { body: r.collection === "activity" ? trim.activity : trim.detail, version: trim.version }
+      : r.collection === "activity" ? timerSummary(activity, detail) : null;
+    return view ? { ...r, body: view.body, ...(r.version === undefined ? {} : { version: view.version }) } : r;
   });
 }

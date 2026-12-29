@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { courseOf } from "@/components/activities/compare/model";
 import { activityFromNative, detailFromBody } from "@/data/sync/activities";
-import { trimActivity } from "@/data/sync/activityTrim";
+import { trimActivity, trimmedRows } from "@/data/sync/activityTrim";
 import type { ActivityDetailBody, NativeActivity } from "@/data/sync/native";
 import { actFromNative, recordingFrom } from "@/data/sync/sports";
-import { splitsFromTrack, trackOf } from "./activityDetail";
+import { activitySplits, splitsFromTrack, trackOf } from "./activityDetail";
 import { readComparison, splitsOf } from "./coach/analysis";
 import { kmSplits } from "./coach/cards";
 import { athleteItems } from "./coach/items";
 import { trackOf as coachTrack } from "./coach/read";
+import { bestEfforts as comparedEfforts, meanOver } from "./compare";
+import { bestPower, intensityOf } from "./sports";
 import { sampleClock, timeAtDistance, workoutClock } from "./recordingClock";
 
 const run: NativeActivity = { id: "R", name: "Run", sport: "run", start: 800_000_000, distanceMeters: 2000, durationSeconds: 700 };
@@ -38,7 +40,32 @@ describe("the recording's clocks", () => {
     expect(splitsOf(analysis, 1000).map((s) => s.seconds)).toEqual([400, 300]);
     expect(kmSplits(run, body)).toEqual([400, 300]);
     expect(coachTrack(items, run, "elapsed")?.time).toEqual(elapsedS);
-    if (speed) expect(coachTrack(items, run, "moving")?.time[2]).toBeCloseTo(500 / 3);
+    expect(coachTrack(items, run, "moving")?.time).toEqual([0, 150, 150, 300, 450, 600]);
+  });
+
+  it("compares records on elapsed time and power on moving time, keeping all timer seconds in zones", () => {
+    const body = { streams: { ...streams, powerW: x.map(() => 180) } };
+    const course = courseOf(detailFromBody(activity, body))!;
+    expect(comparedEfforts(course, [2000, 1000, 3000])).toEqual([760, 300, null]);
+    expect(course.powerTime).toEqual([0, 150, 150, 300, 450, 600]);
+    expect(meanOver(course, streams.hr, 0, 500)).toBe(130);
+    expect(meanOver(course, streams.hr, 500, 1000)).toBe(128);
+    const rec = recordingFrom(actFromNative(run)!, body)!;
+    expect(Object.values(intensityOf(rec, 180)!).reduce((a, b) => a + b)).toBe(700);
+    expect(bestPower(rec, 600)).toBe(180);
+    expect(bestPower(rec, 601)).toBeNull();
+  });
+
+  it("applies the same timer to history without editing the saved summary or reusing a stale clock", () => {
+    const raw = { collection: "activity", id: run.id, version: 1, body: { ...run, durationSeconds: 760 } };
+    const data = { collection: "activity.detail", id: run.id, version: 2, body: { streams } };
+    const [first] = trimmedRows([raw, data]);
+    expect(first.body).toMatchObject({ durationSeconds: 700 });
+    expect(trimmedRows([raw, data])[0].version).toBe(first.version);
+    expect(raw.body.durationSeconds).toBe(760);
+    const corrupt = { ...data, body: { streams: { ...streams, timerS: [0, 1] } } };
+    expect(trimmedRows([raw, corrupt])[0]).toBe(raw);
+    expect(trimmedRows([raw])[0]).toBe(raw);
   });
 
   it("shows a timed total even when the summary supplied wall time", () => {
@@ -55,9 +82,22 @@ describe("the recording's clocks", () => {
     expect(kmSplits(run, { streams }, 500)).toEqual([150, 250, 150, 150]);
   });
 
+  it("keeps a final stationary stretch on a whole-kilometre finish", () => {
+    const finish = { axis: "distance" as const, x: [0, 1000, 1000, 2000, 2000], elapsedS: [0, 300, 360, 660, 700] };
+    const detail = detailFromBody(activity, { streams: finish });
+    const items = athleteItems([{ collection: "activity.detail", id: run.id, body: { streams: finish } }]);
+    expect(splitsOf(coachTrack(items, run)!, 1000).map((s) => s.seconds)).toEqual([300, 400]);
+    expect(activitySplits(detail, courseOf(detail), 1000).map((s) => s.durationS)).toEqual([300, 400]);
+    expect(kmSplits(run, { streams: finish })).toEqual([300, 400]);
+  });
+
   it("prefers native kilometre laps to an interpolated crossing", () => {
     const laps = [401, 299].map((durationS, i) => ({ n: i + 1, durationS, distanceM: 1000 }));
     expect(kmSplits(run, { streams, laps })).toEqual([401, 299]);
+    const detail = detailFromBody(activity, { streams, laps });
+    const course = courseOf(detail);
+    expect(activitySplits(detail, course, 1000).map((s) => s.durationS)).toEqual([401, 299]);
+    expect(activitySplits(detail, course, 1609.344)[0].durationS).toBeCloseTo(582.8032);
     const items = athleteItems(["A", "B"].flatMap((id, i) => [
       { collection: "activity", id, body: { ...run, id, start: run.start! + i * 86400 } },
       { collection: "activity.detail", id, body: { streams, laps: i ? [] : laps } },
@@ -79,6 +119,13 @@ describe("the recording's clocks", () => {
     const legacy = { ...streams, elapsedS: [0, 1], timerS: undefined, speedMps: x.map(() => 3) };
     const detail = detailFromBody(activity, { streams: legacy });
     expect(trackOf(detail.streams!, activity.sport, activity.durationS).time[3]).toBeCloseTo(350);
+  });
+
+  it("keeps a rest at the trim start on its own distance instead of spreading it into the next metres", () => {
+    const tail = trimActivity(run, { streams }, { from: 0.25, to: 1 })!;
+    expect(tail.detail.streams?.x).toEqual([0, 0, 500, 1000, 1500]);
+    expect(tail.detail.streams?.timerS).toEqual([0, 100, 250, 400, 550]);
+    expect(tail.detail.streams?.elapsedS).toEqual([0, 100, 310, 460, 610]);
   });
 
   it("trims by timer, shifts the start by elapsed time and closes both clocks across a cut", () => {

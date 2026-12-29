@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
 import { MAX_ITEM_BYTES } from "./size";
 import { readSyncCache, saveSyncCache } from "./idb";
 import { msg, t } from "@/lib/i18n";
-import { withTrim } from "./activityTrim";
+import { timerSummary, withTrim } from "./activityTrim";
 import type { ActivityDetailBody, ActivityTrimBody, Collection, NativeActivity, SyncBodies } from "./native";
 import {
   keyOf, preparePush, applyEdit, applyPull, applyPushed, baseOf, batches, emptyState, visible, visibleOne,
@@ -84,6 +84,8 @@ function invalidate(collections?: Iterable<string>): void {
   if (names.has("activity.trim") || ((names.has("activity") || names.has("activity.detail")) && visible(state, "activity.trim").length)) {
     names.add("activity").add("activity.detail");
   }
+  // A FIT backfill or a removed recording can change the duration shown on an untrimmed summary.
+  if (names.has("activity.detail")) names.add("activity");
   for (const name of names) collectionRevisions.set(name, revision);
 }
 
@@ -306,10 +308,14 @@ function view(viewer: Viewer): SyncView {
   /** An activity's item as it shows: with its trim laid over the recording, when it has one. */
   const shown = (collection: Collection, id: string) => {
     if (collection !== "activity" && collection !== "activity.detail") return null;
-    const trim = visibleOne(snapshot, "activity.trim", id), activity = trim && visibleOne(snapshot, "activity", id);
+    const trim = visibleOne(snapshot, "activity.trim", id);
+    if (!trim && collection === "activity.detail") return null;
+    const activity = visibleOne(snapshot, "activity", id)?.body as NativeActivity | undefined;
     if (!activity) return null;
-    const made = withTrim(activity.body as NativeActivity, visibleOne(snapshot, "activity.detail", id)?.body as ActivityDetailBody | undefined, trim.body);
-    return made && { body: collection === "activity" ? made.activity : made.detail, version: made.version };
+    const detail = visibleOne(snapshot, "activity.detail", id)?.body as ActivityDetailBody | undefined;
+    const made = withTrim(activity, detail, trim?.body);
+    if (made) return { body: collection === "activity" ? made.activity : made.detail, version: made.version };
+    return collection === "activity" ? timerSummary(activity, detail) : null;
   };
   return {
     viewer,
@@ -347,7 +353,8 @@ export function recordedActivity(id: string): { activity: NativeActivity; detail
   const body = (collection: Collection) => visibleOne(state, collection, id)?.body;
   const activity = body("activity") as NativeActivity | undefined;
   if (!status.viewer || !activity) return null;
-  return { activity, detail: body("activity.detail") as ActivityDetailBody | undefined, trim: body("activity.trim") as ActivityTrimBody | undefined };
+  const detail = body("activity.detail") as ActivityDetailBody | undefined;
+  return { activity: timerSummary(activity, detail)?.body ?? activity, detail, trim: body("activity.trim") as ActivityTrimBody | undefined };
 }
 
 function edit(change: Omit<Unsent, "at">): void {

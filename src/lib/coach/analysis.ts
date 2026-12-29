@@ -4,6 +4,7 @@
 // Pure. Each answer is bounded: rows are capped and the answer says how to narrow it. The heavy ones walk at most
 // one stored stream (≤ 600 samples) per activity once, so a call over thousands of activities stays cheap.
 // Names the athlete typed go through `quoted`.
+import { lapsMatchStep } from "@/lib/recordingClock";
 import { climbOf } from "@/lib/activityElevation";
 import type { ActivityDetailBody, NativeActivity } from "@/data/sync/native";
 import { clock as clockText } from "@/lib/format";
@@ -128,14 +129,11 @@ interface Split { end: number; metres: number; seconds: number; hr: number }
 
 /** Watch laps only stand in for splits when the lap length matches the requested unit. */
 export function recordedSplits(laps: ActivityDetailBody["laps"], every: number): Split[] | null {
-  if (!laps?.length || !(every > 0)) return null;
-  const whole = (m: number) => Math.abs(m - every) <= Math.min(50, every * 0.05);
+  if (!laps || !lapsMatchStep(laps, every)) return null;
   const out: Split[] = [];
   for (const [i, lap] of laps.entries()) {
-    const m = lap.distanceM;
-    if (!finite(m) || !finite(lap.durationS) || !(lap.durationS > 0)) return null;
-    if (whole(m)) out.push({ end: (i + 1) * every, metres: every, seconds: lap.durationS, hr: lap.avgHr ?? NaN });
-    else if (!i || i !== laps.length - 1 || m > every) return null;
+    const m = lap.distanceM!;
+    if (m >= every * 0.98) out.push({ end: (i + 1) * every, metres: every, seconds: lap.durationS, hr: lap.avgHr ?? NaN });
     else if (m >= every * 0.3) out.push({ end: i * every + m, metres: m, seconds: lap.durationS, hr: lap.avgHr ?? NaN });
   }
   return out;
@@ -144,18 +142,23 @@ export function recordedSplits(laps: ActivityDetailBody["laps"], every: number):
 /** Time and heart rate for every `every` metres along a track; a last part of at least 30% of `every` is kept. */
 export function splitsOf(t: Track, every: number): Split[] {
   const out: Split[] = [];
+  if (!(every > 0)) return out;
   let k = Math.floor(t.dist[0] / every) + 1, startT = t.time[0], startD = t.dist[0], hr = 0, hrT = 0, last = 0;
   for (let i = 1; i < t.n; i++) {
     if (!finite(t.time[i]) || !finite(t.dist[i])) break;
     last = i;
-    const dt = t.time[i] - t.time[i - 1], h = mid(t.hr, i);
-    if (dt > 0 && h > 0) { hr += h * dt; hrT += dt; }
-    while (t.dist[i] >= k * every) {
+    let left = t.time[i - 1];
+    const h = mid(t.hr, i);
+    // Split a crossing interval across both rows. A rest at the finish belongs to the final row.
+    while (t.dist[i] >= k * every && (k * every !== t.dist[t.n - 1] || i === t.n - 1)) {
       const d0 = t.dist[i - 1], d1 = t.dist[i], f = d1 > d0 ? (k * every - d0) / (d1 - d0) : 1;
       const tb = t.time[i - 1] + f * (t.time[i] - t.time[i - 1]);
+      if (tb > left && h > 0) { hr += h * (tb - left); hrT += tb - left; }
       out.push({ end: k * every, metres: k * every - startD, seconds: tb - startT, hr: hrT ? hr / hrT : NaN });
-      startT = tb; startD = k * every; hr = 0; hrT = 0; k++;
+      left = startT = tb; startD = k * every; hr = 0; hrT = 0; k++;
     }
+    const dt = t.time[i] - left;
+    if (dt > 0 && h > 0) { hr += h * dt; hrT += dt; }
   }
   const rest = t.dist[last] - startD;
   if (last > 0 && rest >= every * 0.3) out.push({ end: t.dist[last], metres: rest, seconds: t.time[last] - startT, hr: hrT ? hr / hrT : NaN });

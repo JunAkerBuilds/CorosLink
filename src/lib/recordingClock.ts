@@ -43,7 +43,17 @@ export function workoutClock(clocks: SampleClocks, n: number, durationS?: number
   const out = [0];
   for (let i = 0; i < gaps.length; i++) out.push(out[i] + gaps[i] - excess[i] * share);
   // Round-off and any remaining unlocated pause are shared proportionally.
-  return out.map((t) => t / out[n - 1] * durationS);
+  return out[n - 1] === durationS ? out : out.map((t) => t / out[n - 1] * durationS);
+}
+
+/** Best power counts moving seconds only. A missing distance gives no evidence that the athlete stopped. */
+export function movingTimer(x: readonly (number | null)[], time: readonly number[]): number[] {
+  const moving = [0];
+  for (let i = 1; i < time.length; i++) {
+    const a = x[i - 1], b = x[i];
+    moving.push(moving[i - 1] + (a != null && b != null && b === a ? 0 : time[i] - time[i - 1]));
+  }
+  return moving;
 }
 
 /** First crossing of an interior marker. Resting right on it counts towards the next split. */
@@ -57,4 +67,14 @@ export function timeAtDistance(x: readonly number[], time: readonly number[], me
     if (x[mid] < metres) lo = mid; else hi = mid;
   }
   return time[lo] + (time[hi] - time[lo]) * ((metres - x[lo]) / (x[hi] - x[lo]));
+}
+
+/** Match the selected unit on every full lap, allowing watch rounding and a shorter final lap. */
+export function lapsMatchStep(laps: readonly { distanceM?: number | null; durationS: number }[], step: number): boolean {
+  if (!laps.length || !(step > 0)) return false;
+  return laps.every((l, i) => {
+    const m = l.distanceM;
+    if (m == null || !(m >= 0) || !Number.isFinite(l.durationS) || !(l.durationS > 0)) return false;
+    return Math.abs(m - step) <= Math.min(30, step * 0.02) || (i > 0 && i === laps.length - 1 && m < step);
+  });
 }

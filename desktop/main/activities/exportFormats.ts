@@ -107,7 +107,9 @@ export function trimRecording(r: Recording, trim: ActivityTrimBody): Recording |
   const timerAt = (t: number) => timeAtDistance(elapsed, timerAtSample, t);
   let start = r.start, clock = 0, timer = 0, metres = 0;
   for (const [from, to] of parts) {
-    const kept = r.samples.filter((_, i) => at[i] >= first + span * from && at[i] <= first + span * to);
+    const end = first + span * to;
+    const kept = r.samples.filter((_, i) => at[i] >= first + span * from &&
+      (to === 1 || at[i] < end || (at[i] === end && at[i - 1] !== end)));
     if (kept.length < 2) continue;
     const a = kept[0], b = kept[kept.length - 1];
     const a0 = kept.find((s) => s.distance !== undefined)?.distance ?? 0;
@@ -152,7 +154,8 @@ export function recordingFromCopy(detail: Record<string, unknown>, activity: Exp
   // The copy keeps both feet's steps for sports on foot; samples here keep FIT's one-foot count.
   const perLeg = usesPace(activity.sport) ? 2 : 1;
   const watch = streams.axis === "distance" ? sampleClock(streams.elapsedS, n) : null;
-  const timer = watch ? workoutClock({ elapsedS: watch, timerS: Array.isArray(streams.timerS) ? streams.timerS : undefined }, n, activity.durationS) : null;
+  const timer = streams.axis === "distance"
+    ? workoutClock({ elapsedS: watch ?? undefined, timerS: Array.isArray(streams.timerS) ? streams.timerS : undefined }, n, activity.durationS) : null;
   let elapsed: number[] = [];
   let distance: (number | undefined)[] = [];
   if (streams.axis === "time") {
@@ -162,9 +165,9 @@ export function recordingFromCopy(detail: Record<string, unknown>, activity: Exp
       if (i > 0) d += Math.max(0, t - elapsed[i - 1]) * (speed[i] ?? speed[i - 1] ?? 0);
       return speed.some((v) => v !== undefined) ? d : undefined;
     });
-  } else if (watch) {
+  } else if (timer) {
     distance = x;
-    elapsed = watch;
+    elapsed = watch ?? timer;
   } else if (n > 0) {
     distance = x;
     const raw = [0];

@@ -5,6 +5,7 @@ import type { CompareSide } from "@/data/compare";
 import { formatDay, formatDistance, paceOver } from "@/lib/activities";
 import { exact, normalizedPower, swimNumbers, trackOf, type Track } from "@/lib/activityDetail";
 import { change, daysBetween, flatPace, heartRateWinner, lastValue, meanByPart, metresPerBeat, movingClock, paceAtHeartRate, paceByPart, secondHalfFade, sharedHeartRate, within, type Better, type Change, type Course } from "@/lib/compare";
+import { movingTimer } from "@/lib/recordingClock";
 import { clock, thousands } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Family } from "@/lib/sports";
@@ -54,7 +55,7 @@ export const dayOf = (s: CompareSide): string => formatDay(activityOf(s).start);
 export const secondsText = (s: number): string => (Math.abs(s) < 59.5 ? `${Math.round(Math.abs(s))} s` : clock(Math.round(Math.abs(s))));
 
 /** A recording's track that covered a distance: where it was when, to race, split and chart by. */
-export type CourseTrack = Track & Course & { dist: number[] };
+export type CourseTrack = Track & Course & { dist: number[]; powerTime: number[] };
 
 /**
  * A track to race, split and chart by, with the distance it covered; null without distance. Distance recordings already
@@ -66,7 +67,9 @@ export function courseOf(detail: ActivityDetail): CourseTrack | null {
   const track = trackOf(streams, a.sport, a.durationS);
   if (!track.dist || !(track.dist[track.n - 1] > 0)) return null;
   const time = streams.axis === "time" ? movingClock(track.time, track.speed, a.durationS) : track.time;
-  return { ...track, time, dist: track.dist };
+  const elapsedS = streams.axis === "time" ? track.time : streams.elapsedS;
+  const powerTime = streams.axis === "distance" && streams.power ? movingTimer(track.dist, time) : time;
+  return { ...track, time, dist: track.dist, elapsedS, powerTime };
 }
 
 /** Within a tenth of each other's distance: close enough that "the last 2 km" or "every split" means the same stretch. */

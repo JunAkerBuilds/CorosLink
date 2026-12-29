@@ -92,6 +92,16 @@ describe("activity export formats", () => {
     expect(gpx).not.toMatch(/<trkpt[^>]*>[^<]*<time>/);
   });
 
+  it("uses a valid timer if the elapsed clock is corrupt and keeps a rest only after the cut", () => {
+    const timerS = [0, 60, 90, 180];
+    const r = recordingFromCopy({ streams: { axis: "distance", x: [0, 270, 270, 540], timerS, elapsedS: [0, 60] } }, run)!;
+    expect(r.samples.map((s) => s.elapsed)).toEqual(timerS);
+    const head = trimRecording(r, { axis: "distance", from: 0, to: 0.5 })!;
+    const tail = trimRecording(r, { axis: "distance", from: 0.5, to: 1 })!;
+    expect(head.samples.map((s) => s.timer)).toEqual([0, 60]);
+    expect(tail.samples.map((s) => s.timer)).toEqual([0, 30, 120]);
+  });
+
   it("keeps elapsed timestamps and timer laps separate in regenerated files", () => {
     const elapsedS = [0, 80, 230, 320, 400], timerS = [0, 80, 170, 260, 340];
     const detail = {
