@@ -13,6 +13,8 @@ export default defineConfig({
       // There's no Next.js here, so a stray one higher up the disk mustn't be found. The app's next/link moves the
       // in-app router, which needs a window; tests get a plain link.
       { find: /^next\/link$/, replacement: shim("next-link-node.tsx") },
+      { find: /^next\/image$/, replacement: shim("next-image.tsx") },
+      { find: /^next\/dynamic$/, replacement: shim("next-dynamic.tsx") },
       { find: /^next$/, replacement: shim("next.ts") },
     ],
   },
