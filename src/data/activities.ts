@@ -72,6 +72,9 @@ export interface Lap {
  * `pace` is seconds per km for runs, seconds per 100 m for swims and km/h for rides.
  */
 export interface Streams {
+  /** Watch timestamps along a distance axis, with and without timer pauses. */
+  elapsedS?: number[];
+  timerS?: number[];
   axis: "distance" | "time";
   x: number[];
   pace: number[] | null;

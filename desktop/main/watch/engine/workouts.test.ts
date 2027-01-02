@@ -495,7 +495,7 @@ group("workout items (Syncer.workouts)", () => {
   };
 
   // The running dynamics and the watch's clock this computer adds (CorosKit doesn't send them yet), taken out to compare with CorosKit's items.
-  const DYNAMICS = ["groundContactMs", "verticalOscillationCm", "strideM", "elapsedS"];
+  const DYNAMICS = ["groundContactMs", "verticalOscillationCm", "strideM", "elapsedS", "timerS"];
   const withoutDynamics = (items: { collection: string; id: string; body: unknown }[]) => items.map((i) => {
     const streams = (i.body as { streams?: Record<string, unknown> }).streams;
     if (i.collection !== "activity.detail" || !streams) return i;
@@ -516,6 +516,9 @@ group("workout items (Syncer.workouts)", () => {
     const streams = (detail?.body as { streams: Record<string, (number | null)[]> }).streams;
     const n = streams.x.length;
     expect([streams.groundContactMs.length, streams.verticalOscillationCm.length, streams.strideM.length, streams.elapsedS.length]).toEqual([n, n, n, n]);
+    // Timer stops at 10 s and resumes at 21 s. The session reports 20 s of work over 30 s of samples.
+    expect(streams.elapsedS.slice(10, 12)).toEqual([10, 21]);
+    expect(streams.timerS).toEqual(Array.from({ length: 21 }, (_, i) => i));
     // The first sample has no reading: null, a gap.
     expect([streams.groundContactMs[0], streams.verticalOscillationCm[0], streams.strideM[0]]).toEqual([null, null, null]);
     // Milliseconds, centimetres (the FIT's millimetres over 10) and metres (over 1000).

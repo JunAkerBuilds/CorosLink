@@ -293,7 +293,7 @@ function useFigures(p: Pair, ca: ReturnType<typeof useCourses>["a"], cb: ReturnT
       if (A.avgPowerW && B.avgPowerW && A.avgHr && B.avgHr) out.push(figure(t("Power a heartbeat"), `${(A.avgPowerW / A.avgHr).toFixed(3)} W`, (B.avgPowerW / B.avgHr).toFixed(3), A.avgPowerW / A.avgHr, B.avgPowerW / B.avgHr, "higher", 0.0005));
       const pa = p.a.detail.streams?.power, pbw = p.b.detail.streams?.power;
       if (ca && cb && pa && pbw) {
-        const [twentyA, fiveA] = bestPower(ca.time, pa, [1200, 300]), [twentyB, fiveB] = bestPower(cb.time, pbw, [1200, 300]);
+        const [twentyA, fiveA] = bestPower(ca.powerTime, pa, [1200, 300]), [twentyB, fiveB] = bestPower(cb.powerTime, pbw, [1200, 300]);
         if (twentyA != null && twentyB != null) out.push(figure(t("Best {time}", { time: t("{n} min", { n: 20 }) }), `${Math.round(twentyA)} W`, String(Math.round(twentyB)), twentyA, twentyB, "higher", 0.5));
         else if (fiveA != null && fiveB != null) out.push(figure(t("Best {time}", { time: t("{n} min", { n: 5 }) }), `${Math.round(fiveA)} W`, String(Math.round(fiveB)), fiveA, fiveB, "higher", 0.5));
       }

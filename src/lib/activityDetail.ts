@@ -1,6 +1,7 @@
 // The maths behind one activity's page. The rules follow the phone app (ActivityAnalysis, ActivityFindings,
 // TrainingAnalysis, TrainingEffort, RideFindings, SwimAnalysis, StrengthAnalysis, MuscleLoad) so both read alike.
-import type { Activity, Lap, MuscleWork, Sport, Streams, StrengthExercise, StrengthSet, SwimData, SwimLength, Stroke, WeekShare, ZoneTime } from "@/data/activities";
+import type { Activity, ActivityDetail, Lap, MuscleWork, Sport, Streams, StrengthExercise, StrengthSet, SwimData, SwimLength, Stroke, WeekShare, ZoneTime } from "@/data/activities";
+import { lapsMatchStep, timeAtDistance, workoutClock } from "./recordingClock";
 import { paceOver, paceUnit, weekKey } from "@/lib/activities";
 import { clock } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
@@ -221,19 +222,23 @@ export function trackOf(streams: Streams, sport: Sport, durationS: number): Trac
     dist = streams.distance && streams.distance.length === n ? streams.distance.slice() : null;
   } else {
     dist = streams.x.slice();
-    time = [0];
-    for (let i = 1; i < n; i++) {
-      const v = speed ? (speed[i - 1] + speed[i]) / 2 : 0;
-      time.push(time[i - 1] + (v > 0 ? (dist[i] - dist[i - 1]) / v : 0));
+    const timer = workoutClock(streams, n, durationS);
+    if (timer) time = timer;
+    else {
+      time = [0];
+      for (let i = 1; i < n; i++) {
+        const v = speed ? (speed[i - 1] + speed[i]) / 2 : 0;
+        time.push(time[i - 1] + (v > 0 ? (dist[i] - dist[i - 1]) / v : 0));
+      }
+      const end = time[n - 1];
+      // Without speed the time is spread evenly; with it, the clock is stretched to end on the activity's own time.
+      if (!(end > 0)) time = dist.map((d) => (dist![n - 1] > 0 ? (d / dist![n - 1]) * durationS : 0));
+      else if (durationS > 0) time = time.map((tm) => (tm * durationS) / end);
     }
-    const end = time[n - 1];
-    // Without speed the time is spread evenly; with it, the clock is stretched to end on the activity's own time.
-    if (!(end > 0)) time = dist.map((d) => (dist![n - 1] > 0 ? (d / dist![n - 1]) * durationS : 0));
-    else if (durationS > 0) time = time.map((tm) => (tm * durationS) / end);
   }
   // Each sample stands for half the gap on either side. A gap far longer than the watch's usual step is a pause
   // (stopped at a light, auto-pause): it counts as one ordinary step, so stopped time is not weighed as effort.
-  // A distance recording's clock is already moving time, and a slow stretch there is no pause.
+  // Distance recordings already use workout time. A slow stretch there is no pause.
   const gaps = time.slice(1).map((tm, i) => tm - time[i]);
   const step = streams.axis === "time" ? median(gaps.filter((g) => g > 0)) : 0;
   const span = (g: number) => (step > 0 && g > 3 * step ? step : g);
@@ -314,7 +319,8 @@ const mean = (values: readonly number[] | null | undefined, w: readonly number[]
 export function stretch(track: Track, streams: Streams, sport: Sport, fromM: number, toM: number, label: string, unitM: number): SplitRow | null {
   const { dist, time, dt } = track;
   if (!dist || toM <= fromM) return null;
-  const inside = (i: number) => dist[i] >= fromM && dist[i] <= toM;
+  const start = timeAtDistance(dist, time, fromM), end = timeAtDistance(dist, time, toM);
+  const inside = (i: number) => dist[i] >= fromM && dist[i] <= toM && time[i] >= start && time[i] <= end;
   let a = dist.findIndex((d) => d >= fromM), b = -1;
   for (let i = dist.length - 1; i >= 0; i--) if (dist[i] <= toM) { b = i; break; }
   if (a < 0) a = dist.length - 1;
@@ -325,7 +331,7 @@ export function stretch(track: Track, streams: Streams, sport: Sport, fromM: num
     for (let i = a; i <= b; i++) if (inside(i) && values[i] > m) m = values[i];
     return Number.isFinite(m) ? m : null;
   };
-  const durationS = valueAt(dist, time, toM) - valueAt(dist, time, fromM);
+  const durationS = end - start;
   const distanceM = toM - fromM;
   let ascentM: number | null = null, descentM: number | null = null;
   if (streams.elevation) {
@@ -371,6 +377,15 @@ export function lapsAreAutomatic(laps: readonly Lap[]): boolean {
   if (laps.length === 0) return true;
   const auto = (m: number | null) => m != null && (Math.abs(m - 1000) <= 20 || Math.abs(m - 1609.344) <= 30);
   return laps.slice(0, -1).every((l) => auto(l.distanceM)) && (laps.length > 1 || auto(laps[0].distanceM));
+}
+
+/** One source for the activity page and both Compare layouts, in the selected kilometre or mile. */
+export function activitySplits(detail: ActivityDetail, track: Track | null, step = distanceStep()): SplitRow[] {
+  const { activity, laps, streams } = detail;
+  if (lapsMatchStep(laps, step) || (!track?.dist && laps.length && lapsAreAutomatic(laps))) {
+    return rowsFromLaps(laps, track, streams, activity.sport, step);
+  }
+  return track?.dist && streams ? splitsFromTrack(track, streams, activity.sport, step) : [];
 }
 
 const pickNum = (...v: (number | null | undefined)[]): number | null => {
@@ -548,7 +563,7 @@ export function pacingSplit(track: Track, elevation: readonly number[] | null): 
   const { dist, time, n } = track;
   if (!dist || dist[n - 1] < 3000) return null;
   const total = dist[n - 1], mid = total / 2;
-  const tMid = valueAt(dist, time, mid);
+  const tMid = timeAtDistance(dist, time, mid);
   const first = tMid - time[0], second = time[n - 1] - tMid;
   const flatA = elevation ? flatMetres(dist, elevation, 0, mid) : mid, flatB = elevation ? flatMetres(dist, elevation, mid, total) : total - mid;
   if (!(first > 0 && second > 0 && flatA > 0 && flatB > 0)) return null;

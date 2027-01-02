@@ -1,11 +1,12 @@
 // Turns C-LINK's local store items (recorded activities, planned workouts, planned gym routines) and optionally
 // COROS Training Hub scheduled workouts into deterministic, content-hashed calendar events for Apple Calendar
 // (iCloud CalDAV), Google Calendar (API v3), and .ics export.
-import { trimmedRows } from "@/data/sync/activityTrim";
+import { timerSummary, withTrim } from "@/data/sync/activityTrim";
+import { sampleClock } from "@/lib/recordingClock";
 import { climbOf } from "@/lib/activityElevation";
 import { createHash } from "node:crypto";
 import type { SavedWorkout } from "@/data/workouts";
-import { calendarDayKey, refToDate, type NativeActivity, type NativeGymPlanned, type NativeGymRoutine } from "@/data/sync/native";
+import { calendarDayKey, refToDate, type ActivityDetailBody, type NativeActivity, type NativeGymPlanned, type NativeGymRoutine } from "@/data/sync/native";
 import { SPORT_TITLE } from "@/data/sync/geo";
 import { addDays, isDayKey, occurrences } from "@/lib/calendar";
 import { msg, t } from "@/lib/i18n";
@@ -34,15 +35,26 @@ export interface CalendarSyncEvent {
 
 /** The store slice this module reads (LocalStore). */
 export interface CalendarEventStore {
+  get?(collection: string, id: string): Record<string, unknown> | undefined;
   list(collection: string): { id: string; body: Record<string, unknown> }[];
 }
 
-/** The activities as they show in C-LINK: a trimmed one starts and ends where its trim does. */
-function shownActivities(store: CalendarEventStore): { id: string; body: Record<string, unknown> }[] {
-  const rows = (collection: string) => store.list(collection).map((r) => ({ id: r.id, body: r.body, collection }));
-  const trims = rows("activity.trim");
-  if (!trims.length) return store.list("activity");
-  return trimmedRows([...rows("activity"), ...rows("activity.detail"), ...trims]).filter((r) => r.collection === "activity");
+/** Timed workouts end at wall time. The duration in the event description is time on the timer.
+ * Only load a detail within the lookback window, or when a trim could have changed the start. */
+function* shownActivities(store: CalendarEventStore, cutoffMs: number | null, times: boolean) {
+  const trims = new Map(store.list("activity.trim").map((r) => [r.id, r.body]));
+  const details = !store.get && (times || trims.size) ? new Map(store.list("activity.detail").map((r) => [r.id, r.body])) : null;
+  for (const { id, body } of store.list("activity")) {
+    const activity = body as unknown as NativeActivity, trim = trims.get(id);
+    if (!activity || typeof activity.start !== "number" || !Number.isFinite(activity.start)) continue;
+    if (!trim && cutoffMs != null && refToDate(activity.start).getTime() < cutoffMs) continue;
+    const detail = times || trim ? (store.get?.("activity.detail", id) ?? details?.get(id)) as ActivityDetailBody | undefined : undefined;
+    const made = withTrim(activity, detail, trim);
+    const streams = (made?.detail ?? detail)?.streams;
+    const elapsed = times && streams?.axis === "distance" && Array.isArray(streams.x)
+      ? sampleClock(streams.elapsedS, streams.x.length)?.at(-1) : undefined;
+    yield { body: made?.activity ?? timerSummary(activity, detail)?.body ?? activity, elapsed };
+  }
 }
 
 export interface ExtraPlannedEvent {
@@ -213,8 +225,8 @@ export function collectCalendarEvents(
   const byKey = new Map<string, CalendarSyncEvent>();
 
   if (store && options.includeCompleted) {
-    for (const row of shownActivities(store)) {
-      const a = row.body as unknown as NativeActivity;
+    for (const row of shownActivities(store, cutoffMs, true)) {
+      const a = row.body;
       if (!a || typeof a.id !== "string" || typeof a.start !== "number" || !Number.isFinite(a.start)) continue;
       const start = refToDate(a.start);
       if (Number.isNaN(start.getTime())) continue;
@@ -222,7 +234,7 @@ export function collectCalendarEvents(
       const durationSec = typeof a.durationSeconds === "number" && Number.isFinite(a.durationSeconds) && a.durationSeconds > 0
         ? Math.max(MIN_TIMED_SECONDS, Math.round(a.durationSeconds))
         : DEFAULT_TIMED_SECONDS;
-      const end = new Date(start.getTime() + durationSec * 1000);
+      const end = new Date(start.getTime() + (row.elapsed ?? durationSec) * 1000);
       const sport = t(SPORT_TITLE[a.sport] ?? msg("Workout"));
       const ev = buildEvent({
         key: `activity:${a.id}`,
@@ -370,8 +382,8 @@ function collectLocalKeys(
   const cutoffMs = applyLookback && options.lookbackDays > 0 ? now.getTime() - options.lookbackDays * 86_400_000 : null;
 
   if (options.includeCompleted) {
-    for (const row of shownActivities(store)) {
-      const a = row.body as unknown as NativeActivity;
+    for (const row of shownActivities(store, cutoffMs, false)) {
+      const a = row.body;
       if (!a || typeof a.id !== "string" || typeof a.start !== "number" || !Number.isFinite(a.start)) continue;
       const start = refToDate(a.start);
       if (Number.isNaN(start.getTime())) continue;

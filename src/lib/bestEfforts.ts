@@ -2,6 +2,7 @@
  * Fastest stretches of a recorded run: the quickest 400 m, 1 km, mile, 5 km and so on inside one activity,
  * worked out from its time and distance samples (linear between samples).
  */
+import { sampleClock } from "./recordingClock";
 import { msg } from "@/lib/i18n";
 
 export interface Effort { name: string; metres: number; seconds: number }
@@ -46,10 +47,8 @@ export function timesFromDistance(metres: readonly number[], speedMps: readonly 
  * from the speed (`timesFromDistance`, moving time only) for a recording that doesn't, such as a phone's.
  */
 export function clockAlong(metres: readonly number[], elapsedS: readonly unknown[] | undefined, speedMps: readonly (number | null)[] | undefined, minSpeed = 0.3): number[] | null {
-  if (Array.isArray(elapsedS) && elapsedS.length >= metres.length && metres.length >= 2) {
-    const t = elapsedS.slice(0, metres.length);
-    if (t.every((v, i) => typeof v === "number" && Number.isFinite(v) && (i === 0 || v >= (t[i - 1] as number)))) return t as number[];
-  }
+  const clock = sampleClock(elapsedS, metres.length);
+  if (clock) return clock;
   return Array.isArray(speedMps) ? timesFromDistance(metres, speedMps, minSpeed) : null;
 }
 

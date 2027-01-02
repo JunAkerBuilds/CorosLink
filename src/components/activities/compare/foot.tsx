@@ -1,15 +1,16 @@
 "use client";
 // Compare on foot (runs, walks, hikes): ahead or behind, racing the earlier one round the route, splits, the charts,
 // the zones and running form. The charts and zones are shared with rides.
+import { timeAtDistance } from "@/lib/recordingClock";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui";
 import type { ActivityDetail, RoutePoint, Streams, ZoneTime } from "@/data/activities";
 import { extent } from "@/lib/chart";
-import { EFFORT_LEVELS, hrZoneRange, lapsAreAutomatic, rowsFromLaps, splitsFromTrack, totalRow, valueAt, ZONE_HUES, type SplitRow } from "@/lib/activityDetail";
+import { activitySplits, EFFORT_LEVELS, hrZoneRange, totalRow, valueAt, ZONE_HUES, type SplitRow } from "@/lib/activityDetail";
 import { aheadBehind, change, lastValue, pairSplits, raceAt, within, withoutStops, type Better, type Course } from "@/lib/compare";
 import { clock } from "@/lib/format";
 import { t, tx } from "@/lib/i18n";
-import { bodyHeightIn, bodyHeightUnit, distanceIn, distanceStep, distanceUnit, heightIn, heightUnit, imperial, paceIn, paceUnitLabel, speedIn, speedUnit } from "@/lib/units";
+import { bodyHeightIn, bodyHeightUnit, distanceIn, distanceStep, distanceUnit, heightIn, heightUnit, paceIn, paceUnitLabel, speedIn, speedUnit } from "@/lib/units";
 import { activityOf, courseOf, dayOf, secondsText, type CourseTrack, type Pair } from "./model";
 import { ChangeChip, MiddleBar, OverlayCharts, Section, Swatch, ZonePairsCard, type OverlayRow, type ZonePair } from "./parts";
 
@@ -123,19 +124,6 @@ export function RaceCard({ p, a, b, route, style }: { p: Pair; a: Course; b: Cou
 /* ───────────── Splits ───────────── */
 
 /**
- * The splits as the activity's own page shows them: the watch's automatic laps when they are in the shown unit, else
- * cut from the recording on its moving clock. Either way they add up to the activity's own time.
- */
-function splitsOf(detail: ActivityDetail, course: CourseTrack | null): SplitRow[] {
-  const { streams, activity, laps } = detail;
-  const step = distanceStep();
-  const auto = laps.length > 0 && lapsAreAutomatic(laps)
-    && (!imperial() || !course || Math.abs((laps[0].distanceM ?? 0) - step) <= 30 || laps.length === 1);
-  if (auto) return rowsFromLaps(laps, course, streams, activity.sport, step);
-  return streams && course ? splitsFromTrack(course, streams, activity.sport, step) : [];
-}
-
-/**
  * A note when a card covers only the start of the longer one: "Over the first 7.58 km, the distance both covered".
  * `shownM` is how far the card's own axis reaches; without it, the shorter one's whole distance.
  */
@@ -147,7 +135,7 @@ function sharedOnly(p: Pair, shownM?: number): string | null {
 }
 
 export function SplitsCard({ p, a, b, style }: { p: Pair; a: CourseTrack; b: CourseTrack; style?: React.CSSProperties }) {
-  const { rows, total } = useMemo(() => pairSplits(splitsOf(p.a.detail, a), splitsOf(p.b.detail, b)), [p.a.detail, p.b.detail, a, b]);
+  const { rows, total } = useMemo(() => pairSplits(activitySplits(p.a.detail, a), activitySplits(p.b.detail, b)), [p.a.detail, p.b.detail, a, b]);
   if (!total) return null;
   const most = Math.max(...rows.map((r) => Math.abs(r.diff)), 0.5);
   const faster = rows.filter((r) => r.diff < -0.25).length;
@@ -249,7 +237,7 @@ export function ChartsCard({ p, ca, cb, title, elevation, style }: { p: Pair; ca
   const [index, setIndex] = useState(Math.round(K * 0.65));
   if (!axis || rows.length === 0) return null;
   const x = axis.at[index] ?? 0;
-  const gap = axis.by === "distance" && ca && cb ? valueAt(cb.dist, cb.time, x) - valueAt(ca.dist, ca.time, x) : null;
+  const gap = axis.by === "distance" && ca && cb ? timeAtDistance(cb.dist, cb.time, x) - timeAtDistance(ca.dist, ca.time, x) : null;
   const where = axis.by === "distance" ? placeText(x) : clock(Math.round(x));
   const end = lastValue(axis.at);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => (axis.by === "distance" ? distanceIn(end * f).toFixed(f === 0 ? 0 : 1) : clock(Math.round(end * f))));
@@ -300,7 +288,7 @@ interface FormLine { label: string; now: number | null; was: number | null; text
 /** Running form: the averages of the whole of each run, this one's change marked only where better has a way. */
 export function FormCard({ p, a, b, style }: { p: Pair; a: CourseTrack; b: CourseTrack; style?: React.CSSProperties }) {
   const whole = (detail: ActivityDetail, c: CourseTrack): SplitRow | null => {
-    const rows = splitsOf(detail, c);
+    const rows = activitySplits(detail, c);
     return rows.length ? totalRow(rows, "") : null;
   };
   const wa = useMemo(() => whole(p.a.detail, a), [p.a.detail, a]);

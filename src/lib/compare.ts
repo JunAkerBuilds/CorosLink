@@ -1,5 +1,7 @@
 // The maths of Compare: two to four activities side by side. Pure: activities, tracks and sets in, numbers out.
 // The screen (components/activities/compare) only draws what comes from here.
+import { bestEfforts as recordedEfforts } from "./bestEfforts";
+import { sampleClock, timeAtDistance } from "@/lib/recordingClock";
 import type { StrengthExercise, StrengthSet } from "@/data/activities";
 import { parseStart } from "@/lib/activities";
 import { exerciseOneRepMax, flatMetres, gradeFactor, setVolume, topSetIndex, valueAt, type SwimSet } from "@/lib/activityDetail";
@@ -92,7 +94,7 @@ export function within(a: number | null | undefined, b: number | null | undefine
  */
 export function flatPace(c: Course, elevation: readonly number[] | null | undefined, fromM: number, toM: number): number | null {
   if (!(toM > fromM)) return null;
-  const time = valueAt(c.dist, c.time, toM) - valueAt(c.dist, c.time, fromM);
+  const time = timeAtDistance(c.dist, c.time, toM) - timeAtDistance(c.dist, c.time, fromM);
   const metres = elevation && elevation.length === c.dist.length ? flatMetres(c.dist, elevation, fromM, toM) : toM - fromM;
   return time > 0 && metres > 0 ? time / metres : null;
 }
@@ -105,10 +107,10 @@ export function paceByPart(c: Course, elevation: readonly number[] | null | unde
 
 /** A stream's mean over a stretch, each sample weighed by the moving time it stands for. */
 export function meanOver(c: Course, values: readonly number[], fromM: number, toM: number): number | null {
+  const start = timeAtDistance(c.dist, c.time, fromM), end = timeAtDistance(c.dist, c.time, toM);
   let sum = 0, weight = 0;
   for (let i = 1; i < c.dist.length; i++) {
-    if (c.dist[i] < fromM || c.dist[i - 1] > toM) continue;
-    const dt = c.time[i] - c.time[i - 1], v = (values[i - 1] + values[i]) / 2;
+    const dt = Math.min(end, c.time[i]) - Math.max(start, c.time[i - 1]), v = (values[i - 1] + values[i]) / 2;
     if (dt > 0 && Number.isFinite(v)) { sum += v * dt; weight += dt; }
   }
   return weight > 0 ? sum / weight : null;
@@ -123,28 +125,18 @@ export function meanByPart(c: Course, values: readonly number[], parts: number):
 /** How much slower the second half was than the first, on the moving clock: 0.108 is 10.8% slower. */
 export function secondHalfFade(c: Course): number | null {
   const half = lastOf(c.dist) / 2;
-  const first = valueAt(c.dist, c.time, half), second = lastOf(c.time) - first;
+  const first = timeAtDistance(c.dist, c.time, half), second = lastOf(c.time) - first;
   return half > 0 && first > 0 && second > 0 ? second / first - 1 : null;
 }
 
 /** The distances a best effort is read at: 1 km, 5 km, 10 km, a half and a marathon. */
 export const EFFORT_DISTANCES: readonly number[] = [1000, 5000, 10000, 21097.5, 42195];
 
-/** The fastest any stretch of each distance took, anywhere in the activity; null where it was shorter. One pass each. */
+/** Distance records include pauses. Use the same elapsed clock and interpolated starts as the activity page. */
 export function bestEfforts(c: Course, distances: readonly number[] = EFFORT_DISTANCES): (number | null)[] {
-  const { dist, time } = c, n = dist.length, end = lastOf(dist);
-  return distances.map((d) => {
-    if (!(d > 0) || n < 2 || end < d) return null;
-    let best = Infinity, j = 1;
-    for (let i = 0; i < n && dist[i] + d <= end; i++) {
-      const target = dist[i] + d;
-      while (j < n - 1 && dist[j] < target) j++;
-      const span = dist[j] - dist[j - 1];
-      const at = span > 0 ? time[j - 1] + ((time[j] - time[j - 1]) * (target - dist[j - 1])) / span : time[j];
-      if (at - time[i] > 0 && at - time[i] < best) best = at - time[i];
-    }
-    return Number.isFinite(best) ? best : null;
-  });
+  const targets = distances.filter((m) => m > 0).map((metres) => ({ metres, name: "" })).sort((a, b) => a.metres - b.metres);
+  const efforts = recordedEfforts(sampleClock(c.elapsedS, c.dist.length) ?? c.time, c.dist, targets);
+  return distances.map((m) => efforts.find((e) => e.metres === m)?.seconds ?? null);
 }
 
 /** Moving seconds at each whole heart rate. */
@@ -197,7 +189,7 @@ export function paceInZones(c: Course, hr: readonly number[], elevation: readonl
 /* ───────────── Ahead or behind ───────────── */
 
 /** Where an activity was when: metres from the start and seconds of moving time, both growing. */
-export interface Course { dist: readonly number[]; time: readonly number[] }
+export interface Course { dist: readonly number[]; time: readonly number[]; elapsedS?: readonly number[] }
 
 const lastOf = (v: readonly number[]): number => v[v.length - 1] ?? 0;
 
@@ -212,7 +204,7 @@ export function aheadBehind(now: Course, was: Course, points = 121): { at: numbe
   for (let k = 0; k < points; k++) {
     const d = (end * k) / (points - 1);
     at.push(d);
-    gap.push(valueAt(was.dist, was.time, d) - valueAt(now.dist, now.time, d));
+    gap.push(timeAtDistance(was.dist, was.time, d) - timeAtDistance(now.dist, now.time, d));
   }
   return { at, gap };
 }
@@ -224,7 +216,7 @@ export function raceAt(now: Course, was: Course, seconds: number): { now: number
 }
 
 /** The seconds the stretch from `fromM` to `toM` took. */
-export const spanSeconds = (c: Course, fromM: number, toM: number): number => valueAt(c.dist, c.time, toM) - valueAt(c.dist, c.time, fromM);
+export const spanSeconds = (c: Course, fromM: number, toM: number): number => timeAtDistance(c.dist, c.time, toM) - timeAtDistance(c.dist, c.time, fromM);
 
 /* ───────────── Best power ───────────── */
 

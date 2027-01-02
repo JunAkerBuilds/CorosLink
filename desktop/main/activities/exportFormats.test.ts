@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { writeFit } from "../watch/engine/fitWriter";
 import { recordingFromFit } from "../watch/engine/activityRecording";
 import {
-  backupName, exportActivity, exportBytes, formatsFor, recordingFromCopy, recordingOf, RECORD_COLUMNS, safeName, suggestedName, toRecordsCsv,
+  backupName, exportActivity, exportBytes, formatsFor, recordingFromCopy, recordingOf, RECORD_COLUMNS, safeName, suggestedName, toRecordsCsv, trimRecording,
   type ExportActivity,
 } from "./exportFormats";
 import { sampleRunFit, START } from "./exportFixture";
@@ -89,6 +90,50 @@ describe("activity export formats", () => {
     const gpx = text(exportBytes("gpx", { kind: "copy", detail }, copy));
     expect(gpx.match(/<trkpt /g)).toHaveLength(2);
     expect(gpx).not.toMatch(/<trkpt[^>]*>[^<]*<time>/);
+  });
+
+  it("uses a valid timer if the elapsed clock is corrupt and keeps a rest only after the cut", () => {
+    const timerS = [0, 60, 90, 180];
+    const r = recordingFromCopy({ streams: { axis: "distance", x: [0, 270, 270, 540], timerS, elapsedS: [0, 60] } }, run)!;
+    expect(r.samples.map((s) => s.elapsed)).toEqual(timerS);
+    const head = trimRecording(r, { axis: "distance", from: 0, to: 0.5 })!;
+    const tail = trimRecording(r, { axis: "distance", from: 0.5, to: 1 })!;
+    expect(head.samples.map((s) => s.timer)).toEqual([0, 60]);
+    expect(tail.samples.map((s) => s.timer)).toEqual([0, 30, 120]);
+  });
+
+  it("keeps elapsed timestamps and timer laps separate in regenerated files", () => {
+    const elapsedS = [0, 80, 230, 320, 400], timerS = [0, 80, 170, 260, 340];
+    const detail = {
+      streams: { axis: "distance", x: [0, 250, 500, 750, 1000], elapsedS, timerS },
+      laps: [1, 2].map((n) => ({ n, distanceM: 500, durationS: 170 })),
+    };
+    const source = { kind: "copy" as const, detail };
+    const a = { ...run, durationS: 340, distanceM: 1000 };
+    const r = recordingFromCopy(detail, a)!;
+    expect(r.laps[1].start).toBe(230);
+    const trimmed = trimRecording(r, { axis: "distance", from: 0.25, to: 1 })!;
+    expect(trimmed.laps[0]).toMatchObject({ start: 0, seconds: 90, elapsed: 150 });
+    expect(trimmed.samples.at(-1)).toMatchObject({ timer: 260, elapsed: 320 });
+    const stamp = new Date((START + 230) * 1000).toISOString().replace(".000Z", "Z");
+    expect(text(exportBytes("csv", source, a))).toContain(stamp);
+    expect(text(exportBytes("tcx", source, a))).toContain(`<Lap StartTime="${stamp}">`);
+    const back = recordingFromFit(exportBytes("fit", source, a)!)!;
+    expect(back.samples.map((s) => s.elapsed)).toEqual(elapsedS);
+    expect(back.samples.map((s) => s.timer)).toEqual(timerS);
+    expect(back.laps[0]).toMatchObject({ start: 0, seconds: 170, elapsed: 230 });
+  });
+
+  it("leaves trailing samples after the timed workout at the finish", () => {
+    // The timer event comes at the end of the file, five seconds after the last lap finished.
+    const back = recordingFromFit(writeFit({
+      watchActivityId: "test", sportType: 100, deviceSportType: 100, startTs: START, endTs: START + 185,
+      elapsedSec: 185, timerSec: 180, distanceM: 540, calories: 0, ascentM: 0, descentM: 0, dynamics: {},
+      activeWindows: [{ lower: START, upper: START + 185 }],
+      laps: [{ index: 0, startTs: START, elapsedSec: 180, timerSec: 180, distanceM: 540, calories: 0, ascentM: 0, descentM: 0, dynamics: {} }],
+      samples: [0, 90, 180, 185].map((t) => ({ ts: START + t, dist: Math.min(540, 3 * t) })),
+    }))!;
+    expect(back.samples.map((s) => s.timer)).toEqual([0, 90, 180, 180]);
   });
 
   // CorosLink's "Must not regress" (replacement-checklist §15): names at most 120 characters; a folder export names

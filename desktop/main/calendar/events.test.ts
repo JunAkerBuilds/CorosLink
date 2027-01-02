@@ -177,3 +177,14 @@ it("puts a trimmed activity on the calendar as it was trimmed", () => {
   const [event] = collectCalendarEvents(store, { includeCompleted: true, includePlanned: false, autoSync: false, lookbackDays: 0 });
   expect(event).toMatchObject({ start: "2026-06-08T07:30:00.000Z", end: "2026-06-08T08:00:00.000Z" });
 });
+
+it("shows timer duration in the calendar and uses elapsed time for the finish", () => {
+  const start = dateToRef(new Date("2026-06-08T07:00:00.000Z"));
+  const store = fakeStore({
+    activity: [{ id: "R", body: { id: "R", name: "Run", sport: "run", start, distanceMeters: 2000, durationSeconds: 760 } }],
+    "activity.detail": [{ id: "R", body: { streams: { axis: "distance", x: [0, 1000, 2000], elapsedS: [0, 460, 760], timerS: [0, 400, 700] } } }],
+  });
+  const [event] = collectCalendarEvents(store, { includeCompleted: true, includePlanned: false, autoSync: false, lookbackDays: 0 });
+  expect(event.end).toBe("2026-06-08T07:12:40.000Z");
+  expect(event.description).toContain("11m 40s");
+});

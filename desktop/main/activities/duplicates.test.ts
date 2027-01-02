@@ -154,13 +154,16 @@ describe("one workout, one activity", () => {
     const summary = summaryActivity(workoutSummary(decodeSportRecord(file).sessions[0]));
     const run = { id: summary.id, body: { ...activityBody(summary)!, durationSeconds: 600 } };
     const made = synced.items.find((i) => i.collection === "activity.detail" && i.id === run.id)!.body as { streams: Record<string, unknown> };
-    const { groundContactMs, verticalOscillationCm, strideM, elapsedS, ...without } = made.streams;
-    expect([groundContactMs, verticalOscillationCm, strideM, elapsedS].every(Array.isArray)).toBe(true);
+    const { groundContactMs, verticalOscillationCm, strideM, elapsedS, timerS, ...without } = made.streams;
+    expect([groundContactMs, verticalOscillationCm, strideM, elapsedS, timerS].every(Array.isArray)).toBe(true);
     const older = { ...made, streams: without };
     // A run read under the first rule, with its dynamics and without the watch's clock: it gets the clock alone.
     const clockless = { ...run.body, id: "481944391810842798", start: Number((run.body as Record<string, unknown>).start) + 3_600 };
     writeFileSync(path.join(fitFolder, `${clockless.id}.fit`), readFileSync(path.join(fitFolder, `${run.id}.fit`)));
-    const { elapsedS: _clock, ...dynamicsOnly } = made.streams;
+    const { timerS: _timer, ...elapsedOnly } = made.streams;
+    const { elapsedS: _clock, ...dynamicsOnly } = elapsedOnly;
+    const ride = { ...clockless, sport: "bike", id: "481944391810842797", start: clockless.start + 3600 };
+    writeFileSync(path.join(fitFolder, `${ride.id}.fit`), readFileSync(path.join(fitFolder, `${run.id}.fit`)));
     // A day later, a run with the same FIT file whose detail a phone made from other samples: left as it is.
     const other = { ...run.body, id: "481944391810842799", start: Number((run.body as Record<string, unknown>).start) + 86_400 };
     writeFileSync(path.join(fitFolder, `${other.id}.fit`), readFileSync(path.join(fitFolder, `${run.id}.fit`)));
@@ -168,21 +171,23 @@ describe("one workout, one activity", () => {
     store.seed([
       { collection: "activity", id: run.id, body: run.body as object }, { collection: "activity.detail", id: run.id, body: older },
       { collection: "activity", id: other.id, body: other }, { collection: "activity.detail", id: other.id, body: phoneDetail },
+      { collection: "activity", id: ride.id, body: ride }, { collection: "activity.detail", id: ride.id, body: { ...made, streams: elapsedOnly } },
       { collection: "activity", id: clockless.id, body: clockless }, { collection: "activity.detail", id: clockless.id, body: { ...made, streams: dynamicsOnly } },
     ]);
     const ledger = path.join(folder, "activity-merges.json");
-    // The first rule's pass was made already.
-    writeFileSync(path.join(folder, "activity-dynamics-rule.json"), "1");
+    // Even an installation that already ran the elapsed-clock migration needs the timer.
+    writeFileSync(path.join(folder, "activity-dynamics-rule.json"), "2");
     const rules = new ActivityRules(store, { fitFolder, ledger });
     store.attachRules(rules);
     const parse = vi.fn(async (request: { fit: Uint8Array; sport: string }) => detailFromFit(request.fit, request.sport));
-    expect(await rules.fillDynamics(parse)).toBe(2);
+    expect(await rules.fillDynamics(parse)).toBe(3);
+    expect(store.get("activity.detail", ride.id)).toEqual(JSON.parse(JSON.stringify(made)));
     expect(store.get("activity.detail", run.id)).toEqual(JSON.parse(JSON.stringify(made)));
     expect(store.get("activity.detail", clockless.id)).toEqual(JSON.parse(JSON.stringify(made)));
     expect(store.get("activity.detail", other.id)).toEqual(phoneDetail);
     // Once: the next launch reads nothing again.
     expect(await new ActivityRules(store, { fitFolder, ledger }).fillDynamics(parse)).toBe(0);
-    expect(parse).toHaveBeenCalledTimes(3);
+    expect(parse).toHaveBeenCalledTimes(4);
   });
 
   it("makes the running-dynamics pass again at the next launch when the FIT worker fails, and skips runs with no FIT file", async () => {

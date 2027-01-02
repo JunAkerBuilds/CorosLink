@@ -12,6 +12,7 @@ import { fitMessages, FIT_RECORD, recordingFromFit, type ActivityRecording, type
 import { writeFit } from "../watch/engine/fitWriter";
 import type { Lap, Sample, Session } from "../watch/engine/sportRecord";
 import type { ActivityTrimBody } from "@/data/sync/native";
+import { sampleClock, timeAtDistance, workoutClock } from "@/lib/recordingClock";
 import { normalizeActivityTrim } from "@/data/sync/activityTrim";
 import { usesPace, type Sport } from "../watch/engine/workoutSummary";
 
@@ -102,22 +103,32 @@ export function trimRecording(r: Recording, trim: ActivityTrimBody): Recording |
   const first = at[0], span = at[at.length - 1] - first;
   if (!(span > 0)) return null;
   const samples: RecordingSample[] = [], laps: RecordingLap[] = [];
-  let start = r.start, clock = 0, metres = 0;
+  const elapsed = r.samples.map((s) => s.elapsed), timerAtSample = r.samples.map((s) => s.timer ?? s.elapsed);
+  const timerAt = (t: number) => timeAtDistance(elapsed, timerAtSample, t);
+  let start = r.start, clock = 0, timer = 0, metres = 0;
   for (const [from, to] of parts) {
-    const kept = r.samples.filter((_, i) => at[i] >= first + span * from && at[i] <= first + span * to);
+    const end = first + span * to;
+    const kept = r.samples.filter((_, i) => at[i] >= first + span * from &&
+      (to === 1 || at[i] < end || (at[i] === end && at[i - 1] !== end)));
     if (kept.length < 2) continue;
     const a = kept[0], b = kept[kept.length - 1];
     const a0 = kept.find((s) => s.distance !== undefined)?.distance ?? 0;
     // A second between the two sides of a cut, so no two samples share a time.
     if (samples.length) clock += 1; else start = r.start + a.elapsed;
     const offset = clock - a.elapsed;
-    for (const s of kept) samples.push({ ...s, elapsed: s.elapsed + offset, ...(s.distance === undefined ? {} : { distance: s.distance - a0 + metres }) });
+    for (const s of kept) samples.push({
+      ...s, elapsed: s.elapsed + offset, timer: s.timer == null ? undefined : timer + s.timer - (a.timer ?? 0),
+      ...(s.distance === undefined ? {} : { distance: s.distance - a0 + metres }),
+    });
+    timer += (b.timer ?? b.elapsed) - (a.timer ?? a.elapsed);
     for (const lap of r.laps) {
       const long = lap.elapsed ?? lap.seconds;
       const lo = Math.max(lap.start, a.elapsed), hi = Math.min(lap.start + long, b.elapsed);
       if (!(hi > lo)) continue;
       const share = (hi - lo) / long, part = (v: number | undefined) => (v === undefined ? undefined : v * share);
-      laps.push({ ...lap, start: lo + offset, seconds: lap.seconds * share, elapsed: part(lap.elapsed), meters: part(lap.meters), ascent: part(lap.ascent), descent: part(lap.descent) });
+      const full = a.timer == null ? 0 : timerAt(lap.start + long) - timerAt(lap.start);
+      const seconds = lap.seconds * (full > 0 ? (timerAt(hi) - timerAt(lo)) / full : share);
+      laps.push({ ...lap, start: lo + offset, seconds, elapsed: part(lap.elapsed), meters: part(lap.meters), ascent: part(lap.ascent), descent: part(lap.descent) });
     }
     clock = b.elapsed + offset;
     metres = samples.findLast((s) => s.distance !== undefined)?.distance ?? metres;
@@ -131,9 +142,8 @@ const series = (streams: Record<string, unknown>, key: string, n: number): (numb
 };
 
 /**
- * C-LINK's synced copy as a recording: its streams as samples, its laps, its route. A copy by distance has no times,
- * so each sample's is the time its speed took to cover the gap, scaled to the activity's duration; its route has no
- * times either, so it stays a track of its own and no sample gets a position.
+ * File timestamps use elapsed seconds, even across a pause. A copy without a clock still falls back to speed.
+ * The copy's route is untimed, so it stays a track of its own and no sample gets a position.
  */
 export function recordingFromCopy(detail: Record<string, unknown>, activity: ExportActivity): Recording | null {
   const streams = (detail.streams ?? {}) as Record<string, unknown>;
@@ -143,6 +153,9 @@ export function recordingFromCopy(detail: Record<string, unknown>, activity: Exp
   const cadence = series(streams, "cadence", n), power = series(streams, "powerW", n);
   // The copy keeps both feet's steps for sports on foot; samples here keep FIT's one-foot count.
   const perLeg = usesPace(activity.sport) ? 2 : 1;
+  const watch = streams.axis === "distance" ? sampleClock(streams.elapsedS, n) : null;
+  const timer = streams.axis === "distance"
+    ? workoutClock({ elapsedS: watch ?? undefined, timerS: Array.isArray(streams.timerS) ? streams.timerS : undefined }, n, activity.durationS) : null;
   let elapsed: number[] = [];
   let distance: (number | undefined)[] = [];
   if (streams.axis === "time") {
@@ -152,6 +165,9 @@ export function recordingFromCopy(detail: Record<string, unknown>, activity: Exp
       if (i > 0) d += Math.max(0, t - elapsed[i - 1]) * (speed[i] ?? speed[i - 1] ?? 0);
       return speed.some((v) => v !== undefined) ? d : undefined;
     });
+  } else if (timer) {
+    distance = x;
+    elapsed = watch ?? timer;
   } else if (n > 0) {
     distance = x;
     const raw = [0];
@@ -165,15 +181,17 @@ export function recordingFromCopy(detail: Record<string, unknown>, activity: Exp
     elapsed = raw.map((t) => t * scale);
   }
   const samples: RecordingSample[] = x.map((_, i) => ({
-    elapsed: elapsed[i], distance: distance[i], altitude: elevation[i], heartRate: hr[i], speed: speed[i],
+    elapsed: elapsed[i], timer: timer?.[i], distance: distance[i], altitude: elevation[i], heartRate: hr[i], speed: speed[i],
     cadence: cadence[i] === undefined ? undefined : cadence[i]! / perLeg, power: power[i],
   }));
+  // Lap totals count timer seconds. Place the lap on the elapsed timeline used by TCX and FIT samples.
+  const atTimer = (t: number) => timer ? timeAtDistance(timer, elapsed, t) : t;
   let lapStart = 0;
   const laps: RecordingLap[] = (Array.isArray(detail.laps) ? (detail.laps as Record<string, unknown>[]) : []).flatMap((lap) => {
     const seconds = finite(lap.durationS);
     if (seconds === undefined || !(seconds > 0)) return [];
     const out: RecordingLap = {
-      start: lapStart, seconds, meters: finite(lap.distanceM), averageHR: finite(lap.avgHr), maxHR: finite(lap.maxHr),
+      start: atTimer(lapStart), seconds, elapsed: atTimer(lapStart + seconds) - atTimer(lapStart), meters: finite(lap.distanceM), averageHR: finite(lap.avgHr), maxHR: finite(lap.maxHr),
       averageCadence: finite(lap.cadence) === undefined ? undefined : finite(lap.cadence)! / perLeg, ascent: finite(lap.elevationM),
     };
     lapStart += seconds;
@@ -213,7 +231,21 @@ const TCX_SPORT = (sport: Sport): string =>
 export function fitFromRecording(r: Recording, a: ExportActivity): Uint8Array {
   const ts = (elapsed: number) => Math.round(r.start + elapsed);
   const last = r.samples[r.samples.length - 1];
-  const elapsedSec = a.durationS ?? last?.elapsed ?? 0;
+  const elapsedSec = last?.timer != null ? last.elapsed : a.durationS ?? last?.elapsed ?? 0;
+  const timerSec = Math.min(elapsedSec, last?.timer ?? a.durationS ?? elapsedSec);
+  // A regenerated file must keep pauses in the session and in the event stream. The saved copy only
+  // resolves the stopped time between successive samples, so close each pause at the later sample.
+  const activeWindows: Session["activeWindows"] = [];
+  let lower = ts(0);
+  for (let i = 1; i < r.samples.length; i++) {
+    const prev = r.samples[i - 1], next = r.samples[i];
+    if (prev.timer == null || next.timer == null) continue;
+    const stop = ts(prev.elapsed + next.timer - prev.timer);
+    if (stop >= ts(next.elapsed)) continue;
+    if (stop > lower) activeWindows.push({ lower, upper: stop });
+    lower = ts(next.elapsed);
+  }
+  if (ts(elapsedSec) > lower) activeWindows.push({ lower, upper: ts(elapsedSec) });
   const samples: Sample[] = r.samples.map((s) => ({
     ts: ts(s.elapsed), lat: s.latitude, lon: s.longitude, alt: s.altitude, dist: s.distance, speed: s.speed, hr: s.heartRate,
     cadence: s.cadence === undefined ? undefined : Math.round(s.cadence), power: s.power,
@@ -225,9 +257,9 @@ export function fitFromRecording(r: Recording, a: ExportActivity): Uint8Array {
   }));
   const session: Session = {
     watchActivityId: a.id, sportType: a.sportCode ?? 0, deviceSportType: a.sportCode ?? 0,
-    startTs: Math.round(r.start), endTs: Math.round(r.start + elapsedSec), elapsedSec, timerSec: elapsedSec,
+    startTs: Math.round(r.start), endTs: ts(elapsedSec), elapsedSec, timerSec,
     distanceM: a.distanceM ?? last?.distance ?? 0, calories: a.calories ?? 0, avgHr: a.avgHr, maxHr: a.maxHr,
-    ascentM: 0, descentM: 0, dynamics: {}, activeWindows: [{ lower: Math.round(r.start), upper: Math.round(r.start + elapsedSec) }],
+    ascentM: 0, descentM: 0, dynamics: {}, activeWindows,
     laps, samples,
   };
   return writeFit(session);
@@ -273,7 +305,7 @@ export function toTcx(r: Recording, a: ExportActivity): string {
     `</Trackpoint>`,
   ].join("");
   // One lap for the whole when the recording has none.
-  const laps: RecordingLap[] = r.laps.length ? r.laps : [{ start: 0, seconds: a.durationS ?? r.samples[r.samples.length - 1]?.elapsed ?? 0, meters: a.distanceM, averageHR: a.avgHr, maxHR: a.maxHr }];
+  const laps: RecordingLap[] = r.laps.length ? r.laps : [{ start: 0, seconds: r.samples.at(-1)?.timer ?? a.durationS ?? r.samples.at(-1)?.elapsed ?? 0, meters: a.distanceM, averageHR: a.avgHr, maxHR: a.maxHr }];
   const body = laps.map((lap, i) => {
     const end = i + 1 < laps.length ? laps[i + 1].start : Infinity;
     const inLap = r.samples.filter((s) => s.elapsed >= lap.start && s.elapsed < end);
