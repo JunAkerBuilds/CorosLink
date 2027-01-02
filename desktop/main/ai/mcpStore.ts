@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import type { CorosNews } from "./corosTools";
 import { uniqueSlug } from "./mcpNames";
 import type { AIVault } from "./vault";
 import { t } from "@/lib/i18n";
@@ -34,11 +35,17 @@ export interface McpServerConfig {
   /** Names only; the values are in the vault. */
   envNames: string[];
   headerNames: string[];
-  /** The tools turned on for Coach. A tool is off until the athlete turns it on. */
+  /** The tools turned on for Coach. A tool is off until the athlete turns it on; COROS's own server has an exception (corosTools.ts). */
   on: string[];
   /** The tools the server listed last time, so settings shows them while it isn't connected. */
   known: McpKnownTool[];
   added: number;
+  /** COROS's own server only (corosTools.ts): tools listed and left off, so they never come on by themselves. */
+  leftOff?: string[];
+  /** COROS's own server only: its tools from before December 2026 were caught up with, which happens once. */
+  corosChecked?: boolean;
+  /** COROS's own server only: new tools the athlete hasn't been told about yet. */
+  news?: CorosNews;
 }
 
 export interface McpSecrets {
@@ -66,6 +73,7 @@ export class McpInputError extends Error {}
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const HEADER = /^[A-Za-z0-9-]{1,64}$/;
+const isNews = (v: unknown): v is CorosNews => typeof v === "object" && v !== null && Array.isArray((v as CorosNews).added) && Array.isArray((v as CorosNews).on);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 function pairs(raw: unknown, valid: RegExp, what: string): Record<string, string> {
@@ -118,7 +126,8 @@ export class McpStore {
         const saved = JSON.parse(readFileSync(this.file, "utf8")) as { servers?: unknown };
         this.servers = (Array.isArray(saved.servers) ? saved.servers : []).filter((s): s is McpServerConfig =>
           typeof s === "object" && s !== null && typeof (s as McpServerConfig).id === "string" && typeof (s as McpServerConfig).slug === "string")
-          .map((s) => ({ ...s, on: strings(s.on), known: Array.isArray(s.known) ? s.known : [], envNames: strings(s.envNames), headerNames: strings(s.headerNames), auth: s.auth ?? "none" }));
+          .map((s) => ({ ...s, on: strings(s.on), known: Array.isArray(s.known) ? s.known : [], envNames: strings(s.envNames), headerNames: strings(s.headerNames), auth: s.auth ?? "none",
+            leftOff: s.leftOff && strings(s.leftOff), news: isNews(s.news) ? { added: strings(s.news.added), on: strings(s.news.on) } : undefined }));
       }
     } catch { /* starts empty */ }
   }
@@ -149,7 +158,7 @@ export class McpStore {
     return server;
   }
 
-  update(id: string, change: Partial<Pick<McpServerConfig, "enabled" | "on" | "known" | "name">>): McpServerConfig | undefined {
+  update(id: string, change: Partial<Pick<McpServerConfig, "enabled" | "on" | "known" | "name" | "leftOff" | "corosChecked" | "news">>): McpServerConfig | undefined {
     const at = this.servers.findIndex((s) => s.id === id);
     if (at < 0) return undefined;
     this.servers[at] = { ...this.servers[at], ...change };

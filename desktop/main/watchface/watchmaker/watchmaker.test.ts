@@ -222,6 +222,28 @@ describe("Watchmaker service", () => {
     expect(claude.jobs[0].instructions).toMatch(/running as Claude Code/);
   });
 
+  it("runs nothing that may be billed by use until the panel has shown so", async () => {
+    const broker = new EditorBroker({ readyTimeoutMs: 500 });
+    editorPage(broker);
+    const folder = temp();
+    const claude = scriptedEngine([{ say: "Claude here." }]);
+    const note = "Usage may be billed.";
+    const service = new Watchmaker({
+      broker, assets: new AssetStore(path.join(folder, "assets")), projectsDir: path.join(folder, "projects"),
+      engine: { ...claude.engine, id: "claude", status: async () => ({ ready: true, label: "Claude Code", note }) },
+    });
+    // Sent before the sign-in was known, or while the panel still showed an older one: refused, and no chat is made.
+    for (const body of [{}, { engine: "claude" }, { engine: "claude", noted: "Something else" }]) {
+      const refused = (await service.answer(post("/send", { project: PROJECT, text: "Hi", ...body })))!;
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({ error: "note", message: note });
+    }
+    expect(claude.jobs).toHaveLength(0);
+    expect(await service.chats.list(PROJECT)).toEqual([]);
+    const events = await read((await service.answer(post("/send", { project: PROJECT, text: "Hi", engine: "claude", noted: note })))!);
+    expect((events.at(-1) as { message: ChatMessage }).message).toMatchObject({ text: "Claude here." });
+  });
+
   it("checks only the picked engine on send, keeps its own label on status errors, and serves /running without probing", async () => {
     const broker = new EditorBroker({ readyTimeoutMs: 500 });
     editorPage(broker);

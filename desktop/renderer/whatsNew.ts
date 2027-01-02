@@ -5,7 +5,7 @@
 import { msg } from "@/lib/i18n";
 
 /** Names this release's pages. A new name shows the sheet once more to everyone who updates. */
-export const RELEASE = "0.2.0-clink.20";
+export const RELEASE = "0.2.0-clink.21";
 
 /** Sent on the window to open the sheet now (Help → What's New…, the Developer page). */
 export const SHOW_WHATS_NEW = "clink:whats-new";
@@ -64,34 +64,22 @@ export const FEATURES: Feature[] = [];
 
 /** The fixes worth naming, for the last page. */
 export const FIXES: string[] = [
-  msg("Resting heart rate, training load and recovery update from COROS again. COROS moved them on 17 December"),
-  msg("Activities: trim the start or end, or cut a part out, here and in exports; your phone still shows the whole recording"),
-  msg("Route Studio: trim a route's start or end, or cut a part out"),
-  msg("Dashboard: readiness matches the phone's, counting COROS's recovery, its HRV range and Illness mode"),
-  msg("Dashboard: the Sleep ring shows last night's score, never an older night's"),
-  msg("Dashboard: readiness's word above the rings is in your language"),
-  msg("Route Studio: Hide clears the panels and buttons off the map, and Show brings them back"),
-  msg("Studio: zoom in on the face up to 500%, with a pinch or ⌘ or Ctrl and a scroll; a scroll alone moves the view"),
-  msg("Studio: open a watch face from a COROS share link"),
-  msg("Studio: group layers, such as hours, minutes and seconds, to pick and move them as one"),
-  msg("Route Studio: removing a point keeps the rest of the route as it was, and a busy routing service no longer turns it into straight lines"),
-  msg("Route Studio: a saved ride you open again adds new points as a ride, not as a run"),
-  msg("Calendar: a week's totals and sport rows count only what your filters show"),
-  msg("Sports: outdoor and multi-pitch climbs now show under Climbing, with indoor climbs and bouldering"),
-  msg("Sports: in Spanish, German, Portuguese and Chinese, Climbing is named as the sport, not as a ride's metres up"),
-  msg("Calendar: hikes and walks have their own colour, filter and weekly row, with the metres climbed"),
-  msg("Calendar: hover over a workout to read its full name; Week view gives long names up to three lines"),
-  msg("Walks are lime green everywhere, so they no longer look like strength workouts"),
-  msg("Activities: Walk and Hike are separate filters"),
-  msg("Best efforts are timed by the watch's clock, stops included, and treadmill runs no longer set personal bests"),
-  msg("Coach: ask about your walks or hikes on their own"),
-  msg("Coach reads the sets you logged and the lengths you swam"),
-  msg("Coach: OpenCode can be picked in setup"),
-  msg("Strength workouts sent to COROS carry their muscle map"),
-  msg("Watch: pairing says what went wrong, and Cancel stops it"),
-  msg("Watch: a sync with many new workouts no longer freezes the app"),
-  msg("Local mode: when the watch can't be reached, C-LINK says the COROS import is paused and lets you switch to Connected"),
-  msg("Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK, and Reach from anywhere isn't available"),
+  msg("C-LINK speaks Vietnamese. Pick it in Settings"),
+  msg("Sleep: an older night is no longer called last night, in Sleep, Health, Dashboard and Coach"),
+  msg("Body: a resting heart rate COROS gives no date for is no longer saved as today's, and an older reading shows its day"),
+  msg("Linux: the watch connects without pairing first, which could fail, and pairs only if the watch asks for it"),
+  msg("Linux: the window buttons no longer cover parts of the page, and the window has C-LINK's icon"),
+  msg("Studio: translated weekday names no longer stay in English in languages a watch's template leaves out, such as Russian on NOMAD"),
+  msg("Studio: a weekday shown in all languages keeps its shadow, stroke and opacity on the watch"),
+  msg("Studio: Watchmaker accepts Claude Code signed in with an Anthropic Console account"),
+  msg("Studio: a message to Watchmaker stays in the chat you sent it from, even while another chat is loading"),
+  msg("Activities from other apps: charts and heart rate zones are no longer mostly empty, and ones already here are fixed from their saved file"),
+  msg("Activities show their map even when the recording has no charts"),
+  msg("Old activities uploaded to COROS late now come in: within a week, or with Sync now on Connections"),
+  msg("Connections says plainly that Strava doesn't accept C-LINK yet, instead of a technical error"),
+  msg("Training Hub: COROS's own workouts show their names, not codes such as W30074"),
+  msg("Fuel and Body: drop-downs in a dialog open under their button again, so you can change the choice"),
+  msg("Coach: if all your COROS tools were on, the new ones that only read, such as saved routes, come on by themselves, and Coach tells you"),
 ];
 
 const BASE = "/api/desktop/settings/whats-new";

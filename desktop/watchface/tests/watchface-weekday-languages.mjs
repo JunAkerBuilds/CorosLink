@@ -26,22 +26,17 @@ const sizedWeekdayComposition = { replacements: files.map((_, i) => ({ path: `26
   const allLanguages = applyWeekdayLanguageOverrides(localeDetails,
     { weekday: { scale: 1, width: 90, height: 36, overwriteAllLanguages: true } }, sizedWeekdayComposition);
   const localeConfig = allLanguages.configOverrides.at(-1).values;
-  assert.equal(localeConfig.english_date_week_font, localeResolution.config.english_date_week_font);
-  assert.equal(localeConfig.french_date_week_font, "french_week");
+  // C-LINK: every chosen language uses the composed folder itself. CorosLink copied it into the template's folders,
+  // where the weekday's shadow, stroke and opacity never reached it, English included.
+  assert.equal(localeConfig.english_date_week_font, "cl_weekday");
+  assert.equal(localeConfig.french_date_week_font, "cl_weekday");
   assert.equal(localeConfig.french_date_week_rect, localeConfig.english_date_week_rect);
   assert.equal(localeConfig.french_date_week_font_color, "");
-  for (const folder of [englishFolder, frenchFolder]) {
-    for (let index = 0; index < 7; index++) {
-      const replacement = allLanguages.replacements.find(({ path }) => path === folder.files[index].path);
-      const source = sizedWeekdayComposition.replacements.find(({ path }) => path.endsWith(`/cl_weekday/${String(index).padStart(2, "0")}.png`));
-      assert.equal(replacement.dataUrl, source.dataUrl);
-      assert.equal(replacement.allowDimensionOverride, true);
-    }
-  }
+  assert.deepEqual(allLanguages.replacements, sizedWeekdayComposition.replacements, "the template's own folders stay as they were");
 
 const selectedFrench = applyWeekdayLanguageOverrides(localeDetails,
   { weekday: { scale: 1, overwriteLanguages: ["french"] } }, sizedWeekdayComposition);
-assert.equal(selectedFrench.configOverrides.at(-1).values.french_date_week_font, "french_week");
+assert.equal(selectedFrench.configOverrides.at(-1).values.french_date_week_font, "cl_weekday");
 const selectedMissing = applyWeekdayLanguageOverrides(localeDetails,
   { weekday: { scale: 1, overwriteLanguages: ["japanese"] } }, sizedWeekdayComposition);
 assert.equal(selectedMissing.configOverrides.at(-1).values.french_date_week_font, undefined);
@@ -50,10 +45,9 @@ const sharedDetails = structuredClone(localeDetails);
 sharedDetails.resolutions[0].config.germany_date_week_font = "french_week";
 const shared = applyWeekdayLanguageOverrides(sharedDetails,
   { weekday: { scale: 1, overwriteLanguages: ["french"] } }, sizedWeekdayComposition);
-assert.equal(shared.configOverrides.at(-1).values.french_date_week_font, "cl_weekday_french");
+assert.equal(shared.configOverrides.at(-1).values.french_date_week_font, "cl_weekday");
 assert.equal(shared.configOverrides.at(-1).values.germany_date_week_font, undefined);
 assert.ok(!shared.replacements.some(({ path }) => path.includes("/french_week/")), "Preserve shared original folder for German");
-assert.equal(shared.replacements.filter(({ path, create }) => path.includes("/cl_weekday_french/") && create).length, 7);
 assert.equal(applyWeekdayLanguageOverrides(localeDetails,
   { weekday: { scale: 1, overwriteLanguages: [] } }, sizedWeekdayComposition), sizedWeekdayComposition);
 console.log("Weekday language toggle checks passed");

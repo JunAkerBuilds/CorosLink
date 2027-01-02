@@ -57,8 +57,12 @@ export interface HealthData {
   lastDay: string;
   /** Energy right now, for the pill that opens the Energy page. */
   energyNow: number | null;
+  /** YYYY-MM-DD of today. */
+  today: string;
   /** The latest night; null when there is none. */
   night: SleepNight | null;
+  /** YYYY-MM-DD of the day that night ended, which can be before today. */
+  nightDay: string | null;
   morning: MorningMeasure[];
   trends: TrendSeries[];
 }

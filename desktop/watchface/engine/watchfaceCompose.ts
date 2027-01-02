@@ -668,6 +668,16 @@ export function buildTemplateWeekdayLanguageOverrides(
   return result;
 }
 
+/** Languages drawn with the composed English weekday sit where it ends up, room for its effects included. */
+function followEnglishWeekday(overrides: CorosWatchfaceConfigOverride[]): CorosWatchfaceConfigOverride[] {
+  return overrides.flatMap(({ path, values }) => {
+    const rect = values.english_date_week_rect;
+    const followers = Object.keys(values).filter((key) => /^(?!english_|control_)[a-z_]+_date_week_font$/.test(key) && values[key] === "cl_weekday");
+    if (rect === undefined || !followers.length) return [];
+    return [{ path, values: Object.fromEntries(followers.map((key) => [key.replace(/_font$/, "_rect"), rect])) }];
+  });
+}
+
 export async function composeWatchfaceReplacements(
   details: CorosWatchfaceTemplateDetails,
   design: CorosWatchfaceDesignState,
@@ -1004,7 +1014,11 @@ export async function composeWatchfaceReplacements(
         effectedAssets.padding
       ),
       // Hiding must also blank keys Studio added (seconds, date parts).
-      buildLayerVisibilityOverrides(metricDetails, design.layerVisibility ?? {}),
+      // So must a language's table the template left out of this layout.
+      buildLayerVisibilityOverrides(
+        applyConfigOverridesToDetails(metricDetails, mergeConfigOverrides(dateSpriteComposition.configOverrides)),
+        design.layerVisibility ?? {}
+      ),
       batteryIconEffectSources.configOverrides,
       buildWatchfaceConfigAssetOverrides(
         configAssetPositionDetails,
@@ -1024,7 +1038,8 @@ export async function composeWatchfaceReplacements(
       details,
       mergeConfigOverrides(
         mergedConfigOverrides,
-        buildTemplateWeekdayLanguageOverrides(details, design, mergedConfigOverrides)
+        buildTemplateWeekdayLanguageOverrides(details, design, mergedConfigOverrides),
+        followEnglishWeekday(mergedConfigOverrides)
       ),
       design.nativeData,
       design.layerVisibility?.complication === false

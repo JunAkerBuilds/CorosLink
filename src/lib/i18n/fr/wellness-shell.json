@@ -803,5 +803,7 @@
   "clock|Time": "Heure",
   "body|Weight": "Poids",
   "body|Height": "Taille",
-  "Your password is hashed in this browser and sent to COROS through this app’s server. The hash stays on this computer, sealed with its keychain, so C-LINK can sign in again when COROS ends the session.": "Votre mot de passe est haché dans ce navigateur et envoyé à COROS via le serveur de cette application. Le hachage reste sur cet ordinateur, protégé par son trousseau, afin que C-LINK puisse vous reconnecter lorsque COROS met fin à la session."
+  "Your password is hashed in this browser and sent to COROS through this app’s server. The hash stays on this computer, sealed with its keychain, so C-LINK can sign in again when COROS ends the session.": "Votre mot de passe est haché dans ce navigateur et envoyé à COROS via le serveur de cette application. Le hachage reste sur cet ordinateur, protégé par son trousseau, afin que C-LINK puisse vous reconnecter lorsque COROS met fin à la session.",
+  "Latest night": "Dernière nuit enregistrée",
+  "Latest night, {day}": "Dernière nuit enregistrée, {day}"
 }

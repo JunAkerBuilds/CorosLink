@@ -12,6 +12,7 @@ import { loadSleep, type SleepData } from "@/data/sleep";
 import { HealthSleepCards, HealthSleepStrip } from "@/components/sleep/HealthSleep";
 import { scoreGlow, scoreVar } from "@/components/sleep/common";
 import { parseDay, thousands } from "@/lib/format";
+import { latestNightName } from "@/lib/sleep";
 import { msg, t } from "@/lib/i18n";
 import { platformSlots } from "@/lib/platform";
 import { addDays, clockOfDay, dayLabel, dayMonth, durationShort, hoursLong, lastDays, mean, nightTotals, present } from "@/lib/health";
@@ -58,6 +59,7 @@ function Health({ data, origin }: { data: HealthData; origin: Origin }) {
 
   const { night } = data;
   const totals = useMemo(() => (night ? nightTotals(night) : null), [night]);
+  const nightName = data.nightDay ? latestNightName(data.nightDay, data.today) : t("Last night");
   const empty = !night && data.morning.length === 0 && data.trends.length === 0;
   const lastDay = useMemo(() => parseDay(data.lastDay), [data.lastDay]);
 
@@ -92,7 +94,7 @@ function Health({ data, origin }: { data: HealthData; origin: Origin }) {
       {empty ? <><div className="notice">{t("Nothing from your phone yet")}</div>{platformSlots.healthEmpty ? <platformSlots.healthEmpty /> : null}</> : (
       <>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "stretch", gap: 24 }}>
-        <NightSky aria-label={t("Last night")} className="health-night">
+        <NightSky aria-label={nightName} className="health-night">
           {night && totals ? (
           <>
           <div style={{ flex: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
@@ -116,7 +118,7 @@ function Health({ data, origin }: { data: HealthData; origin: Origin }) {
           <div style={{ flex: "1 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px 14px" }}>
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 12px" }}>
-                <h2 className="h2">{t("Last night")}</h2>
+                <h2 className="h2">{nightName}</h2>
                 {night.startMinute != null && totals.inBed != null ? (
                   <span style={{ fontSize: 13, color: "var(--sky-text)" }}>
                     {t("{from} to {to}", { from: clockOfDay(night.startMinute), to: clockOfDay(night.startMinute + totals.inBed) })}

@@ -4,11 +4,13 @@ import { msg, t } from "@/lib/i18n";
 
 export type McpState = "off" | "idle" | "connecting" | "connected" | "error" | "signin";
 
-export interface McpToolView { name: string; description: string; on: boolean; as: string }
+export interface McpToolView { name: string; description: string; on: boolean; as: string; writes?: boolean }
 export interface McpServerView {
   id: string; name: string; enabled: boolean; transport: "stdio" | "http"; auth: "none" | "bearer" | "oauth";
   target: string; envNames: string[]; headerNames: string[];
   state: McpState; error?: string; signedIn: boolean; tools: McpToolView[];
+  /** Tools COROS added since the athlete was last told, and the ones of them that came on for Coach. */
+  news?: { added: string[]; on: string[] };
 }
 export interface McpStatus { servers: McpServerView[]; added?: string }
 
@@ -40,6 +42,7 @@ export const removeMcp = (id: string) => call<McpStatus>("/remove", { id });
 export const enableMcp = (id: string, enabled: boolean) => call<McpStatus>("/enable", { id, enabled });
 export const setMcpTool = (id: string, tool: string, on: boolean) => call<McpStatus>("/tools", { id, tool, on });
 export const setMcpTools = (id: string, all: boolean) => call<McpStatus>("/tools", { id, all });
+export const seenMcpNews = (id: string) => call<McpStatus>("/seen", { id });
 export const reconnectMcp = (id: string) => call<McpStatus>("/connect", { id });
 export const signInMcp = (id: string) => call<McpStatus>("/signin", { id });
 export const signOutMcp = (id: string) => call<McpStatus>("/signout", { id });

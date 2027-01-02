@@ -2,6 +2,7 @@
 // electron/corosWatchfaceService.ts at c2ff5110 with only imports and limits gathered here (see docs/studio-port.md):
 // every byte these write ends up on the watch, so the logic stays as it was there.
 import { NATIVE_DATA_CONFIG_KEYS } from "../watchfaceNativeCatalog";
+import { WATCH_LANGUAGE_NAMES } from "../engine/watchfaceLanguages";
 import type { CorosWatchfaceConfigOverride } from "../types";
 
 /** A config override value that removes the key's line. */
@@ -35,6 +36,8 @@ export function parseCorosWatchfaceConfig(text: string): Record<string, string> 
 }
 
 const ENGLISH_DATE_KEY = /^english_date_((?:month|day)_(?:rect|font|font_color))$/;
+/** A watch language's weekday or month words, which Studio adds where a layout leaves the language's table out. */
+const TRANSLATED_DATE_KEY = new RegExp(`^(?:${Object.keys(WATCH_LANGUAGE_NAMES).join("|")})_date_(?:week|month)_(?:rect|font)$`);
 const LANGUAGE_DATE_KEY = /^\s*\[([a-z]+(?:_tw)?)_date_((?:month|day)_(?:rect|font|font_color))\]\s*=/gm;
 
 /**
@@ -274,7 +277,7 @@ export function applyCorosWatchfaceConfigOverrides(
       pending.delete(key);
       continue;
     }
-    if (appendableKeys.has(key)) {
+    if (appendableKeys.has(key) || TRANSLATED_DATE_KEY.test(key)) {
       appended.push(`[${key}]=${value}`);
       pending.delete(key);
     }

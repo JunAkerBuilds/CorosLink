@@ -98,7 +98,7 @@ const job = (program: string, folder: string, signal = new AbortController().sig
   const assets = new AssetStore(path.join(folder, "assets"));
   const tools = stubTools(assets);
   const events: WatchmakerEvent[] = [];
-  return { tools, events, assets, run: (more: { shell?: boolean; model?: string } = {}) => runClaude({ ...more, program, instructions: "RULES", prompt: "Make it blue", pictures: [{ name: "ref.png", bytes: PNG }], tools, assets, emit: (e) => events.push(e), signal }) };
+  return { tools, events, assets, run: (more: { shell?: boolean; model?: string; console?: boolean } = {}) => runClaude({ ...more, program, instructions: "RULES", prompt: "Make it blue", pictures: [{ name: "ref.png", bytes: PNG }], tools, assets, emit: (e) => events.push(e), signal }) };
 };
 
 describe("Claude Code engine", () => {
@@ -201,6 +201,9 @@ describe("Claude Code engine", () => {
     const folder = temp();
     await expect(job(fakeClaude("fail", path.join(folder, "r.json")), folder).run()).rejects.toThrow(/usage limit/);
     await expect(job(fakeClaude("failStderr", path.join(folder, "r.json")), folder).run()).rejects.toThrow(/isn't signed in/);
+    // On an Anthropic Console account there is no plan, and the AI page can't sign in to it: Claude Code's own words.
+    await expect(job(fakeClaude("fail", path.join(folder, "r.json")), folder).run({ console: true })).rejects.toThrow(/couldn't answer: You've hit your usage limit/);
+    await expect(job(fakeClaude("failStderr", path.join(folder, "r.json")), folder).run({ console: true })).rejects.toThrow(/couldn't answer: 401 unauthorized/);
     await expect(job(fakeClaude("whole", path.join(folder, "r.json")), folder).run()).resolves.toMatchObject({ text: "All at once." });
     await expect(job(path.join(folder, "missing-claude"), folder).run()).rejects.toThrow();
     const aborted = new AbortController();

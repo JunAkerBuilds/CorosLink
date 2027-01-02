@@ -418,11 +418,13 @@ void app.whenReady().then(async () => {
     const { merged, details } = activityRules.cleanup();
     if (merged || details) errors.add("app", `Workouts: ${merged} duplicate${merged === 1 ? "" : "s"} merged, ${details} detail${details === 1 ? "" : "s"} made from FIT files`);
   }
-  // The sets the watch logged, for strength workouts whose detail came without them, then the running dynamics, for
-  // runs whose detail came without them: parsed in the FIT worker, one pass after the other.
+  // The sets the watch logged, for strength workouts whose detail came without them, then the charts of recordings
+  // once read with gaps, then the running dynamics, for runs whose detail came without them: parsed in the FIT worker, one pass after the other.
   // A worker that fails mid-pass leaves the pass to be made again at the next launch, not marked done.
   const parseFitOrRetry = detailInWorker(path.join(__dirname, "activityFit.cjs"), "throw");
-  void activityRules.whenRepaired().then(() => activityRules.fillSets(parseFitOrRetry)).catch(() => 0).then(() => activityRules.fillDynamics(parseFitOrRetry))
+  void activityRules.whenRepaired().then(() => activityRules.fillSets(parseFitOrRetry)).catch(() => 0)
+    .then(() => activityRules.refillSplit(parseFitOrRetry)).then((n) => { if (n) errors.add("app", `Workouts: charts of ${n} activit${n === 1 ? "y" : "ies"} made again from FIT files`); }).catch(() => undefined)
+    .then(() => activityRules.fillDynamics(parseFitOrRetry))
     .then((runs) => { if (runs) errors.add("app", `Workouts: running dynamics added to ${runs} run${runs === 1 ? "" : "s"} from FIT files`); })
     .catch(() => { /* asked again at the next launch */ });
   // Developer mode, and with it sample data in a store of its own (devMode.ts). `npm run dev:sample` starts in it.

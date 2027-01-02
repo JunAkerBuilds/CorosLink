@@ -13,8 +13,10 @@ import { ToolListChangedNotificationSchema, type Tool } from "@modelcontextproto
 import type { ExtraTools } from "@/lib/coach/loop";
 import type { ToolDef, ToolResult } from "@/lib/coach/tools";
 import { findProgram, searchPath } from "./cli";
+import { corosRegion } from "./corosMcp";
+import { corosToolReads, corosToolsChange, type CorosNews } from "./corosTools";
 import { toolName } from "./mcpNames";
-import { openCallback, sharingRefreshes, VaultOAuth } from "./mcpOAuth";
+import { openCallback, registrationRefused, sharingRefreshes, VaultOAuth } from "./mcpOAuth";
 import { checkInput, McpInputError, type McpServerConfig, type McpStore } from "./mcpStore";
 import { t } from "@/lib/i18n";
 
@@ -32,7 +34,7 @@ const STDERR_TAIL = 2_000;
 
 export type McpState = "off" | "idle" | "connecting" | "connected" | "error" | "signin";
 
-export interface McpToolView { name: string; description: string; on: boolean; as: string }
+export interface McpToolView { name: string; description: string; on: boolean; as: string; /** COROS's own server only: it isn't known to only read. */ writes?: boolean }
 export interface McpServerView {
   id: string; name: string; enabled: boolean; transport: McpServerConfig["transport"]; auth: McpServerConfig["auth"];
   /** The command line or the URL, without anything secret. */
@@ -41,7 +43,12 @@ export interface McpServerView {
   state: McpState; error?: string;
   signedIn: boolean;
   tools: McpToolView[];
+  /** Tools COROS added that the athlete hasn't been told about, and the ones of them on for Coach. */
+  news?: CorosNews;
 }
+
+/** One of COROS's own servers, by its address and never its name. */
+const isCoros = (server: McpServerConfig): boolean => server.transport === "http" && corosRegion(server.url) !== null;
 
 interface Live { client: Client; transport: Transport; tools: Tool[]; stderr: () => string }
 interface Conn { live?: Live; pending?: Promise<Live>; connecting?: Transport; state: McpState; error?: string }
@@ -101,6 +108,7 @@ export function connectionGone(error: unknown): boolean {
 
 /** Why connecting failed, in words for the settings page. */
 function why(error: unknown, server: McpServerConfig, stderr: string): string {
+  if (registrationRefused(error)) return t("{server} doesn't accept C-LINK yet, so it can't be connected.", { server: server.name });
   const code = (error as { code?: unknown })?.code;
   if (code === "ENOENT" || code === "ENOTDIR" || /\b(ENOENT|ENOTDIR)\b/.test(String((error as Error)?.message))) return server.command ? t("Couldn't find {command}.", { command: server.command }) : t("Couldn't find the command.");
   let message = error instanceof Error ? error.message : String(error);
@@ -160,18 +168,20 @@ export class McpHub {
       const client = new Client({ name: "C-LINK Coach", version: "1" });
       try {
         await withTimeout(client.connect(transport, { timeout: CONNECT_MS }), CONNECT_MS, t("No answer in {seconds} s.", { seconds: CONNECT_MS / 1000 }));
-        const tools = await withTimeout(this.listTools(client), CONNECT_MS, t("No answer in {seconds} s.", { seconds: CONNECT_MS / 1000 }));
+        const { tools, whole } = await withTimeout(this.listTools(client), CONNECT_MS, t("No answer in {seconds} s.", { seconds: CONNECT_MS / 1000 }));
         const live: Live = { client, transport, tools, stderr };
         client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
-          live.tools = await this.listTools(client).catch(() => live.tools);
-          this.remember(id, live.tools);
+          const next = await this.listTools(client).catch(() => null);
+          if (!next) return;
+          live.tools = next.tools;
+          this.remember(id, next.tools, next.whole);
         });
         client.onclose = () => {
           // Gone (the program quit, the server dropped us): the next use connects again.
           const entry = this.conns.get(id);
           if (entry && entry.live === live) { entry.live = undefined; entry.state = "idle"; }
         };
-        this.remember(id, live.tools);
+        this.remember(id, tools, whole);
         return live;
       } catch (error) {
         await client.close().catch(() => {});
@@ -208,24 +218,36 @@ export class McpHub {
     return true;
   }
 
-  private async listTools(client: Client): Promise<Tool[]> {
+  /** The server's tools; `whole` is false when it has more than were read, or said the same page twice. */
+  private async listTools(client: Client): Promise<{ tools: Tool[]; whole: boolean }> {
     const tools: Tool[] = [];
+    let whole = false;
     const seen = new Set<string>();
     let cursor: string | undefined;
     for (let page = 0; page < 20; page++) {
       const answer = await client.listTools(cursor ? { cursor } : undefined, { timeout: CONNECT_MS });
       for (const t of answer.tools) if (!tools.some((x) => x.name === t.name)) tools.push(t);
+      whole = !answer.nextCursor && tools.length <= MAX_TOOLS;
       if (!answer.nextCursor || seen.has(answer.nextCursor) || tools.length >= MAX_TOOLS) break;
       seen.add(answer.nextCursor);
       cursor = answer.nextCursor;
     }
-    return tools.slice(0, MAX_TOOLS);
+    return { tools: tools.slice(0, MAX_TOOLS), whole };
   }
 
-  private remember(id: string, tools: readonly Tool[]): void {
+  private remember(id: string, tools: readonly Tool[], whole: boolean): void {
     const server = this.store.get(id);
     if (!server) return;
+    const coros = isCoros(server);
+    // COROS's new tools can come on by themselves, so a list that is cut short or empty isn't taken as a change.
+    if (coros && (!whole || !tools.length)) return;
     const known = tools.map((t) => ({ name: t.name, description: (t.description ?? t.title ?? "").slice(0, MAX_DESCRIPTION) }));
+    if (coros) {
+      const change = { known, ...corosToolsChange(server, known.map((k) => k.name)) };
+      const { on, leftOff, corosChecked, news } = server;
+      if (JSON.stringify(change) !== JSON.stringify({ known: server.known, on, leftOff, corosChecked, news })) this.store.update(id, change);
+      return;
+    }
     // A tool the server no longer has is turned off, so a new one with its name doesn't come on by itself.
     const on = server.on.filter((n) => known.some((k) => k.name === n));
     if (JSON.stringify(known) !== JSON.stringify(server.known) || on.length !== server.on.length) this.store.update(id, { known, on });
@@ -265,7 +287,8 @@ export class McpHub {
       envNames: server.envNames, headerNames: server.headerNames,
       state: server.enabled ? c.state : "off", ...(c.error && server.enabled ? { error: c.error } : {}),
       signedIn: !!secrets.oauth?.tokens,
-      tools: server.known.map((t) => ({ name: t.name, description: t.description, on: server.on.includes(t.name), as: toolName(server.slug, t.name) })),
+      tools: server.known.map((t) => ({ name: t.name, description: t.description, on: server.on.includes(t.name), as: toolName(server.slug, t.name), ...(isCoros(server) && !corosToolReads(t.name) ? { writes: true } : {}) })),
+      ...(server.news ? { news: { added: server.news.added, on: server.news.on.filter((n) => server.on.includes(n)) } } : {}),
     };
   }
 
@@ -372,6 +395,11 @@ export class McpHub {
         const code = await callback.code(() => oauth.sentState);
         await auth(oauth, { serverUrl: server.url!, authorizationCode: code, fetchFn });
       }
+    } catch (error) {
+      if (!registrationRefused(error)) throw error;
+      // The server's own words stay in Error logs.
+      this.hooks.log?.(`MCP ${server.name}: registration refused (${(error as Error).message.slice(0, 200)})`);
+      throw new Error(why(error, server, ""));
     } finally {
       callback.close();
     }
@@ -425,6 +453,8 @@ export class McpHub {
         this.store.update(id, { on });
         return reply(await this.status());
       }
+      // The athlete has read the note about COROS's new tools.
+      if (action === "seen") { this.store.update(id, { news: undefined }); return reply(await this.status()); }
       if (action === "connect") {
         await this.disconnect(id);
         await this.connect(id).catch(() => {});

@@ -321,6 +321,7 @@ describe("the board", () => {
 
     expect(d.intensity.parts).toEqual([]);
     expect(d.sleep?.nights).toHaveLength(14);
+    expect(d.sleep?.day).toBe(d.today);
     expect(d.hrv?.days).toHaveLength(30);
     expect(d.thresholds).toMatchObject({ vo2max: 54.3, paceSecPerKm: 268.4, heartRate: 168 });
     expect(d.thresholds?.races[0]).toEqual({ name: "5K", seconds: 1238.6, paceSecPerKm: 1238.6 / 5 });

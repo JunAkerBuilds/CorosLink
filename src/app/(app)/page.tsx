@@ -14,7 +14,8 @@ import { addDays, dayMonth, longDay, shortDay } from "@/lib/calendar";
 import { linePath, sparkPath } from "@/lib/chart";
 import { boardOrder, columnBars, dayTime, HEAT_STEP, heatCell, heatIndexAt, heatPaths, hMin, hoursClock, monthCells, openingLine, placeShown } from "@/lib/dashboard";
 import { FEEL_LEVELS, FEEL_TAGS, feelAdjustment, loadHue } from "@/lib/feel";
-import { clock, thousands } from "@/lib/format";
+import { clock, parseDay, thousands } from "@/lib/format";
+import { dayLabel } from "@/lib/health";
 import { distanceIn, distanceUnit, paceText, temp, tempIn } from "@/lib/units";
 import { sky, type WeatherNow } from "@/lib/openMeteo";
 import { loadWeatherNow } from "@/data/weatherNow";
@@ -58,7 +59,7 @@ function widget(k: WidgetKey, d: Dashboard): ReactNode {
     case "volume": return <Volume v={d.volume} />;
     case "year": return <Year y={d.year} />;
     case "intensity": return <Shares label={t("Easy vs hard")} title={t("Easy vs hard")} status={d.intensity.status} statusInk="var(--h-mint-ink)" parts={d.intensity.parts} />;
-    case "sleep": return <Sleep s={d.sleep} />;
+    case "sleep": return <Sleep s={d.sleep} today={d.today} />;
     case "hrv": return <Hrv h={d.hrv} />;
     case "mix": return <Shares label={t("Sport mix")} title={t("Sport mix")} status={d.mix.parts.length ? hMin(d.mix.parts.reduce((sum, p) => sum + p.minutes, 0)) : undefined} statusInk="var(--muted)" parts={d.mix.parts} />;
     case "thresholds": return <Thresholds t={d.thresholds} />;
@@ -642,7 +643,7 @@ function Shares({ label, title, status, statusInk, parts }: { label: string; tit
   );
 }
 
-function Sleep({ s }: { s: Dashboard["sleep"] }) {
+function Sleep({ s, today }: { s: Dashboard["sleep"]; today: string }) {
   if (!s) return <Card aria-label={t("Sleep, two weeks")} className="db-card db-w4"><Head title={t("Sleep")}><Link href="/health">{t("Health")}</Link></Head><Empty shape="chart" /></Card>;
   const toH = (v: number) => ((v - 4) / 5) * 90;
   const past = s.nights.slice(0, -1), last = s.nights[s.nights.length - 1];
@@ -650,7 +651,7 @@ function Sleep({ s }: { s: Dashboard["sleep"] }) {
   return (
     <Card aria-label={t("Sleep, two weeks")} className="db-card db-w4">
       <Head title={t("Sleep")}><Link href="/health">{t("Health")}</Link></Head>
-      <Big value={hoursClock(last)} unit={t("last night")} unitColor="var(--h-violet-ink)" />
+      <Big value={hoursClock(last)} unit={s.day === today ? t("last night") : dayLabel(parseDay(s.day))} unitColor="var(--h-violet-ink)" />
       <svg role="img" aria-label={t("Sleep for the last {n} nights, between {low} and {high}, against an average of {avg}", { n: s.nights.length, low: hoursClock(Math.min(...s.nights)), high: hoursClock(Math.max(...s.nights)), avg: hoursClock(s.averageHours) })}
         width="100%" height="90" viewBox="0 0 300 90" preserveAspectRatio="none" className="db-foot">
         <path d={columnBars(past, 90, toH, 21.5, 15, 2)} style={{ fill: "var(--h-violet)", opacity: 0.4 }} />

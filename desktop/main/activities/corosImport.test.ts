@@ -366,6 +366,49 @@ describe("older history", () => {
     // Only the usual list of the last days.
     expect(queries.length).toBe(asked + 1);
   });
+
+  // CorosLink 239: a run uploaded to COROS late keeps its old date, and nothing looked at old dates again.
+  const caughtUp = async (over: Parameters<typeof setup>[0] = {}) => {
+    const made = setup({ list: [listed(), listed({ labelId: "90001", startTime: UNIX - 60 * DAY })], ...over });
+    let status = await made.importer.run();
+    for (let i = 0; i < 20 && status.history === "filling"; i++) status = await made.importer.run();
+    expect(status.history).toBe("done");
+    // Uploaded now: one from four months ago, one from before a gap of years.
+    made.state.list = [...made.state.list, listed({ labelId: "90002", startTime: UNIX - 120 * DAY }), listed({ labelId: "90003", startTime: UNIX - 3000 * DAY })];
+    return made;
+  };
+
+  it("finds activities uploaded late with old dates within a week, whatever the gap", async () => {
+    const { importer, store, state } = await caughtUp();
+    state.nowMs += 6 * DAY * 1000;
+    await importer.run();
+    expect(store.get("activity", "90002")).toBeUndefined();
+    state.nowMs += DAY * 1000;
+    // The history still reads as in while it is gone through again.
+    expect(await importer.run()).toMatchObject({ added: 1, history: "done" });
+    expect(store.get("activity", "90002")).toBeDefined();
+    for (let i = 0; i < 10; i++) await importer.run();
+    expect(store.get("activity", "90003")).toBeDefined();
+  });
+
+  it("looks for them at once on Sync now, and stops once it has gone all the way back", async () => {
+    const { importer, store, queries } = await caughtUp();
+    const press = () => importer.answer(new Request("http://x/api/desktop/coros-import", { method: "POST" }));
+    expect(await (await press()).json()).toMatchObject({ state: "idle", added: 1 });
+    expect(store.get("activity", "90002")).toBeDefined();
+    for (let i = 0; i < 10; i++) await importer.run();
+    expect(store.get("activity", "90003")).toBeDefined();
+    const asked = queries.length;
+    await importer.run();
+    expect(queries.length).toBe(asked + 1);
+  });
+
+  it("doesn't bring back one deleted here when it goes through the history again", async () => {
+    const { importer, store } = await caughtUp();
+    store.write([{ collection: "activity", id: "90001", deleted: true } as never]);
+    await importer.runAsked();
+    expect(store.get("activity", "90001")).toBeUndefined();
+  });
 });
 
 it("batches consecutive imports and rechecks each recording after network delays", async () => {

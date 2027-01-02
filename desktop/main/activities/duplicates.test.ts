@@ -6,6 +6,7 @@ import { LocalStore } from "../localStore";
 import { decodeSportRecord } from "../watch/engine/sportRecord";
 import { workoutItems } from "../watch/engine/workouts";
 import { activityBody, summaryActivity, workoutSummary } from "../watch/engine/workoutSummary";
+import { splitRunFit } from "./exportFixture";
 import { ActivityRules, detailFromFit, duplicateGroups, keeper, remapCorrection, sameWorkout, widens } from "./duplicates";
 
 const FIXTURES = path.join(__dirname, "..", "watch", "engine", "fixtures");
@@ -183,6 +184,50 @@ describe("one workout, one activity", () => {
     // Once: the next launch reads nothing again.
     expect(await new ActivityRules(store, { fitFolder, ledger }).fillDynamics(parse)).toBe(0);
     expect(parse).toHaveBeenCalledTimes(3);
+  });
+
+  // CorosLink 239: a file with three records a second gave three samples a second, each mostly empty.
+  it("makes one sample of the records sharing a time", () => {
+    const made = detailFromFit(splitRunFit(1_276), "run", 170) as { streams: Record<string, (number | null)[]>; route: unknown[]; zones: { seconds: number }[] };
+    expect(made.streams.axis).toBe("distance");
+    expect(made.streams.x).toHaveLength(600);
+    expect(made.streams.x.at(-1)).toBe(3_825);
+    for (const key of ["speedMps", "hr", "elevationM", "cadence", "elapsedS"]) expect(made.streams[key].every((v) => v !== null)).toBe(true);
+    expect(made.streams.elapsedS.at(-1)).toBe(1_275);
+    expect(made.route).toHaveLength(800);
+    expect(made.zones.reduce((sum, z) => sum + z.seconds, 0)).toBe(1_275);
+  });
+
+  it("makes the charts of a recording stored with gaps again from its FIT file, once, and no other's", async () => {
+    const { folder, fitFolder, store } = setup();
+    const fit = splitRunFit(1_276);
+    // As the old reading left it: every third sample has a heart rate, on the clock.
+    const x = Array.from({ length: 600 }, (_, i) => (i * 1_275) / 599);
+    const gaps = (value: number) => x.map((_, i) => (i % 3 ? null : value));
+    const bad = { laps: phoneDetail.laps, sets: [], streams: { axis: "time", x, hr: gaps(140), speedMps: gaps(3) }, zones: [80, 89, 93, 99].map((p, i) => ({ zone: i + 1, fromBpm: null, toBpm: p === 99 ? 169 : p, seconds: 0 })).concat([{ zone: 5, fromBpm: null, toBpm: 0, seconds: 0 }]) };
+    const run = { sport: "run", durationSeconds: 1_276 };
+    const details: Record<string, object> = {
+      "9101": bad,
+      // Another recording's gaps, and a whole one: left as they are.
+      "9102": { ...bad, streams: { ...bad.streams, x: x.map((v) => v / 2) } },
+      "9103": { ...bad, streams: { axis: "time", x, hr: x.map(() => 140) } },
+    };
+    store.attachRules(null);
+    store.seed(Object.entries(details).flatMap(([id, body], i) => [
+      { collection: "activity", id, body: { ...run, id, start: START + i * 86_400 } }, { collection: "activity.detail", id, body }]));
+    for (const id of Object.keys(details)) writeFileSync(path.join(fitFolder, `${id}.fit`), fit);
+    const kept = JSON.stringify([store.get("activity.detail", "9102"), store.get("activity.detail", "9103")]);
+    const ledger = path.join(folder, "activity-merges.json");
+    const parse = vi.fn(async (r: { fit: Uint8Array; sport: string; thresholdHR?: number }) => detailFromFit(r.fit, r.sport, r.thresholdHR));
+    // A worker that fails leaves the pass for the next launch.
+    expect(await new ActivityRules(store, { fitFolder, ledger }).refillSplit(async () => { throw new Error("stopped"); })).toBe(0);
+    expect(await new ActivityRules(store, { fitFolder, ledger }).refillSplit(parse)).toBe(1);
+    const whole = detailFromFit(fit, "run", 170)!;
+    expect(store.get("activity.detail", "9101")).toEqual(JSON.parse(JSON.stringify({ laps: phoneDetail.laps, sets: [], streams: whole.streams, zones: whole.zones })));
+    expect(JSON.stringify([store.get("activity.detail", "9102"), store.get("activity.detail", "9103")])).toBe(kept);
+    expect(parse).toHaveBeenCalledTimes(2);
+    expect(await new ActivityRules(store, { fitFolder, ledger }).refillSplit(parse)).toBe(0);
+    expect(parse).toHaveBeenCalledTimes(2);
   });
 
   it("makes the running-dynamics pass again at the next launch when the FIT worker fails, and skips runs with no FIT file", async () => {

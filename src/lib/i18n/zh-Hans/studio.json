@@ -789,6 +789,7 @@
   "Undo with ⌘Z.": "按 ⌘Z 撤销。",
   "Pictures go in as PNG, JPEG or WebP.": "图片需为 PNG、JPEG 或 WebP。",
   "Pictures go in up to 8 MB each.": "每张图片不超过 8 MB。",
+  "Up to 4 pictures go in a message. Remove some to send it.": "每条消息最多 4 张图片。请移除一些后再发送。",
   "Watchmaker couldn't start.": "Watchmaker 无法启动。",
   "Chats for this face": "此表盘的对话",
   "No chats yet.": "暂无对话。",

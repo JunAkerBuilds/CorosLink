@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SleepRecord } from "@/data/sleep";
 import { sampleSleep } from "@/data/sample/sleep";
-import { coachQuestions, eveningMinute, hm, nightFacts, period, quality, signedHm, stressStats, summarise, tonightPlan, trainingSplit } from "./sleep";
+import { coachQuestions, eveningMinute, hm, latestNightName, nightFacts, period, quality, signedHm, stressStats, summarise, tonightPlan, trainingSplit } from "./sleep";
 
 const base = (over: Partial<SleepRecord>): SleepRecord => ({
   day: "2026-11-19", score: 80, nightScore: 80, startMinute: 23 * 60, segments: [], heartRateAsleep: 50,
@@ -11,6 +11,11 @@ const base = (over: Partial<SleepRecord>): SleepRecord => ({
 describe("sleep maths", () => {
   it("names score ranges like the phone", () => {
     expect([90, 85, 84, 70, 69, 55, 54].map(quality)).toEqual(["Excellent", "Excellent", "Good", "Good", "Fair", "Fair", "Low"]);
+  });
+
+  it("calls the newest night last night only when it ended today", () => {
+    expect(latestNightName("2026-12-23", "2026-12-23")).toBe("Last night");
+    expect(latestNightName("2026-12-21", "2026-12-23")).toBe("Latest night, Mon 21 Dec");
   });
 
   it("formats minutes", () => {

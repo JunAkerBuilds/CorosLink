@@ -44,6 +44,8 @@ const segments: SleepSegment[] = ([
 
 export const sampleHealth: HealthData = {
   lastDay: dayKey(SAMPLE_TODAY),
+  today: dayKey(SAMPLE_TODAY),
+  nightDay: dayKey(SAMPLE_TODAY),
   energyNow: 64,
   night: { score: 84, rating: "Good", startMinute: 22 * 60 + 58, segments, heartRateAsleep: 51 },
   morning: [

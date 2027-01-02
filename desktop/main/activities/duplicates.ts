@@ -178,6 +178,27 @@ const FIT_STREAMS = ["groundContactMs", "verticalOscillationCm", "strideM", "ela
  */
 const FIT_STREAM_SPORTS = new Set<string>(["run", "indoorRun", "trailRun", "track", "poolSwim", "openWater"]);
 
+/**
+ * How a FIT file's records are read (activityRecording's `timedRecords`): 1 makes one sample of the records sharing a
+ * time. Before, each was a sample of its own, so a file that splits a moment over several left every chart mostly
+ * empty. Those details are made again from their FIT file once (`refillSplit`).
+ */
+export const RECORDS_RULE = 1;
+const CHARTED = ["speedMps", "hr", "elevationM", "cadence", "powerW"] as const;
+
+/** The share of a detail's samples each charted stream has a reading at. */
+function coverage(streams: Body): number[] {
+  const n = Array.isArray(streams.x) ? streams.x.length : 0;
+  return n ? CHARTED.flatMap((k) => (Array.isArray(streams[k]) ? [(streams[k] as unknown[]).filter((v) => num(v) !== undefined).length / n] : [])) : [];
+}
+
+/** Whether two readings end at the same point of one recording: on the watch's clock, or at the same distance. */
+function sameEnd(had: Body, made: Body): boolean {
+  const end = (v: unknown) => (Array.isArray(v) ? num(v[v.length - 1]) : undefined);
+  const a = end(had.x), b = had.axis === "time" && made.axis === "distance" ? end(made.elapsedS) : had.axis === made.axis ? end(made.x) : undefined;
+  return a !== undefined && a === b;
+}
+
 /** The same numbers in the same order. */
 function sameNumbers(a: unknown, b: unknown): boolean {
   return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
@@ -263,6 +284,9 @@ export class ActivityRules {
   /** The DYNAMICS_RULE the runs here were last read under (kept beside the ledger; 0 before it was kept). */
   private dynamicsRule = 0;
   private readonly dynamicsRuleFile: string;
+  /** The RECORDS_RULE the details here were read under (kept beside the ledger; 0 before it was kept). */
+  private recordsRule = 0;
+  private readonly recordsRuleFile: string;
 
   constructor(private readonly store: LocalStore, private readonly host: RulesHost) {
     try { this.aliases = JSON.parse(readFileSync(host.ledger, "utf8")) as Record<string, string>; } catch { this.aliases = {}; }
@@ -275,6 +299,8 @@ export class ActivityRules {
     try { this.setsRule = num(JSON.parse(readFileSync(this.setsRuleFile, "utf8"))) ?? 0; } catch { /* none yet */ }
     this.dynamicsRuleFile = path.join(path.dirname(host.ledger), "activity-dynamics-rule.json");
     try { this.dynamicsRule = num(JSON.parse(readFileSync(this.dynamicsRuleFile, "utf8"))) ?? 0; } catch { /* none yet */ }
+    this.recordsRuleFile = path.join(path.dirname(host.ledger), "activity-records-rule.json");
+    try { this.recordsRule = num(JSON.parse(readFileSync(this.recordsRuleFile, "utf8"))) ?? 0; } catch { /* none yet */ }
   }
 
   private saveNoSets(): void {
@@ -385,6 +411,50 @@ export class ActivityRules {
       this.dynamicsRule = DYNAMICS_RULE;
       const temp = `${this.dynamicsRuleFile}.tmp`;
       try { writeFileSync(temp, JSON.stringify(DYNAMICS_RULE)); renameSync(temp, this.dynamicsRuleFile); } catch { /* read again at the next launch */ }
+    }
+    return got;
+  }
+
+  /**
+   * Under a newer RECORDS_RULE, once at launch: every activity with a FIT file here whose charts are full of gaps gets
+   * its streams and zones from that file again, off the main thread, one at a time. Only when the new reading is of the
+   * same recording and has fewer gaps; the rest of the detail stays. The number of activities made again.
+   */
+  async refillSplit(parse: (request: { fit: Uint8Array; sport: string; thresholdHR?: number }) => Promise<Body | null>): Promise<number> {
+    if (this.recordsRule >= RECORDS_RULE) return 0;
+    let got = 0, failed = false, looked = 0;
+    let files: Set<string>;
+    try { files = new Set(await readdir(this.host.fitFolder)); }
+    catch (e) { files = new Set(); failed = (e as NodeJS.ErrnoException).code !== "ENOENT"; }
+    for (const a of this.store.list("activity")) {
+      const file = this.fit(a.id);
+      if (!file || !files.has(`${a.id}.fit`)) continue;
+      // A long history is looked through in steps, so the app stays responsive.
+      if (++looked % 25 === 0) await new Promise((resolve) => setImmediate(resolve));
+      const before = this.store.get("activity.detail", a.id);
+      if (!before?.streams || !coverage(before.streams as Body).some((share) => share < 0.75)) continue;
+      try {
+        // Zones keep the threshold they were counted by: the fourth one ends just under it.
+        const under = Array.isArray(before.zones) && before.zones.length === 5 ? num((before.zones[3] as Body | null)?.toBpm) : undefined;
+        const made = await parse({ fit: await readFile(file), sport: String(a.body.sport ?? "other"), thresholdHR: under === undefined ? this.thresholdHR() : under + 1 });
+        // Read again: the detail may have changed while the file was parsed.
+        const had = this.store.get("activity.detail", a.id);
+        const old = had?.streams as Body | undefined, next = made?.streams as Body | undefined;
+        if (!had || !old || !made || !next || !sameEnd(old, next)) continue;
+        const total = (streams: Body) => coverage(streams).reduce((sum, share) => sum + share, 0);
+        if (total(next) <= total(old)) continue;
+        this.store.write([{ collection: "activity.detail", id: a.id, body: { ...had, streams: next, ...(filled(made.zones) ? { zones: made.zones } : {}) } }]);
+        got++;
+      } catch (e) {
+        failed = true;
+        this.host.log?.(`A FIT file wasn't read again (${e instanceof Error ? e.name : "error"})`);
+      }
+    }
+    // A pass cut short is made again at the next launch; a whole one is kept.
+    if (!failed) {
+      this.recordsRule = RECORDS_RULE;
+      const temp = `${this.recordsRuleFile}.tmp`;
+      try { writeFileSync(temp, JSON.stringify(RECORDS_RULE)); renameSync(temp, this.recordsRuleFile); } catch { /* read again at the next launch */ }
     }
     return got;
   }

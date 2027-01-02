@@ -76,6 +76,13 @@ export function templateWatchLanguages(details: Pick<CorosWatchfaceTemplateDetai
     .filter((language) => language !== "english");
 }
 
+/** The languages, besides English, the template writes weekday or month tables for in any of its layouts. */
+export function templateDateLanguages(details: Pick<CorosWatchfaceTemplateDetails, "resolutions">): string[] {
+  return [...new Set(details.resolutions.flatMap((resolution) => Object.keys(resolution.config)
+    .map((key) => /^(?!control_)([a-z_]+)_date_(?:week|month)_font$/.exec(key)?.[1])))]
+    .filter((language): language is string => !!language && language !== "english");
+}
+
 /** Applies the language choice to the weekday style the compiler reads. */
 export function withWatchLanguages(
   design: CorosWatchfaceDesignState,

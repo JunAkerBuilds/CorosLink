@@ -11,7 +11,7 @@ import { thousands } from "@/lib/format";
 import { msg, t } from "@/lib/i18n";
 import { weightIn, weightUnit } from "@/lib/units";
 import type { Built } from "./cards";
-import { dayOfRef, quoted, shiftDay, shownDay, shownDayMonth, shownWeekday, today, type AthleteItems, type Clock } from "./items";
+import { dayOfRef, daysApart, quoted, shiftDay, shownDay, shownDayMonth, shownWeekday, today, type AthleteItems, type Clock } from "./items";
 
 export type HealthKind = "readiness" | "resting_hr" | "stress" | "daily_activity" | "body" | "sleep_night";
 export const HEALTH_KINDS: readonly HealthKind[] = ["readiness", "resting_hr", "stress", "daily_activity", "body", "sleep_night"];
@@ -210,7 +210,6 @@ function weighIns(items: AthleteItems, clock: Clock, now: string): WeighIn[] {
   return [...byDay.values()].filter((m) => m.day <= now).sort((a, b) => (a.day < b.day ? -1 : 1));
 }
 
-const daysApart = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 const signed1 = (v: number) => (v > 0 ? `+${r1(v)}` : v < 0 ? `−${r1(-v)}` : "0");
 
 function body(items: AthleteItems, clock: Clock, base: Pick<MetricCard, "id" | "title" | "read">): Built<MetricCard> {

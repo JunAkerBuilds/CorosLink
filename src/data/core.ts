@@ -60,6 +60,18 @@ export function useLoaded<T>(loader: () => Promise<Loaded<T>>, key: string = "",
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick, synced]);
+  // Left open overnight, "today" and "last night" move on when the window is looked at again.
+  useEffect(() => {
+    let day = new Date().toDateString();
+    const look = () => {
+      const now = new Date().toDateString();
+      if (now === day) return;
+      day = now;
+      setTick((t) => t + 1);
+    };
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, []);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { ...state, reload };
 }

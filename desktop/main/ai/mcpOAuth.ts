@@ -1,5 +1,6 @@
-// Signing in to a hosted MCP server (Strava, Hevy, …) with OAuth: the SDK finds the server's sign-in, registers
-// C-LINK as a client, and we open the athlete's browser. The answer comes back to a one-off listener on 127.0.0.1 on
+// Signing in to a hosted MCP server (Hevy, Freddy, …) with OAuth: the SDK finds the server's sign-in, registers
+// C-LINK as a client, and we open the athlete's browser. A server may refuse that registration (Strava's does):
+// `registrationRefused`. The answer comes back to a one-off listener on 127.0.0.1 on
 // a free port (no fixed port to clash with another app). Tokens and the client registration stay in the vault, and
 // the SDK refreshes the tokens on its own when they run out.
 //
@@ -9,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { InvalidClientMetadataError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { McpStore } from "./mcpStore";
 import { t } from "@/lib/i18n";
@@ -69,6 +71,13 @@ export function sharingRefreshes(base: typeof fetch = (...args) => fetch(...args
     return new Response(r.body.byteLength ? r.body.slice(0) : null, { status: r.status, statusText: r.statusText, headers: r.headers });
   };
 }
+
+/**
+ * Whether a server won't take C-LINK as a client: it refused the registration (`invalid_client_metadata`, which only a
+ * registration answers) or takes none. Nothing the athlete does, or C-LINK sends, changes that.
+ */
+export const registrationRefused = (error: unknown): boolean =>
+  error instanceof InvalidClientMetadataError || (error instanceof Error && error.message.includes("does not support dynamic client registration"));
 
 /** The vault-backed OAuth state of one server. Without `open` it never opens a browser: a server that needs one says so. */
 export class VaultOAuth implements OAuthClientProvider {

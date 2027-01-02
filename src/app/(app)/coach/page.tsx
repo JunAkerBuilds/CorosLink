@@ -288,6 +288,7 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
 
   const CoachAI = platformSlots.coachAI;
   const CoachSetup = platformSlots.coachSetup;
+  const CoachNote = platformSlots.coachNote;
   return (
     <ThreadContext.Provider value={thread}>
       <main className="co-wrap" style={{ "--co-list-w": `${listWidth}px`, "--co-side-w": `${sideWidth}px` } as CSSProperties}>
@@ -404,6 +405,7 @@ function CoachScreen({ data, origin, ask: asked }: { data: CoachData; origin: Or
             ) : null}
 
             {needsKey ? null : <div className="co-bottom" ref={bottom}>
+              {CoachNote ? <CoachNote busy={busy} /> : null}
               {suggestions.length && !needsKey ? (
                 <div className="co-chips">
                   {suggestions.map((s) => <Button key={s} className="co-chip" onClick={() => ask(s)}>{s}</Button>)}

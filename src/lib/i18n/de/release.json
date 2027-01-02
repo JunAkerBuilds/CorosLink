@@ -355,5 +355,21 @@
   "Calendar: hikes and walks have their own colour, filter and weekly row, with the metres climbed": "Kalender: Wanderungen und Spaziergänge haben eine eigene Farbe, einen eigenen Filter und eine eigene Wochenzeile mit den Höhenmetern",
   "Calendar: hover over a workout to read its full name; Week view gives long names up to three lines": "Kalender: Zeig auf ein Training, um den ganzen Namen zu lesen; in der Wochenansicht haben lange Namen bis zu drei Zeilen",
   "Walks are lime green everywhere, so they no longer look like strength workouts": "Spaziergänge sind überall limettengrün und sehen nicht mehr wie Krafttraining aus",
-  "Coach: ask about your walks or hikes on their own": "Coach: Frag gezielt nur nach deinen Spaziergängen oder Wanderungen"
+  "Coach: ask about your walks or hikes on their own": "Coach: Frag gezielt nur nach deinen Spaziergängen oder Wanderungen",
+  "Sleep: an older night is no longer called last night, in Sleep, Health, Dashboard and Coach": "Schlaf: Eine ältere Nacht heißt nicht mehr „letzte Nacht“, in Schlaf, Gesundheit, Übersicht und Coach",
+  "Body: a resting heart rate COROS gives no date for is no longer saved as today's, and an older reading shows its day": "Körper: Ein Ruhepuls, den COROS ohne Datum schickt, wird nicht mehr als heutiger gespeichert, und ein älterer Wert zeigt seinen Tag",
+  "Linux: the watch connects without pairing first, which could fail, and pairs only if the watch asks for it": "Linux: Die Uhr verbindet sich, ohne zuerst zu koppeln, was scheitern konnte, und koppelt nur, wenn die Uhr es verlangt",
+  "Studio: translated weekday names no longer stay in English in languages a watch's template leaves out, such as Russian on NOMAD": "Studio: Übersetzte Wochentage bleiben nicht mehr englisch in Sprachen, die in der Vorlage der Uhr fehlen, etwa Russisch auf der NOMAD",
+  "Studio: a weekday shown in all languages keeps its shadow, stroke and opacity on the watch": "Studio: Ein Wochentag für alle Sprachen behält auf der Uhr Schatten, Kontur und Deckkraft",
+  "Studio: Watchmaker accepts Claude Code signed in with an Anthropic Console account": "Studio: Watchmaker akzeptiert Claude Code, das mit einem Anthropic-Console-Konto angemeldet ist",
+  "Activities from other apps: charts and heart rate zones are no longer mostly empty, and ones already here are fixed from their saved file": "Aktivitäten aus anderen Apps: Diagramme und Herzfrequenzzonen sind nicht mehr größtenteils leer, und vorhandene werden aus ihrer gespeicherten Datei korrigiert",
+  "Activities show their map even when the recording has no charts": "Aktivitäten zeigen ihre Karte auch dann, wenn die Aufzeichnung keine Diagramme hat",
+  "Old activities uploaded to COROS late now come in: within a week, or with Sync now on Connections": "Alte Aktivitäten, die erst später zu COROS hochgeladen wurden, kommen jetzt an: innerhalb einer Woche oder über „Jetzt synchronisieren“ unter Verbindungen",
+  "Connections says plainly that Strava doesn't accept C-LINK yet, instead of a technical error": "Unter Verbindungen steht jetzt klar, dass Strava C-LINK noch nicht akzeptiert, statt einer technischen Fehlermeldung",
+  "Coach: if all your COROS tools were on, the new ones that only read, such as saved routes, come on by themselves, and Coach tells you": "Coach: Waren alle deine COROS-Tools an, gehen die neuen, die nur lesen, etwa gespeicherte Routen, von selbst an, und Coach sagt es dir",
+  "C-LINK speaks Vietnamese. Pick it in Settings": "C-LINK spricht Vietnamesisch. Wähle es in den Einstellungen",
+  "Training Hub: COROS's own workouts show their names, not codes such as W30074": "Training Hub: COROS' eigene Workouts zeigen ihre Namen statt Codes wie W30074",
+  "Fuel and Body: drop-downs in a dialog open under their button again, so you can change the choice": "Ernährung und Körper: Auswahllisten in einem Dialog öffnen sich wieder unter ihrem Knopf, sodass du die Auswahl ändern kannst",
+  "Studio: a message to Watchmaker stays in the chat you sent it from, even while another chat is loading": "Studio: Eine Nachricht an Watchmaker bleibt in dem Chat, aus dem du sie gesendet hast, auch während ein anderer Chat lädt",
+  "Linux: the window buttons no longer cover parts of the page, and the window has C-LINK's icon": "Linux: Die Fensterknöpfe verdecken keine Teile der Seite mehr, und das Fenster hat das C-LINK-Symbol"
 }

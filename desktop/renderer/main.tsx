@@ -20,6 +20,7 @@ import { UpdatesBadge, UpdatesMenuItem } from "./parts/Updates";
 import { MobileBeta } from "./parts/MobileBeta";
 import { CoachAI } from "./parts/CoachAI";
 import { CoachSetup } from "./parts/CoachSetup";
+import { CoachToolNews } from "./parts/McpNews";
 import { startCorosImportChecks } from "./corosImport";
 import { CorosImportRow } from "./parts/CorosImport";
 import { ActivitiesExportMenu, ActivityExportMenu } from "./parts/ActivityExport";
@@ -79,6 +80,8 @@ platformSlots.aiSettingsHref = "/coach/settings";
 platformSlots.coachAI = CoachAI;
 // Until an AI is set up, Coach's first screen offers the ways to give it one (parts/CoachSetup.tsx).
 platformSlots.coachSetup = CoachSetup;
+// New tools on COROS's MCP server, and whether Coach may use them now (parts/McpNews.tsx).
+platformSlots.coachNote = CoachToolNews;
 // The dashboard invites people with no phone paired here to the C-LINK iPhone beta (parts/MobileBeta.tsx).
 platformSlots.dashboardNote = MobileBeta;
 platformSlots.settingsHref = "/settings";

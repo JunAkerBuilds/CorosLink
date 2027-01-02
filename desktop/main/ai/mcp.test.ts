@@ -207,7 +207,7 @@ describe("COROS MCP", () => {
  * An MCP server behind OAuth, on this computer: it takes the access tokens in `good`, and each refresh token in
  * `refresh` once (as servers that hand out a new refresh token each time do), answering refreshes after `delayMs`.
  */
-async function oauthServer(options: { refresh?: Record<string, { access: string; refresh: string }>; delayMs?: number } = {}) {
+async function oauthServer(options: { refresh?: Record<string, { access: string; refresh: string }>; delayMs?: number; refuses?: boolean } = {}) {
   const good = new Set(["access-1"]);
   const refresh = new Map(Object.entries(options.refresh ?? {}));
   const seen = { refreshes: 0, calls: 0, sessions: 0 };
@@ -222,8 +222,10 @@ async function oauthServer(options: { refresh?: Record<string, { access: string;
       res.writeHead(status, { ...(value === undefined ? {} : { "Content-Type": "application/json" }), ...headers }).end(value === undefined ? undefined : JSON.stringify(value));
     };
     if (url.pathname === "/.well-known/oauth-authorization-server") {
-      return send(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"] });
+      return send(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"], ...(options.refuses ? { registration_endpoint: `${origin}/register` } : {}) });
     }
+    // As Strava's answers every client (CorosLink 236).
+    if (url.pathname === "/register") return send(400, { error: "invalid_client_metadata", error_description: "Unable to register client" });
     if (url.pathname === "/token") {
       seen.refreshes++;
       const asked = new URLSearchParams(body).get("refresh_token") ?? "";
@@ -295,6 +297,27 @@ describe("MCP sign-ins", () => {
     // The background connection never writes the code verifier or the address a sign-in in the browser waits on.
     expect((await store.secrets(id)).oauth).toMatchObject({ redirect: "http://127.0.0.1:9/callback" });
     expect((await store.secrets(id)).oauth?.verifier).toBeUndefined();
+  });
+
+  it("say in plain words that a server won't take C-LINK as a client", async () => {
+    // One refuses the registration, one takes none.
+    for (const refuses of [true, false]) {
+      const fake = await oauthServer({ refuses });
+      servers.push(fake);
+      const { store } = setup();
+      const lines: string[] = [], opened: string[] = [];
+      const hub = new McpHub(store, { openExternal: (url) => opened.push(url), log: (line) => lines.push(line) });
+      hubs.push(hub);
+      const { id } = await store.add(checkInput({ name: "Strava", transport: "http", url: fake.url, auth: "oauth" }));
+      const words = "Strava doesn't accept C-LINK yet, so it can't be connected.";
+      const answer = await hub.answer(new Request("http://x/api/desktop/mcp/signin", { method: "POST", body: JSON.stringify({ id }) }));
+      expect(answer.status).toBe(502);
+      expect(((await answer.json()) as { message: string }).message).toBe(words);
+      expect(opened).toEqual([]);
+      expect(lines[0]).toContain(refuses ? "Unable to register client" : "dynamic client registration");
+      // The same words when it connects on its own, not the SDK's.
+      await expect(hub.connect(id)).rejects.toThrow(words);
+    }
   });
 
   it("connect again when the server forgot its MCP session, rather than failing until C-LINK restarts", async () => {

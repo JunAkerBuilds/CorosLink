@@ -218,7 +218,7 @@ export const sampleDashboard: Dashboard = {
       { label: "Hard", hue: "rose", percent: 8, minutes: 57 },
     ],
   },
-  sleep: { nights: [7.1, 6.4, 7.6, 7.0, 6.8, 7.9, 8.2, 7.1, 6.8, 7.4, 7.0, 7.3, 7.2, 7.7], averageHours: 7.25 },
+  sleep: { nights: [7.1, 6.4, 7.6, 7.0, 6.8, 7.9, 8.2, 7.1, 6.8, 7.4, 7.0, 7.3, 7.2, 7.7], averageHours: 7.25, day: "2026-11-19" },
   hrv: { status: "In range", days: hrvDays(), usual: [52, 64] },
   mix: {
     parts: [

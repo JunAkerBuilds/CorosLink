@@ -5,7 +5,7 @@ import type { SleepData, SleepRecord } from "@/data/sleep";
 import { parseDay } from "@/lib/format";
 import { t, tx } from "@/lib/i18n";
 import { clockOfDay, dayLabel, dayMonth } from "@/lib/health";
-import { STRESS_BANDS, hm, nightFacts, period, stressBand, stressStats, summarise, tonightPlan } from "@/lib/sleep";
+import { STRESS_BANDS, hm, isLastNight, nightFacts, period, stressBand, stressStats, summarise, tonightPlan } from "@/lib/sleep";
 import { BAND_VAR, scoreInk, scoreGlow, scoreVar, TonightChips, tonightSource } from "./common";
 
 /** The last 14 nights inside the Health page's night sky; each opens that night on the Sleep page. */
@@ -33,7 +33,7 @@ export function HealthSleepStrip({ nights }: { nights: SleepRecord[] }) {
   );
 }
 
-/** Three cards under the Health page's first row: last night's sleep stress, tonight's bedtime, and this week. */
+/** Three cards under the Health page's first row: the latest night's sleep stress, tonight's bedtime, and this week. */
 export function HealthSleepCards({ data }: { data: SleepData }) {
   const last = data.nights[data.nights.length - 1];
   const stress = stressStats(last);
@@ -53,7 +53,7 @@ export function HealthSleepCards({ data }: { data: SleepData }) {
   const level = stress ? stressBand(stress.average) : 0;
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))", gap: 22 }}>
-      <Link href={`/health/sleep?night=${last.day}`} className="card sl-card sl-link-card" aria-label={t("Sleep stress last night, open sleep")}>
+      <Link href={`/health/sleep?night=${last.day}`} className="card sl-card sl-link-card" aria-label={isLastNight(last.day, data.today) ? t("Sleep stress last night, open sleep") : `${t("Sleep stress")}, ${t("{day}, open sleep", { day: dayLabel(parseDay(last.day)) })}`}>
         <div className="sl-card-head">
           <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 700 }}><span aria-hidden="true" className="sl-key" style={{ background: "var(--h-coral)" }} />{t("Sleep stress")}</span>
           <span className="muted" style={{ fontSize: 12 }}>{dayLabel(parseDay(last.day))}</span>

@@ -283,10 +283,25 @@ function firstLengthStart(messages: FitMessage[]): number | undefined {
   return starts.length ? Math.min(...starts) : undefined;
 }
 
+/**
+ * The records with a time, one for each: some files write a moment as several records (cadence in one, position and
+ * speed in the next, distance in a third). A later one fills in what the ones before it left out.
+ */
+function timedRecords(messages: FitMessage[]): FitMessage[] {
+  const out: FitMessage[] = [];
+  for (const m of messages) {
+    if (m.global !== FIT_RECORD || m.timestamp === undefined) continue;
+    const last = out[out.length - 1];
+    if (last?.timestamp !== m.timestamp) { out.push({ ...m, fields: new Map(m.fields) }); continue; }
+    for (const [field, value] of m.fields) if (!last.fields.has(field)) last.fields.set(field, value);
+  }
+  return out;
+}
+
 /** From a FIT activity file; null when it holds no samples. */
 export function recordingFromFit(data: Uint8Array): ActivityRecording | null {
   const messages = fitMessages(data, new Set([FIT_RECORD, FIT_LAP, FIT_SESSION, FIT_LENGTH, FIT_SET, FIT_WORKOUT_STEP]));
-  const records = messages.filter((m) => m.global === FIT_RECORD && m.timestamp !== undefined);
+  const records = timedRecords(messages);
   const first = records[0]?.timestamp ?? firstLengthStart(messages);
   if (first === undefined) return null;
   const degrees = 180 / 2_147_483_648;

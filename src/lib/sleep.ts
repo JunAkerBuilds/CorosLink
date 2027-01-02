@@ -3,7 +3,7 @@ import type { SleepStage } from "@/data/health";
 import type { SleepRecord } from "@/data/sleep";
 import { dayKey, parseDay } from "./format";
 import { language, locale, msg, t } from "./i18n";
-import { addDays, mean, nightTotals, stageSpans } from "./health";
+import { addDays, dayLabel, mean, nightTotals, stageSpans } from "./health";
 
 /* ---------- Words and colours ---------- */
 
@@ -23,6 +23,16 @@ export function qualityHue(score: number): "violet" | "gold" | "coral" {
 export const TYPICAL_SHARE: Record<Exclude<SleepStage, "awake">, [number, number]> = {
   deep: [13, 23], light: [45, 60], rem: [20, 25],
 };
+
+/* ---------- Which night ---------- */
+
+/** Only a night that ended today is last night: the newest one stored can be days old when COROS is late. */
+export const isLastNight = (day: string, today: string): boolean => day === today;
+
+/** The newest night by name: "Last night", or "Latest night, Mon 21 Dec" when it's older. */
+export function latestNightName(day: string, today: string): string {
+  return isLastNight(day, today) ? t("Last night") : t("Latest night, {day}", { day: dayLabel(parseDay(day)) });
+}
 
 /* ---------- Clock ---------- */
 

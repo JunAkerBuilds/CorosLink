@@ -3,6 +3,40 @@
 C-LINK desktop betas (`vX.Y.Z-clink.N`). They go to CorosLink installs on a Mac that opted in to C-LINK, to earlier
 C-LINK betas, and to anyone who downloads them from the release page. Each section here is also that release's notes on GitHub.
 
+## [0.2.0-clink.21] - 2027-01-02
+
+### New
+- C-LINK speaks Vietnamese. Pick it in Settings or in the intro.
+- Coach: COROS replaced some of its tools on 17 December and added new ones. If all your COROS tools were on, the nine
+  new ones that only read, such as activity details, sleep stages and saved routes, come on by themselves. Coach says
+  which, because your AI provider can then see that data too. Tools that change or send data stay off, and so does
+  anything you switched off. Coach settings now lists the tools that only read apart from the rest.
+- Studio: Watchmaker accepts Claude Code signed in with an Anthropic Console account, and says that usage may be billed
+  to it. If it still says you aren't signed in, run `claude auth login --console`.
+
+### Changes
+- Linux: the watch connects without pairing first, as on macOS and Windows, and pairs only if the watch asks for it.
+  Error logs give the system's reason when a connection fails. We haven't tried this on every watch, so please tell us
+  how it goes, above all with an APEX 4.
+
+### Fixes
+- Body: a resting heart rate COROS gives no date for is no longer saved as today's, and an older reading shows its day.
+  Wrong values saved by beta 20 aren't removed, so a few may remain.
+- Sleep: an older night is no longer called last night, in Sleep, Health, the Dashboard and Coach.
+- Activities from other apps: charts and heart rate zones are no longer mostly empty, and activities already here are
+  fixed once from their saved file. The map shows even when the recording has no charts.
+- Old activities uploaded to COROS late now come in: within a week, or with Sync now on Connections.
+- Training Hub: COROS's own workouts show their names and descriptions, not codes such as W30074.
+- Fuel and Body: drop-downs in a dialog open under their button again, so you can change the choice.
+- Studio: translated weekday names no longer stay in English in languages a watch's template leaves out, such as
+  Russian on NOMAD, and a weekday shown in all languages keeps its shadow, stroke and opacity.
+- Studio: a message to Watchmaker stays in the chat you sent it from, and in its box until it is accepted. Pictures
+  beyond the four a message takes stay in the box too.
+- Linux: the window buttons no longer cover parts of the page, and the window has C-LINK's icon.
+- Connections says plainly that Strava doesn't accept C-LINK yet, instead of a technical error.
+
+Thanks to buigiaanfb1, Dornuslp, geokoko and Pull2MAX for their work on this release.
+
 ## [0.2.0-clink.20] - 2026-12-22
 
 ### New

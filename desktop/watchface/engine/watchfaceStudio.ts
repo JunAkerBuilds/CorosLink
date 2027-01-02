@@ -4,6 +4,7 @@ import { renderStudioControlIcon, studioControlIconPrefix, studioControlIconRela
 export { batteryPreviewStateIndex } from "./watchfaceBatteryStates";
 import { drawSpritePreservingCore, placePercentGlyph, renderAlignedRasterGlyph, spaceWatchfaceGlyph, type WatchfacePercentAlign } from "./watchfaceGlyphLayout";
 import { getWatchfaceTarget } from "../watchfaceTargets";
+import { templateDateLanguages } from "./watchfaceLanguages";
 import type {
   CorosWatchfaceArtwork,
   CorosWatchfaceAssetReplacement,
@@ -8912,6 +8913,9 @@ export async function buildDateSpriteComposition(
   const translatedWeekdays = new Set<string>();
   const languageOverrides: CorosWatchfaceConfigOverride[] = [];
   const styledDateRects = buildDateStyleOverrides(details, styles, true);
+  // From the whole template: COROS declares fewer in some watches' own layouts than in the others (NOMAD's 260 lacks
+  // Russian, Korean and Traditional Chinese weekdays), and a table left out there shows English on the watch.
+  const templateLanguages = templateDateLanguages(details).filter((language) => WATCH_LANGUAGE_LOCALES[language]);
   const masterWidth = pickPreviewResolution(details)?.width;
   for (const resolution of details.resolutions) {
     const nativeScale = masterWidth ? resolution.width / masterWidth : 1;
@@ -9007,13 +9011,10 @@ export async function buildDateSpriteComposition(
         .filter((override) => override.path === `${resolution.directory}/config.txt`)
         .reduce<string | undefined>((value, override) => override.values[part.rectKey] ?? value, undefined) ??
         resolution.config[part.rectKey];
-      for (const key of Object.keys(resolution.config)) {
-        const language = new RegExp(`^([a-z_]+)_date_${tableField}_font$`).exec(key)?.[1];
-        if (!language || language === "english" || language.startsWith("control_") || !WATCH_LANGUAGE_LOCALES[language]) continue;
+      if (!styledRect) continue;
+      for (const language of templateLanguages) {
         if (chosen !== "all" && (chosen === "english" || !chosen.includes(language))) continue;
         const rectKey = `${language}_date_${tableField}_rect`;
-        // The exporter rejects keys a template never declared.
-        if (!(rectKey in resolution.config)) continue;
         const localized = watchfaceDateLabels(wordKind, style.labelStyle, language);
         const folder = `${part.studioFolder}_${language}`;
         for (const job of englishJobs) {
@@ -9034,7 +9035,7 @@ export async function buildDateSpriteComposition(
             [`${language}_date_${tableField}_font`]: folder,
             ...(colorKey in resolution.config ? { [colorKey]: "" } : {}),
             // Natural-width tables size their own rect below.
-            ...(englishJobs.some((job) => job.nativeSize) || !styledRect
+            ...(englishJobs.some((job) => job.nativeSize)
               ? {}
               : { [rectKey]: styledRect })
           }
@@ -9258,7 +9259,7 @@ export async function buildDateSpriteComposition(
   );
 }
 
-/** Copy the composed weekday into firmware-native locale folders only when opted in. */
+/** Points the chosen languages' weekday tables at the composed weekday, only when opted in. */
 export function applyWeekdayLanguageOverrides(
   details: CorosWatchfaceTemplateDetails,
   styles: WatchfaceDateStyles,
@@ -9270,7 +9271,7 @@ export function applyWeekdayLanguageOverrides(
   const selected = new Set(styles.weekday?.overwriteLanguages ?? []);
   if (!allLanguages && selected.size === 0) return composition;
   selected.add("english");
-  const replacements = new Map(composition.replacements.map((asset) => [asset.path, asset]));
+  const composed = new Set(composition.replacements.map((asset) => asset.path));
   const configOverrides = [...composition.configOverrides];
   const styledRects = buildDateStyleOverrides(details, styles, true);
   for (const resolution of details.resolutions) {
@@ -9279,34 +9280,18 @@ export function applyWeekdayLanguageOverrides(
       .filter((override) => override.path === path)
       .reduce((value, override) => override.values.english_date_week_rect ?? value,
         resolution.config.english_date_week_rect);
-    const weekdays = Array.from({ length: 7 }, (_, index) =>
-      replacements.get(`${resolution.directory}/cl_weekday/${String(index).padStart(2, "0")}.png`));
-    if (!rect || weekdays.some((asset) => !asset)) continue;
+    const complete = Array.from({ length: 7 }, (_, index) =>
+      composed.has(`${resolution.directory}/cl_weekday/${String(index).padStart(2, "0")}.png`)).every(Boolean);
+    if (!rect || !complete) continue;
     const values: Record<string, string> = {};
-    for (const [fontKey, font] of Object.entries(resolution.config)) {
+    for (const fontKey of Object.keys(resolution.config)) {
       if (!fontKey.endsWith("_date_week_font") || fontKey.startsWith("control_")) continue;
       const language = fontKey.replace(/_date_week_font$/, "");
       if (!allLanguages && !selected.has(language)) continue;
       if (translated.has(`${resolution.directory}|${language}`)) continue;
-      const folder = findSpriteFolder(resolution, font);
-      if (!folder || folder.files.length < 7) continue;
-      // Avoid modifying an unselected language that shares this font folder.
-      const sharedWithUnselected = !allLanguages && Object.entries(resolution.config).some(
-        ([key, value]) => key.endsWith("_date_week_font") && value === font &&
-          !selected.has(key.replace(/_date_week_font$/, ""))
-      );
-      const targetFont = sharedWithUnselected ? `cl_weekday_${language}` : font;
-      weekdays.forEach((asset, index) => {
-        const target = folder.files[index]!;
-        const targetPath = sharedWithUnselected
-          ? `${resolution.directory}/${targetFont}/${String(index).padStart(2, "0")}.png`
-          : target.path;
-        replacements.set(targetPath, {
-          path: targetPath, dataUrl: asset!.dataUrl, allowDimensionOverride: true,
-          ...(sharedWithUnselected ? { create: true } : {})
-        });
-      });
-      values[fontKey] = targetFont;
+      // The composed folder itself, never a copy in the template's: effects and opacity are drawn on that folder only,
+      // and a language left out of the choice may share the template's.
+      values[fontKey] = "cl_weekday";
       values[fontKey.replace(/_font$/, "_rect")] = rect;
       // The composed PNG already contains its color.
       const colorKey = `${fontKey}_color`;
@@ -9314,7 +9299,7 @@ export function applyWeekdayLanguageOverrides(
     }
     if (Object.keys(values).length) configOverrides.push({ path, values });
   }
-  return { replacements: [...replacements.values()], configOverrides };
+  return { replacements: composition.replacements, configOverrides };
 }
 
 /** Applies config overrides to a details copy for live previewing. */

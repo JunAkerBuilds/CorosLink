@@ -1,12 +1,14 @@
 // Coach settings → Tools: Coach's own tools, and the athlete's MCP servers with each one's tools turned on or off.
-// Servers are started and reached by the main process (desktop/main/ai/mcp.ts); a tool is off until turned on here.
+// Servers are started and reached by the main process (desktop/main/ai/mcp.ts); a tool is off until turned on here
+// (COROS's own server has an exception: desktop/main/ai/corosTools.ts).
 import { useState, type FormEvent } from "react";
 import { Button, Field, Segmented, Switch } from "@/components/ui";
 import { TOOLS } from "@/lib/coach/tools";
 import {
-  addMcp, enableMcp, MCP_PRESETS, parsePairs, reconnectMcp, removeMcp, setMcpTool, setMcpTools, signInMcp, signOutMcp, splitCommand,
-  type McpServerInput, type McpServerView, type McpStatus,
+  addMcp, enableMcp, MCP_PRESETS, parsePairs, reconnectMcp, removeMcp, setMcpTool, setMcpTools, signInMcp, seenMcpNews, signOutMcp, splitCommand,
+  type McpServerInput, type McpServerView, type McpStatus, type McpToolView,
 } from "../mcp";
+import { McpNews } from "./McpNews";
 import { t } from "@/lib/i18n";
 import { COROS_REGIONS, corosMcpUrl, corosRegion, type CorosRegion } from "../../main/ai/corosMcp";
 
@@ -90,7 +92,7 @@ export function McpServers({ status, onChange }: { status: McpStatus | null; onC
           ) : null}
         </div>
       ) : null}
-      <p className="cs-note">{t("Tools stay off until you turn them on. Coach sends them what it needs to answer.")}</p>
+      <p className="cs-note">{t("Tools stay off until you turn them on. If all of COROS's are on, its new ones that only read come on too. Coach sends tools what it needs to answer.")}</p>
     </>
   );
 }
@@ -101,6 +103,14 @@ function Server({ s, busy, run }: { s: McpServerView; busy: string | null; run: 
   const onCount = s.tools.filter((tool) => tool.on).length;
   const mine = (what: string) => busy === `${what}-${s.id}`;
   const any = !!busy;
+  const row = (tool: McpToolView) => (
+    <li key={tool.name}>
+      <div className="cs-mcp-tool"><code>{tool.name}</code>{tool.description ? <span title={tool.description}>{tool.description}</span> : null}</div>
+      <Switch checked={tool.on} label={t("Let Coach use {tool}", { tool: tool.name })} disabled={any || !s.enabled} onChange={(on) => run(`tool-${s.id}`, () => setMcpTool(s.id, tool.name, on))} />
+    </li>
+  );
+  // Known for COROS's own server only: the tools that just read, apart from the ones that may do more.
+  const writing = s.tools.filter((tool) => tool.writes);
   return (
     <article className="cs-mcp-server" data-off={!s.enabled || undefined}>
       <div className="cs-mcp-row">
@@ -116,6 +126,8 @@ function Server({ s, busy, run }: { s: McpServerView; busy: string | null; run: 
         <p className="cs-note">{[s.envNames.length ? t("Env: {names}", { names: s.envNames.join(", ") }) : "", s.headerNames.length ? t("Headers: {names}", { names: s.headerNames.join(", ") }) : ""].filter(Boolean).join(" · ")} · {t("kept encrypted")}</p>
       ) : null}
 
+      {s.news ? <McpNews news={s.news}><Button disabled={any} onClick={() => run(`seen-${s.id}`, () => seenMcpNews(s.id))}>{t("Got it")}</Button></McpNews> : null}
+
       {s.tools.length ? (
         <div className="cs-mcp-tools">
           <div className="cs-mcp-tools-head">
@@ -123,12 +135,14 @@ function Server({ s, busy, run }: { s: McpServerView; busy: string | null; run: 
             <button type="button" className="cs-now-link" disabled={any} onClick={() => run(`all-${s.id}`, () => setMcpTools(s.id, onCount < s.tools.length))}>{onCount < s.tools.length ? t("All on") : t("All off")}</button>
           </div>
           <ul>
-            {s.tools.map((tool) => (
-              <li key={tool.name}>
-                <div className="cs-mcp-tool"><code>{tool.name}</code>{tool.description ? <span title={tool.description}>{tool.description}</span> : null}</div>
-                <Switch checked={tool.on} label={t("Let Coach use {tool}", { tool: tool.name })} disabled={any || !s.enabled} onChange={(on) => run(`tool-${s.id}`, () => setMcpTool(s.id, tool.name, on))} />
-              </li>
-            ))}
+            {writing.length ? (
+              <>
+                <li className="cs-mcp-group">{t("Only read your data")}</li>
+                {s.tools.filter((tool) => !tool.writes).map(row)}
+                <li className="cs-mcp-group">{t("May change or send data")}</li>
+                {writing.map(row)}
+              </>
+            ) : s.tools.map(row)}
           </ul>
         </div>
       ) : null}

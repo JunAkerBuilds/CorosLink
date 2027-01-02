@@ -14,7 +14,7 @@ import { msg, t, tx } from "@/lib/i18n";
 import { platformSlots } from "@/lib/platform";
 import { clockOfDay, dayLabel, dayMonth, stageSpans } from "@/lib/health";
 import {
-  STRESS_BANDS, TYPICAL_SHARE, coachQuestions, hm, nightFacts, quality, signedHm, stageShare, stressBand, stressStats, tonightPlan, usual,
+  STRESS_BANDS, TYPICAL_SHARE, coachQuestions, hm, isLastNight, latestNightName, nightFacts, quality, signedHm, stageShare, stressBand, stressStats, tonightPlan, usual,
 } from "@/lib/sleep";
 import { BAND_VAR, DeltaChip, PAGE_NOTE, SleepHead, STAGE_LABEL, STAGE_VAR, IconStep, scoreGlow, scoreInk, scoreVar, TonightChips, tonightSource } from "./common";
 
@@ -56,18 +56,19 @@ export function NightView({ data, origin, initialDay }: { data: SleepData; origi
   }
 
   const n = nights[sel];
+  const current = isLastNight(nights[last].day, data.today);
   return (
     <>
       <SleepHead
-        tab="night" origin={origin} title={sel === last ? t("Last night") : nightTitle(n)}
+        tab="night" origin={origin} title={sel === last && current ? t("Last night") : nightTitle(n)}
         back={{ label: t("Previous night"), disabled: sel === 0, go: () => go(sel - 1) }}
         forward={{ label: t("Next night"), disabled: sel === last, go: () => go(sel + 1) }}
-        latest={{ label: t("Last night"), disabled: sel === last, go: () => go(last) }}
+        latest={{ label: current ? t("Last night") : t("Latest night"), disabled: sel === last, go: () => go(last) }}
       />
       <NightStrip nights={nights} end={stripEnd} sel={sel} onPick={go}
         onEarlier={() => setStripEnd((e) => Math.max(Math.min(last, STRIP - 1), e - STRIP))}
         onLater={() => setStripEnd((e) => Math.min(last, e + STRIP))} />
-      <Night key={n.day} nights={nights} index={sel} isLatest={sel === last} hover={hover} onHover={setHover}
+      <Night key={n.day} nights={nights} index={sel} today={data.today} isLatest={sel === last} hover={hover} onHover={setHover}
         tonight={{ scheduleWake: data.schedule?.wake, workout: data.tomorrow }} />
       <p className="sl-note">{t(PAGE_NOTE)}</p>
     </>
@@ -136,8 +137,8 @@ function hourTicks(bed: number, inBed: number) {
   return out;
 }
 
-function Night({ nights, index, isLatest, hover, onHover, tonight }: {
-  nights: SleepRecord[]; index: number; isLatest: boolean; hover: number | null; onHover: (m: number | null) => void;
+function Night({ nights, index, today, isLatest, hover, onHover, tonight }: {
+  nights: SleepRecord[]; index: number; today: string; isLatest: boolean; hover: number | null; onHover: (m: number | null) => void;
   /** What tonight's plan needs besides the nights: the watch's wake time and tomorrow's workout. */
   tonight: { scheduleWake?: number | null; workout?: string | null };
 }) {
@@ -237,7 +238,7 @@ function Night({ nights, index, isLatest, hover, onHover, tonight }: {
           <div style={{ flex: "1 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
             <div className="sl-card-head">
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "6px 14px" }}>
-                <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{isLatest ? t("Last night, {day}", { day: nightTitle(n) }) : nightTitle(n)}</h2>
+                <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{isLastNight(n.day, today) ? t("Last night, {day}", { day: nightTitle(n) }) : isLatest ? latestNightName(n.day, today) : nightTitle(n)}</h2>
                 {f.bed != null && f.wake != null ? (
                   <span style={{ fontSize: 14, color: "var(--sky-text)" }}>{t("{from} to {to}", { from: clockOfDay(f.bed), to: clockOfDay(f.wake) })}{f.inBed != null ? `  ·  ${t("{time} in bed", { time: hm(f.inBed) })}` : ""}</span>
                 ) : null}

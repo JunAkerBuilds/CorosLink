@@ -789,6 +789,7 @@
   "Undo with ⌘Z.": "Annulez avec ⌘Z.",
   "Pictures go in as PNG, JPEG or WebP.": "Les images doivent être au format PNG, JPEG ou WebP.",
   "Pictures go in up to 8 MB each.": "Les images peuvent peser jusqu'à 8 Mo chacune.",
+  "Up to 4 pictures go in a message. Remove some to send it.": "Un message accepte jusqu'à 4 images. Retirez-en pour l'envoyer.",
   "Watchmaker couldn't start.": "Impossible de démarrer Watchmaker.",
   "Chats for this face": "Discussions pour ce cadran",
   "No chats yet.": "Aucune discussion pour l'instant.",

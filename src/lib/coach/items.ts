@@ -190,6 +190,9 @@ export function shownDayMonth(day: string): string {
   return t("{day} {month}", { day: d, month: tx("month", MONTHS[m - 1]) });
 }
 
+/** Whole days from day `a` to day `b`. */
+export const daysApart = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
 /** A YYYY-MM month as the screen shows it, in the app's language ("Nov 2026"). */
 export function shownMonthYear(key: string): string {
   const [y, m] = key.split("-").map(Number);

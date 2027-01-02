@@ -357,10 +357,19 @@
   "Local mode: when the watch can't be reached, C-LINK says the COROS import is paused and lets you switch to Connected": "Chế độ cục bộ: khi không liên lạc được với đồng hồ, C-LINK cho biết việc nhập từ COROS đang tạm dừng và cho phép bạn chuyển sang chế độ Đã kết nối",
   "Linux: without a keyring such as GNOME Keyring or KWallet, sign-ins and keys are kept only until you quit C-LINK, and Reach from anywhere isn't available": "Linux: nếu không có keyring như GNOME Keyring hoặc KWallet, thông tin đăng nhập và khoá chỉ được giữ cho đến khi bạn thoát C-LINK, và không dùng được Truy cập từ mọi nơi",
   "Sleep: an older night is no longer called last night, in Sleep, Health, Dashboard and Coach": "Giấc ngủ: một đêm cũ hơn không còn bị gọi là đêm qua, trong Giấc ngủ, Sức khoẻ, Bảng điều khiển và Coach",
+  "Body: a resting heart rate COROS gives no date for is no longer saved as today's, and an older reading shows its day": "Cơ thể: nhịp tim nghỉ mà COROS gửi không kèm ngày không còn được lưu thành của hôm nay, và số đo cũ hơn hiển thị ngày của nó",
+  "Linux: the watch connects without pairing first, which could fail, and pairs only if the watch asks for it": "Linux: đồng hồ kết nối mà không ghép đôi trước, bước có thể thất bại, và chỉ ghép đôi khi đồng hồ yêu cầu",
   "Studio: translated weekday names no longer stay in English in languages a watch's template leaves out, such as Russian on NOMAD": "Studio: tên thứ trong tuần đã dịch không còn giữ nguyên tiếng Anh ở những ngôn ngữ mà mẫu của đồng hồ bỏ qua, chẳng hạn tiếng Nga trên NOMAD",
   "Studio: a weekday shown in all languages keeps its shadow, stroke and opacity on the watch": "Studio: thứ trong tuần hiển thị ở mọi ngôn ngữ vẫn giữ bóng đổ, viền và độ mờ trên đồng hồ",
+  "Studio: Watchmaker accepts Claude Code signed in with an Anthropic Console account": "Studio: Watchmaker chấp nhận Claude Code đăng nhập bằng tài khoản Anthropic Console",
   "Activities from other apps: charts and heart rate zones are no longer mostly empty, and ones already here are fixed from their saved file": "Hoạt động từ ứng dụng khác: biểu đồ và vùng nhịp tim không còn gần như trống, và các hoạt động đã có ở đây được sửa từ tệp đã lưu của chúng",
   "Activities show their map even when the recording has no charts": "Hoạt động vẫn hiện bản đồ ngay cả khi bản ghi không có biểu đồ",
   "Old activities uploaded to COROS late now come in: within a week, or with Sync now on Connections": "Hoạt động cũ tải lên COROS muộn giờ đã được nhập: trong vòng một tuần, hoặc bằng Đồng bộ ngay ở Kết nối",
-  "Connections says plainly that Strava doesn't accept C-LINK yet, instead of a technical error": "Kết nối nói rõ rằng Strava chưa chấp nhận C-LINK, thay vì hiện lỗi kỹ thuật"
+  "Connections says plainly that Strava doesn't accept C-LINK yet, instead of a technical error": "Kết nối nói rõ rằng Strava chưa chấp nhận C-LINK, thay vì hiện lỗi kỹ thuật",
+  "Coach: if all your COROS tools were on, the new ones that only read, such as saved routes, come on by themselves, and Coach tells you": "Coach: nếu mọi công cụ COROS của bạn đang bật, các công cụ mới chỉ đọc, như tuyến đường đã lưu, sẽ tự bật và Coach cho bạn biết",
+  "C-LINK speaks Vietnamese. Pick it in Settings": "C-LINK có tiếng Việt. Chọn trong phần cài đặt",
+  "Training Hub: COROS's own workouts show their names, not codes such as W30074": "Training Hub: các bài tập của chính COROS hiện tên, không còn là mã như W30074",
+  "Fuel and Body: drop-downs in a dialog open under their button again, so you can change the choice": "Dinh dưỡng và Cơ thể: danh sách thả xuống trong hộp thoại lại mở ngay dưới nút, nên bạn có thể đổi lựa chọn",
+  "Studio: a message to Watchmaker stays in the chat you sent it from, even while another chat is loading": "Studio: tin nhắn gửi Watchmaker ở lại đúng cuộc trò chuyện bạn đã gửi, kể cả khi một cuộc trò chuyện khác đang tải",
+  "Linux: the window buttons no longer cover parts of the page, and the window has C-LINK's icon": "Linux: các nút cửa sổ không còn che một phần trang, và cửa sổ có biểu tượng C-LINK"
 }

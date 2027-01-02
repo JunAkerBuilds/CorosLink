@@ -79,6 +79,8 @@ export interface ClaudeJob {
   model?: string;
   /** Give it the sandboxed shell and file tools in its folder (see `claudeShell`). */
   shell?: boolean;
+  /** Signed in to an Anthropic Console account, not a Claude subscription. */
+  console?: boolean;
 }
 
 export interface ClaudeOutcome { text: string; edits: number; stopped: boolean }
@@ -112,7 +114,9 @@ export function watchmakerClaudeInput(prompt: string, pictures: { name: string; 
 
 const said = (error: unknown) => JSON.stringify({ error: { code: "FAILED", message: error instanceof Error ? error.message : String(error) } });
 
-function failure(text: string): Error {
+/** `plan`: signed in to a Claude subscription. Otherwise Claude Code's own words say best what's wrong. */
+function failure(text: string, plan: boolean): Error {
+  if (!plan) return new Error(text ? t("Claude Code couldn't answer: {reason}", { reason: text.slice(0, 200) }) : t("Claude Code couldn't answer."));
   if (/rate limit|usage limit|limit reached|out of (extra )?usage/i.test(text)) return new Error(t("Your Claude plan has reached its usage limit for now."));
   if (/log ?in|auth|credential|401/i.test(text)) return new Error(t("Claude Code isn't signed in. Sign in on the AI page."));
   return new Error(text ? t("Claude Code couldn't answer: {reason}", { reason: text.slice(0, 200) }) : t("Claude Code couldn't answer."));
@@ -224,7 +228,7 @@ export async function runClaude(job: ClaudeJob): Promise<ClaudeOutcome> {
           if (event.is_error || event.subtype !== "success") {
             const errors = Array.isArray(event.errors) ? event.errors.map(String).filter(Boolean).join("; ") : "";
             const reason = (typeof event.result === "string" && event.result.trim()) || errors || stripVTControlCharacters(stderr).trim();
-            finish(failure(reason));
+            finish(failure(reason, !job.console));
             return;
           }
           // An answer that came whole, without deltas.
@@ -242,8 +246,8 @@ export async function runClaude(job: ClaudeJob): Promise<ClaudeOutcome> {
       });
       claude.stderr.on("data", (d: Buffer) => { stderr = (stderr + d.toString("utf8")).slice(-4000); });
       claude.on("error", (error) => finish(new Error(`${t("Claude Code couldn't be started.")} ${error.message}`)));
-      claude.on("exit", () => { exitTimer = setTimeout(() => { drain(); finish(failure(stripVTControlCharacters(stderr).trim())); }, 3_000); exitTimer.unref(); });
-      claude.on("close", () => { drain(); finish(failure(stripVTControlCharacters(stderr).trim())); });
+      claude.on("exit", () => { exitTimer = setTimeout(() => { drain(); finish(failure(stripVTControlCharacters(stderr).trim(), !job.console)); }, 3_000); exitTimer.unref(); });
+      claude.on("close", () => { drain(); finish(failure(stripVTControlCharacters(stderr).trim(), !job.console)); });
       claude.stdin.end(watchmakerClaudeInput(job.prompt, job.pictures, attached));
     });
   } catch (error) {

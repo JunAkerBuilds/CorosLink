@@ -53,6 +53,8 @@
   "Claude Code couldn't be started.": "Không thể khởi động Claude Code.",
   "Install Claude Code first: code.claude.com/docs/en/quickstart": "Hãy cài đặt Claude Code trước: code.claude.com/docs/en/quickstart",
   "Not signed in to Claude Code.": "Chưa đăng nhập Claude Code.",
+  "Usage may be billed to your Anthropic Console account.": "Mức sử dụng có thể được tính phí vào tài khoản Anthropic Console của bạn.",
+  "Claude Code's sign-in is only in its settings file, which Watchmaker doesn't read. Run claude auth login --console in a terminal.": "Thông tin đăng nhập của Claude Code chỉ nằm trong tệp cài đặt của nó, mà Watchmaker không đọc tệp này. Hãy chạy claude auth login --console trong terminal.",
   "Claude Code didn't sign in.": "Claude Code chưa đăng nhập.",
   "Sign-in took too long.": "Đăng nhập mất quá nhiều thời gian.",
   "Google didn't accept the key.": "Google không chấp nhận khoá này.",

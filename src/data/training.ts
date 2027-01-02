@@ -137,8 +137,8 @@ export interface Dashboard {
   year: { status?: string; km: number; thisYear: number[]; lastYear: number[]; lastYearByNowKm: number | null; label: string };
   /** `parts` is empty when time in zones is not known. */
   intensity: { status?: string; parts: TimeShare[] };
-  /** Hours asleep per night, oldest first; the last is last night. */
-  sleep: { nights: number[]; averageHours: number } | null;
+  /** Hours asleep per night, oldest first; the last is the night that ended on `day`. */
+  sleep: { nights: number[]; averageHours: number; day: string } | null;
   hrv: { status: string; days: number[]; usual: [number, number] } | null;
   mix: { parts: TimeShare[] };
   thresholds: { status?: string; vo2max: number | null; scale: Scale | null; paceSecPerKm: number | null; heartRate: number | null; races: RacePrediction[] } | null;

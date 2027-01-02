@@ -22,6 +22,8 @@
 // - Older history comes in behind that: once a run has caught up, what is left of its 50 goes back through the
 //   account 90 days at a time, newest first, until two years in a row have nothing (or 2010). While it is filling,
 //   runs come every few minutes rather than every half hour, so a long history is in within hours of signing in.
+// - An activity uploaded to COROS late keeps its own old date, so once the history is in, the account is gone through
+//   again (all the way to 2010, whatever the gaps) every week, and whenever the athlete presses Sync now.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -46,6 +48,8 @@ const HISTORY_WINDOW_DAYS = 90;
 const HISTORY_WINDOWS_A_RUN = 8;
 const HISTORY_EMPTY_DAYS = 730;
 const HISTORY_FLOOR = "20100101";
+/** With the history in, how long after going through all of it before it is gone through again. */
+const RECHECK_DAYS = 7;
 /** How soon the next run comes while older history is still coming in. */
 const HISTORY_EVERY_MS = 3 * 60_000;
 const MAX_FIT_BYTES = 32 << 20;
@@ -103,6 +107,8 @@ interface Saved {
   added?: number;
   /** Older history: the next window ends the day before `before` (`YYYYMMDD`); `empty` is how many days back nothing was found. */
   history?: { before: string; empty: number; done?: boolean };
+  /** Going through the history again: where a pass under way has got to, as `history.before`, and the day the last one ended. */
+  recheck?: { before?: string; on?: string };
   /** The name COROS listed last run for each activity in the run's window, to tell when it has been renamed there. */
   names?: Record<string, string>;
   /** Activities COROS gave no file for after every try: the day (`YYYYMMDD`) it gave up on each. */
@@ -117,6 +123,12 @@ const fromHubDay = (day: string): Date => new Date(Number(day.slice(0, 4)), Numb
 const isHistory = (v: unknown): v is Saved["history"] => {
   const h = v as Saved["history"];
   return typeof h === "object" && h !== null && typeof h.before === "string" && /^\d{8}$/.test(h.before) && typeof h.empty === "number";
+};
+
+const isRecheck = (v: unknown): v is NonNullable<Saved["recheck"]> => {
+  const r = v as Saved["recheck"];
+  const day = (d: unknown) => d === undefined || (typeof d === "string" && /^\d{8}$/.test(d));
+  return typeof r === "object" && r !== null && day(r.before) && day(r.on);
 };
 
 /** The `activity` body for an activity COROS listed, or null for one the app never lists. */
@@ -170,6 +182,7 @@ export class CorosImport {
   private expiredToken: string | null = null;
   private status: ImportStatus;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private everyMs = 30 * 60_000;
   private readonly hub: TrainingHub;
   private readonly fetchImpl: typeof fetch;
   private readonly detail: (request: FitDetailRequest) => Promise<Body | null>;
@@ -179,6 +192,8 @@ export class CorosImport {
   private readonly lengthsAsked = new Set<string>();
   /** Activities without a detail beyond the ones this run asked for: the next run comes soon. */
   private moreMissing = false;
+  /** The pass over the history under way is wanted soon: the athlete asked, or it is finding activities. */
+  private recheckSoon = false;
 
   constructor(private readonly host: ImportHost) {
     this.hub = host.hub ?? new TrainingHub();
@@ -190,6 +205,7 @@ export class CorosImport {
       this.saved = { pending: typeof raw.pending === "object" && raw.pending ? raw.pending : {}, ...(typeof raw.through === "string" && /^\d{8}$/.test(raw.through) ? { through: raw.through } : {}),
         ...(typeof raw.lastRun === "string" ? { lastRun: raw.lastRun } : {}), ...(typeof raw.added === "number" ? { added: raw.added } : {}),
         ...(isHistory(raw.history) ? { history: raw.history } : {}),
+        ...(isRecheck(raw.recheck) ? { recheck: raw.recheck } : {}),
         ...(typeof raw.names === "object" && raw.names && !Array.isArray(raw.names) ? { names: Object.fromEntries(Object.entries(raw.names as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string")) } : {}),
         ...(typeof raw.noFile === "object" && raw.noFile && !Array.isArray(raw.noFile) ? { noFile: Object.fromEntries(Object.entries(raw.noFile as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string")) } : {}) };
     } catch {
@@ -205,7 +221,7 @@ export class CorosImport {
 
   /** Older history still to come in, and the last run went through: the next run comes soon. */
   private filling(): boolean {
-    return this.status.state === "idle" && (this.moreMissing || (!!this.saved.history && !this.saved.history.done));
+    return this.status.state === "idle" && (this.moreMissing || (this.recheckSoon && !!this.saved.recheck?.before) || (!!this.saved.history && !this.saved.history.done));
   }
 
   /**
@@ -228,11 +244,15 @@ export class CorosImport {
 
   /** Runs soon after launch, then every `everyMs` while the app is open. */
   start(everyMs = 30 * 60_000, firstMs = 15_000): void {
-    const tick = (delay: number) => {
-      this.timer = setTimeout(() => { void this.run().finally(() => { if (this.timer) tick(this.filling() ? Math.min(everyMs, HISTORY_EVERY_MS) : everyMs); }); }, delay);
-      this.timer.unref?.();
-    };
-    tick(firstMs);
+    this.everyMs = everyMs;
+    this.next(firstMs);
+  }
+
+  /** The next run, in place of any already waiting. */
+  private next(delay: number): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => { void this.run().finally(() => { if (this.timer) this.next(this.filling() ? Math.min(this.everyMs, HISTORY_EVERY_MS) : this.everyMs); }); }, delay);
+    this.timer.unref?.();
   }
 
   stop(): void {
@@ -271,6 +291,22 @@ export class CorosImport {
     if (this.startedAt && this.now().getTime() - this.startedAt < minMs) return Promise.resolve(this.current());
     return this.run();
   }
+
+  /** Sync now: a run that also goes through the older history again, for activities uploaded to COROS late. */
+  async runAsked(): Promise<ImportStatus> {
+    // A run already going has made its choice: the pass starts with the one after it.
+    if (this.running) await this.running;
+    if (this.saved.history?.done) {
+      this.recheckSoon = true;
+      (this.saved.recheck ??= {}).before ??= this.recentFrom(this.now());
+    }
+    const status = await this.run();
+    // The rest of the pass follows in minutes, not at the next half hour.
+    if (this.timer && this.filling()) this.next(HISTORY_EVERY_MS);
+    return status;
+  }
+
+  private recentFrom(today: Date): string { return hubDay(new Date(today.getTime() - FIRST_DAYS * DAY_MS)); }
 
   private session(): HubSession | null {
     return readShared(this.host.store().get(SHARED_COLLECTION, SHARED_ID))?.session ?? null;
@@ -419,32 +455,73 @@ export class CorosImport {
    * Stopping mid-window, the next run starts again on the day it stopped at; what is already here is skipped.
    */
   private async olderHistory(session: HubSession, today: Date, allowance: number): Promise<number> {
-    const h = this.saved.history ??= { before: hubDay(new Date(today.getTime() - FIRST_DAYS * DAY_MS)), empty: 0 };
+    const h = this.saved.history ??= { before: this.recentFrom(today), empty: 0 };
+    if (h.done) return this.historyAgain(session, today, allowance);
     let added = 0;
     for (let windows = 0; windows < HISTORY_WINDOWS_A_RUN && !h.done && added < allowance; windows++) {
-      const end = new Date(fromHubDay(h.before).getTime() - DAY_MS / 2);
-      const start = new Date(end.getTime() - (HISTORY_WINDOW_DAYS - 1) * DAY_MS);
-      const listed = await activities(this.hub, session, hubDay(start), hubDay(end));
-      let stoppedOn: string | null = null;
-      const batch = this.importBatch(session);
-      try {
-        for (const a of listed.sort((x, y) => y.startTime - x.startTime)) {
-          if (this.host.localMode()) break;
-          if (this.host.store().known("activity", a.id)) continue;
-          if (added + batch.size >= allowance) { stoppedOn = hubDay(new Date(a.startTime * 1000)); break; }
-          added += await batch.add(a);
-        }
-      } finally { added += batch.flush(); }
-      if (this.host.localMode()) return added;
-      if (stoppedOn) { h.before = hubDay(new Date(fromHubDay(stoppedOn).getTime() + DAY_MS * 1.5)); break; }
-      h.before = hubDay(start);
-      h.empty = listed.length ? 0 : h.empty + HISTORY_WINDOW_DAYS;
+      const step = await this.windowBack(session, h, allowance - added);
+      added += step.added;
+      if (step.stopped) break;
+      h.empty = step.listed ? 0 : h.empty + HISTORY_WINDOW_DAYS;
       if (h.empty >= HISTORY_EMPTY_DAYS || h.before <= HISTORY_FLOOR) {
         h.done = true;
+        this.saved.recheck = { on: hubDay(today) };
         this.host.log?.("COROS import: older history is all in");
       }
     }
     return added;
+  }
+
+  /**
+   * The history once more, for activities that reached COROS after their dates had been gone through: from the newest
+   * window back to 2010, however long the gaps, `HISTORY_WINDOWS_A_RUN` windows a run.
+   */
+  private async historyAgain(session: HubSession, today: Date, allowance: number): Promise<number> {
+    const pass = this.saved.recheck ??= {};
+    if (!pass.before) {
+      if (pass.on && pass.on > hubDay(new Date(today.getTime() - RECHECK_DAYS * DAY_MS))) return 0;
+      pass.before = this.recentFrom(today);
+    }
+    let added = 0;
+    const at = { before: pass.before };
+    for (let windows = 0; windows < HISTORY_WINDOWS_A_RUN && added < allowance; windows++) {
+      const step = await this.windowBack(session, at, allowance - added);
+      pass.before = at.before;
+      added += step.added;
+      if (step.stopped) break;
+      if (at.before <= HISTORY_FLOOR) {
+        this.saved.recheck = { on: hubDay(today) };
+        this.recheckSoon = false;
+        return added;
+      }
+    }
+    if (added) this.recheckSoon = true;
+    return added;
+  }
+
+  /**
+   * The 90 days before `h.before`, up to `allowance` new activities, moving `h.before` back past what was gone through.
+   * `stopped` when the allowance (or Local mode) ended it part-way: the next run carries on from there.
+   */
+  private async windowBack(session: HubSession, h: { before: string }, allowance: number): Promise<{ added: number; listed: number; stopped: boolean }> {
+    let added = 0;
+    const end = new Date(fromHubDay(h.before).getTime() - DAY_MS / 2);
+    const start = new Date(end.getTime() - (HISTORY_WINDOW_DAYS - 1) * DAY_MS);
+    const listed = await activities(this.hub, session, hubDay(start), hubDay(end));
+    let stoppedOn: string | null = null;
+    const batch = this.importBatch(session);
+    try {
+      for (const a of listed.sort((x, y) => y.startTime - x.startTime)) {
+        if (this.host.localMode()) break;
+        if (this.host.store().known("activity", a.id)) continue;
+        if (added + batch.size >= allowance) { stoppedOn = hubDay(new Date(a.startTime * 1000)); break; }
+        added += await batch.add(a);
+      }
+    } finally { added += batch.flush(); }
+    if (this.host.localMode()) return { added, listed: listed.length, stopped: true };
+    if (stoppedOn) { h.before = hubDay(new Date(fromHubDay(stoppedOn).getTime() + DAY_MS * 1.5)); return { added, listed: listed.length, stopped: true }; }
+    h.before = hubDay(start);
+    return { added, listed: listed.length, stopped: false };
   }
 
   /** Asks again for the FIT of an activity in without a detail, until it has tried enough. True when the detail came in. */
@@ -572,7 +649,7 @@ export class CorosImport {
       if (this.host.localMode()) return Response.json(this.current(), { headers });
       const older = Number(new URL(request.url).searchParams.get("ifOlderThan"));
       if (Number.isFinite(older) && older > 0) return Response.json(await this.runIfStale(Math.min(older, 3600) * 1000), { headers });
-      return Response.json(await this.run(), { headers });
+      return Response.json(await this.runAsked(), { headers });
     }
     if (request.method === "GET") return Response.json(this.current(), { headers });
     return Response.json({ error: { message: t("Not allowed.") } }, { status: 405, headers });

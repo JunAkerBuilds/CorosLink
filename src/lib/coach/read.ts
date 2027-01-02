@@ -15,7 +15,7 @@ import { timesFromDistance } from "@/lib/bestEfforts";
 import type { Sport } from "@/lib/workout";
 import { raceLines, zoneLines, zonesFromPhone, type AthleteZones } from "./zones";
 import {
-  dayLabel, dayOfRef, familyOf, finite, isDay, localParts, mondayOfDay, quoted, refMs, shiftDay, SPORT_WORDS, timeLabel, today,
+  dayLabel, dayOfRef, daysApart, familyOf, finite, isDay, localParts, mondayOfDay, quoted, refMs, shiftDay, SPORT_WORDS, timeLabel, today,
   type AthleteItems, type Clock, type Family,
 } from "./items";
 
@@ -398,7 +398,9 @@ export function readHealth(items: AthleteItems, clock: Clock, input: { topic?: s
     if (night) {
       const stage = [["deep", night.deepMinutes], ["light", night.lightMinutes], ["REM", night.remMinutes], ["awake", night.awakeMinutes]]
         .filter((x): x is [string, number] => finite(x[1])).map(([n, m]) => `${n} ${m} min`).join(", ");
-      out.push(`Last night (${dayLabel(calendarDayKey(night.day))}): ${finite(night.totalMinutes) ? `${Math.floor(night.totalMinutes / 60)} h ${night.totalMinutes % 60} min` : "length unknown"}${finite(night.score) ? `, score ${night.score}` : ""}${stage ? `, ${stage}` : ""}${finite(night.bedtime) ? `, in bed ${timeLabel(refMs(night.bedtime), clock)}` : ""}${finite(night.wakeTime) ? `, up ${timeLabel(refMs(night.wakeTime), clock)}` : ""}${finite(night.napMinutes) && night.napMinutes > 0 ? `, naps ${night.napMinutes} min` : ""}`);
+      const day = calendarDayKey(night.day), ago = daysApart(day, today(clock));
+      // Only today's is last night: COROS can be days late, and Coach repeats the words it reads.
+      out.push(`${ago === 0 ? `Last night (${dayLabel(day)})` : `Latest night (${dayLabel(day)}), ${ago === 1 ? "1 day" : `${ago} days`} ago, nothing newer yet`}: ${finite(night.totalMinutes) ? `${Math.floor(night.totalMinutes / 60)} h ${night.totalMinutes % 60} min` : "length unknown"}${finite(night.score) ? `, score ${night.score}` : ""}${stage ? `, ${stage}` : ""}${finite(night.bedtime) ? `, in bed ${timeLabel(refMs(night.bedtime), clock)}` : ""}${finite(night.wakeTime) ? `, up ${timeLabel(refMs(night.wakeTime), clock)}` : ""}${finite(night.napMinutes) && night.napMinutes > 0 ? `, naps ${night.napMinutes} min` : ""}`);
     }
   }
   if (want("hrv")) out.push(seriesText(items, clock, "hrv", days));

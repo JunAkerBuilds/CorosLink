@@ -27,6 +27,9 @@ export const platformSlots: {
   coachAI?: ComponentType;
   /** Coach's first screen while no AI is set up: the host app's ways to set one up, in place of one "Set up AI" button. */
   coachSetup?: ComponentType;
+  /** Over Coach's message box: something the athlete should know about Coach (the desktop's new COROS tools). `busy`
+   *  while an answer is on its way. */
+  coachNote?: ComponentType<{ busy: boolean }>;
   /** In the dashboard's header, before the weather (the desktop's C-LINK Mobile beta invite while no phone is paired). */
   dashboardNote?: ComponentType;
   /** The host app's Settings page, linked from the account menu. */

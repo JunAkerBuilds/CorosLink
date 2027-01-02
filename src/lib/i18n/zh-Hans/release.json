@@ -355,5 +355,21 @@
   "Calendar: hikes and walks have their own colour, filter and weekly row, with the metres climbed": "日历：徒步和步行有了各自的颜色、筛选和每周统计行，并显示爬升米数",
   "Calendar: hover over a workout to read its full name; Week view gives long names up to three lines": "日历：将指针悬停在训练上即可查看完整名称；周视图中长名称最多显示三行",
   "Walks are lime green everywhere, so they no longer look like strength workouts": "步行在各处都改为青柠绿，不再与力量训练混淆",
-  "Coach: ask about your walks or hikes on their own": "Coach：可以单独询问你的步行或徒步"
+  "Coach: ask about your walks or hikes on their own": "Coach：可以单独询问你的步行或徒步",
+  "Sleep: an older night is no longer called last night, in Sleep, Health, Dashboard and Coach": "睡眠：较早的夜晚不再被称为“昨晚”，睡眠、健康、概览和 Coach 中均已修正",
+  "Body: a resting heart rate COROS gives no date for is no longer saved as today's, and an older reading shows its day": "身体：COROS 未注明日期的静息心率不再被保存为今天的数据，较早的读数会显示其日期",
+  "Linux: the watch connects without pairing first, which could fail, and pairs only if the watch asks for it": "Linux：手表无需先配对即可连接（此前配对可能失败），仅在手表要求时才配对",
+  "Studio: translated weekday names no longer stay in English in languages a watch's template leaves out, such as Russian on NOMAD": "Studio：手表模板缺少的语言（如 NOMAD 上的俄语），翻译后的星期名称不再显示为英文",
+  "Studio: a weekday shown in all languages keeps its shadow, stroke and opacity on the watch": "Studio：对所有语言显示的星期会在手表上保留阴影、描边和不透明度",
+  "Studio: Watchmaker accepts Claude Code signed in with an Anthropic Console account": "Studio：Watchmaker 支持使用 Anthropic Console 账户登录的 Claude Code",
+  "Activities from other apps: charts and heart rate zones are no longer mostly empty, and ones already here are fixed from their saved file": "来自其他应用的活动：图表和心率区间不再大片空白，已有的活动会用保存的文件修正",
+  "Activities show their map even when the recording has no charts": "即使记录没有图表，活动也会显示地图",
+  "Old activities uploaded to COROS late now come in: within a week, or with Sync now on Connections": "较晚上传到 COROS 的旧活动现在也会同步：一周内自动同步，或在“连接”中点按“立即同步”",
+  "Connections says plainly that Strava doesn't accept C-LINK yet, instead of a technical error": "“连接”会直接说明 Strava 尚不接受 C-LINK，而不是显示技术错误",
+  "Coach: if all your COROS tools were on, the new ones that only read, such as saved routes, come on by themselves, and Coach tells you": "教练：如果你的 COROS 工具原本全部开启，新增的只读工具（如已保存的路线）会自动开启，教练会告诉你",
+  "C-LINK speaks Vietnamese. Pick it in Settings": "C-LINK 现已支持越南语，可在设置中选择",
+  "Training Hub: COROS's own workouts show their names, not codes such as W30074": "Training Hub：COROS 官方训练显示名称，而不是 W30074 这样的代码",
+  "Fuel and Body: drop-downs in a dialog open under their button again, so you can change the choice": "营养和身体：对话框中的下拉菜单重新在按钮下方打开，可以更改选项",
+  "Studio: a message to Watchmaker stays in the chat you sent it from, even while another chat is loading": "Studio：发给 Watchmaker 的消息会留在发送时所在的对话中，即使另一个对话正在加载",
+  "Linux: the window buttons no longer cover parts of the page, and the window has C-LINK's icon": "Linux：窗口按钮不再遮挡页面内容，窗口也会显示 C-LINK 图标"
 }

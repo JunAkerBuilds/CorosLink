@@ -56,6 +56,11 @@ export function claudeInput(ask: Pick<AgentAsk, "prompt" | "files">): string {
   return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
+/** Signed in to a Claude subscription, rather than an account billed by use. */
+const onPlan = (s: AuthStatus) => !!s.loggedIn && (s.authMethod === "claude.ai" || !!s.subscriptionType);
+/** What `claude auth status` calls a sign-in billed to an Anthropic Console account (a token can also be a plan's). */
+const CONSOLE_METHODS = ["oauth_token", "api_key", "api_key_helper"];
+
 type AuthStatus = { loggedIn?: boolean; email?: string; authMethod?: string; subscriptionType?: string };
 
 /**
@@ -171,15 +176,37 @@ export class ClaudeCodeAccount implements AccountProvider {
     return found;
   }
 
+  /** Coach's row: a Claude subscription only. */
   async status() {
+    return this.check(false);
+  }
+
+  /**
+   * Studio's Watchmaker: any sign-in `claude` can answer with, an Anthropic Console account too. It has no row for an
+   * API key as Coach does, so `note` says who may be billed instead.
+   */
+  async anyStatus() {
+    return this.check(true);
+  }
+
+  private async check(any: boolean): Promise<{ ready: boolean; program?: string; account?: string; problem?: string; signingIn?: boolean; note?: string }> {
     const program = await locateProgram("claude", this.chosen(), env());
     if (!program) return { ready: false, problem: t("Install Claude Code first: code.claude.com/docs/en/quickstart") };
     const out = await runProgram(program, ["auth", "status"], { env: env() });
     if (!out) return { ready: false, program, problem: t("Claude Code couldn't be started. Settings → Error logs says why.") };
     const s = parseAuthStatus(out.stdout);
-    // Only a Claude account counts: an API key would be billed separately, and that is the Anthropic row's job.
-    const ready = !!s.loggedIn && (s.authMethod === "claude.ai" || !!s.subscriptionType);
-    if (ready) return { ready, program, ...(s.email ? { account: s.email } : {}) };
+    const account = s.email ? { account: s.email } : {};
+    if (onPlan(s)) return { ready: true, program, ...account };
+    // For Coach only a Claude subscription counts: anything else may be billed separately, and that is the Anthropic row's job.
+    if (any && s.loggedIn) {
+      // Answers run without the athlete's settings files, so a token kept only there can't answer: ask again as they run.
+      const usable = await runProgram(program, ["--setting-sources", "", "auth", "status"], { env: env() });
+      const u = usable ? parseAuthStatus(usable.stdout) : {};
+      // No answer isn't "signed out": don't send a signed-in athlete to sign in again.
+      if (u.loggedIn === undefined) return { ready: false, program, problem: t("Claude Code couldn't be started. Settings → Error logs says why.") };
+      if (u.loggedIn) return { ready: true, program, ...(u.email ? { account: u.email } : {}), ...(!onPlan(u) && CONSOLE_METHODS.includes(u.authMethod ?? "") ? { note: t("Usage may be billed to your Anthropic Console account.") } : {}) };
+      return { ready: false, program, problem: t("Claude Code's sign-in is only in its settings file, which Watchmaker doesn't read. Run claude auth login --console in a terminal.") };
+    }
     return this.login ? { ready: false, program, signingIn: true, problem: t("Finish signing in in your browser.") } : { ready: false, program, problem: t("Not signed in to Claude Code.") };
   }
 

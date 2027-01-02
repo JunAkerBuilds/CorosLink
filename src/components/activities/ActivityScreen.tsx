@@ -243,7 +243,7 @@ function Detail({ detail, origin }: { detail: ActivityDetail; origin: Origin }) 
         <div className="actions">
           <OriginBadge origin={origin} />
           {compareButton}
-          {HostTrim && origin === "synced" && !(detail.route && detail.streams) ? <HostTrim id={a.id} /> : null}
+          {HostTrim && origin === "synced" && !detail.route ? <HostTrim id={a.id} /> : null}
           {HostExport && origin === "synced" ? <HostExport id={a.id} /> : <Button onClick={() => exportActivityFit(a.id).catch(refuse)}>{t("Export FIT")}</Button>}
           {shareUrl ? <Button variant="primary" onClick={share}>{t("Share")}</Button> : null}
         </div>
@@ -504,19 +504,23 @@ function ChartsCard({ m, marks }: { m: Model; marks: number[] }) {
   );
 }
 
-function MapCard({ m }: { m: Model }) {
+export function MapCard({ m }: { m: Model }) {
   const { activity: a, streams, route, labels } = m.detail;
-  if (!route || !streams) return m.detail.streams || a.distanceM == null ? null : m.miss(t("Map"), "1.5 1 560px", 420);
+  // With no charts to share a marker with, it steps along the route's own points.
+  const [step, setStep] = useState(() => Math.round(((route?.length ?? 1) - 1) * 0.5625));
+  if (!route) return streams || a.distanceM == null ? null : m.miss(t("Map"), "1.5 1 560px", 420);
   const HostTrim = platformSlots.activityTrim;
-  const hr = streams.hr?.[m.index];
+  const alone = streams ? null : Math.min(step, route.length - 1);
+  const atM = alone == null ? m.atM : route[alone].d;
+  const hr = streams?.hr?.[m.index];
   const readout: { label: string; value: ReactNode; color?: string }[] = [];
-  if (m.atM != null) readout.push({ label: t("Distance"), value: placeText(a.sport, m.atM) });
-  if (m.atS != null) readout.push({ label: t("Time"), value: clock(Math.round(m.atS)) });
+  if (atM != null) readout.push({ label: t("Distance"), value: placeText(a.sport, atM) });
+  if (streams && m.atS != null) readout.push({ label: t("Time"), value: clock(Math.round(m.atS)) });
   if (hr != null) readout.push({ label: t("Heart rate"), value: `${Math.round(hr)} bpm`, color: "var(--h-rose-ink)" });
   return (
     <ActivityRoutePlayback
-      route={route} distanceM={a.distanceM ?? route[route.length - 1].d} startedAt={parseStart(a.start)} at={m.atM} span={m.chosen ? { from: m.chosen.fromM, to: m.chosen.toM } : null} hue={m.hue} sample={m.origin === "sample"}
-      label={t("{route}, with the playback marker on it", { route: labels?.route ?? t("Route, {distance}", { distance: formatDistance(a) }) })} n={streams.x.length} index={m.index} onIndex={m.setIndex} readout={readout}
+      route={route} distanceM={a.distanceM ?? route[route.length - 1].d} startedAt={parseStart(a.start)} at={atM} span={m.chosen ? { from: m.chosen.fromM, to: m.chosen.toM } : null} hue={m.hue} sample={m.origin === "sample"}
+      label={t("{route}, with the playback marker on it", { route: labels?.route ?? t("Route, {distance}", { distance: formatDistance(a) }) })} n={streams?.x.length ?? route.length} index={alone ?? m.index} onIndex={streams ? m.setIndex : setStep} readout={readout}
       extraControl={HostTrim && m.origin === "synced" ? <HostTrim id={a.id} variant="map" /> : null}
     />
   );

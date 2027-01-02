@@ -571,7 +571,7 @@ export function buildDashboard(items: DashboardItems, now: Date): Dashboard {
         : t("Running distance this year against last year: {distance} by {day}, {by} ahead", { distance: yearText(year.km), day: dayWords, by: `${thousands(Math.abs(ahead))} ${distanceUnit()}` }),
     },
     intensity: { parts: [] },
-    sleep: nights.length ? { nights, averageHours: mean(nights) } : null,
+    sleep: nights.length ? { nights, averageHours: mean(nights), day: slept[slept.length - 1].day } : null,
     hrv: hrvOf(items.days, today),
     mix: { parts: sportMix(placed, today) },
     thresholds,

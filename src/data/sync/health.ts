@@ -87,11 +87,12 @@ export function healthFromItems(
   const energyNow = current != null ? Math.round(current) : null;
 
   const nightKeys = [...nightBy.entries()].filter(([, body]) => hasNightData(body)).map(([key]) => key).sort();
-  const latestNight = nightKeys.length ? nightBy.get(nightKeys[nightKeys.length - 1])! : null;
+  const nightDay = nightKeys.length ? nightKeys[nightKeys.length - 1] : null;
+  const latestNight = nightDay ? nightBy.get(nightDay)! : null;
   const night = latestNight ? nightFromItem(latestNight) : null;
 
   const keys = [...dayBy.keys(), ...nightKeys, ...energyBy.keys()].sort();
-  if (keys.length === 0) return { lastDay: todayKey, energyNow, night, morning: [], trends: [] };
+  if (keys.length === 0) return { lastDay: todayKey, today: todayKey, energyNow, night, nightDay, morning: [], trends: [] };
 
   const lastDay = keys[keys.length - 1];
   const last = parseDay(lastDay);
@@ -128,5 +129,5 @@ export function healthFromItems(
     { id: "steps", name: t("Steps"), hue: "orange", unit: "", format: "thousands", values: steps },
     { id: "energy", name: t("Energy on waking"), hue: "mint", unit: "", format: "int", values: waking },
   ];
-  return { lastDay, energyNow, night, morning, trends: all.filter((series) => series.values.some((v) => v != null)) };
+  return { lastDay, today: todayKey, energyNow, night, nightDay, morning, trends: all.filter((series) => series.values.some((v) => v != null)) };
 }

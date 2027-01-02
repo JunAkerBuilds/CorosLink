@@ -103,10 +103,12 @@ describe("healthFromItems", () => {
     // HRV today 58, week mean of 60, 64, 58, range 58…64 → 0%. No sleep reading today: no Sleep row.
     expect(h.morning).toEqual([{ name: "HRV", today: "58 ms", week: "61", position: 0, hue: "cyan" }]);
     expect(h.energyNow).toBeNull();
+    // The newest night is three days old, and the page is told so.
+    expect([h.nightDay, h.today]).toEqual(["2026-11-17", "2026-11-20"]);
   });
 
   it("is an honest empty with no items, and drops a stale 'now'", () => {
-    expect(healthFromItems([], [], [], NOW)).toEqual({ lastDay: "2026-11-20", energyNow: null, night: null, morning: [], trends: [] });
+    expect(healthFromItems([], [], [], NOW)).toEqual({ lastDay: "2026-11-20", today: "2026-11-20", energyNow: null, night: null, nightDay: null, morning: [], trends: [] });
     const stale = healthFromItems([], [], [{ id: "2026-11-19", body: { now: { minute: 900, level: 57 }, woke: { minute: 400, level: 80 } } }], NOW);
     expect(stale.energyNow).toBeNull();
     expect(stale.trends.map((t) => [t.id, t.values])).toEqual([["energy", [80]]]);

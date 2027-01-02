@@ -53,6 +53,8 @@
   "Claude Code couldn't be started.": "No se pudo iniciar Claude Code.",
   "Install Claude Code first: code.claude.com/docs/en/quickstart": "Primero instala Claude Code: code.claude.com/docs/en/quickstart",
   "Not signed in to Claude Code.": "Sin sesión iniciada en Claude Code.",
+  "Usage may be billed to your Anthropic Console account.": "El uso puede facturarse a tu cuenta de Anthropic Console.",
+  "Claude Code's sign-in is only in its settings file, which Watchmaker doesn't read. Run claude auth login --console in a terminal.": "La sesión de Claude Code solo está en su archivo de ajustes, que Watchmaker no lee. Ejecuta claude auth login --console en una terminal.",
   "Claude Code didn't sign in.": "Claude Code no inició sesión.",
   "Sign-in took too long.": "El inicio de sesión tardó demasiado.",
   "Google didn't accept the key.": "Google no aceptó la clave.",
@@ -713,5 +715,6 @@
   "That address redirected too many times.": "Esa dirección redirigió demasiadas veces.",
   "That feed is too big.": "Ese feed es demasiado grande.",
   "A phone wants to connect": "Un teléfono quiere conectarse",
-  "A phone signed in to your coroslink.com account is asking to reach this computer. Allow it on the Connections page if it's yours.": "Un teléfono con sesión iniciada en tu cuenta de coroslink.com pide acceder a este ordenador. Permítelo en la página Conexiones si es tuyo."
+  "A phone signed in to your coroslink.com account is asking to reach this computer. Allow it on the Connections page if it's yours.": "Un teléfono con sesión iniciada en tu cuenta de coroslink.com pide acceder a este ordenador. Permítelo en la página Conexiones si es tuyo.",
+  "{server} doesn't accept C-LINK yet, so it can't be connected.": "{server} aún no acepta C-LINK, así que no se puede conectar."
 }

@@ -15,6 +15,8 @@ import { t } from "@/lib/i18n";
 
 /** One message for the engine: the rules, the whole prompt, its pictures, and the face's tools. */
 export interface EngineJob {
+  /** What the panel has shown about who may be billed (`note`). */
+  noted?: string;
   instructions: string;
   prompt: string;
   pictures: { name: string; bytes: Buffer }[];
@@ -35,8 +37,8 @@ export interface WatchmakerEngine {
   rules?: string;
   /** The models the panel may pick from; the first is the one used until the athlete picks. Absent when it has no choice to offer. */
   models?(): Promise<string[]>;
-  /** `shell`: it works with a shell of its own in a temporary folder (the panel says so). */
-  status(): Promise<{ ready: boolean; label: string; account?: string; problem?: string; shell?: boolean }>;
+  /** `shell`: it works with a shell of its own in a temporary folder (the panel says so). `note`: who may be billed, when it isn't a plan. */
+  status(): Promise<{ ready: boolean; label: string; account?: string; problem?: string; shell?: boolean; note?: string }>;
   run(job: EngineJob): Promise<{ text: string; edits: number; stopped: boolean }>;
 }
 
@@ -78,18 +80,18 @@ export function codexEngine(assets: AssetStore): WatchmakerEngine {
 
 /** What Watchmaker needs of Coach's Claude Code row (ai/claudeCode.ts): where the program is and whether it is signed in. */
 export interface ClaudeAccount {
-  status(): Promise<{ ready: boolean; program?: string; account?: string; problem?: string }>;
+  anyStatus(): Promise<{ ready: boolean; program?: string; account?: string; problem?: string; note?: string }>;
   models(): Promise<string[]>;
 }
 
 const CLAUDE_FIRST = "sonnet";
 
-/** The installed Claude Code, signed in to a Claude account. Its sign-in is checked at most once a minute. */
+/** The installed Claude Code, signed in to a Claude subscription or an Anthropic Console account. Its sign-in is checked at most once a minute. */
 export function claudeEngine(assets: AssetStore, account: ClaudeAccount): WatchmakerEngine {
   const label = "Claude Code";
-  let checked: { at: number; status: Awaited<ReturnType<ClaudeAccount["status"]>> } | null = null;
+  let checked: { at: number; status: Awaited<ReturnType<ClaudeAccount["anyStatus"]>> } | null = null;
   const check = async () => {
-    if (!checked || Date.now() - checked.at > 60_000 || !checked.status.ready) checked = { at: Date.now(), status: await account.status() };
+    if (!checked || Date.now() - checked.at > 60_000 || !checked.status.ready) checked = { at: Date.now(), status: await account.anyStatus() };
     return checked.status;
   };
   return {
@@ -99,15 +101,19 @@ export function claudeEngine(assets: AssetStore, account: ClaudeAccount): Watchm
     // Sonnet first, so it is the one picked to begin with: every Claude plan has it. No "account default" entry.
     models: async () => { const all = (await account.models()).filter(Boolean); return [...all.filter((m) => m === CLAUDE_FIRST), ...all.filter((m) => m !== CLAUDE_FIRST)]; },
     async status() {
-      const { ready, program, account: who, problem } = await check();
-      return { ready, label, ...(who ? { account: who } : {}), ...(problem ? { problem } : {}), shell: !!program && (await claudeShell(program)) };
+      const { ready, program, account: who, problem, note } = await check();
+      return { ready, label, ...(who ? { account: who } : {}), ...(problem ? { problem } : {}), ...(note ? { note } : {}), shell: !!program && (await claudeShell(program)) };
     },
     async run(job) {
-      const { ready, program, problem } = await check();
+      // Asked afresh: the athlete may have signed in to another account within the minute.
+      checked = null;
+      const { ready, program, problem, note } = await check();
       if (!ready || !program) throw new Error(problem ?? t("Not signed in to Claude Code."));
+      // It changed since the message was let through: still nothing billed that the panel hasn't shown.
+      if (note && job.noted !== note) throw new Error(note);
       // With a shell where Claude Code can sandbox it, and the rules that go with it.
       const shell = await claudeShell(program);
-      return runClaude({ ...job, instructions: watchmakerRules(shell ? "claude-shell" : "claude"), program, assets, shell });
+      return runClaude({ ...job, instructions: watchmakerRules(shell ? "claude-shell" : "claude"), program, assets, shell, console: !!note });
     },
   };
 }
@@ -215,6 +221,8 @@ export class Watchmaker {
     // Only a model the engine offers is passed on; anything else is its first.
     const model = typeof body.model === "string" && models.includes(body.model) ? body.model : models[0] ?? "";
     if (!engine.ready) return reply({ error: "not_ready", message: engine.problem ?? t(NOT_INSTALLED) }, 400);
+    // Nothing that may be billed by use runs until the panel has shown so (`noted`).
+    if (engine.note && body.noted !== engine.note) return reply({ error: "note", message: engine.note }, 409);
 
     let chat: Chat;
     try {
@@ -272,7 +280,7 @@ export class Watchmaker {
             `The person now asks:\n\n${text || "Use the attached picture."}`,
             lines.length ? `(Pictures with this message, in order: ${lines.join("; ")}.)` : "",
           ].filter(Boolean).join("\n\n");
-          const outcome = await answering.run({ instructions: answering.rules ?? WATCHMAKER_RULES, prompt, pictures, tools, emit, signal: abort.signal, ...(model ? { model } : {}) });
+          const outcome = await answering.run({ instructions: answering.rules ?? WATCHMAKER_RULES, prompt, pictures, tools, emit, signal: abort.signal, ...(model ? { model } : {}), ...(engine.note ? { noted: engine.note } : {}) });
           answer.text = outcome.text || (outcome.stopped ? "" : t("Done."));
           answer.edits = outcome.edits;
           if (outcome.stopped) answer.stopped = true;

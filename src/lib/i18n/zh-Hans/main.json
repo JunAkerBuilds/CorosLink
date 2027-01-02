@@ -53,6 +53,8 @@
   "Claude Code couldn't be started.": "无法启动 Claude Code。",
   "Install Claude Code first: code.claude.com/docs/en/quickstart": "请先安装 Claude Code：code.claude.com/docs/en/quickstart",
   "Not signed in to Claude Code.": "未登录 Claude Code。",
+  "Usage may be billed to your Anthropic Console account.": "用量可能会计入你的 Anthropic Console 账户。",
+  "Claude Code's sign-in is only in its settings file, which Watchmaker doesn't read. Run claude auth login --console in a terminal.": "Claude Code 的登录信息只在它的设置文件中，而 Watchmaker 不读取该文件。请在终端中运行 claude auth login --console。",
   "Claude Code didn't sign in.": "Claude Code 登录未成功。",
   "Sign-in took too long.": "登录超时。",
   "Google didn't accept the key.": "Google 未接受该密钥。",
@@ -713,5 +715,6 @@
   "That address redirected too many times.": "该地址重定向次数过多。",
   "That feed is too big.": "该订阅源太大。",
   "A phone wants to connect": "有手机想要连接",
-  "A phone signed in to your coroslink.com account is asking to reach this computer. Allow it on the Connections page if it's yours.": "一部登录了你的 coroslink.com 账号的手机正在请求访问这台电脑。如果是你的手机，请在“连接”页面允许。"
+  "A phone signed in to your coroslink.com account is asking to reach this computer. Allow it on the Connections page if it's yours.": "一部登录了你的 coroslink.com 账号的手机正在请求访问这台电脑。如果是你的手机，请在“连接”页面允许。",
+  "{server} doesn't accept C-LINK yet, so it can't be connected.": "{server} 尚不接受 C-LINK，因此无法连接。"
 }
