@@ -9,7 +9,12 @@ import { LocalStore } from "../localStore";
 import type { Sealer } from "../secrets";
 import { LineDriver } from "./lineDriver";
 import { HelperProblem, type HelperEvent, type WatchDriver } from "./helper";
-import { LocalWatch, USB_ANSWER_QUIET_MS, USB_DECLINE_QUIET_MS, USB_WAIT_MS } from "./service";
+import { diagnostics, LocalWatch, USB_ANSWER_QUIET_MS, USB_DECLINE_QUIET_MS, USB_WAIT_MS } from "./service";
+
+it("a failed Linux connection's log line names BlueZ's reason ahead of the states", () => {
+  expect(diagnostics({ site: "worker.rs:1000", operation: "connect", step: "connect", errorDomain: "btleplug", errorKind: "Other", systemError: "le-connection-abort-by-local", timedOut: false }))
+    .toBe(" [operation=connect step=connect systemError=le-connection-abort-by-local errorKind=Other timedOut=false site=worker.rs:1000 errorDomain=btleplug]");
+});
 
 /** A stand-in for the CorosKit helper: answers each command from `answers`, and remembers what it was sent. */
 function fakeHelper(answers: Record<string, (req: Record<string, unknown>) => unknown>) {

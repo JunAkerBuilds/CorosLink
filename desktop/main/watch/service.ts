@@ -133,7 +133,7 @@ const REF = 978307200;
 const refSeconds = (ms: number) => ms / 1000 - REF;
 
 /** The order clink-ble's diagnostics are written in: what says most first, as the error log keeps 600 characters. */
-const DETAIL_ORDER = ["operation", "step", "pairingError", "errorKind", "timedOut", "elapsedMs", "site", "bluetoothState", "peripheralState", "characteristics", "refusedCode"];
+const DETAIL_ORDER = ["operation", "step", "pairingError", "systemError", "errorKind", "timedOut", "elapsedMs", "site", "bluetoothState", "peripheralState", "characteristics", "refusedCode"];
 
 /**
  * clink-ble's diagnostics for a failure (engine/transport.ts `BleProblem.detail`) as ` [key=value …]` for the error

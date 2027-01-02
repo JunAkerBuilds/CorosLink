@@ -145,7 +145,7 @@ fn advertiser(event: &CentralEvent) -> Option<&PeripheralId> {
     }
 }
 
-/// The error's kind, never its text (which can carry identifiers).
+/// The error's kind, never its text (which can carry identifiers; see `bluez_reason` for what Linux adds).
 fn error_kind(error: &btleplug::Error) -> &'static str {
     use btleplug::Error::*;
     match error {
@@ -211,7 +211,16 @@ fn debug(line: impl std::fmt::Display) {
 
 fn failed_error(message: impl Into<String>, site: &'static str, error: &btleplug::Error) -> End {
     debug(format_args!("{site}: {error}"));
-    End::Failed { message: message.into(), extra: Map::new(), detail: Map::new(), site, timed_out: false, error: Some(error_kind(error)) }
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut detail = Map::new();
+    // btleplug calls every BlueZ failure "Other": BlueZ's own reason is what tells them apart.
+    #[cfg(target_os = "linux")]
+    if let btleplug::Error::Other(e) = error {
+        if let Some(reason) = bluez_reason(&e.to_string()) {
+            detail.insert("systemError".into(), json!(reason));
+        }
+    }
+    End::Failed { message: message.into(), extra: Map::new(), detail, site, timed_out: false, error: Some(error_kind(error)) }
 }
 /// The system's pairing refused (`what` is "pairing" or "unpairing"): its reason, a D-Bus error name or a WinRT
 /// status, goes in `detail.pairingError` so the app's error log names it.
@@ -248,35 +257,42 @@ struct Identity {
     serial: Option<String>,
 }
 
-/// Whether a subscribe failed the way a request to an unpaired watch does (the Python helper's
+/// Whether a subscribe failed the way a Windows request to an unpaired watch does (the Python helper's
 /// PAIRING_REQUIRED_CODES or "Access Denied"). btleplug reports the GATT status only, not the ATT code, so a
-/// protocol error counts too; Windows and Linux pair only when the unpaired request asks for it.
-#[cfg(any(target_os = "windows", target_os = "linux"))]
+/// protocol error counts too; Windows pairs only when it lists the watch as unpaired.
+#[cfg(target_os = "windows")]
 fn pairing_required(error: &btleplug::Error) -> bool {
     match error {
         btleplug::Error::PermissionDenied => true,
         btleplug::Error::NotSupported(text) => text == "ProtocolError",
-        btleplug::Error::Other(e) => {
-            let text = e.to_string();
-            pairing_refusal(&text) || bluez_pairing_refusal(&text)
-        }
+        btleplug::Error::Other(e) => pairing_refusal(&e.to_string()),
         _ => false,
     }
 }
+/// The same on Linux, where btleplug passes on BlueZ's D-Bus error.
+#[cfg(target_os = "linux")]
+fn pairing_required(error: &btleplug::Error) -> bool {
+    matches!(error, btleplug::Error::Other(e) if bluez_pairing_refusal(&e.to_string()))
+}
 /// btleplug's WinRT subscribe failure text: `GattCommunicationStatus(2)` protocol error, `(3)` access denied.
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
+#[cfg(any(target_os = "windows", test))]
 fn pairing_refusal(text: &str) -> bool {
     text.ends_with("GattCommunicationStatus(2)") || text.ends_with("GattCommunicationStatus(3)")
 }
-/// BlueZ reports an unpaired request that needs encryption as an ATT error (0x05 insufficient authentication,
-/// 0x0e insufficient authorization, 0x0f insufficient encryption) or as AuthenticationFailed / NotPermitted.
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
+/// BlueZ's answer to an unpaired request the watch wants paired. A D-Bus error prints as its message only, never its
+/// name, and BlueZ (create_gatt_dbus_error in src/gatt-client.c) words ATT 0x05, 0x0c and 0x0f "Not paired" and 0x08
+/// "Operation Not Authorized". Its other NotPermitted messages ("Write not permitted", "Notify acquired") and the
+/// codes it only numbers (0x0e is "unlikely error") aren't about pairing.
+#[cfg(any(target_os = "linux", test))]
 fn bluez_pairing_refusal(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
-    ["authenticationfailed", "authentication failed", "insufficient authentication", "insufficient authorization",
-     "insufficient encryption", "not permitted", "notpermitted", "not authorized", "notauthorized",
-     "att error: 0x05", "att error: 0x0e", "att error: 0x0f"]
-        .iter().any(|needle| text.contains(needle))
+    text == "Not paired" || text == "Operation Not Authorized"
+}
+/// BlueZ's reason for a failed connection or subscribe ("le-connection-abort-by-local"), for the app's error log:
+/// only when it is plain words, so never an object path or an address.
+#[cfg(any(target_os = "linux", test))]
+fn bluez_reason(text: &str) -> Option<&str> {
+    let plain = |word: &str| word.trim_end_matches([':', ',', '.']).chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    (!text.is_empty() && text.len() <= 120 && text.split(' ').all(plain)).then_some(text)
 }
 
 /// Early return with an End.
@@ -990,10 +1006,14 @@ impl Worker {
         if first.is_err() && self.pairing_required {
             self.step = "pair";
             let path = format!("/org/bluez/{}", p.id());
-            match tokio::time::timeout(Duration::from_secs(60), tokio::task::spawn_blocking(move || pairing::pair(&path, Duration::from_secs(60)))).await {
+            let limit = Duration::from_secs(60);
+            match tokio::time::timeout(limit, tokio::task::spawn_blocking(move || pairing::pair(&path, limit))).await {
                 Ok(Ok(Ok(()))) => {}
                 Ok(Ok(Err(reason))) => return Err(pairing_failed(text::PAIR_FAILED, site!(), "pairing", reason)),
-                _ => return Err(timed_out(text::PAIR_FAILED, site!())),
+                _ => {
+                    debug("pairing timed out");
+                    return Err(timed_out(text::PAIR_FAILED, site!()));
+                }
             }
             return self.prepare(p, Instant::now() + Duration::from_secs(60), identity, false).await;
         }
@@ -1592,8 +1612,8 @@ mod pairing {
     }
 }
 
-/// BlueZ pairing over D-Bus (org.bluez.Device1.Pair), as the Python helper's bleak does on connect with pair=True.
-/// Like it, C-LINK registers no agent: BlueZ uses the desktop's (Just Works needs no input). Blocking: run on
+/// BlueZ pairing over D-Bus (org.bluez.Device1.Pair), for a watch that refuses an unpaired request. As the Python
+/// helper's bleak did, C-LINK registers no agent: BlueZ uses the desktop's (Just Works needs no input). Blocking: run on
 /// `spawn_blocking`. Failures carry the D-Bus error name only.
 #[cfg(target_os = "linux")]
 mod pairing {
@@ -1677,19 +1697,35 @@ mod tests {
 
     #[test]
     fn bluez_pairing_refusals() {
-        assert!(bluez_pairing_refusal("org.bluez.Error.AuthenticationFailed"), "BlueZ pairing error");
-        assert!(bluez_pairing_refusal("Operation failed with ATT error: 0x05 (Insufficient Authentication)"), "ATT auth");
-        assert!(bluez_pairing_refusal("Operation failed with ATT error: 0x0e (Insufficient Authorization)"), "ATT authz");
-        assert!(bluez_pairing_refusal("Operation failed with ATT error: 0x0f (Insufficient Encryption)"), "ATT encryption");
-        assert!(bluez_pairing_refusal("NotPermitted"), "BlueZ not permitted");
-        assert!(!bluez_pairing_refusal("le-connection-abort-by-local"), "connection aborted");
-        assert!(!bluez_pairing_refusal("Software caused connection abort"), "connection aborted");
+        // The messages of BlueZ 5.48 to 5.84.
+        assert!(bluez_pairing_refusal("Not paired"), "ATT 0x05, 0x0c, 0x0f");
+        assert!(bluez_pairing_refusal("Operation Not Authorized"), "ATT 0x08");
+        for other in [
+            "Write not permitted", "Read not permitted", "Notify acquired", "Operation failed with ATT error: 0x0e", "Not connected",
+            "In Progress", "Failed to register notify session", "le-connection-abort-by-local", "Software caused connection abort",
+        ] {
+            assert!(!bluez_pairing_refusal(other), "{other}");
+        }
     }
 
+    #[test]
+    fn bluez_reasons_carry_no_identifiers() {
+        for reason in ["le-connection-abort-by-local", "Not paired", "Operation failed with ATT error: 0x0e", "Service discovery timed out"] {
+            assert_eq!(bluez_reason(reason), Some(reason));
+        }
+        for text in ["", "no object /org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF", "dev_AA_BB_CC_DD_EE_FF", "device AA:BB:CC:DD:EE:FF gone", "Method \"Connect\" doesn't exist"] {
+            assert_eq!(bluez_reason(text), None, "{text}");
+        }
+    }
+
+    /// Real D-Bus errors, as btleplug hands them on.
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_pairing_required_errors() {
-        assert!(pairing_required(&btleplug::Error::Other("Operation failed with ATT error: 0x05 (Insufficient Authentication)".into())));
+        let bluez = |name: &str, message: &str| btleplug::Error::Other(Box::new(dbus::Error::new_custom(name, message)));
+        assert!(pairing_required(&bluez("org.bluez.Error.NotPermitted", "Not paired")));
+        assert!(!pairing_required(&bluez("org.bluez.Error.NotPermitted", "Write not permitted")));
+        assert!(!pairing_required(&bluez("org.bluez.Error.Failed", "Operation failed with ATT error: 0x0e")));
         assert!(!pairing_required(&btleplug::Error::NotConnected));
     }
 
